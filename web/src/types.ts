@@ -758,6 +758,34 @@ export interface MinimumCapitalResult {
   minimum_capital_pence: number;
 }
 
+/** One place of work: how many it accommodates and the value (labour-minutes)
+ *  its means of production transfer to a period's product [Ch.13 §1]. */
+export interface CommonUseWorkplace {
+  workers: number;
+  means_value: number;
+}
+
+/** POST /v1/cooperations/common-use-economy body: the same labourers in
+ *  `isolated_count` small workplaces against one large one. */
+export interface CommonUseEconomyInput {
+  isolated: CommonUseWorkplace;
+  isolated_count: number;
+  common: CommonUseWorkplace;
+}
+
+/** The fall in constant capital. Totals are exact; the per-worker shares and
+ *  `fall_basis_points` are half-up roundings, and `fall_per_worker` is the
+ *  difference of the two rounded shares (so the three always agree). */
+export interface CommonUseSaving {
+  isolated_total: number;
+  common_total: number;
+  saving: number;
+  isolated_per_worker: number;
+  common_per_worker: number;
+  fall_per_worker: number;
+  fall_basis_points: number;
+}
+
 export interface CreateCooperationInput {
   name: string;
   capitalist_id: string;

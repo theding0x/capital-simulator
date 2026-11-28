@@ -44,6 +44,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("POST /v1/cooperations/{id}/collective-working-day", h.ComputeCollectiveWorkingDay)
 	s.HandleFunc("POST /v1/cooperations/{id}/average-social-labour", h.ComputeAverageSocialLabour)
 	s.HandleFunc("POST /v1/cooperations/minimum-capital", h.ComputeMinimumCapital)
+	s.HandleFunc("POST /v1/cooperations/common-use-economy", h.ComputeCommonUseEconomy)
 	// Ch. 14 — Division of Labour and Manufacture
 	s.HandleFunc("POST /v1/manufactures", h.CreateManufacture)
 	s.HandleFunc("GET /v1/manufactures", h.ListManufactures)

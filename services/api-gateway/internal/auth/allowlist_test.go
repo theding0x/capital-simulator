@@ -126,6 +126,7 @@ func TestComputeAllowlistAudited(t *testing.T) {
 		// agent-service — stateless calculators
 		"/v1/labour-scenarios",
 		"/v1/cooperations/minimum-capital",
+		"/v1/cooperations/common-use-economy",
 		"/v1/circuit-probes",
 		"/v1/exchange-simulations",
 		"/v1/piece-price",

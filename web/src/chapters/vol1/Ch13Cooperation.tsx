@@ -21,7 +21,7 @@
 // form-grid, and reveal-panel rules from index.css carry the rest.
 
 import { useEffect, useMemo, useState } from "react";
-import type { FormEvent } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 import { api } from "../../api";
 import { RelativeSurplusBridge } from "../../components/RelativeSurplusBridge";
 import { fmtHoursLong, PENCE_PER_POUND } from "../../format";
@@ -32,6 +32,7 @@ import type {
   Cooperation,
   CooperationMember,
   MinimumCapitalResult,
+  CommonUseSaving,
 } from "../../types";
 import "./Ch13Cooperation.css";
 
@@ -45,6 +46,7 @@ export function Ch13Cooperation({ onSharedChanged: _unused }: Ch13Props) {
       <BurkeAssemblyFraming />
       <CooperationLedgerPanel />
       <MinimumCapitalPanel />
+      <CommonUseEconomyPanel />
       <SocialProductivePowerCoda />
     </>
   );
@@ -701,6 +703,149 @@ function MinimumCapitalPanel() {
           {fmt(result.daily_wage_pence)}/day.
         </p>
       )}
+    </section>
+  );
+}
+
+// ── Economy of the means of production ───────────────────────────────────────
+
+// Marx gives the counts (one workshop for twenty weavers against ten for two
+// each) but not what they cost, so these labour-minutes are illustrative.
+const WEAVERS = {
+  isolatedWorkers: 2,
+  isolatedMeans: 7200,
+  isolatedCount: 10,
+  commonWorkers: 20,
+  commonMeans: 36000,
+};
+
+function CommonUseEconomyPanel() {
+  const [iw, setIw] = useState<number | "">(WEAVERS.isolatedWorkers);
+  const [im, setIm] = useState<number | "">(WEAVERS.isolatedMeans);
+  const [ic, setIc] = useState<number | "">(WEAVERS.isolatedCount);
+  const [cw, setCw] = useState<number | "">(WEAVERS.commonWorkers);
+  const [cm, setCm] = useState<number | "">(WEAVERS.commonMeans);
+  const [result, setResult] = useState<CommonUseSaving | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  function loadWeavers() {
+    setIw(WEAVERS.isolatedWorkers);
+    setIm(WEAVERS.isolatedMeans);
+    setIc(WEAVERS.isolatedCount);
+    setCw(WEAVERS.commonWorkers);
+    setCm(WEAVERS.commonMeans);
+    setResult(null);
+    setErr(null);
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (iw === "" || im === "" || ic === "" || cw === "" || cm === "") {
+      setResult(null);
+      setErr("Every field is required.");
+      return;
+    }
+    try {
+      const r = await api.computeCommonUseEconomy({
+        isolated: { workers: iw, means_value: im },
+        isolated_count: ic,
+        common: { workers: cw, means_value: cm },
+      });
+      setResult(r);
+    } catch (e) {
+      setResult(null);
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  const num = (v: number | "", set: (n: number | "") => void) => ({
+    type: "number" as const,
+    min: 1,
+    value: v,
+    onChange: (e: ChangeEvent<HTMLInputElement>) =>
+      set(e.target.value === "" ? "" : Number(e.target.value)),
+  });
+  const fmt = (n: number) => n.toLocaleString("en-GB");
+
+  return (
+    <section className="card">
+      <h2>Economy of the Means of Production</h2>
+      <p className="description">
+        Ch. 13 §1: the buildings, store-houses and implements are now consumed in common, and
+        "it costs less labour to build one workshop for twenty persons than to build ten to
+        accommodate two weavers each". Each product carries a smaller part of their value, so
+        the value of a part of the constant capital falls — "the same as if the means of
+        production had cost less". What changes directly is constant capital: the workers' own
+        labour, and so v and s, are not themselves touched. What a cheaper product does to the
+        rate of profit is the relative surplus-value bridge of Ch. 12, not this card. Marx gives
+        the head-counts but not the costs, so the preset's labour-minutes are illustrative.
+      </p>
+      <div className="ch13-preset-row">
+        <button type="button" onClick={loadWeavers}>§1 One workshop for twenty (costs illustrative)</button>
+      </div>
+      <form className="form-grid" onSubmit={submit}>
+        <label>
+          <span>Number of isolated workplaces</span>
+          <input {...num(ic, setIc)} />
+        </label>
+        <label>
+          <span>Workers in each isolated workplace</span>
+          <input {...num(iw, setIw)} />
+        </label>
+        <label>
+          <span>Means of production in each isolated workplace (labour-min)</span>
+          <input {...num(im, setIm)} />
+        </label>
+        <label>
+          <span>Workers in the one common workplace</span>
+          <input {...num(cw, setCw)} />
+        </label>
+        <label>
+          <span>Means of production in the common workplace (labour-min)</span>
+          <input {...num(cm, setCm)} />
+        </label>
+        <div className="form-actions span2">
+          <button type="submit" className="primary">Compare</button>
+          {err && <span className="error" role="alert">{err}</span>}
+        </div>
+      </form>
+      <div aria-live="polite">
+      {result && (
+        <>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Measure</th>
+                <th scope="col">Apart</th>
+                <th scope="col">Together</th>
+                <th scope="col">Fall</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Means of production, total (labour-min)</td>
+                <td>{fmt(result.isolated_total)}</td>
+                <td>{fmt(result.common_total)}</td>
+                <td><strong>{fmt(result.saving)}</strong></td>
+              </tr>
+              <tr>
+                <td>Per worker (labour-min)</td>
+                <td>{fmt(result.isolated_per_worker)}</td>
+                <td>{fmt(result.common_per_worker)}</td>
+                <td><strong>{fmt(result.fall_per_worker)}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="ch13-min-capital-result">
+            The value of the means of production falls by{" "}
+            <strong>{(result.fall_basis_points / 100).toFixed(2)}%</strong>; the commodities'
+            value falls by the same {fmt(result.saving)} labour-minutes, because it is their
+            constant capital that has changed. Per-worker figures are rounded.
+          </p>
+        </>
+      )}
+      </div>
     </section>
   );
 }
