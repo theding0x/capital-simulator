@@ -1,7 +1,11 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../../api";
-import type { SurplusValueSnapshot, SurplusLimitsResponse } from "../../types";
+import type {
+  SurplusValueSnapshot,
+  SurplusLimitsResponse,
+  ThirdLawResult,
+} from "../../types";
 import "./Ch11RateAndMassOfSurplusValue.css";
 
 interface Ch11Props {
@@ -13,6 +17,7 @@ export function Ch11RateAndMassOfSurplusValue({ onSharedChanged: _unused }: Ch11
     <>
       <CompensationInsight />
       <MassCalculatorPanel />
+      <ThirdLawPanel />
       <CompensationPanel />
       <LimitsPanel />
       <ExhaustionCoda />
@@ -320,6 +325,260 @@ function MassCalculatorPanel() {
             )}
           </tbody>
         </table>
+      )}
+    </section>
+  );
+}
+
+interface CapitalRow {
+  label: string;
+  constant: number | "";
+  variable: number | "";
+}
+
+interface ThirdLawPreset {
+  label: string;
+  note: string;
+  surplusLabour: number;
+  necessaryLabour: number;
+  capitals: { label: string; constant: number; variable: number }[];
+}
+
+// Marx states the law and the proportions (1:2, 1:10, 100 against 1,000) but
+// gives no constant capital for them, so the constants here are illustrative.
+const THIRD_LAW_PRESETS: ThirdLawPreset[] = [
+  {
+    label: "§3 100 against 1,000 spinners",
+    note: "Ten times the variable capital, ten times the surplus-value, however the constant capital moves. Constants illustrative.",
+    surplusLabour: 6,
+    necessaryLabour: 6,
+    capitals: [
+      { label: "100 spinners", constant: 150, variable: 300 },
+      { label: "1,000 spinners", constant: 9000, variable: 3000 },
+    ],
+  },
+  {
+    label: "§3 c : v of 2 : 1 and 10 : 1",
+    note: "Whether the constant part is to the variable as 1 : 2 or 1 : 10 or 1 : x, \"the law just laid down is not affected\". Same v, same s; outlays of 300 and 1,100.",
+    surplusLabour: 6,
+    necessaryLabour: 6,
+    capitals: [
+      { label: "c : v = 2 : 1", constant: 200, variable: 100 },
+      { label: "c : v = 10 : 1", constant: 1000, variable: 100 },
+    ],
+  },
+  {
+    label: "§3 Spinner against baker",
+    note: "Equal outlays of 1,100; the baker, with the larger variable part, produces nine times the surplus-value. The law contradicts appearances. Figures illustrative.",
+    surplusLabour: 6,
+    necessaryLabour: 6,
+    capitals: [
+      { label: "cotton spinner", constant: 1000, variable: 100 },
+      { label: "baker", constant: 200, variable: 900 },
+    ],
+  },
+];
+
+function ThirdLawPanel() {
+  const [sl, setSl] = useState<number | "">(6);
+  const [nl, setNl] = useState<number | "">(6);
+  const [rows, setRows] = useState<CapitalRow[]>(
+    THIRD_LAW_PRESETS[0].capitals.map((c) => ({ ...c })),
+  );
+  const [note, setNote] = useState<string>(THIRD_LAW_PRESETS[0].note);
+  const [result, setResult] = useState<ThirdLawResult | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  function loadPreset(p: ThirdLawPreset) {
+    setSl(p.surplusLabour);
+    setNl(p.necessaryLabour);
+    setRows(p.capitals.map((c) => ({ ...c })));
+    setNote(p.note);
+    setResult(null);
+    setErr(null);
+  }
+
+  function updateRow(i: number, patch: Partial<CapitalRow>) {
+    setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (sl === "" || nl === "") {
+      setResult(null);
+      setErr("Both labour times of the rate are required.");
+      return;
+    }
+    if (rows.some((r) => r.constant === "" || r.variable === "")) {
+      setResult(null);
+      setErr("Every capital needs both a constant and a variable part (0 is allowed).");
+      return;
+    }
+    try {
+      const r = await api.produceByCapitals({
+        rate: { surplus_labour: sl, necessary_labour: nl },
+        capitals: rows.map((c) => ({
+          label: c.label,
+          constant: Number(c.constant),
+          variable: Number(c.variable),
+        })),
+      });
+      setResult(r);
+    } catch (e) {
+      setResult(null);
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  const rateText =
+    sl !== "" && nl !== "" && nl > 0 ? `${((sl / nl) * 100).toFixed(1)}%` : "—";
+
+  return (
+    <section className="card">
+      <h2>Third Law — Surplus-Value Varies with the Variable Capital</h2>
+      <p className="description">
+        At a common rate of surplus-value, the masses of value and of
+        surplus-value that different capitals produce vary directly as their
+        variable parts, whatever their constant parts. The constant capital
+        re-appears in the product but adds no new value, so it never enters the
+        calculation: change a constant and the surplus does not move.
+      </p>
+      <div className="v1-ch11-presets">
+        <span className="v1-ch11-presets-label">Marx fixture</span>
+        {THIRD_LAW_PRESETS.map((p) => (
+          <button
+            key={p.label}
+            type="button"
+            className="v1-ch11-preset-button"
+            onClick={() => loadPreset(p)}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      {note && <p className="description">{note}</p>}
+      <form className="form-grid" onSubmit={submit}>
+        <label>
+          <span>Surplus Labour a′ (min)</span>
+          <input
+            type="number"
+            min={0}
+            value={sl}
+            onChange={(e) => setSl(e.target.value === "" ? "" : Number(e.target.value))}
+          />
+        </label>
+        <label>
+          <span>Necessary Labour a (min)</span>
+          <input
+            type="number"
+            min={1}
+            value={nl}
+            onChange={(e) => setNl(e.target.value === "" ? "" : Number(e.target.value))}
+          />
+        </label>
+        <label>
+          <span>Rate s/v</span>
+          <input type="text" readOnly value={rateText} />
+        </label>
+        <div className="span2 v1-ch11-capitals">
+          {rows.map((r, i) => (
+            <div key={i} className="v1-ch11-capital-row">
+              <label>
+                <span>Capital {i + 1}</span>
+                <input
+                  type="text"
+                  value={r.label}
+                  onChange={(e) => updateRow(i, { label: e.target.value })}
+                />
+              </label>
+              <label>
+                <span>Constant c</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={r.constant}
+                  onChange={(e) =>
+                    updateRow(i, { constant: e.target.value === "" ? "" : Number(e.target.value) })
+                  }
+                />
+              </label>
+              <label>
+                <span>Variable v</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={r.variable}
+                  onChange={(e) =>
+                    updateRow(i, { variable: e.target.value === "" ? "" : Number(e.target.value) })
+                  }
+                />
+              </label>
+              <button
+                type="button"
+                className="secondary"
+                disabled={rows.length <= 1}
+                aria-label={`Remove capital ${i + 1}`}
+                onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="form-actions span2">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() =>
+              setRows((prev) => [...prev, { label: `Capital ${prev.length + 1}`, constant: 0, variable: 0 }])
+            }
+          >
+            Add capital
+          </button>
+          <button type="submit" className="primary">Apply the law</button>
+          {err && <span className="error" role="alert">{err}</span>}
+        </div>
+      </form>
+      {result && (
+        <div className="v1-ch11-table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Capital</th>
+              <th>c</th>
+              <th>v</th>
+              <th>s</th>
+              <th>New value v + s</th>
+              <th>Share of S</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.capitals.map((c, i) => (
+              <tr key={i}>
+                <td>{c.label}</td>
+                <td>{c.constant}</td>
+                <td>{c.variable}</td>
+                <td><strong>{c.surplus}</strong></td>
+                <td>{c.new_value}</td>
+                <td>
+                  {result.total_surplus > 0
+                    ? `${((c.surplus / result.total_surplus) * 100).toFixed(1)}%`
+                    : "—"}
+                </td>
+              </tr>
+            ))}
+            <tr>
+              <td><strong>Total</strong></td>
+              <td>—</td>
+              <td><strong>{result.total_variable}</strong></td>
+              <td><strong>{result.total_surplus}</strong></td>
+              <td><strong>{result.total_new_value}</strong></td>
+              <td>—</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
       )}
     </section>
   );

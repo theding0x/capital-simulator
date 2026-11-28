@@ -622,6 +622,33 @@ export interface ComputeMassInput {
   worker_count?: number;
 }
 
+/** One capital divided into constant and variable parts [Ch.11 §3]. */
+export interface ThirdLawCapitalInput {
+  label: string;
+  constant: number;
+  variable: number;
+}
+
+/** POST /v1/surplus/third-law body: a common rate and the capitals it applies to. */
+export interface ThirdLawInput {
+  rate: { surplus_labour: number; necessary_labour: number };
+  capitals: ThirdLawCapitalInput[];
+}
+
+/** What one capital produces: surplus s and new value v + s (c is not part of it). */
+export interface ThirdLawCapital extends ThirdLawCapitalInput {
+  surplus: number;
+  new_value: number;
+}
+
+export interface ThirdLawResult {
+  rate: SurplusValueRate;
+  capitals: ThirdLawCapital[];
+  total_variable: number;
+  total_surplus: number;
+  total_new_value: number;
+}
+
 export interface SurplusLimitsResponse {
   absolute_workday_limit: number; // always 1440
   minimum_capital?: number;

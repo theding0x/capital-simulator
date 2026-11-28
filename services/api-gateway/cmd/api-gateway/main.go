@@ -195,6 +195,7 @@ func main() {
 	// Ch. 11 — Rate and Mass of Surplus-Value → simulation-engine
 	srv.Handle("/v1/surplus/mass", simProxy)
 	srv.Handle("/v1/surplus/limits", simProxy)
+	srv.Handle("/v1/surplus/third-law", simProxy)
 
 	// Ch. 12 — Relative Surplus-Value → simulation-engine
 	srv.Handle("/v1/production/working-day", simProxy)
