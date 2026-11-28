@@ -92,6 +92,8 @@ import type {
   AverageSocialLabourResult,
   MinimumCapitalInput,
   MinimumCapitalResult,
+  CommonUseEconomyInput,
+  CommonUseSaving,
   Manufacture,
   CreateManufactureInput,
   ProportionalGroupSizeResult,
@@ -233,6 +235,7 @@ const COMPUTE_PATHS: string[] = [
   "/v1/surplus-value/rates",
   "/v1/labour-scenarios",
   "/v1/cooperations/minimum-capital",
+  "/v1/cooperations/common-use-economy",
   "/v1/cooperations/{id}/collective-working-day",
   "/v1/cooperations/{id}/average-social-labour",
   "/v1/manufactures/{id}/proportional-group-size",
@@ -726,6 +729,12 @@ export const api = {
 
   computeMinimumCapital: (input: MinimumCapitalInput) =>
     http<MinimumCapitalResult>("/v1/cooperations/minimum-capital", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  computeCommonUseEconomy: (input: CommonUseEconomyInput) =>
+    http<CommonUseSaving>("/v1/cooperations/common-use-economy", {
       method: "POST",
       body: JSON.stringify(input),
     }),

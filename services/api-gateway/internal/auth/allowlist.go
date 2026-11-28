@@ -49,6 +49,7 @@ var computePaths = []string{
 
 	// Vol. I Ch. 13 — Co-operation compute endpoints (agent-service, read store then compute)
 	"/v1/cooperations/minimum-capital",
+	"/v1/cooperations/common-use-economy",
 	"/v1/cooperations/{id}/collective-working-day",
 	"/v1/cooperations/{id}/average-social-labour",
 
