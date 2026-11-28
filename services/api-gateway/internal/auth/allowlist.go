@@ -26,6 +26,7 @@ var computePaths = []string{
 
 	// Vol. I Ch. 11 — Rate and Mass of Surplus-Value (simulation-engine, handler.go)
 	"/v1/surplus/mass",
+	"/v1/surplus/third-law",
 
 	// Vol. I Ch. 12 — Relative Surplus-Value working-day calculators (simulation-engine)
 	"/v1/production/working-day",

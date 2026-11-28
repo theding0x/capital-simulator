@@ -226,6 +226,27 @@
   font-style: normal;
 }
 
+/* Third law — editable capital rows */
+.v1-ch11-capitals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.v1-ch11-capital-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: 0.6rem;
+  align-items: end;
+}
+
+/* The six-column results table scrolls sideways rather than overflowing the card. */
+.v1-ch11-table-scroll {
+  overflow-x: auto;
+}
+
 @media (max-width: 720px) {
   .v1-ch11-formulas, .v1-ch11-compensation { grid-template-columns: 1fr; }
+  .v1-ch11-capital-row { grid-template-columns: 1fr 1fr; }
+  .v1-ch11-capital-row > label:first-child { grid-column: 1 / -1; }
 }

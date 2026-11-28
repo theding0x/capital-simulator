@@ -1,6 +1,55 @@
 package auth
 
-import "testing"
+import (
+	"os"
+	"regexp"
+	"sort"
+	"testing"
+)
+
+// The web client keeps its own copy of computePaths (COMPUTE_PATHS in
+// web/src/api.ts) and refuses a guest's POST to any path outside it before the
+// request is sent. A path added here but not there is silently dead for
+// guests, which has happened (product-parts, working-day-revision,
+// surplus/third-law), so the two lists must agree.
+func TestComputePaths_MatchWebClient(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile("../../../../web/src/api.ts")
+	if err != nil {
+		t.Fatalf("read web client: %v", err)
+	}
+	block := regexp.MustCompile(`(?s)const COMPUTE_PATHS: string\[\] = \[(.*?)\];`).FindSubmatch(src)
+	if block == nil {
+		t.Fatal("COMPUTE_PATHS array not found in web/src/api.ts")
+	}
+	web := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"(/v1/[^"]*)"`).FindAllSubmatch(block[1], -1) {
+		web[string(m[1])] = true
+	}
+	gateway := map[string]bool{}
+	for _, p := range computePaths {
+		gateway[p] = true
+	}
+	var missingInWeb, missingInGateway []string
+	for p := range gateway {
+		if !web[p] {
+			missingInWeb = append(missingInWeb, p)
+		}
+	}
+	for p := range web {
+		if !gateway[p] {
+			missingInGateway = append(missingInGateway, p)
+		}
+	}
+	sort.Strings(missingInWeb)
+	sort.Strings(missingInGateway)
+	if len(missingInWeb) > 0 {
+		t.Errorf("on the gateway allowlist but missing from COMPUTE_PATHS in web/src/api.ts: %v", missingInWeb)
+	}
+	if len(missingInGateway) > 0 {
+		t.Errorf("in COMPUTE_PATHS in web/src/api.ts but missing from the gateway allowlist: %v", missingInGateway)
+	}
+}
 
 func TestIsComputePath(t *testing.T) {
 	t.Parallel()
@@ -32,6 +81,9 @@ func TestIsComputePath(t *testing.T) {
 		{"/v1/colonial-markets/abc123", false},
 		// Wildcard must not match empty segment.
 		{"/v1/cooperations//collective-working-day", false},
+		// Exact-length matching: the surplus root and an extra segment stay blocked.
+		{"/v1/surplus", false},
+		{"/v1/surplus/third-law/extra", false},
 	}
 	for _, c := range cases {
 		if got := IsComputePath(c.path); got != c.want {
@@ -59,6 +111,7 @@ func TestComputeAllowlistAudited(t *testing.T) {
 		"/v1/surplus-value/relative",
 		"/v1/surplus-value/rates",
 		"/v1/surplus/mass",
+		"/v1/surplus/third-law",
 		"/v1/reproductions/simple",
 		"/v1/reproductions/repayment-period",
 		"/v1/reproductions/extended",

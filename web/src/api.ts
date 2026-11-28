@@ -75,6 +75,8 @@ import type {
   CreateRelayScheduleInput,
   RelaySchedule,
   ComputeMassInput,
+  ThirdLawInput,
+  ThirdLawResult,
   SurplusLimitsResponse,
   SurplusValueSnapshot,
   ProductionWorkingDay,
@@ -217,7 +219,10 @@ const BASE = "/api";
 // Keep COMPUTE_PATHS + matcher in sync with that Go file.
 const COMPUTE_PATHS: string[] = [
   "/v1/observatory/levers",
+  "/v1/product-parts",
+  "/v1/working-day-revision",
   "/v1/surplus/mass",
+  "/v1/surplus/third-law",
   "/v1/production/working-day",
   "/v1/production/working-day/shorten",
   "/v1/production/extra-surplus-value",
@@ -647,6 +652,12 @@ export const api = {
 
   computeSurplusMass: (input: ComputeMassInput) =>
     http<SurplusValueSnapshot>("/v1/surplus/mass", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  produceByCapitals: (input: ThirdLawInput) =>
+    http<ThirdLawResult>("/v1/surplus/third-law", {
       method: "POST",
       body: JSON.stringify(input),
     }),
