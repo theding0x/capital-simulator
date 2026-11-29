@@ -1023,6 +1023,63 @@ export interface LabourScenarioResult {
   compressed_wage_minutes?: number;
 }
 
+/** One scenario as POST /v1/labour-scenarios/compare takes it: the four fields
+ *  of LabourScenarioInput, all required. The compare endpoint has no reserve-army
+ *  overlay (a reserve-army field is an unknown-field 400), and, unlike
+ *  /v1/labour-scenarios, a factor of 0 is a 400 rather than defaulting to 1. */
+export type LabourScenarioCore = Pick<
+  LabourScenarioInput,
+  | "working_day_minutes"
+  | "necessary_labour_minutes"
+  | "intensity_factor"
+  | "productivity_factor"
+>;
+
+/** POST /v1/labour-scenarios/compare body: two scenarios, nothing stored. */
+export interface LabourScenarioCompareInput {
+  before: LabourScenarioCore;
+  after: LabourScenarioCore;
+}
+
+/** The input magnitudes that can differ between two scenarios [Ch.17 §§1-4].
+ *  A baseline necessary-labour change is reported as "productivity" (§1 law 3,
+ *  §4A: the value of labour-power moves only through productiveness). */
+export type ChangeDriver = "productivity" | "intensity" | "working_day";
+
+/** The magnitudes a change reaches. */
+export type ChangeEffect = "value_created" | "labour_power_value" | "surplus_value";
+
+/** The five magnitudes of one scenario (the reserve-army fields are never
+ *  populated on the compare endpoint, so they are not mirrored here). */
+export interface LabourScenarioOutcome {
+  daily_value_minutes: number;
+  necessary_labour_minutes: number;
+  surplus_labour_minutes: number;
+  labour_power_value_minutes: number;
+  rate_of_surplus_value: number;
+}
+
+/** Response of POST /v1/labour-scenarios/compare. Every delta is after minus
+ *  before, in labour-minutes. `drivers` names the INPUTS that differ, not the
+ *  outcomes that are non-zero (rounding can zero a delta of a driver that
+ *  moved). `chain` is the order of dependence between the magnitudes (stages,
+ *  in order; effects within a stage have no order between them); it is empty,
+ *  never null, when no driver moved or when two or more did. */
+export interface ChangeAttribution {
+  drivers: ChangeDriver[];
+  chain: ChangeEffect[][];
+  daily_value_delta_minutes: number;
+  labour_power_delta_minutes: number;
+  surplus_delta_minutes: number;
+  /** True when baseline necessary labour differs (reported as productivity). */
+  necessary_labour_baseline_changed: boolean;
+  /** True when working_day is a driver: Marx's §3 law 3 route (extra wear and
+   *  tear moving the value of labour-power) is not modelled. */
+  wear_and_tear_not_modelled: boolean;
+  before: LabourScenarioOutcome;
+  after: LabourScenarioOutcome;
+}
+
 // Ch. 18 — Various Formula for the Rate of Surplus-Value
 export interface RatesOfSurplusValueInput {
   necessary_labour_minutes: number;

@@ -84,6 +84,11 @@ func TestIsComputePath(t *testing.T) {
 		// Exact-length matching: the surplus root and an extra segment stay blocked.
 		{"/v1/surplus", false},
 		{"/v1/surplus/third-law/extra", false},
+		// Ch. 17 comparison: the exact path is allowed; an extra segment and a
+		// sibling under the same prefix are not.
+		{"/v1/labour-scenarios/compare", true},
+		{"/v1/labour-scenarios/compare/extra", false},
+		{"/v1/labour-scenarios/other", false},
 	}
 	for _, c := range cases {
 		if got := IsComputePath(c.path); got != c.want {
@@ -125,6 +130,7 @@ func TestComputeAllowlistAudited(t *testing.T) {
 		"/v1/market-formation",
 		// agent-service — stateless calculators
 		"/v1/labour-scenarios",
+		"/v1/labour-scenarios/compare",
 		"/v1/cooperations/minimum-capital",
 		"/v1/cooperations/common-use-economy",
 		"/v1/circuit-probes",

@@ -113,6 +113,8 @@ import type {
   AbsoluteSurplusValueResult,
   LabourScenarioInput,
   LabourScenarioResult,
+  LabourScenarioCompareInput,
+  ChangeAttribution,
   NominalWageComputeInput,
   NominalWageComputeResult,
   RelativeSurplusValueInput,
@@ -234,6 +236,7 @@ const COMPUTE_PATHS: string[] = [
   "/v1/surplus-value/relative",
   "/v1/surplus-value/rates",
   "/v1/labour-scenarios",
+  "/v1/labour-scenarios/compare",
   "/v1/cooperations/minimum-capital",
   "/v1/cooperations/common-use-economy",
   "/v1/cooperations/{id}/collective-working-day",
@@ -865,6 +868,14 @@ export const api = {
 
   computeLabourScenario: (input: LabourScenarioInput) =>
     http<LabourScenarioResult>("/v1/labour-scenarios", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  // Stateless and guest-callable (listed in COMPUTE_PATHS): which magnitude
+  // moved between two scenarios, and in what order the change follows.
+  compareLabourScenarios: (input: LabourScenarioCompareInput) =>
+    http<ChangeAttribution>("/v1/labour-scenarios/compare", {
       method: "POST",
       body: JSON.stringify(input),
     }),
