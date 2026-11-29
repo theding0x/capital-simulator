@@ -44,8 +44,9 @@ var computePaths = []string{
 	// Vol. I Ch. 18 — Three Formulae for Rate of Surplus-Value (simulation-engine)
 	"/v1/surplus-value/rates",
 
-	// Vol. I Ch. 17 — Labour-scenario calculator (agent-service)
+	// Vol. I Ch. 17 — Labour-scenario calculator and the comparison of two scenarios (agent-service, pure compute)
 	"/v1/labour-scenarios",
+	"/v1/labour-scenarios/compare",
 
 	// Vol. I Ch. 13 — Co-operation compute endpoints (agent-service, read store then compute)
 	"/v1/cooperations/minimum-capital",

@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { api } from "../../api";
 import { fmtHoursLong } from "../../format";
 import type { LabourScenarioInput, LabourScenarioResult } from "../../types";
+import { MagnitudeCompare } from "./Ch17ChangeAttribution";
 import "./Ch17MagnitudeChanges.css";
 
 const BASELINE = { workingDay: 720, necessary: 480, intensity: 1.0, productivity: 1.0 };
@@ -103,6 +104,7 @@ export function Ch17MagnitudeChanges() {
     <>
       <MagnitudeInsight />
       <MagnitudeCalculator />
+      <MagnitudeCompare />
     </>
   );
 }
