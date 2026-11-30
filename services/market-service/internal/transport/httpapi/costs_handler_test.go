@@ -171,10 +171,10 @@ func TestSetTransportTariff_201_EffectiveRate(t *testing.T) {
 	}
 }
 
-func TestCreateTransportLeg_201_AddedValue(t *testing.T) {
-	t.Parallel()
-	h := newCostsHandler()
-	rr := postCosts(t, h.CreateTransportLeg, map[string]any{
+// birminghamLeg is the §III fixture: 1 tonne of glass, 50 miles (80,450 m)
+// Birmingham→London, with a 5:1 labour-to-wear composition.
+func birminghamLeg() map[string]any {
+	return map[string]any{
 		"commodity_id":             "glass-birmingham",
 		"quantity":                 1,
 		"origin_id":                "birmingham",
@@ -184,14 +184,82 @@ func TestCreateTransportLeg_201_AddedValue(t *testing.T) {
 		"labour_cost_pence":        100,
 		"means_of_transport_pence": 20,
 		"surplus_pence":            0,
+	}
+}
+
+func setBirminghamTariff(t *testing.T, h *httpapi.Handler, base int) {
+	t.Helper()
+	rr := postCosts(t, h.SetTransportTariff, map[string]any{
+		"commodity_id":            "glass-birmingham",
+		"base_pence_per_ton_mile": base,
 	})
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("set tariff: status = %d; body: %s", rr.Code, rr.Body)
+	}
+}
+
+// The server computes AddedValue() from the tariff: 1 t × 50 mi × 24 p = 1,200 p,
+// apportioned 5:1:0 as the caller's composition gives it.
+func TestCreateTransportLeg_201_AddedValueFromTariff(t *testing.T) {
+	t.Parallel()
+	h := newCostsHandler()
+	setBirminghamTariff(t, h, 24)
+	rr := postCosts(t, h.CreateTransportLeg, birminghamLeg())
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("status = %d; body: %s", rr.Code, rr.Body)
 	}
 	var leg costs.TransportLeg
 	_ = json.Unmarshal(rr.Body.Bytes(), &leg)
-	if leg.AddedValue() != 120 {
-		t.Errorf("AddedValue = %d, want 120", leg.AddedValue())
+	if leg.AddedValue() != 1200 {
+		t.Errorf("AddedValue = %d, want 1200", leg.AddedValue())
+	}
+	if leg.LabourCostPence != 1000 || leg.MeansOfTransportPence != 200 {
+		t.Errorf("composition = %d/%d, want 1000/200", leg.LabourCostPence, leg.MeansOfTransportPence)
+	}
+	if rr.Header().Get("Location") == "" {
+		t.Error("Location header must be set")
+	}
+}
+
+// Doubling the distance on the wire doubles the stored added value.
+func TestCreateTransportLeg_DistanceDrivesAddedValue(t *testing.T) {
+	t.Parallel()
+	h := newCostsHandler()
+	setBirminghamTariff(t, h, 24)
+	body := birminghamLeg()
+	body["distance_meters"] = 2 * 80450
+	rr := postCosts(t, h.CreateTransportLeg, body)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("status = %d; body: %s", rr.Code, rr.Body)
+	}
+	var leg costs.TransportLeg
+	_ = json.Unmarshal(rr.Body.Bytes(), &leg)
+	if leg.AddedValue() != 2400 {
+		t.Errorf("AddedValue = %d, want 2400", leg.AddedValue())
+	}
+}
+
+// Without a tariff the magnitude cannot be determined.
+func TestCreateTransportLeg_422_NoTariff(t *testing.T) {
+	t.Parallel()
+	h := newCostsHandler()
+	rr := postCosts(t, h.CreateTransportLeg, birminghamLeg())
+	if rr.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", rr.Code, rr.Body)
+	}
+}
+
+// Without a composition there is nothing to apportion the value across.
+func TestCreateTransportLeg_400_NoComposition(t *testing.T) {
+	t.Parallel()
+	h := newCostsHandler()
+	setBirminghamTariff(t, h, 24)
+	body := birminghamLeg()
+	body["labour_cost_pence"] = 0
+	body["means_of_transport_pence"] = 0
+	rr := postCosts(t, h.CreateTransportLeg, body)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body: %s", rr.Code, rr.Body)
 	}
 }
 

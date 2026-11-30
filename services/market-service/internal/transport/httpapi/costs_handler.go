@@ -278,6 +278,10 @@ func (h *Handler) SetTransportTariff(w http.ResponseWriter, r *http.Request) {
 // --- TransportLeg handler ---------------------------------------------------
 
 // CreateTransportLeg handles POST /v1/transport-legs.
+//
+// The leg is priced by the commodity's TransportTariff (422 if none is set):
+// the stored components keep the caller's proportions but sum to the value
+// the §III law assigns to the leg's distance and weight.
 func (h *Handler) CreateTransportLeg(w http.ResponseWriter, r *http.Request) {
 	var req createTransportLegRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -295,6 +299,27 @@ func (h *Handler) CreateTransportLeg(w http.ResponseWriter, r *http.Request) {
 		LabourCostPence:        req.LabourCostPence,
 		MeansOfTransportPence:  req.MeansOfTransportPence,
 		SurplusPence:           req.SurplusPence,
+	}
+	// §III: the server, not the caller, determines the magnitude of the value
+	// transport adds — from distance, weight and the commodity's tariff. The
+	// caller's components supply only the composition of that value.
+	tariff, err := h.Store.GetTransportTariff(r.Context(), req.CommodityID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusUnprocessableEntity, "no transport tariff for commodity "+string(req.CommodityID))
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	leg, err = leg.PricedBy(tariff)
+	if err != nil {
+		if errors.Is(err, costs.ErrInvalidTransportLeg) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	created, err := h.Store.CreateTransportLeg(r.Context(), leg)
 	if err != nil {

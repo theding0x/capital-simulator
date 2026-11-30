@@ -14,6 +14,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"math/big"
 	"time"
 )
 
@@ -341,13 +343,103 @@ type TransportLeg struct {
 }
 
 // AddedValue returns the total value added to the commodity by this transport
-// leg. This is the only circulation cost that enters the commodity's value.
+// leg: the sum of its composition (wear transferred from the means of
+// transport, labour newly added, surplus appropriated). This is the only
+// circulation cost that enters the commodity's value.
 //
-// Invariants (per §III):
+// AddedValue() reports the composition; it does not determine the magnitude.
+// The magnitude is fixed by the law of §III in TransportValue, and a leg
+// acquires a lawful composition through PricedBy. Once priced:
 //   - Monotonic in DistanceMeters: doubling distance doubles AddedValue().
-//   - Antitonic in BasePencePerTonMile: halving productivity doubles AddedValue().
+//   - Antitonic in productivity: halving productivity (doubling
+//     BasePencePerTonMile) doubles AddedValue().
 func (tl TransportLeg) AddedValue() Pence {
 	return tl.LabourCostPence + tl.MeansOfTransportPence + tl.SurplusPence
+}
+
+// TransportValue is the law of §III: "The absolute magnitude of the value
+// which transportation adds to the commodities stands in inverse proportion
+// to the productive power of the transport industry and in direct proportion
+// to the distance traveled."
+//
+// It returns effective rate × tonnes × miles, rounded half-up to the penny.
+// The tariff's per-ton-mile rate is the inverse of productivity: a less
+// productive transport industry spends more labour per ton-mile. The product
+// is computed with arbitrary precision, so long, heavy legs do not overflow.
+func TransportValue(distanceMeters, weightGrams int64, t TransportTariff) (Pence, error) {
+	if distanceMeters < 0 || weightGrams < 0 || t.BasePencePerTonMile < 0 {
+		return 0, fmt.Errorf("%w: distance, weight and rate must be non-negative", ErrInvalidTransportLeg)
+	}
+	num := new(big.Int).SetInt64(int64(t.EffectiveRatePencePerTonMile()))
+	num.Mul(num, big.NewInt(weightGrams))
+	num.Mul(num, big.NewInt(distanceMeters))
+	den := big.NewInt(GramsPerTonne * MetersPerMile)
+	// Round half-up: (num + den/2) / den.
+	num.Add(num, new(big.Int).Rsh(den, 1))
+	num.Quo(num, den)
+	if !num.IsInt64() {
+		return 0, fmt.Errorf("%w: transport value overflows", ErrInvalidTransportLeg)
+	}
+	return Pence(num.Int64()), nil
+}
+
+// PricedBy resolves the contradiction between the leg's two determinations.
+// The tariff, distance and weight determine HOW MUCH value transport adds
+// (TransportValue); the leg's components state only HOW that value divides
+// into transferred wear, new labour and surplus. PricedBy returns a copy of
+// the leg whose components keep the caller's proportions but sum exactly to
+// the lawful magnitude (largest-remainder apportionment).
+//
+// A leg with no composition (all components zero) or a negative component is
+// rejected with ErrInvalidTransportLeg.
+func (tl TransportLeg) PricedBy(t TransportTariff) (TransportLeg, error) {
+	parts := []Pence{tl.MeansOfTransportPence, tl.LabourCostPence, tl.SurplusPence}
+	var weight int64
+	for _, p := range parts {
+		if p < 0 {
+			return TransportLeg{}, fmt.Errorf("%w: components must be non-negative", ErrInvalidTransportLeg)
+		}
+		weight += int64(p)
+	}
+	if weight == 0 {
+		return TransportLeg{}, fmt.Errorf("%w: components must give a composition (non-zero sum)", ErrInvalidTransportLeg)
+	}
+	total, err := TransportValue(tl.DistanceMeters, tl.WeightGrams, t)
+	if err != nil {
+		return TransportLeg{}, err
+	}
+	shares := apportion(total, parts, weight)
+	out := tl
+	out.MeansOfTransportPence, out.LabourCostPence, out.SurplusPence = shares[0], shares[1], shares[2]
+	return out, nil
+}
+
+// apportion splits total across parts in proportion to their weights, using
+// the largest-remainder method so the shares sum exactly to total. Ties go to
+// the earlier part.
+func apportion(total Pence, parts []Pence, weight int64) []Pence {
+	shares := make([]Pence, len(parts))
+	rems := make([]*big.Int, len(parts))
+	bigTotal := big.NewInt(int64(total))
+	bigWeight := big.NewInt(weight)
+	var assigned Pence
+	for i, p := range parts {
+		q, r := new(big.Int).QuoRem(new(big.Int).Mul(bigTotal, big.NewInt(int64(p))), bigWeight, new(big.Int))
+		shares[i] = Pence(q.Int64())
+		rems[i] = r
+		assigned += shares[i]
+	}
+	for left := total - assigned; left > 0; left-- {
+		best := 0
+		for i := 1; i < len(rems); i++ {
+			if rems[i].Cmp(rems[best]) > 0 {
+				best = i
+			}
+		}
+		shares[best]++
+		rems[best].SetInt64(-1)
+	}
+	return shares
 }
 
 // --- AggregateResult --------------------------------------------------------
