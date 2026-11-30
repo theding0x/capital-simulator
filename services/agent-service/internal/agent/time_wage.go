@@ -122,12 +122,16 @@ func ComputeHourlyPrice(v DailyLabourPowerValue, m WorkingDayMinutes) HourlyPric
 }
 
 // ComputeSessionWage returns the total nominal money paid for the session:
-// (floor hourly rate × normal hours) + (overtime hours × overtime rate).
-// Uses integer arithmetic throughout — no rounding at this layer.
+// (daily value of labour-power for the normal day) + (overtime hours × overtime rate).
+//
+// The normal day is paid at the daily value of labour-power in full, whatever its
+// length: "Daily or weekly wages remain, despite all this, unchanged" (Ch. 20). The
+// hourly price is only the rational fraction DailyLabourPowerValue / hours (see
+// ComputeHourlyPrice); multiplying it back by the hours returns the daily value
+// exactly, so the wage never passes through a rounded hourly rate. Flooring
+// that rate first (36/10 → 3d.) would pay a 10-hour day at 3s. only 30d. (#523).
 func ComputeSessionWage(s WorkingSession) NominalWage {
-	hours := int64(s.WorkingDayMinutes.Minutes) / 60
-	hourlyRate := s.DailyLabourPowerValue.Pence / hours
-	normalPay := hourlyRate * hours
+	normalPay := s.DailyLabourPowerValue.Pence
 	overtimePay := s.OvertimeHours.Hours * s.OvertimeRatePence.Pence
 	return NominalWage{Pence: normalPay + overtimePay}
 }
