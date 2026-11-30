@@ -39,6 +39,8 @@ func postExchange(t *testing.T, h *httpapi.Handler) *httptest.ResponseRecorder {
 		"giver_qty":             20.0,
 		"receiver_commodity_id": "money",
 		"receiver_qty":          1.0,
+		"giver_value":           1200,
+		"receiver_value":        1200,
 		"realised_value":        1200,
 	}
 	b, _ := json.Marshal(body)

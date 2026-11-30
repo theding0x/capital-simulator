@@ -374,7 +374,12 @@ function ExchangesPanel({
   const [giverQty, setGiverQty] = useState(1);
   const [receiverCommodityID, setReceiverCommodityID] = useState("");
   const [receiverQty, setReceiverQty] = useState(1);
-  const [realisedValue, setRealisedValue] = useState(0);
+  // Each side's value is derived from its commodity's SNLT, not asserted by
+  // the user: the service rejects an exchange of non-equivalents (#521).
+  const giverValue = Math.round((commodityById.get(giverCommodityID)?.snlt_per_unit ?? 0) * giverQty);
+  const receiverValue = Math.round(
+    (commodityById.get(receiverCommodityID)?.snlt_per_unit ?? 0) * receiverQty,
+  );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -390,7 +395,8 @@ function ExchangesPanel({
         giver_qty: giverQty,
         receiver_commodity_id: receiverCommodityID,
         receiver_qty: receiverQty,
-        realised_value: realisedValue,
+        giver_value: giverValue,
+        receiver_value: receiverValue,
       });
       onChanged();
     } catch (e) {
@@ -483,16 +489,12 @@ function ExchangesPanel({
             required
           />
         </label>
-        <label>
-          <span>Realised value (labour-minutes)</span>
-          <input
-            type="number"
-            min={1}
-            value={realisedValue}
-            onChange={(e) => setRealisedValue(Number(e.target.value))}
-            required
-          />
-        </label>
+        <p className="span2 description">
+          Giver side: {fmtMinutes(giverValue)} · Receiver side: {fmtMinutes(receiverValue)}
+          {giverValue > 0 && receiverValue > 0 && giverValue !== receiverValue
+            ? " — not equivalents; the exchange will be refused."
+            : ""}
+        </p>
         <div className="span2 form-actions">
           <button type="submit" className="primary" disabled={busy}>
             {busy ? "Recording…" : "Record exchange"}

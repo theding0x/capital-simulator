@@ -50,13 +50,20 @@ type createOfferRequest struct {
 }
 
 type createExchangeRequest struct {
-	GiverID             market.OwnerID       `json:"giver_id"`
-	ReceiverID          market.OwnerID       `json:"receiver_id"`
-	GiverCommodityID    market.CommodityID   `json:"giver_commodity_id"`
-	GiverQty            float64              `json:"giver_qty"`
-	ReceiverCommodityID market.CommodityID   `json:"receiver_commodity_id"`
-	ReceiverQty         float64              `json:"receiver_qty"`
-	RealisedValue       market.RealisedValue `json:"realised_value"`
+	GiverID             market.OwnerID     `json:"giver_id"`
+	ReceiverID          market.OwnerID     `json:"receiver_id"`
+	GiverCommodityID    market.CommodityID `json:"giver_commodity_id"`
+	GiverQty            float64            `json:"giver_qty"`
+	ReceiverCommodityID market.CommodityID `json:"receiver_commodity_id"`
+	ReceiverQty         float64            `json:"receiver_qty"`
+	// GiverValue and ReceiverValue are the labour-time values of the two
+	// quantities exchanged. Both are required so the service can enforce the
+	// exchange of equivalents (#521).
+	GiverValue    market.RealisedValue `json:"giver_value"`
+	ReceiverValue market.RealisedValue `json:"receiver_value"`
+	// RealisedValue is optional; when omitted it is the common value of both
+	// sides. When supplied it must equal that common value.
+	RealisedValue market.RealisedValue `json:"realised_value"`
 }
 
 type setUniversalEquivalentRequest struct {
@@ -185,6 +192,17 @@ func (h *Handler) CreateExchange(w http.ResponseWriter, r *http.Request) {
 		ReceiverCommodityID: req.ReceiverCommodityID,
 		ReceiverQty:         req.ReceiverQty,
 		RealisedValue:       req.RealisedValue,
+	}
+	if req.GiverValue == 0 || req.ReceiverValue == 0 {
+		writeError(w, http.StatusBadRequest, "giver_value and receiver_value are required")
+		return
+	}
+	if e.RealisedValue == 0 && req.GiverValue == req.ReceiverValue {
+		e.RealisedValue = req.GiverValue
+	}
+	if err := e.CheckEquivalence(req.GiverValue, req.ReceiverValue); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	created, err := h.Store.CreateExchange(r.Context(), e)
 	if err != nil {
