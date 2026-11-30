@@ -227,3 +227,21 @@ func TestRecordMoneyProduce_AdvancesToP(t *testing.T) {
 		t.Errorf("moment = %v, want P", resp["moment"])
 	}
 }
+
+// TestRecordMoneyPurchase_NotEquivalent maps law L-MC3 (issue #522) to 400:
+// legs totalling 50000p against a 42200p advance are not a form-change.
+func TestRecordMoneyPurchase_NotEquivalent(t *testing.T) {
+	t.Parallel()
+	h := newMoneyCircuitHandler(t)
+	id := createSpinningMill1871MC(t, h)
+
+	body := `{"labour_amount":12800,"labour_power_hours":1440,"means_amount":37200,"means_capacity_hours":1440}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/money-circuits/"+id+"/purchase", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.RecordMoneyPurchase(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+}

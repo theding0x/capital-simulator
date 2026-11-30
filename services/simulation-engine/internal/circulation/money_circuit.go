@@ -27,6 +27,12 @@ var (
 	// preserved across a form-change. Marx §I: "M is the same capital-value as P,
 	// only it has a different mode of existence."
 	ErrMagnitudeNotPreserved = errors.New("circulation: advance magnitude not preserved across form-change")
+
+	// ErrPurchaseNotEquivalent is returned when the M—C purchase legs do not
+	// sum to the money advanced (law L-MC3). M—C is a change of form, not of
+	// magnitude: buying at value creates no surplus-value, so ΔM at this
+	// node must be zero.
+	ErrPurchaseNotEquivalent = errors.New("circulation: purchase legs must equal the money advanced (labour_amount + means_amount == advance.amount)")
 )
 
 // MoneyCircuitID is a 96-bit hex identifier.
@@ -161,6 +167,21 @@ func (mc MoneyCircuit) SurplusRealised() Pence {
 		return 0
 	}
 	return mc.Realisation.RealisedPence - mc.Advance.Amount
+}
+
+// CheckPurchase enforces the M—C invariants against this circuit's advance:
+// first the proportional law of §I (PurchasePhase.Validate), then law L-MC3,
+// MoneyAdvance.Amount == LabourLeg.Amount + MeansLeg.Amount. The equivalence
+// belongs to the circuit rather than to the purchase alone, because a
+// purchase is "equivalent" only relative to the money it converts.
+func (mc MoneyCircuit) CheckPurchase(p PurchasePhase) error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	if p.Total() != mc.Advance.Amount {
+		return ErrPurchaseNotEquivalent
+	}
+	return nil
 }
 
 // CanTransitionTo returns nil if the circuit can legally advance to next.
