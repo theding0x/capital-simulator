@@ -1,6 +1,7 @@
 package costs_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -212,15 +213,237 @@ func TestTransportLeg_AddedValue_ZeroForEmptyLeg(t *testing.T) {
 	}
 }
 
-// §III distance invariant: doubling the cost components (proportional to distance)
-// doubles AddedValue().
+// --- TransportValue: the law of §III --------------------------------------
+//
+// "The absolute magnitude of the value which transportation adds to the
+// commodities stands in inverse proportion to the productive power of the
+// transport industry and in direct proportion to the distance traveled."
+
+// birminghamGlass is the §III fixture: base 24 pence per ton-mile, no multiplier.
+func birminghamGlass() costs.TransportTariff {
+	return costs.TransportTariff{CommodityID: "glass-birmingham-historic", BasePencePerTonMile: 24}
+}
+
+// 50 miles (80,450 m) × 1 tonne × 24 p/ton-mile = 1,200 pence.
+func TestTransportValue_BirminghamToLondon(t *testing.T) {
+	t.Parallel()
+	got, err := costs.TransportValue(80450, costs.GramsPerTonne, birminghamGlass())
+	if err != nil {
+		t.Fatalf("TransportValue: %v", err)
+	}
+	if got != 1200 {
+		t.Errorf("TransportValue = %d, want 1200", got)
+	}
+}
+
+// Direct proportion to distance: doubling DistanceMeters doubles the value.
+func TestTransportValue_DirectlyProportionalToDistance(t *testing.T) {
+	t.Parallel()
+	short, err := costs.TransportValue(80450, costs.GramsPerTonne, birminghamGlass())
+	if err != nil {
+		t.Fatal(err)
+	}
+	long, err := costs.TransportValue(2*80450, costs.GramsPerTonne, birminghamGlass())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if long != 2*short {
+		t.Errorf("doubling distance: got %d, want %d", long, 2*short)
+	}
+	if long <= short {
+		t.Errorf("value must rise with distance: short=%d long=%d", short, long)
+	}
+}
+
+// Inverse proportion to productivity: halving the productive power of the
+// transport industry doubles the per-ton-mile rate, and so doubles the value.
+func TestTransportValue_InverselyProportionalToProductivity(t *testing.T) {
+	t.Parallel()
+	productive := birminghamGlass()
+	halfAsProductive := productive
+	halfAsProductive.BasePencePerTonMile = 2 * productive.BasePencePerTonMile
+
+	v1, err := costs.TransportValue(80450, costs.GramsPerTonne, productive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := costs.TransportValue(80450, costs.GramsPerTonne, halfAsProductive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v2 != 2*v1 {
+		t.Errorf("halving productivity: got %d, want %d", v2, 2*v1)
+	}
+}
+
+// Weight enters as tonnage: doubling the load doubles the value.
+func TestTransportValue_ProportionalToWeight(t *testing.T) {
+	t.Parallel()
+	one, _ := costs.TransportValue(80450, costs.GramsPerTonne, birminghamGlass())
+	two, _ := costs.TransportValue(80450, 2*costs.GramsPerTonne, birminghamGlass())
+	if two != 2*one {
+		t.Errorf("doubling weight: got %d, want %d", two, 2*one)
+	}
+}
+
+// §III Birmingham glass, modern: breakage risk 3× raises the value 3×.
+func TestTransportValue_AppliesEffectiveRate(t *testing.T) {
+	t.Parallel()
+	modern := birminghamGlass()
+	modern.BreakageRiskMultiplierBasisPoints = 30000
+	got, err := costs.TransportValue(80450, costs.GramsPerTonne, modern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 3600 {
+		t.Errorf("TransportValue = %d, want 3600 (3 × 1200)", got)
+	}
+}
+
+func TestTransportValue_ZeroDistanceAddsNoValue(t *testing.T) {
+	t.Parallel()
+	got, err := costs.TransportValue(0, costs.GramsPerTonne, birminghamGlass())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 0 {
+		t.Errorf("TransportValue at zero distance = %d, want 0", got)
+	}
+}
+
+func TestTransportValue_RejectsNegativeInputs(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		distance int64
+		weight   int64
+		base     costs.Pence
+	}{
+		{"distance", -1, costs.GramsPerTonne, 24},
+		{"weight", 80450, -1, 24},
+		{"rate", 80450, costs.GramsPerTonne, -24},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := costs.TransportValue(tc.distance, tc.weight, costs.TransportTariff{BasePencePerTonMile: tc.base})
+			if !errors.Is(err, costs.ErrInvalidTransportLeg) {
+				t.Errorf("err = %v, want ErrInvalidTransportLeg", err)
+			}
+		})
+	}
+}
+
+// Large but realistic legs (1,000 t over 1,000 km at 3x) must not overflow.
+func TestTransportValue_NoOverflowOnLargeLegs(t *testing.T) {
+	t.Parallel()
+	tariff := costs.TransportTariff{BasePencePerTonMile: 24, BreakageRiskMultiplierBasisPoints: 30000}
+	got, err := costs.TransportValue(1_000_000_000, 1000*costs.GramsPerTonne, tariff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1,000,000 km / 1.609 km per mile × 1,000 t × 72 p ≈ 4.4748e10
+	if got < 44_740_000_000 || got > 44_760_000_000 {
+		t.Errorf("TransportValue = %d, want ≈ 44,748,290,864", got)
+	}
+}
+
+// --- TransportLeg.PricedBy ---------------------------------------------------
+
+// The tariff fixes the magnitude; the caller's components fix only the
+// composition (transferred wear of means of transport, labour, surplus).
+func TestTransportLeg_PricedBy_MagnitudeFromTariff(t *testing.T) {
+	t.Parallel()
+	leg := costs.TransportLeg{
+		DistanceMeters:        80450,
+		WeightGrams:           costs.GramsPerTonne,
+		LabourCostPence:       100,
+		MeansOfTransportPence: 20,
+	}
+	priced, err := leg.PricedBy(birminghamGlass())
+	if err != nil {
+		t.Fatalf("PricedBy: %v", err)
+	}
+	if priced.AddedValue() != 1200 {
+		t.Errorf("AddedValue = %d, want 1200", priced.AddedValue())
+	}
+	if priced.LabourCostPence != 1000 || priced.MeansOfTransportPence != 200 || priced.SurplusPence != 0 {
+		t.Errorf("composition = %d/%d/%d, want 1000/200/0 (5:1:0 preserved)",
+			priced.LabourCostPence, priced.MeansOfTransportPence, priced.SurplusPence)
+	}
+}
+
+// Replaces the former tautology: the leg's distance, not hand-doubled
+// addends, now drives AddedValue().
 func TestTransportLeg_AddedValue_MonotonicInDistance(t *testing.T) {
 	t.Parallel()
-	short := costs.TransportLeg{LabourCostPence: 100, MeansOfTransportPence: 50, SurplusPence: 25}
-	long := costs.TransportLeg{LabourCostPence: 200, MeansOfTransportPence: 100, SurplusPence: 50}
-	if long.AddedValue() != 2*short.AddedValue() {
-		t.Errorf("doubling distance components should double AddedValue: got %d, want %d",
-			long.AddedValue(), 2*short.AddedValue())
+	short := costs.TransportLeg{DistanceMeters: 80450, WeightGrams: costs.GramsPerTonne,
+		LabourCostPence: 3, MeansOfTransportPence: 1, SurplusPence: 1}
+	long := short
+	long.DistanceMeters = 2 * short.DistanceMeters
+
+	ps, err := short.PricedBy(birminghamGlass())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl, err := long.PricedBy(birminghamGlass())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pl.AddedValue() != 2*ps.AddedValue() {
+		t.Errorf("doubling DistanceMeters: AddedValue %d, want %d", pl.AddedValue(), 2*ps.AddedValue())
+	}
+}
+
+func TestTransportLeg_AddedValue_AntitonicInProductivity(t *testing.T) {
+	t.Parallel()
+	leg := costs.TransportLeg{DistanceMeters: 80450, WeightGrams: costs.GramsPerTonne,
+		LabourCostPence: 3, MeansOfTransportPence: 1, SurplusPence: 1}
+	lessProductive := birminghamGlass()
+	lessProductive.BasePencePerTonMile *= 2
+
+	p1, err := leg.PricedBy(birminghamGlass())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := leg.PricedBy(lessProductive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.AddedValue() != 2*p1.AddedValue() {
+		t.Errorf("halving productivity: AddedValue %d, want %d", p2.AddedValue(), 2*p1.AddedValue())
+	}
+}
+
+// Rounding remainders are distributed so the parts always sum to the whole.
+func TestTransportLeg_PricedBy_PartsSumExactly(t *testing.T) {
+	t.Parallel()
+	leg := costs.TransportLeg{DistanceMeters: 80450, WeightGrams: costs.GramsPerTonne,
+		LabourCostPence: 1, MeansOfTransportPence: 1, SurplusPence: 1}
+	priced, err := leg.PricedBy(costs.TransportTariff{BasePencePerTonMile: 25}) // 1250, not divisible by 3
+	if err != nil {
+		t.Fatal(err)
+	}
+	if priced.AddedValue() != 1250 {
+		t.Errorf("AddedValue = %d, want 1250", priced.AddedValue())
+	}
+}
+
+func TestTransportLeg_PricedBy_RequiresComposition(t *testing.T) {
+	t.Parallel()
+	leg := costs.TransportLeg{DistanceMeters: 80450, WeightGrams: costs.GramsPerTonne}
+	if _, err := leg.PricedBy(birminghamGlass()); !errors.Is(err, costs.ErrInvalidTransportLeg) {
+		t.Errorf("err = %v, want ErrInvalidTransportLeg", err)
+	}
+}
+
+func TestTransportLeg_PricedBy_RejectsNegativeComponent(t *testing.T) {
+	t.Parallel()
+	leg := costs.TransportLeg{DistanceMeters: 80450, WeightGrams: costs.GramsPerTonne,
+		LabourCostPence: 10, SurplusPence: -1}
+	if _, err := leg.PricedBy(birminghamGlass()); !errors.Is(err, costs.ErrInvalidTransportLeg) {
+		t.Errorf("err = %v, want ErrInvalidTransportLeg", err)
 	}
 }
 
