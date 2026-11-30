@@ -2147,9 +2147,26 @@ export interface SellingPhase {
   turnover_time_id: string;
   industrial_capital_id: string;
   commodity_circuit_id: string;
+  commodity_id: string;
+  commodity_value_pence: number;
   opened_at: string;      // RFC3339
   closed_at?: string;     // RFC3339
   outcome: SellingOutcome;
+}
+
+// ValueLoss — commodity-capital destroyed by spoilage before C—M (#524).
+export interface ValueLoss {
+  id: string;
+  selling_phase_id: string;
+  turnover_time_id: string;
+  industrial_capital_id: string;
+  commodity_id: string;
+  value_lost_pence: number;
+  surplus_realised_pence: number;
+  elapsed_nanos: number;
+  window_nanos: number;
+  forced: boolean;
+  recorded_at: string;    // RFC3339
 }
 
 export interface BuyingPhase {

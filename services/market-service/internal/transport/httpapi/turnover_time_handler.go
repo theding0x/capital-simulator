@@ -45,6 +45,8 @@ type sellingPhaseRequest struct {
 	// Open fields.
 	IndustrialCapitalID string `json:"industrial_capital_id"`
 	CommodityCircuitID  string `json:"commodity_circuit_id"`
+	CommodityID         string `json:"commodity_id"`
+	CommodityValuePence int64  `json:"commodity_value_pence"`
 	OpenedAt            string `json:"opened_at"`
 	// Close fields.
 	SellingPhaseID string `json:"selling_phase_id"`
@@ -254,7 +256,19 @@ func (h *Handler) RecordSellingPhase(w http.ResponseWriter, r *http.Request) {
 		TurnoverTimeID:      id,
 		IndustrialCapitalID: circulation.IndustrialCapitalID(req.IndustrialCapitalID),
 		CommodityCircuitID:  circulation.CommodityCircuitID(req.CommodityCircuitID),
+		CommodityID:         circulation.CommodityID(req.CommodityID),
+		CommodityValuePence: circulation.Pence(req.CommodityValuePence),
 		OpenedAt:            openedAt,
+	}
+	// A future opened_at makes elapsed selling time negative, which would let
+	// the phase slip under any perishability window (#524).
+	if openedAt.After(time.Now()) {
+		writeError(w, http.StatusBadRequest, "opened_at must not be in the future")
+		return
+	}
+	if sp.CommodityValuePence < 0 {
+		writeError(w, http.StatusBadRequest, "commodity_value_pence must be >= 0")
+		return
 	}
 	created, err := h.Store.OpenSellingPhase(r.Context(), sp)
 	if err != nil {
@@ -262,6 +276,21 @@ func (h *Handler) RecordSellingPhase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// ListValueLosses handles GET /v1/turnover-time/{id}/value-losses: the
+// commodity-capital destroyed by spoilage before C—M completed (#524).
+func (h *Handler) ListValueLosses(w http.ResponseWriter, r *http.Request) {
+	id := circulation.TurnoverTimeID(r.PathValue("id"))
+	losses, err := h.Store.ListValueLosses(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if losses == nil {
+		losses = []circulation.ValueLoss{}
+	}
+	writeJSON(w, http.StatusOK, losses)
 }
 
 // RecordBuyingPhase handles POST /v1/turnover-time/{id}/buying-phase.
@@ -316,6 +345,10 @@ func (h *Handler) SetPerishability(w http.ResponseWriter, r *http.Request) {
 	var req createPerishabilityRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.WindowNanos < 0 {
+		writeError(w, http.StatusBadRequest, "window_nanos must be >= 0 (0 = no constraint)")
 		return
 	}
 	p := circulation.Perishability{

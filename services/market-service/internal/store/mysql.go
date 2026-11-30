@@ -574,11 +574,13 @@ func (m *MySQL) OpenSellingPhase(ctx context.Context, sp circulation.SellingPhas
 		sp.Outcome = circulation.OutcomePending
 	}
 	const q = `INSERT INTO selling_phases
-		(id, turnover_time_id, industrial_capital_id, commodity_circuit_id, opened_at, outcome)
-		VALUES (?,?,?,?,?,?)`
+		(id, turnover_time_id, industrial_capital_id, commodity_circuit_id,
+		 commodity_id, commodity_value_pence, opened_at, outcome)
+		VALUES (?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(sp.ID), string(sp.TurnoverTimeID), string(sp.IndustrialCapitalID),
-		string(sp.CommodityCircuitID), sp.OpenedAt, string(sp.Outcome))
+		string(sp.CommodityCircuitID), string(sp.CommodityID), int64(sp.CommodityValuePence),
+		sp.OpenedAt, string(sp.Outcome))
 	if err != nil {
 		if isDuplicate(err) {
 			return circulation.SellingPhase{}, circulation.ErrSellingPhaseAlreadyOpen
@@ -594,32 +596,113 @@ func (m *MySQL) OpenSellingPhase(ctx context.Context, sp circulation.SellingPhas
 
 func (m *MySQL) CloseSellingPhase(ctx context.Context, id circulation.TurnoverTimeID, spID circulation.SellingPhaseID, outcome circulation.SellingOutcome) (circulation.SellingPhase, error) {
 	now := m.now()
-	const q = `UPDATE selling_phases SET closed_at = ?, outcome = ? WHERE id = ? AND turnover_time_id = ? AND closed_at IS NULL`
-	res, err := m.db.ExecContext(ctx, q, now, string(outcome), string(spID), string(id))
+	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return circulation.SellingPhase{}, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return circulation.SellingPhase{}, circulation.ErrNoOpenSellingPhase
-	}
-	const sel = `SELECT id, turnover_time_id, industrial_capital_id, commodity_circuit_id, opened_at, closed_at, outcome FROM selling_phases WHERE id = ?`
-	row := m.db.QueryRowContext(ctx, sel, string(spID))
+	defer func() { _ = tx.Rollback() }()
+
+	// Lock the open phase so the perishability check and the close are one act.
+	const sel = `SELECT id, turnover_time_id, industrial_capital_id, commodity_circuit_id,
+		commodity_id, commodity_value_pence, opened_at, outcome
+		FROM selling_phases
+		WHERE id = ? AND turnover_time_id = ? AND closed_at IS NULL
+		FOR UPDATE`
 	var sp circulation.SellingPhase
-	var sid, ttid, capID, ccid, oc string
-	if err := row.Scan(&sid, &ttid, &capID, &ccid, &sp.OpenedAt, &sp.ClosedAt, &oc); err != nil {
+	var sid, ttid, capID, ccid, cid, oc string
+	var valuePence int64
+	err = tx.QueryRowContext(ctx, sel, string(spID), string(id)).
+		Scan(&sid, &ttid, &capID, &ccid, &cid, &valuePence, &sp.OpenedAt, &oc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return circulation.SellingPhase{}, circulation.ErrNoOpenSellingPhase
+	} else if err != nil {
 		return circulation.SellingPhase{}, err
 	}
 	sp.ID = circulation.SellingPhaseID(sid)
 	sp.TurnoverTimeID = circulation.TurnoverTimeID(ttid)
 	sp.IndustrialCapitalID = circulation.IndustrialCapitalID(capID)
 	sp.CommodityCircuitID = circulation.CommodityCircuitID(ccid)
+	sp.CommodityID = circulation.CommodityID(cid)
+	sp.CommodityValuePence = circulation.Pence(valuePence)
 	sp.Outcome = circulation.SellingOutcome(oc)
 
+	// A missing Perishability row is the zero value: no limit.
+	var p circulation.Perishability
+	if sp.CommodityID != "" {
+		const pq = `SELECT id, commodity_id, window_nanos FROM perishability WHERE commodity_id = ?`
+		var pid, pcid string
+		err := tx.QueryRowContext(ctx, pq, string(sp.CommodityID)).Scan(&pid, &pcid, &p.WindowNanos)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return circulation.SellingPhase{}, err
+		}
+		p.ID = circulation.PerishabilityID(pid)
+		p.CommodityID = circulation.CommodityID(pcid)
+	}
+
+	sp, loss := circulation.CloseSelling(sp, now, outcome, p)
+
+	const upq = `UPDATE selling_phases SET closed_at = ?, outcome = ? WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, upq, now, string(sp.Outcome), string(sp.ID)); err != nil {
+		return circulation.SellingPhase{}, err
+	}
+	if loss != nil {
+		loss.ID = circulation.NewValueLossID()
+		const ins = `INSERT INTO value_losses
+			(id, selling_phase_id, turnover_time_id, industrial_capital_id, commodity_id,
+			 value_lost_pence, surplus_realised_pence, elapsed_nanos, window_nanos, forced, recorded_at)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+		if _, err := tx.ExecContext(ctx, ins,
+			string(loss.ID), string(loss.SellingPhaseID), string(loss.TurnoverTimeID),
+			string(loss.IndustrialCapitalID), string(loss.CommodityID),
+			int64(loss.ValueLostPence), int64(loss.SurplusRealisedPence),
+			loss.ElapsedNanos, loss.WindowNanos, loss.Forced, loss.RecordedAt); err != nil {
+			return circulation.SellingPhase{}, err
+		}
+	}
 	const upd = `UPDATE turnover_times SET selling_time_nanos = selling_time_nanos + TIMESTAMPDIFF(second, ?, ?) * 1000000000, updated_at = ? WHERE id = ?`
-	if _, err := m.db.ExecContext(ctx, upd, sp.OpenedAt, now, now, string(id)); err != nil {
+	if _, err := tx.ExecContext(ctx, upd, sp.OpenedAt, now, now, string(id)); err != nil {
+		return circulation.SellingPhase{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return circulation.SellingPhase{}, err
 	}
 	return sp, nil
+}
+
+func (m *MySQL) ListValueLosses(ctx context.Context, id circulation.TurnoverTimeID) ([]circulation.ValueLoss, error) {
+	var exists int
+	if err := m.db.QueryRowContext(ctx, `SELECT 1 FROM turnover_times WHERE id = ?`, string(id)).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	const q = `SELECT id, selling_phase_id, turnover_time_id, industrial_capital_id, commodity_id,
+		value_lost_pence, surplus_realised_pence, elapsed_nanos, window_nanos, forced, recorded_at
+		FROM value_losses WHERE turnover_time_id = ? ORDER BY recorded_at, id`
+	rows, err := m.db.QueryContext(ctx, q, string(id))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]circulation.ValueLoss, 0)
+	for rows.Next() {
+		var l circulation.ValueLoss
+		var lid, spid, ttid, capID, cid string
+		var lost, surplus int64
+		if err := rows.Scan(&lid, &spid, &ttid, &capID, &cid, &lost, &surplus,
+			&l.ElapsedNanos, &l.WindowNanos, &l.Forced, &l.RecordedAt); err != nil {
+			return nil, err
+		}
+		l.ID = circulation.ValueLossID(lid)
+		l.SellingPhaseID = circulation.SellingPhaseID(spid)
+		l.TurnoverTimeID = circulation.TurnoverTimeID(ttid)
+		l.IndustrialCapitalID = circulation.IndustrialCapitalID(capID)
+		l.CommodityID = circulation.CommodityID(cid)
+		l.ValueLostPence = circulation.Pence(lost)
+		l.SurplusRealisedPence = circulation.Pence(surplus)
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }
 
 func (m *MySQL) OpenBuyingPhase(ctx context.Context, bp circulation.BuyingPhase) (circulation.BuyingPhase, error) {

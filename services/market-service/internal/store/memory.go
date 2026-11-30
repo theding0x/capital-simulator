@@ -29,6 +29,7 @@ type Memory struct {
 	naturalProcessSpans map[circulation.NaturalProcessSpanID]circulation.NaturalProcessSpan
 	latentMPs           map[circulation.LatentProductiveCapitalID]circulation.LatentProductiveCapital
 	perishabilities     map[circulation.CommodityID]circulation.Perishability
+	valueLosses         map[circulation.TurnoverTimeID][]circulation.ValueLoss
 	marketSeparations   map[circulation.IndustrialCapitalID]circulation.MarketSeparation
 	// openSellingPhase tracks the currently open selling phase per TurnoverTimeID.
 	openSellingPhase map[circulation.TurnoverTimeID]circulation.SellingPhaseID
@@ -72,6 +73,7 @@ func NewMemory() *Memory {
 		naturalProcessSpans: make(map[circulation.NaturalProcessSpanID]circulation.NaturalProcessSpan),
 		latentMPs:           make(map[circulation.LatentProductiveCapitalID]circulation.LatentProductiveCapital),
 		perishabilities:     make(map[circulation.CommodityID]circulation.Perishability),
+		valueLosses:         make(map[circulation.TurnoverTimeID][]circulation.ValueLoss),
 		marketSeparations:   make(map[circulation.IndustrialCapitalID]circulation.MarketSeparation),
 		openSellingPhase:    make(map[circulation.TurnoverTimeID]circulation.SellingPhaseID),
 		openBuyingPhase:     make(map[circulation.TurnoverTimeID]circulation.BuyingPhaseID),
@@ -447,12 +449,16 @@ func (m *Memory) CloseSellingPhase(_ context.Context, id circulation.TurnoverTim
 	if openID != spID {
 		return circulation.SellingPhase{}, circulation.ErrNoOpenSellingPhase
 	}
-	sp := m.sellingPhases[spID]
 	now := m.now()
-	sp.ClosedAt = &now
-	sp.Outcome = outcome
+	// A missing Perishability row is the zero value: no limit.
+	open := m.sellingPhases[spID]
+	sp, loss := circulation.CloseSelling(open, now, outcome, m.perishabilities[open.CommodityID])
 	m.sellingPhases[spID] = sp
 	delete(m.openSellingPhase, id)
+	if loss != nil {
+		loss.ID = circulation.NewValueLossID()
+		m.valueLosses[id] = append(m.valueLosses[id], *loss)
+	}
 
 	t := m.turnoverTimes[id]
 	t.Circulation.SellingTimeNanos += sp.ElapsedNanos()
@@ -529,6 +535,17 @@ func (m *Memory) GetPerishability(_ context.Context, commodityID circulation.Com
 		return circulation.Perishability{}, ErrNotFound
 	}
 	return p, nil
+}
+
+func (m *Memory) ListValueLosses(_ context.Context, id circulation.TurnoverTimeID) ([]circulation.ValueLoss, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if _, ok := m.turnoverTimes[id]; !ok {
+		return nil, ErrNotFound
+	}
+	out := make([]circulation.ValueLoss, len(m.valueLosses[id]))
+	copy(out, m.valueLosses[id])
+	return out, nil
 }
 
 func (m *Memory) SetMarketSeparation(_ context.Context, ms circulation.MarketSeparation) (circulation.MarketSeparation, error) {
