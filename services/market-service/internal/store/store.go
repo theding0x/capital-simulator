@@ -34,7 +34,13 @@ type TurnoverTimeStore interface {
 
 	// Selling and buying phases. Open = ClosedAt nil; Close = ClosedAt set.
 	OpenSellingPhase(ctx context.Context, sp circulation.SellingPhase) (circulation.SellingPhase, error)
+	// CloseSellingPhase enforces the commodity's Perishability window: a
+	// phase closed after its window is forced to OutcomeSpoiled, and every
+	// spoiled close records a ValueLoss of the whole commodity-capital (#524).
 	CloseSellingPhase(ctx context.Context, id circulation.TurnoverTimeID, spID circulation.SellingPhaseID, outcome circulation.SellingOutcome) (circulation.SellingPhase, error)
+	// ListValueLosses returns the spoilage value-loss events recorded under a
+	// TurnoverTime; ErrNotFound if the TurnoverTime does not exist.
+	ListValueLosses(ctx context.Context, id circulation.TurnoverTimeID) ([]circulation.ValueLoss, error)
 	OpenBuyingPhase(ctx context.Context, bp circulation.BuyingPhase) (circulation.BuyingPhase, error)
 	CloseBuyingPhase(ctx context.Context, id circulation.TurnoverTimeID, bpID circulation.BuyingPhaseID) (circulation.BuyingPhase, error)
 

@@ -205,6 +205,7 @@ import type {
   TurnoverTime,
   CreateTurnoverTimeInput,
   SellingPhase,
+  ValueLoss,
   BuyingPhase,
   NaturalProcessSpan,
   LatentProductiveCapital,
@@ -1519,11 +1520,26 @@ export const turnoverTimeApi = {
       body: JSON.stringify({ industrial_capital_id, process, duration_nanos, started_at: new Date().toISOString() }),
     }),
 
-  openSellingPhase: (id: string, industrial_capital_id: string, commodity_circuit_id: string) =>
+  openSellingPhase: (
+    id: string,
+    industrial_capital_id: string,
+    commodity_circuit_id: string,
+    commodity_id = "",
+    commodity_value_pence = 0,
+  ) =>
     http<SellingPhase>(`/v1/turnover-time/${id}/selling-phase`, {
       method: "POST",
-      body: JSON.stringify({ industrial_capital_id, commodity_circuit_id, opened_at: new Date().toISOString() }),
+      body: JSON.stringify({
+        industrial_capital_id,
+        commodity_circuit_id,
+        commodity_id,
+        commodity_value_pence,
+        opened_at: new Date().toISOString(),
+      }),
     }),
+
+  listValueLosses: (id: string) =>
+    http<ValueLoss[]>(`/v1/turnover-time/${id}/value-losses`),
 
   closeSellingPhase: (id: string, selling_phase_id: string, outcome: SellingPhase["outcome"]) =>
     http<SellingPhase>(`/v1/turnover-time/${id}/selling-phase`, {

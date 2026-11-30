@@ -27,9 +27,15 @@ type SellingPhase struct {
 	TurnoverTimeID      TurnoverTimeID      `json:"turnover_time_id"`
 	IndustrialCapitalID IndustrialCapitalID `json:"industrial_capital_id"`
 	CommodityCircuitID  CommodityCircuitID  `json:"commodity_circuit_id"`
-	OpenedAt            time.Time           `json:"opened_at"`
-	ClosedAt            *time.Time          `json:"closed_at,omitempty"`
-	Outcome             SellingOutcome      `json:"outcome"`
+	// CommodityID names the commodity in circulation; it keys the
+	// Perishability window that bounds this phase (#524).
+	CommodityID CommodityID `json:"commodity_id"`
+	// CommodityValuePence is CommodityCapital.Total() — the whole value of
+	// C′ placed in circulation, and so the whole value lost if it spoils.
+	CommodityValuePence Pence          `json:"commodity_value_pence"`
+	OpenedAt            time.Time      `json:"opened_at"`
+	ClosedAt            *time.Time     `json:"closed_at,omitempty"`
+	Outcome             SellingOutcome `json:"outcome"`
 }
 
 // IsOpen reports whether the selling phase has not yet been closed.
