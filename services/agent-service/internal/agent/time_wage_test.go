@@ -124,24 +124,77 @@ func TestComputeSessionWage_WithOvertime(t *testing.T) {
 	}
 }
 
-// Invariant: the wage formula matches the spec's integer-arithmetic definition.
-func TestComputeSessionWage_IntegerArithmetic(t *testing.T) {
+// § "If, e.g., the habitual working-day is 10 hours and the daily value of the
+// labour-power 3s., the price of the working-hour is 3 3/5d. … Daily or weekly
+// wages remain, despite all this, unchanged." A 10-hour day at 3s. pays 36d.,
+// not the 30d. produced by flooring 3 3/5d. to 3d. and multiplying back (#523).
+func TestComputeSessionWage_TenHourDayPaysDailyValue(t *testing.T) {
 	t.Parallel()
 
 	s := agent.WorkingSession{
 		AgentID:               "worker1",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
-		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
-		OvertimeHours:         agent.OvertimeHours{Hours: 3},
+		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 600},
+		WagePeriod:            agent.WagePeriodDaily,
+	}
+	if got := agent.ComputeSessionWage(s).Pence; got != 36 {
+		t.Errorf("nominal_wage = %d, want 36 (3s. for the 10-hour day)", got)
+	}
+}
+
+// Invariant: the nominal wage for the normal day equals the daily value of
+// labour-power whatever the day's length, so lengthening the day lowers only
+// the hourly price (36/10 → 36/12 → 36/15), never the daily wage.
+func TestComputeSessionWage_NominalWageIndependentOfDayLength(t *testing.T) {
+	t.Parallel()
+
+	for _, minutes := range []agent.LabourMinutes{600, 630, 720, 900} {
+		s := agent.WorkingSession{
+			AgentID:               "worker1",
+			DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
+			WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: minutes},
+			WagePeriod:            agent.WagePeriodDaily,
+		}
+		if got := agent.ComputeSessionWage(s).Pence; got != 36 {
+			t.Errorf("minutes=%d: nominal_wage = %d, want 36", minutes, got)
+		}
+	}
+}
+
+// § overtime on the non-divisible day: 10-hour normal day at 3s. plus 2
+// overtime hours at 4d. → 36 + 8 = 44d.
+func TestComputeSessionWage_TenHourDayWithOvertime(t *testing.T) {
+	t.Parallel()
+
+	s := agent.WorkingSession{
+		AgentID:               "worker1",
+		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
+		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 600},
+		OvertimeHours:         agent.OvertimeHours{Hours: 2},
 		OvertimeRatePence:     agent.OvertimeRatePence{Pence: 4},
 		WagePeriod:            agent.WagePeriodDaily,
 	}
-	hours := int64(s.WorkingDayMinutes.Minutes) / 60
-	want := (s.DailyLabourPowerValue.Pence/hours)*hours +
-		s.OvertimeHours.Hours*s.OvertimeRatePence.Pence
-	got := agent.ComputeSessionWage(s).Pence
-	if got != want {
-		t.Errorf("nominal_wage = %d, want %d", got, want)
+	if got := agent.ComputeSessionWage(s).Pence; got != 44 {
+		t.Errorf("nominal_wage = %d, want 44 (36 + 2×4)", got)
+	}
+}
+
+// Boundary: a positive session shorter than one hour passes Validate, so the
+// wage computation must not divide by its zero whole-hour count.
+func TestComputeSessionWage_SubHourSessionDoesNotPanic(t *testing.T) {
+	t.Parallel()
+
+	s := agent.WorkingSession{
+		AgentID:               "worker1",
+		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
+		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 30},
+		WagePeriod:            agent.WagePeriodDaily,
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+	if got := agent.ComputeSessionWage(s).Pence; got != 36 {
+		t.Errorf("nominal_wage = %d, want 36", got)
 	}
 }
 
