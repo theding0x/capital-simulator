@@ -2282,24 +2282,34 @@ func (m *MySQL) RecordPurchase(ctx context.Context, id circulation.MoneyCircuitI
 	if err := p.Validate(); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
+	// L-MC3: the equivalence predicate is carried into the WHERE clause so the
+	// check and the write are one atomic statement (advance_amount is
+	// immutable after creation, but this avoids a read-then-write race).
 	const q = `
 		UPDATE money_circuits
 		SET labour_amount=?, labour_power_hours=?,
 		    means_amount=?, means_capacity_hours=?,
 		    moment=?
-		WHERE id=? AND moment=?`
+		WHERE id=? AND moment=? AND advance_amount=?`
 	res, err := m.db.ExecContext(ctx, q,
 		int64(p.LabourLeg.Amount), p.LabourLeg.LabourPowerHours,
 		int64(p.MeansLeg.Amount), p.MeansLeg.MeansCapacityHours,
 		string(circulation.MomentMC),
-		string(id), string(circulation.MomentM))
+		string(id), string(circulation.MomentM), int64(p.Total()))
 	if err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		if _, getErr := m.GetMoneyCircuit(ctx, id); getErr != nil {
+		mc, getErr := m.GetMoneyCircuit(ctx, id)
+		if getErr != nil {
 			return circulation.MoneyCircuit{}, getErr
+		}
+		if err := mc.CanTransitionTo(circulation.MomentMC); err != nil {
+			return circulation.MoneyCircuit{}, err
+		}
+		if err := mc.CheckPurchase(p); err != nil {
+			return circulation.MoneyCircuit{}, err
 		}
 		return circulation.MoneyCircuit{}, circulation.ErrInvalidPhaseTransition
 	}

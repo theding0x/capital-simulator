@@ -119,3 +119,29 @@ func TestRecordProductive_HappyPath(t *testing.T) {
 		t.Errorf("moment = %q, want %q", updated.Moment, circulation.MomentP)
 	}
 }
+
+// TestRecordPurchase_ErrPurchaseNotEquivalent drives law L-MC3 (issue #522):
+// a purchase whose legs total 50000p against a 42200p advance must be refused
+// at M—C, and the circuit must remain at M.
+func TestRecordPurchase_ErrPurchaseNotEquivalent(t *testing.T) {
+	t.Parallel()
+	mem := newMoneyCircuitStore(t)
+	ctx := context.Background()
+
+	mc := openSpinningMillCircuit(t, mem)
+	pp := circulation.PurchasePhase{
+		LabourLeg: circulation.LabourLeg{Amount: 12800, LabourPowerHours: 1440},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 1440},
+	}
+	_, err := mem.RecordPurchase(ctx, mc.ID, pp)
+	if !errors.Is(err, circulation.ErrPurchaseNotEquivalent) {
+		t.Fatalf("expected ErrPurchaseNotEquivalent, got %v", err)
+	}
+	got, err := mem.GetMoneyCircuit(ctx, mc.ID)
+	if err != nil {
+		t.Fatalf("GetMoneyCircuit: %v", err)
+	}
+	if got.Moment != circulation.MomentM || got.Purchase != nil {
+		t.Fatalf("refused purchase mutated circuit: moment=%q purchase=%v", got.Moment, got.Purchase)
+	}
+}

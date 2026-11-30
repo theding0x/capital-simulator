@@ -1204,6 +1204,9 @@ func (m *Memory) RecordPurchase(_ context.Context, id circulation.MoneyCircuitID
 	if err := mc.CanTransitionTo(circulation.MomentMC); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
+	if err := mc.CheckPurchase(p); err != nil {
+		return circulation.MoneyCircuit{}, err
+	}
 	p.MoneyCircuitID = id
 	mc.Purchase = &p
 	mc.Moment = circulation.MomentMC

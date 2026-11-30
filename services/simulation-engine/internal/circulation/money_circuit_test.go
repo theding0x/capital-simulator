@@ -209,3 +209,61 @@ func TestNewMoneyCircuitID(t *testing.T) {
 		t.Fatalf("expected 24 hex chars (96 bits), got %d", len(string(a)))
 	}
 }
+
+// TestMoneyCircuitCheckPurchase_AtValue checks law L-MC3 on the Spinning Mill
+// 1871 fixture (Vol. II Ch. 1 §I): £50 wages + £372 means of production
+// exhaust exactly the £422 advanced, so ΔM at M—C is zero.
+func TestMoneyCircuitCheckPurchase_AtValue(t *testing.T) {
+	t.Parallel()
+	mc := circulation.MoneyCircuit{Advance: circulation.MoneyAdvance{Amount: 42200}}
+	p := circulation.PurchasePhase{
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
+	}
+	if err := mc.CheckPurchase(p); err != nil {
+		t.Fatalf("equivalent purchase rejected: %v", err)
+	}
+}
+
+// TestMoneyCircuitCheckPurchase_NotEquivalent checks law L-MC3: M—C is a mere
+// form-change, so legs that sum to more (or less) than M would make value
+// appear (or vanish) in circulation. "M is the same capital-value as P, only
+// it has a different mode of existence" (§I).
+func TestMoneyCircuitCheckPurchase_NotEquivalent(t *testing.T) {
+	t.Parallel()
+	mc := circulation.MoneyCircuit{Advance: circulation.MoneyAdvance{Amount: 42200}}
+	cases := []struct {
+		name   string
+		labour circulation.Pence
+		means  circulation.Pence
+	}{
+		{"exceeds advance (issue #522: 50000p against 42200p)", 12800, 37200},
+		{"falls short of advance", 5000, 30000},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := circulation.PurchasePhase{
+				LabourLeg: circulation.LabourLeg{Amount: tc.labour, LabourPowerHours: 3000},
+				MeansLeg:  circulation.MeansLeg{Amount: tc.means, MeansCapacityHours: 3000},
+			}
+			if err := mc.CheckPurchase(p); !errors.Is(err, circulation.ErrPurchaseNotEquivalent) {
+				t.Fatalf("expected ErrPurchaseNotEquivalent, got %v", err)
+			}
+		})
+	}
+}
+
+// TestMoneyCircuitCheckPurchase_ProportionalLawFirst keeps the §I
+// labour/means proportionality check in force alongside L-MC3.
+func TestMoneyCircuitCheckPurchase_ProportionalLawFirst(t *testing.T) {
+	t.Parallel()
+	mc := circulation.MoneyCircuit{Advance: circulation.MoneyAdvance{Amount: 42200}}
+	p := circulation.PurchasePhase{
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 1000},
+	}
+	if err := mc.CheckPurchase(p); !errors.Is(err, circulation.ErrLabourMeansMismatch) {
+		t.Fatalf("expected ErrLabourMeansMismatch, got %v", err)
+	}
+}
