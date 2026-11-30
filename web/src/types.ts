@@ -125,7 +125,12 @@ export interface CreateExchangeInput {
   giver_qty: number;
   receiver_commodity_id: string;
   receiver_qty: number;
-  realised_value: number;
+  // Labour-minute value of each side's quantity. The service requires both
+  // and rejects the exchange unless they are equal (#521).
+  giver_value: number;
+  receiver_value: number;
+  // Optional; defaults to the common value of both sides.
+  realised_value?: number;
 }
 
 export interface ComputePriceInput {

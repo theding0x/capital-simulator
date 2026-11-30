@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -172,6 +173,33 @@ func (r BarterRatio) Validate() error {
 	return nil
 }
 
+// ValueOf returns the value, in labour-minutes, of qty units of a commodity
+// whose unit value is unit, rounded to the nearest minute. Rounding is the
+// "within rounding" tolerance the Ch. 2 spec allows for fractional quantities.
+func ValueOf(unit RealisedValue, qty float64) RealisedValue {
+	return RealisedValue(math.Round(float64(unit) * qty))
+}
+
+// CheckEquivalence reports whether the ratio x A = y B is an equation of
+// equivalents, given the unit value of each commodity. The ratio is first
+// checked structurally; if both sides carry different magnitudes of value
+// it returns ErrValueMismatch.
+//
+// "20 yards of linen = 1 coat" is valid only because "the same quantity of
+// value-substance (congealed labour) is embodied in both." (Ch. 1 §3)
+func (r BarterRatio) CheckEquivalence(unitA, unitB RealisedValue) error {
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	if unitA <= 0 || unitB <= 0 {
+		return errors.New("market: barter_ratio unit values must be positive")
+	}
+	if ValueOf(unitA, r.QtyA) != ValueOf(unitB, r.QtyB) {
+		return ErrValueMismatch
+	}
+	return nil
+}
+
 // Exchange is a completed bilateral transfer of commodities between two owners.
 // "All commodities are non-use-values for their owners, and use-values for
 // their non-owners. Consequently, they must all change hands." (Ch. 2)
@@ -206,6 +234,25 @@ func (e Exchange) Validate() error {
 	}
 	if e.RealisedValue <= 0 {
 		return errors.New("market: exchange realised_value must be positive")
+	}
+	return nil
+}
+
+// CheckEquivalence enforces the law of exchange on e: the value of what the
+// giver hands over, the value of what the receiver hands over, and the value
+// the exchange records as realised must be one and the same magnitude.
+// Otherwise it returns ErrValueMismatch. The two values are those of the
+// quantities exchanged (GiverQty and ReceiverQty), in labour-minutes.
+//
+// Exchange changes the form of value, not its magnitude: buying at value
+// creates no surplus-value (Ch. 5; L-MC3).
+func (e Exchange) CheckEquivalence(giverValue, receiverValue RealisedValue) error {
+	if giverValue <= 0 || receiverValue <= 0 {
+		return errors.New("market: exchange giver_value and receiver_value must be positive")
+	}
+	if giverValue != receiverValue || e.RealisedValue != giverValue {
+		return fmt.Errorf("%w: giver %d min, receiver %d min, realised %d min",
+			ErrValueMismatch, giverValue, receiverValue, e.RealisedValue)
 	}
 	return nil
 }
