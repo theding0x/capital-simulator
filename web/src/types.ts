@@ -2675,6 +2675,9 @@ export interface WorkingPeriod {
   interruptions?: WorkingPeriodInterruption[];
   shortenings?: WorkingPeriodShortening[];
   credit_financing?: WorkingPeriodCreditFinancing;
+  /** Discount on the realised price of a commodity delivered before its
+   * natural working period is complete; 0 when not premature. */
+  premature_delivery_discount_basis_points: number;
 }
 
 export interface NaturalWorkingPeriodConstraint {

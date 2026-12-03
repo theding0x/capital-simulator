@@ -18,10 +18,12 @@ func (m *MySQL) CreateWorkingPeriod(ctx context.Context, w wp.WorkingPeriod) (wp
 		`SELECT min_working_days FROM natural_working_period_constraints WHERE commodity_id = ?`,
 		w.CommodityID)
 	var minDays int64
-	if err := row.Scan(&minDays); err == nil {
-		if w.WorkingDayCount < minDays {
-			return wp.WorkingPeriod{}, wp.ErrPrematureDelivery
-		}
+	if err := row.Scan(&minDays); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return wp.WorkingPeriod{}, err
+	}
+	// Refused below the floor unless discounted (no row: minDays stays 0).
+	if err := wp.CheckNaturalFloor(w, minDays); err != nil {
+		return wp.WorkingPeriod{}, err
 	}
 	if w.ID == "" {
 		w.ID = wp.NewWorkingPeriodID()
@@ -30,10 +32,11 @@ func (m *MySQL) CreateWorkingPeriod(ctx context.Context, w wp.WorkingPeriod) (wp
 		w.CreatedAt = m.now().UTC()
 	}
 	_, err := m.db.ExecContext(ctx,
-		`INSERT INTO working_periods (id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO working_periods (id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(w.ID), w.IndustrialCapitalID, w.CommodityID,
-		w.WorkingDayCount, string(w.Mode), w.WorkingDayLengthMinutes, w.CreatedAt)
+		w.WorkingDayCount, string(w.Mode), w.WorkingDayLengthMinutes, w.CreatedAt,
+		w.PrematureDeliveryDiscountBasisPoints)
 	if err != nil {
 		if isDuplicateKey(err) {
 			return wp.WorkingPeriod{}, ErrAlreadyExists
@@ -45,7 +48,7 @@ func (m *MySQL) CreateWorkingPeriod(ctx context.Context, w wp.WorkingPeriod) (wp
 
 func (m *MySQL) GetWorkingPeriod(ctx context.Context, id wp.WorkingPeriodID) (wp.WorkingPeriod, error) {
 	row := m.db.QueryRowContext(ctx,
-		`SELECT id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at
+		`SELECT id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points
 		 FROM working_periods WHERE id = ?`, string(id))
 	w, err := scanWorkingPeriod(row.Scan)
 	if err != nil {
@@ -75,7 +78,7 @@ func (m *MySQL) GetWorkingPeriod(ctx context.Context, id wp.WorkingPeriodID) (wp
 }
 
 func (m *MySQL) ListWorkingPeriods(ctx context.Context, industrialCapitalID, mode, commodityID string) ([]wp.WorkingPeriod, error) {
-	q := `SELECT id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at
+	q := `SELECT id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points
 	      FROM working_periods WHERE 1=1`
 	var args []any
 	if industrialCapitalID != "" {
@@ -257,7 +260,8 @@ func scanWorkingPeriod(scan func(...any) error) (wp.WorkingPeriod, error) {
 	var modeStr string
 	var createdAt time.Time
 	if err := scan(&w.ID, &w.IndustrialCapitalID, &w.CommodityID,
-		&w.WorkingDayCount, &modeStr, &w.WorkingDayLengthMinutes, &createdAt); err != nil {
+		&w.WorkingDayCount, &modeStr, &w.WorkingDayLengthMinutes, &createdAt,
+		&w.PrematureDeliveryDiscountBasisPoints); err != nil {
 		return wp.WorkingPeriod{}, err
 	}
 	w.Mode = wp.WorkingPeriodMode(modeStr)

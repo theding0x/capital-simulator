@@ -613,3 +613,88 @@ func TestListNaturalConstraints_RoundTrip(t *testing.T) {
 		t.Errorf("min_working_days: want 1825, got %d", list[0].MinWorkingDays)
 	}
 }
+
+// --- premature delivery (spec invariant) --------------------------------------
+
+func postJSON(t *testing.T, fn http.HandlerFunc, path string, body map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	b, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
+	rec := httptest.NewRecorder()
+	fn(rec, req)
+	return rec
+}
+
+// Corn: "one return only can be made per annum". The spec delivers it at 100
+// days against a 280-day floor. Without a discount it is refused, and the
+// message names the floor; with one it is admitted and carries the discount.
+func TestCreateWorkingPeriod_PrematureDeliveryAdmittedWithDiscount(t *testing.T) {
+	t.Parallel()
+	h := newWorkingPeriodHandler()
+	if rec := postJSON(t, h.CreateNaturalConstraint, "/v1/natural-constraints", map[string]any{
+		"commodity_id": "corn", "min_working_days": 280, "reason": "annual crop cycle",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("constraint: %d %s", rec.Code, rec.Body.String())
+	}
+	corn := map[string]any{
+		"industrial_capital_id": "corn-farm-ic", "commodity_id": "corn",
+		"working_day_count": 100, "mode": "connected", "working_day_length_minutes": 600,
+	}
+	rec := postJSON(t, h.CreateWorkingPeriod, "/v1/working-periods", corn)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("undiscounted: want 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("280")) {
+		t.Errorf("400 body should name the floor: %s", rec.Body.String())
+	}
+
+	corn["premature_delivery_discount_basis_points"] = 6429
+	rec = postJSON(t, h.CreateWorkingPeriod, "/v1/working-periods", corn)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("discounted: want 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var got wp.WorkingPeriod
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.PrematureDeliveryDiscountBasisPoints != 6429 {
+		t.Errorf("discount = %d, want 6429", got.PrematureDeliveryDiscountBasisPoints)
+	}
+	if rec.Header().Get("Location") != "/v1/working-periods/"+string(got.ID) {
+		t.Errorf("Location = %q", rec.Header().Get("Location"))
+	}
+}
+
+func TestCreateWorkingPeriod_PrematureDiscountInvalid(t *testing.T) {
+	t.Parallel()
+	h := newWorkingPeriodHandler()
+	if rec := postJSON(t, h.CreateNaturalConstraint, "/v1/natural-constraints", map[string]any{
+		"commodity_id": "corn", "min_working_days": 280, "reason": "annual crop cycle",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("constraint: %d %s", rec.Code, rec.Body.String())
+	}
+	cases := []struct {
+		name      string
+		commodity string
+		days      int
+		discount  int
+	}{
+		{"no floor", "yarn-001", 7, 100},        // CheckNaturalFloor in the store
+		{"corn at the floor", "corn", 280, 100}, // CheckNaturalFloor in the store
+		{"negative", "yarn-001", 7, -1},         // Validate
+		{"whole price", "corn", 100, 10000},     // Validate
+	}
+	for _, tc := range cases {
+		rec := postJSON(t, h.CreateWorkingPeriod, "/v1/working-periods", map[string]any{
+			"industrial_capital_id": "farm", "commodity_id": tc.commodity,
+			"working_day_count": tc.days, "mode": "connected", "working_day_length_minutes": 600,
+			"premature_delivery_discount_basis_points": tc.discount,
+		})
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: want 400, got %d: %s", tc.name, rec.Code, rec.Body.String())
+		}
+		if !bytes.Contains(rec.Body.Bytes(), []byte("premature_delivery_discount_basis_points")) {
+			t.Errorf("%s: body should name the field: %s", tc.name, rec.Body.String())
+		}
+	}
+}

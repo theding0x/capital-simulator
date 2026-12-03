@@ -33,11 +33,13 @@ func (m *Memory) CreateWorkingPeriod(_ context.Context, w wp.WorkingPeriod) (wp.
 	}
 	m.workingPeriod.mu.Lock()
 	defer m.workingPeriod.mu.Unlock()
-	// Enforce natural constraint floor.
+	// Enforce the natural floor: refused below it unless discounted.
+	var floor int64
 	if nc, ok := m.workingPeriod.constraints[w.CommodityID]; ok {
-		if w.WorkingDayCount < nc.MinWorkingDays {
-			return wp.WorkingPeriod{}, wp.ErrPrematureDelivery
-		}
+		floor = nc.MinWorkingDays
+	}
+	if err := wp.CheckNaturalFloor(w, floor); err != nil {
+		return wp.WorkingPeriod{}, err
 	}
 	if w.ID == "" {
 		w.ID = wp.NewWorkingPeriodID()

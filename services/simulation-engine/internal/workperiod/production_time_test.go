@@ -383,6 +383,13 @@ func TestProductionLabourGap_ValidateAgainst(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
 		}
 	}
+	// A period admitted premature (it carries a discount) falls short of the
+	// floor by definition, so its span is not refused again.
+	premature := period
+	premature.PrematureDeliveryDiscountBasisPoints = 3333
+	if err := gap(5*workingDay, 730*day).ValidateAgainst(premature, 1095); err != nil {
+		t.Errorf("premature period span below floor: got %v, want nil", err)
+	}
 	other := gap(5*workingDay, 1095*day)
 	other.WorkingPeriodID = "someone-else"
 	if err := other.ValidateAgainst(period, 0); err == nil {

@@ -105,6 +105,17 @@
   font-style: italic;
 }
 
+.ch12-premature-note {
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+  margin: 0 0 0.75rem;
+}
+
+/* Premature-delivery rows carry "N of M days", wider than the 5rem floor column. */
+.ch12-premature-row {
+  grid-template-columns: 1fr 8rem 2fr;
+}
+
 .ch12-constraint-days {
   font-weight: 600;
   text-align: right;
@@ -202,6 +213,7 @@
 @media (max-width: 640px) {
   .ch12-comparison { grid-template-columns: 1fr; }
   .ch12-constraint-row { grid-template-columns: 1fr; }
+  .ch12-premature-row { grid-template-columns: 1fr; }
 }
 
 /* ── Insight (uplift batch) ────────────────────────────────────────────── */
