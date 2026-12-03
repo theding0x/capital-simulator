@@ -176,7 +176,7 @@ func ValueTransferredPerUnit(m Machine, unitsPerDay int64) LabourMinutes {
 // reference day. The total is capped at MachineValue: a machine never adds
 // more value over its life than the value with which it began.
 //
-// §2 lifecycle equivalence: 16 h/day for 7½ years and 8 h/day for 15 years
+// §3B lifecycle equivalence: 16 h/day for 7½ years and 8 h/day for 15 years
 // both exhaust the full MachineValue, yet the 16-hour case reproduces it
 // twice as quickly per calendar year (see RateOfValueReproduction).
 func TotalValueTransferred(m Machine, hoursPerDay, days int64) LabourMinutes {
@@ -194,7 +194,7 @@ func TotalValueTransferred(m Machine, hoursPerDay, days int64) LabourMinutes {
 // RateOfValueReproduction returns the LabourMinutes per calendar day at which
 // a machine surrenders its value when operated `hoursPerDay` hours per day.
 // Doubling the hours doubles the rate; total value transferred over the full
-// life is unchanged. §2: "in the first case the value would be reproduced
+// life is unchanged. §3B: "in the first case the value would be reproduced
 // twice as quickly."
 func RateOfValueReproduction(m Machine, hoursPerDay int64) float64 {
 	if m.LifespanDays <= 0 {
@@ -252,15 +252,27 @@ func WithinCapitalistLimit(machineValueTransferred, labourPowerReplaced LabourMi
 	return CapitalistGain(machineValueTransferred, labourPowerReplaced) > 0
 }
 
-// ComputeMoralDepreciation returns the value an existing machine loses when
-// a rival with the same ProductivePower is produced more cheaply (§3B). The
-// result is clamped at zero: competition from cheaper successors never
-// raises a machine's value.
+// ComputeMoralDepreciation returns the value an existing machine loses when a
+// rival enters "either by machines of the same sort being produced cheaper
+// than it, or by better machines entering into competition with it" (§3B).
+// Its value is then "determined ... by the labour-time requisite to reproduce
+// either it or the better machine", so the existing machine is revalued at
+// what the rival costs per unit of ProductivePower:
+//
+//	revalued = rival.MachineValue × existing.ProductivePower / rival.ProductivePower
+//
+// and loses MachineValue − revalued. For a rival of the same power this is the
+// plain difference in value. The division floors revalued, so the loss may
+// round up by less than one minute. At the simulator's magnitudes (values
+// ~1e6, powers ~1e5) the product stays far inside int64. The result is clamped at zero, and a rival with
+// no productive power, or an existing machine with none, yields zero.
 func ComputeMoralDepreciation(existing, rival Machine) MoralDepreciation {
-	if rival.MachineValue >= existing.MachineValue {
+	if rival.ProductivePower <= 0 || existing.ProductivePower <= 0 {
 		return MoralDepreciation{Value: 0}
 	}
-	return MoralDepreciation{
-		Value: LabourMinutes(existing.MachineValue - rival.MachineValue),
+	revalued := int64(rival.MachineValue) * int64(existing.ProductivePower) / int64(rival.ProductivePower)
+	if revalued >= int64(existing.MachineValue) {
+		return MoralDepreciation{Value: 0}
 	}
+	return MoralDepreciation{Value: LabourMinutes(int64(existing.MachineValue) - revalued)}
 }
