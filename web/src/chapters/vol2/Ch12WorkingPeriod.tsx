@@ -100,7 +100,7 @@ function PrematureDeliverySection({
   constraints: NaturalWorkingPeriodConstraint[];
 }) {
   const premature = periods.filter(
-    (p) => (p.premature_delivery_discount_basis_points ?? 0) > 0,
+    (p) => p.premature_delivery_discount_basis_points > 0,
   );
   if (premature.length === 0) return null;
   const floorOf = (commodity: string) =>
@@ -108,7 +108,7 @@ function PrematureDeliverySection({
   return (
     <section className="ch12-constraints-section">
       <h3>Premature Delivery</h3>
-      <p className="ch12-empty">
+      <p className="ch12-premature-note">
         Selling &ldquo;before they have reached the economically normal age,
         to the great detriment of agriculture&rdquo;: below the natural floor
         a period is refused unless admitted at a discount on its realised

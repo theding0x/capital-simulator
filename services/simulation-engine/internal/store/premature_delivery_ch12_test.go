@@ -159,4 +159,8 @@ func TestMigration00078_V2Ch12PrematureDeliverySeed(t *testing.T) {
 		!strings.Contains(schema, "DROP COLUMN premature_delivery_discount_basis_points") {
 		t.Error("00077 must add the discount column with DEFAULT 0 and drop it on Down")
 	}
+	if !strings.Contains(schema, "CHECK (premature_delivery_discount_basis_points >= 0 AND premature_delivery_discount_basis_points < 10000)") ||
+		!strings.Contains(schema, "DROP CHECK chk_wp_premature_discount_bp") {
+		t.Error("00077 must bound the discount to [0, 10000) as Validate does, and drop the CHECK on Down")
+	}
 }

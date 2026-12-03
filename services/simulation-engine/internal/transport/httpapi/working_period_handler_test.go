@@ -668,14 +668,33 @@ func TestCreateWorkingPeriod_PrematureDeliveryAdmittedWithDiscount(t *testing.T)
 func TestCreateWorkingPeriod_PrematureDiscountInvalid(t *testing.T) {
 	t.Parallel()
 	h := newWorkingPeriodHandler()
-	for name, discount := range map[string]int{"no floor": 100, "negative": -1, "whole price": 10000} {
+	if rec := postJSON(t, h.CreateNaturalConstraint, "/v1/natural-constraints", map[string]any{
+		"commodity_id": "corn", "min_working_days": 280, "reason": "annual crop cycle",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("constraint: %d %s", rec.Code, rec.Body.String())
+	}
+	cases := []struct {
+		name      string
+		commodity string
+		days      int
+		discount  int
+	}{
+		{"no floor", "yarn-001", 7, 100},        // CheckNaturalFloor in the store
+		{"corn at the floor", "corn", 280, 100}, // CheckNaturalFloor in the store
+		{"negative", "yarn-001", 7, -1},         // Validate
+		{"whole price", "corn", 100, 10000},     // Validate
+	}
+	for _, tc := range cases {
 		rec := postJSON(t, h.CreateWorkingPeriod, "/v1/working-periods", map[string]any{
-			"industrial_capital_id": "spinning-mill-1871", "commodity_id": "yarn-001",
-			"working_day_count": 7, "mode": "discrete", "working_day_length_minutes": 600,
-			"premature_delivery_discount_basis_points": discount,
+			"industrial_capital_id": "farm", "commodity_id": tc.commodity,
+			"working_day_count": tc.days, "mode": "connected", "working_day_length_minutes": 600,
+			"premature_delivery_discount_basis_points": tc.discount,
 		})
 		if rec.Code != http.StatusBadRequest {
-			t.Errorf("%s: want 400, got %d: %s", name, rec.Code, rec.Body.String())
+			t.Errorf("%s: want 400, got %d: %s", tc.name, rec.Code, rec.Body.String())
+		}
+		if !bytes.Contains(rec.Body.Bytes(), []byte("premature_delivery_discount_basis_points")) {
+			t.Errorf("%s: body should name the field: %s", tc.name, rec.Body.String())
 		}
 	}
 }

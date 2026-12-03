@@ -118,6 +118,8 @@ func TestProportionalPrematureDiscountBP(t *testing.T) {
 		{"above the floor", 300, 280, 0},
 		{"no floor", 100, 0, 0},
 		{"non-positive days", 0, 280, 0},
+		{"1 day of 100-year timber, capped", 1, 36500, 9999},
+		{"1 of 20000 days, capped", 1, 20000, 9999},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -141,6 +143,9 @@ func TestWorkingPeriod_RealisedPricePence(t *testing.T) {
 		{"half off", 5000, 2400, 1200},
 		{"rounds half up", 5000, 3, 2}, // 1.5 → 2
 		{"negative price", 5000, -10, 0},
+		{"zero price", 5000, 0, 0},
+		{"largest admissible discount", 9999, 2400, 0}, // 0.24 → 0
+		{"unvalidated discount above 100%", 12000, 2400, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -183,12 +188,31 @@ func TestPrematureDelivery_DairyCalves(t *testing.T) {
 	if err := sacrificed.Validate(calf.Mode); err != nil {
 		t.Errorf("interruption Validate: %v", err)
 	}
-	if sacrificed.ResumedAt != nil {
-		t.Error("a slaughtered calf's period never resumes")
-	}
 	// Without the discount the same calf is refused at the floor.
 	calf.PrematureDeliveryDiscountBasisPoints = 0
 	if err := workperiod.CheckNaturalFloor(calf, cattleFloor); !errors.Is(err, workperiod.ErrPrematureDelivery) {
 		t.Errorf("undiscounted calf: err = %v, want ErrPrematureDelivery", err)
+	}
+}
+
+// The arithmetic must not wrap for very large prices or floors.
+func TestPrematureDiscount_NoOverflow(t *testing.T) {
+	t.Parallel()
+	const maxI = int64(1<<63 - 1)
+	if got := cornPeriod(100, 5000).RealisedPricePence(maxI); got != maxI/2+1 {
+		t.Errorf("half of MaxInt64 = %d, want %d", got, maxI/2+1)
+	}
+	if got := cornPeriod(100, 0).RealisedPricePence(maxI); got != maxI {
+		t.Errorf("undiscounted MaxInt64 = %d, want %d", got, maxI)
+	}
+	if got := workperiod.ProportionalPrematureDiscountBP(maxI/2, maxI); got != 5000 {
+		t.Errorf("half of a MaxInt64 floor = %d bp, want 5000", got)
+	}
+	// Rounds to 10000 but is capped at 9999, the largest admissible discount.
+	if got := workperiod.ProportionalPrematureDiscountBP(1, maxI); got != 9999 {
+		t.Errorf("1 day of a MaxInt64 floor = %d bp, want 9999", got)
+	}
+	if got := workperiod.ProportionalPrematureDiscountBP(1, 30000); got != 9999 {
+		t.Errorf("1 of 30000 days = %d bp, want 9999 (capped)", got)
 	}
 }

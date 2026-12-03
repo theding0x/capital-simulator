@@ -6,8 +6,12 @@
 -- come south from the dairying counties for rearing, are now largely
 -- sacrificed at times at a week and ten days old, in the shambles of
 -- Birmingham, Manchester, Liverpool".
--- The calf is a connected cattle period of 10 days against the 1095-day cattle
--- floor (5eed000000000000001211, itself illustrative). Its discount is the
+-- The calf is a connected cattle period of 10 days, the upper end of "a week
+-- and ten days" (D), against the 1095-day cattle floor (5eed000000000000001211,
+-- itself illustrative). As in Ch. 12, working_day_count here is the span the
+-- floor applies to; the Ch. 13 rows of 00071 (corn, cattle, timber) hold
+-- labour-days instead, and the floor was never applied to them. The 600-minute
+-- day follows the Ch. 12 seeds (M); the ids and dates are illustrative (I). Its discount is the
 -- illustrative proportional default, (1095 - 10) / 1095 = 9909 bp: Marx gives
 -- no price for a slaughtered calf. The interruption never resumes; its
 -- deterioration (240 pence, £1) is illustrative, the capital sacrificed for the

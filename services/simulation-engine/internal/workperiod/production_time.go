@@ -104,7 +104,9 @@ func (g ProductionLabourGap) Validate() error {
 // working-days (WorkingDayCount × WorkingDayLengthMinutes), so the gap
 // can only ever add latent, value-free time on top of the labour-time.
 // If minProductionDays > 0 it is the Ch. 12 natural floor for the commodity,
-// and the production span (in calendar days) must reach it.
+// and the production span (in calendar days) must reach it, unless the period
+// was admitted as a premature delivery (it carries a discount; see
+// CheckNaturalFloor), whose span by definition falls short.
 func (g ProductionLabourGap) ValidateAgainst(p WorkingPeriod, minProductionDays int64) error {
 	if g.WorkingPeriodID != p.ID {
 		return errors.New("production_labour_gap: working_period_id does not match the owning working period")
@@ -112,7 +114,7 @@ func (g ProductionLabourGap) ValidateAgainst(p WorkingPeriod, minProductionDays 
 	if g.LabourTimeNanos != p.WorkingDayCount*p.WorkingDayLengthMinutes*nanosPerMinute {
 		return ErrGapLabourMismatch
 	}
-	if minProductionDays > 0 && g.ProductionTimeNanos < minProductionDays*nanosPerDay {
+	if minProductionDays > 0 && g.ProductionTimeNanos < minProductionDays*nanosPerDay && !p.IsPremature() {
 		return ErrPrematureDelivery
 	}
 	return nil

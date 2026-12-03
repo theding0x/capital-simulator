@@ -3,6 +3,7 @@ package workperiod
 import (
 	"errors"
 	"fmt"
+	"math/bits"
 )
 
 // This file carries the spec's resolution of premature delivery (Vol. II
@@ -84,8 +85,16 @@ func (wp WorkingPeriod) RealisedPricePence(pricePence int64) int64 {
 	if pricePence <= 0 {
 		return 0
 	}
-	keep := prematureBasisPoints - wp.PrematureDeliveryDiscountBasisPoints
-	return (pricePence*keep + prematureBasisPoints/2) / prematureBasisPoints
+	// Clamped so an unvalidated discount cannot give a negative price.
+	keep := min(max(prematureBasisPoints-wp.PrematureDeliveryDiscountBasisPoints, 0), prematureBasisPoints)
+	return scaleBPHalfUp(pricePence, keep)
+}
+
+// scaleBPHalfUp returns n × bp / 10000 rounded half up, for n >= 0 and
+// 0 <= bp <= 10000, splitting n so the product cannot overflow int64.
+func scaleBPHalfUp(n, bp int64) int64 {
+	q, r := n/prematureBasisPoints, n%prematureBasisPoints
+	return q*bp + (r*bp+prematureBasisPoints/2)/prematureBasisPoints
 }
 
 // ProportionalPrematureDiscountBP is an illustrative default discount: the
@@ -93,11 +102,25 @@ func (wp WorkingPeriod) RealisedPricePence(pricePence int64) int64 {
 // (floor − days) / floor in basis points, rounded half up. Marx gives no figure
 // for what a premature calf fetches; this prices the product by the fraction of
 // its natural maturation it completed. Corn at 100 of 280 days gives 6429; a
-// calf at 10 of 1095 days gives 9909. It is 0 when the period is not premature.
+// calf at 10 of 1095 days gives 9909. It is 0 when the period is not premature
+// and at most 9999, so the default is always an admissible discount.
 func ProportionalPrematureDiscountBP(workingDayCount, minWorkingDays int64) int64 {
 	if minWorkingDays <= 0 || workingDayCount <= 0 || workingDayCount >= minWorkingDays {
 		return 0
 	}
 	short := minWorkingDays - workingDayCount
-	return (short*prematureBasisPoints + minWorkingDays/2) / minWorkingDays
+	// Capped at 9999: a delivered commodity realises something, and Validate
+	// admits only discounts below 10000.
+	return min(ratioBPHalfUp(short, minWorkingDays), prematureBasisPoints-1)
+}
+
+// ratioBPHalfUp returns num × 10000 / den rounded half up, for
+// 0 <= num < den, exactly: the product is formed in 128 bits, so a floor past
+// ~9.2e14 days cannot overflow it.
+func ratioBPHalfUp(num, den int64) int64 {
+	hi, lo := bits.Mul64(uint64(num), uint64(prematureBasisPoints))
+	lo, carry := bits.Add64(lo, uint64(den)/2, 0)
+	hi += carry
+	q, _ := bits.Div64(hi, lo, uint64(den)) // hi < den since num < den
+	return int64(q)
 }
