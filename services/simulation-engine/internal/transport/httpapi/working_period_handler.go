@@ -20,6 +20,9 @@ type createWorkingPeriodRequest struct {
 	WorkingDayCount         int64  `json:"working_day_count"`
 	Mode                    string `json:"mode"`
 	WorkingDayLengthMinutes int64  `json:"working_day_length_minutes"`
+	// PrematureDeliveryDiscountBasisPoints admits a period below its natural
+	// floor at a discount on its realised price (Vol. II Ch. 12 spec).
+	PrematureDeliveryDiscountBasisPoints int64 `json:"premature_delivery_discount_basis_points"`
 }
 
 type createInterruptionRequest struct {
@@ -50,8 +53,10 @@ type createNaturalConstraintRequest struct {
 // --- handlers ----------------------------------------------------------------
 
 // CreateWorkingPeriod handles POST /v1/working-periods.
-// Returns 201 + Location header on success; 400 on validation or natural-
-// constraint violation; 409 on duplicate; 500 otherwise.
+// Returns 201 + Location header on success; 400 on validation, on a period
+// below its natural floor with no premature-delivery discount, or on a
+// discount stated for a period that is not premature; 409 on duplicate; 500
+// otherwise.
 func (h *Handler) CreateWorkingPeriod(w http.ResponseWriter, r *http.Request) {
 	var req createWorkingPeriodRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -66,6 +71,8 @@ func (h *Handler) CreateWorkingPeriod(w http.ResponseWriter, r *http.Request) {
 		WorkingDayCount:         req.WorkingDayCount,
 		Mode:                    wp.WorkingPeriodMode(req.Mode),
 		WorkingDayLengthMinutes: req.WorkingDayLengthMinutes,
+
+		PrematureDeliveryDiscountBasisPoints: req.PrematureDeliveryDiscountBasisPoints,
 	}
 	if err := period.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -74,7 +81,7 @@ func (h *Handler) CreateWorkingPeriod(w http.ResponseWriter, r *http.Request) {
 
 	created, err := h.WorkingPeriods.CreateWorkingPeriod(r.Context(), period)
 	if err != nil {
-		if errors.Is(err, wp.ErrPrematureDelivery) {
+		if errors.Is(err, wp.ErrPrematureDelivery) || errors.Is(err, wp.ErrPrematureDiscountInvalid) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

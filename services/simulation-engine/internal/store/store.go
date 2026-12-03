@@ -299,7 +299,9 @@ type EconomistAttributionStore interface {
 
 // WorkingPeriodStore is the persistence contract for Vol. II Ch. 12 —
 // The Working Period. CreateWorkingPeriod checks any NaturalWorkingPeriodConstraint
-// for the commodity and returns wp.ErrPrematureDelivery if the count is too low.
+// for the commodity: a count below the floor returns *wp.PrematureDeliveryError
+// (wrapping wp.ErrPrematureDelivery) unless the period states a
+// premature-delivery discount, in which case it is admitted.
 type WorkingPeriodStore interface {
 	CreateWorkingPeriod(ctx context.Context, w wp.WorkingPeriod) (wp.WorkingPeriod, error)
 	GetWorkingPeriod(ctx context.Context, id wp.WorkingPeriodID) (wp.WorkingPeriod, error)

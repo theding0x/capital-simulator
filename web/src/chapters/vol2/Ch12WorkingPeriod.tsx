@@ -88,6 +88,52 @@ function WorkingPeriodCard({ wp }: { wp: WorkingPeriod }) {
   );
 }
 
+// The spec's resolution of the natural floor: a period below it is refused
+// (ErrPrematureDelivery) unless it is admitted at a discount on its realised
+// price. The seed (00078) carries Marx's dairy calves, "sacrificed at times at
+// a week and ten days old" for ready money.
+function PrematureDeliverySection({
+  periods,
+  constraints,
+}: {
+  periods: WorkingPeriod[];
+  constraints: NaturalWorkingPeriodConstraint[];
+}) {
+  const premature = periods.filter(
+    (p) => (p.premature_delivery_discount_basis_points ?? 0) > 0,
+  );
+  if (premature.length === 0) return null;
+  const floorOf = (commodity: string) =>
+    constraints.find((nc) => nc.commodity_id === commodity)?.min_working_days;
+  return (
+    <section className="ch12-constraints-section">
+      <h3>Premature Delivery</h3>
+      <p className="ch12-empty">
+        Selling &ldquo;before they have reached the economically normal age,
+        to the great detriment of agriculture&rdquo;: below the natural floor
+        a period is refused unless admitted at a discount on its realised
+        price. The discount shown is illustrative; Marx gives no figure.
+      </p>
+      <div className="ch12-constraint-list">
+        {premature.map((p) => (
+          <div key={p.id} className="ch12-constraint-row ch12-premature-row">
+            <span>
+              {p.commodity_id} ({p.industrial_capital_id})
+            </span>
+            <span className="ch12-constraint-days">
+              {p.working_day_count} of {floorOf(p.commodity_id) ?? "?"} days
+            </span>
+            <span className="ch12-constraint-reason">
+              price discounted{" "}
+              {(p.premature_delivery_discount_basis_points / 100).toFixed(2)}%
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function ConstraintRow({ nc }: { nc: NaturalWorkingPeriodConstraint }) {
   return (
     <div className="ch12-constraint-row">
@@ -169,6 +215,9 @@ export function Ch12WorkingPeriod() {
           </div>
         )}
       </section>
+
+      {/* Premature delivery: admitted below the natural floor at a discount */}
+      <PrematureDeliverySection periods={periods} constraints={constraints} />
 
       {/* All shortenings across every period */}
       {periods.some((p) => p.shortenings && p.shortenings.length > 0) && (

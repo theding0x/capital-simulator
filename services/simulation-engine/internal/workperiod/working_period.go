@@ -101,6 +101,10 @@ type WorkingPeriod struct {
 	Interruptions           []WorkingPeriodInterruption   `json:"interruptions,omitempty"`
 	Shortenings             []WorkingPeriodShortening     `json:"shortenings,omitempty"`
 	CreditFinancing         *WorkingPeriodCreditFinancing `json:"credit_financing,omitempty"`
+	// PrematureDeliveryDiscountBasisPoints is the adjustment to the realised
+	// price of a commodity delivered before its natural working period is
+	// complete (see CheckNaturalFloor). 0 means not premature.
+	PrematureDeliveryDiscountBasisPoints int64 `json:"premature_delivery_discount_basis_points"`
 }
 
 // Multiplier returns the capital-advance multiplier for circulating capital:
@@ -130,6 +134,9 @@ func (wp WorkingPeriod) Validate() error {
 	}
 	if wp.WorkingDayLengthMinutes <= 0 {
 		return errors.New("working_period: working_day_length_minutes must be positive")
+	}
+	if wp.PrematureDeliveryDiscountBasisPoints < 0 || wp.PrematureDeliveryDiscountBasisPoints >= prematureBasisPoints {
+		return ErrPrematureDiscountInvalid
 	}
 	return nil
 }
@@ -222,7 +229,8 @@ func (s WorkingPeriodShortening) Validate() error {
 // NaturalWorkingPeriodConstraint records the minimum working-period length for
 // commodities subject to natural constraints (annual crops, multi-year timber,
 // livestock gestation). Creating a WorkingPeriod with WorkingDayCount below
-// MinWorkingDays for the constrained commodity returns ErrPrematureDelivery.
+// MinWorkingDays for the constrained commodity returns ErrPrematureDelivery
+// unless it states a premature-delivery discount (CheckNaturalFloor).
 type NaturalWorkingPeriodConstraint struct {
 	ID             NaturalWorkingPeriodConstraintID `json:"id"`
 	CommodityID    string                           `json:"commodity_id"`
