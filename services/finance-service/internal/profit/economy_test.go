@@ -134,7 +134,7 @@ func TestEconomyKindValid(t *testing.T) {
 
 	for _, k := range []EconomyKind{
 		KindSharedConditions, KindWasteReduction, KindWorkdayExtension,
-		KindImprovedMachinery, KindRawMaterialSaving,
+		KindImprovedMachinery, KindRawMaterialSaving, KindLabourConditions,
 	} {
 		if !k.Valid() {
 			t.Errorf("kind %q should be valid", k)

@@ -10,7 +10,7 @@ import (
 // a capital decomposition — the constant capital c, the variable capital v and
 // the surplus-value s, all LabourMinutes — and Saving is the economy realised in
 // c. Kind names the form the economy takes (shared_conditions, waste_reduction,
-// workday_extension, improved_machinery, raw_material_saving). The old rate of
+// workday_extension, improved_machinery, raw_material_saving, labour_conditions). The old rate of
 // profit s/(c+v), the new rate s/(c−saving+v) and the gain are derived server-side.
 type economyRequest struct {
 	Kind         string `json:"kind"`
@@ -32,7 +32,7 @@ func (h *Handler) CreateEconomyAnalysis(w http.ResponseWriter, r *http.Request) 
 	kind := profit.EconomyKind(req.Kind)
 	if !kind.Valid() {
 		writeError(w, http.StatusUnprocessableEntity,
-			"kind must be one of shared_conditions, waste_reduction, workday_extension, improved_machinery, raw_material_saving")
+			"kind must be one of shared_conditions, waste_reduction, workday_extension, improved_machinery, raw_material_saving, labour_conditions")
 		return
 	}
 	if req.Constant < 0 || req.Variable < 0 || req.SurplusValue < 0 || req.Saving < 0 {
