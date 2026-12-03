@@ -3370,7 +3370,9 @@ export type EconomyKind =
   | "waste_reduction"
   | "workday_extension"
   | "improved_machinery"
-  | "raw_material_saving";
+  | "raw_material_saving"
+  // Vol. III Ch. 5 §II: economy in the conditions of labour at the labourers' expense.
+  | "labour_conditions";
 
 export interface ConstantCapitalEconomyV3 {
   kind: EconomyKind;

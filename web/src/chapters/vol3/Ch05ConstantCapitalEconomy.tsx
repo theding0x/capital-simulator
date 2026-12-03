@@ -36,6 +36,7 @@ const KIND_LABELS: Record<EconomyKind, string> = {
   workday_extension: "Workday extension",
   improved_machinery: "Improved machinery",
   raw_material_saving: "Raw-material saving",
+  labour_conditions: "Labour conditions (at the labourers' expense)",
 };
 
 const KINDS = Object.keys(KIND_LABELS) as EconomyKind[];

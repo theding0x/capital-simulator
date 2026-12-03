@@ -60,7 +60,7 @@ const (
 func (k EconomyKind) Valid() bool {
 	switch k {
 	case KindSharedConditions, KindWasteReduction, KindWorkdayExtension,
-		KindImprovedMachinery, KindRawMaterialSaving:
+		KindImprovedMachinery, KindRawMaterialSaving, KindLabourConditions:
 		return true
 	default:
 		return false

@@ -219,3 +219,30 @@ func TestListEconomyAnalyses_NeverNull(t *testing.T) {
 		t.Error("items should be a non-nil array, not null")
 	}
 }
+
+// Ch. 5 §II: an economy in the conditions of labour is posted like any other
+// saving in c and raises p' the same way. 9,000c + 1,000v + 1,000s saving 1,000:
+// p' from 10% (1000 bp) to 11.11% (1111 bp).
+func TestCreateEconomyAnalysis_LabourConditions(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	body := `{"kind":"labour_conditions","constant":9000,"variable":1000,"surplus_value":1000,"saving":1000}`
+	res, err := http.Post(ts.URL+"/v1/profit/economy", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", res.StatusCode)
+	}
+	var a profit.EconomyAnalysis
+	if err := json.NewDecoder(res.Body).Decode(&a); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if a.Economy.Kind != profit.KindLabourConditions {
+		t.Errorf("kind = %q, want labour_conditions", a.Economy.Kind)
+	}
+	if a.OldProfitRate != 1000 || a.NewProfitRate != 1111 || a.ProfitRateGain != 111 {
+		t.Errorf("got old=%d new=%d gain=%d, want 1000/1111/111", a.OldProfitRate, a.NewProfitRate, a.ProfitRateGain)
+	}
+}
