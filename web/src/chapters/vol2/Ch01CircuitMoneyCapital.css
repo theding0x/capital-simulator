@@ -230,3 +230,9 @@
   font-size: 0.8rem;
   color: var(--gold);
 }
+
+.mc-hint {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.85em;
+  opacity: 0.75;
+}

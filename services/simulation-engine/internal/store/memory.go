@@ -1224,8 +1224,8 @@ func (m *Memory) RecordProductive(_ context.Context, id circulation.MoneyCircuit
 	if err := mc.CanTransitionTo(circulation.MomentP); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
-	if ps.TotalAdvance() != mc.Advance.Amount {
-		return circulation.MoneyCircuit{}, circulation.ErrMagnitudeNotPreserved
+	if err := mc.CheckProductive(ps); err != nil {
+		return circulation.MoneyCircuit{}, err
 	}
 	ps.MoneyCircuitID = id
 	if ps.EnteredAt.IsZero() {

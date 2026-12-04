@@ -267,3 +267,78 @@ func TestMoneyCircuitCheckPurchase_ProportionalLawFirst(t *testing.T) {
 		t.Fatalf("expected ErrLabourMeansMismatch, got %v", err)
 	}
 }
+
+// spinningMillAtMC returns the Spinning Mill 1871 circuit (Vol. II Ch. 1 §I)
+// standing at M—C: £50 laid out in labour-power, £372 in means of production.
+func spinningMillAtMC() circulation.MoneyCircuit {
+	return circulation.MoneyCircuit{
+		Advance: circulation.MoneyAdvance{Amount: 42200},
+		Moment:  circulation.MomentMC,
+		Purchase: &circulation.PurchasePhase{
+			LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
+			MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
+		},
+	}
+}
+
+// TestMoneyCircuitCheckProductive_Composition checks the spec's §II fixture:
+// the productive capital that enters P is the purchase, now in its bodily
+// form, so c = £372 (MeansLeg) and v = £50 (LabourLeg).
+func TestMoneyCircuitCheckProductive_Composition(t *testing.T) {
+	t.Parallel()
+	mc := spinningMillAtMC()
+	ps := circulation.ProductiveState{ConstantPence: 37200, VariablePence: 5000}
+	if err := mc.CheckProductive(ps); err != nil {
+		t.Fatalf("P matching the purchase legs rejected: %v", err)
+	}
+}
+
+// TestMoneyCircuitCheckProductive_CompositionNotPreserved covers issue #526
+// (R-3eebad, R-0b250e): c + v may equal M while the split differs from the
+// M—C legs. The capital laid out in labour-power is, by definition, the
+// variable part (Vol. I Ch. 8), so a v that differs from what M—L bought is
+// value moved between c and v without any purchase to account for it.
+func TestMoneyCircuitCheckProductive_CompositionNotPreserved(t *testing.T) {
+	t.Parallel()
+	mc := spinningMillAtMC()
+	cases := []struct {
+		name     string
+		constant circulation.Pence
+		variable circulation.Pence
+	}{
+		{"legs swapped: c = £50, v = £372", 5000, 37200},
+		{"R-0b250e: c = £20, v = £402", 2000, 40200},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ps := circulation.ProductiveState{ConstantPence: tc.constant, VariablePence: tc.variable}
+			if err := mc.CheckProductive(ps); !errors.Is(err, circulation.ErrCompositionNotPreserved) {
+				t.Fatalf("expected ErrCompositionNotPreserved, got %v", err)
+			}
+		})
+	}
+}
+
+// TestMoneyCircuitCheckProductive_MagnitudeFirst keeps the older guard's
+// error: a P whose c + v differs from M is a magnitude failure, reported as
+// such before the component check.
+func TestMoneyCircuitCheckProductive_MagnitudeFirst(t *testing.T) {
+	t.Parallel()
+	mc := spinningMillAtMC()
+	ps := circulation.ProductiveState{ConstantPence: 35000, VariablePence: 5000}
+	if err := mc.CheckProductive(ps); !errors.Is(err, circulation.ErrMagnitudeNotPreserved) {
+		t.Fatalf("expected ErrMagnitudeNotPreserved, got %v", err)
+	}
+}
+
+// TestMoneyCircuitCheckProductive_NoPurchase refuses P on a circuit that has
+// no recorded M—C: there are no legs for the productive capital to be.
+func TestMoneyCircuitCheckProductive_NoPurchase(t *testing.T) {
+	t.Parallel()
+	mc := circulation.MoneyCircuit{Advance: circulation.MoneyAdvance{Amount: 42200}, Moment: circulation.MomentMC}
+	ps := circulation.ProductiveState{ConstantPence: 37200, VariablePence: 5000}
+	if err := mc.CheckProductive(ps); !errors.Is(err, circulation.ErrInvalidPhaseTransition) {
+		t.Fatalf("expected ErrInvalidPhaseTransition, got %v", err)
+	}
+}

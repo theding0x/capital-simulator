@@ -2317,30 +2317,38 @@ func (m *MySQL) RecordPurchase(ctx context.Context, id circulation.MoneyCircuitI
 }
 
 func (m *MySQL) RecordProductive(ctx context.Context, id circulation.MoneyCircuitID, ps circulation.ProductiveState) (circulation.MoneyCircuit, error) {
-	mc, err := m.GetMoneyCircuit(ctx, id)
-	if err != nil {
-		return circulation.MoneyCircuit{}, err
-	}
-	if mc.Advance.Amount != ps.TotalAdvance() {
-		return circulation.MoneyCircuit{}, circulation.ErrMagnitudeNotPreserved
-	}
 	if ps.EnteredAt.IsZero() {
 		ps.EnteredAt = time.Now().UTC()
 	}
+	// The magnitude law (c + v == M) and the composition law (c == means leg,
+	// v == labour leg) are carried into the WHERE clause, as in
+	// RecordPurchase, so check and write are one atomic statement.
 	const q = `
 		UPDATE money_circuits
 		SET productive_constant=?, productive_variable=?, productive_entered_at=?,
 		    moment=?
-		WHERE id=? AND moment=?`
+		WHERE id=? AND moment=? AND advance_amount=?
+		  AND means_amount=? AND labour_amount=?`
 	res, err := m.db.ExecContext(ctx, q,
 		int64(ps.ConstantPence), int64(ps.VariablePence), ps.EnteredAt,
 		string(circulation.MomentP),
-		string(id), string(circulation.MomentMC))
+		string(id), string(circulation.MomentMC), int64(ps.TotalAdvance()),
+		int64(ps.ConstantPence), int64(ps.VariablePence))
 	if err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
+		mc, getErr := m.GetMoneyCircuit(ctx, id)
+		if getErr != nil {
+			return circulation.MoneyCircuit{}, getErr
+		}
+		if err := mc.CanTransitionTo(circulation.MomentP); err != nil {
+			return circulation.MoneyCircuit{}, err
+		}
+		if err := mc.CheckProductive(ps); err != nil {
+			return circulation.MoneyCircuit{}, err
+		}
 		return circulation.MoneyCircuit{}, circulation.ErrInvalidPhaseTransition
 	}
 	return m.GetMoneyCircuit(ctx, id)

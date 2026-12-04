@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
@@ -517,6 +518,5 @@ func isValidationError(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := err.Error()
-	return len(msg) > 0 && (msg[:len("circulation:")] == "circulation:" || msg == store.ErrAlreadyExists.Error())
+	return strings.HasPrefix(err.Error(), "circulation:") || errors.Is(err, store.ErrAlreadyExists)
 }

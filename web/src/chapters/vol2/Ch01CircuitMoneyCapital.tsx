@@ -88,6 +88,15 @@ export function Ch01CircuitMoneyCapital() {
 
   const selected = circuits.find((c) => c.id === selectedId) ?? null;
 
+  // c and v are settled at M—C: the means leg is the constant part and the
+  // labour leg the variable part, so P starts from the purchase legs.
+  const selectedMeans = selected?.purchase?.means_leg.amount;
+  const selectedLabour = selected?.purchase?.labour_leg.amount;
+  useEffect(() => {
+    if (selectedMeans !== undefined) setConstantPence(selectedMeans);
+    if (selectedLabour !== undefined) setVariablePence(selectedLabour);
+  }, [selectedId, selectedMeans, selectedLabour]);
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     setCreateError("");
@@ -387,6 +396,9 @@ export function Ch01CircuitMoneyCapital() {
                       />
                     </label>
                   </div>
+                  <p className="mc-hint">
+                    Fixed at M—C: c is the means leg, v the labour leg.
+                  </p>
                   <button type="submit">Enter production</button>
                   {produceError && <p className="mc-error">{produceError}</p>}
                 </form>

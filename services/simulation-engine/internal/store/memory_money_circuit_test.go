@@ -145,3 +145,29 @@ func TestRecordPurchase_ErrPurchaseNotEquivalent(t *testing.T) {
 		t.Fatalf("refused purchase mutated circuit: moment=%q purchase=%v", got.Moment, got.Purchase)
 	}
 }
+
+// TestRecordProductive_ErrCompositionNotPreserved covers issue #526
+// (R-3eebad): with M—C at £50 labour + £372 means, entering P as v = £372,
+// c = £50 keeps c + v == M but contradicts the purchase. It must be refused
+// and the circuit must stay at M—C.
+func TestRecordProductive_ErrCompositionNotPreserved(t *testing.T) {
+	t.Parallel()
+	mem := newMoneyCircuitStore(t)
+	ctx := context.Background()
+
+	mc := openSpinningMillCircuit(t, mem)
+	advanceToPurchase(t, mem, mc.ID)
+
+	ps := circulation.ProductiveState{ConstantPence: 5000, VariablePence: 37200}
+	_, err := mem.RecordProductive(ctx, mc.ID, ps)
+	if !errors.Is(err, circulation.ErrCompositionNotPreserved) {
+		t.Fatalf("expected ErrCompositionNotPreserved, got %v", err)
+	}
+	got, err := mem.GetMoneyCircuit(ctx, mc.ID)
+	if err != nil {
+		t.Fatalf("GetMoneyCircuit: %v", err)
+	}
+	if got.Moment != circulation.MomentMC || got.Productive != nil {
+		t.Fatalf("refused P mutated circuit: moment=%q productive=%v", got.Moment, got.Productive)
+	}
+}
