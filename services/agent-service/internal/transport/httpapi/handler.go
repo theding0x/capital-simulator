@@ -381,6 +381,8 @@ func writeAppError(w http.ResponseWriter, err error) {
 		errors.Is(err, agent.ErrWrongClass),
 		errors.Is(err, agent.ErrInvalidProcess),
 		errors.Is(err, agent.ErrInvalidContract),
+		errors.Is(err, agent.ErrNotFreeLabourer),
+		errors.Is(err, agent.ErrUnknownParty),
 		errors.Is(err, agent.ErrWorkingDayExceedsPhysicalMax),
 		errors.Is(err, agent.ErrWorkingDayExceedsStatutoryLimit),
 		errors.Is(err, agent.ErrNecessaryLabourRequired),

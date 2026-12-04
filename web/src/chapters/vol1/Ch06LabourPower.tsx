@@ -13,6 +13,11 @@ interface Ch06Props {
   onSharedChanged: () => void;
 }
 
+/** Mirrors agent.IsFreeLabourer: free in the double sense of Ch. 6 §2. */
+function isFreeLabourer(w: LabourWorker): boolean {
+  return w.owns_labour_power && !w.owns_commodities_to_sell;
+}
+
 function minutesToHours(m: number): string {
   const h = Math.floor(m / 60);
   const min = m % 60;
@@ -91,9 +96,7 @@ function Prelude() {
 function DoubleFreedomInsight({ workers }: { workers: LabourWorker[] }) {
   const sellsLP = workers.filter((w) => w.owns_labour_power).length;
   const freeFromMP = workers.filter((w) => !w.owns_commodities_to_sell).length;
-  const doubleFree = workers.filter(
-    (w) => w.owns_labour_power && !w.owns_commodities_to_sell,
-  ).length;
+  const doubleFree = workers.filter(isFreeLabourer).length;
   return (
     <section className="v1-ch06-insight">
       <h2 className="v1-ch06-insight-h2">The double freedom of the wage-worker</h2>
@@ -407,8 +410,9 @@ function PostOfferingPanel({
           <select value={ownerID} onChange={(e) => setOwnerID(e.target.value)} required>
             <option value="">Select a worker…</option>
             {workers.map((w) => (
-              <option key={w.id} value={w.id}>
+              <option key={w.id} value={w.id} disabled={!isFreeLabourer(w)}>
                 {w.id.slice(0, 8)}… ({minutesToHours(w.labour_power.capacity_minutes_per_day)}/day)
+                {isFreeLabourer(w) ? "" : " — not free"}
               </option>
             ))}
           </select>
@@ -534,7 +538,9 @@ function PurchasePanel({
           <select value={sellerID} onChange={(e) => setSellerID(e.target.value)} required>
             <option value="">Select a worker…</option>
             {workers.map((w) => (
-              <option key={w.id} value={w.id}>{w.id.slice(0, 8)}…</option>
+              <option key={w.id} value={w.id} disabled={!isFreeLabourer(w)}>
+                {w.id.slice(0, 8)}…{isFreeLabourer(w) ? "" : " — not free"}
+              </option>
             ))}
           </select>
         </label>

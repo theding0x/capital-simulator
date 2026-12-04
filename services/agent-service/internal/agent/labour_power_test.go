@@ -197,3 +197,37 @@ func TestNewPurchaseID(t *testing.T) {
 		t.Errorf("PurchaseID should be 24 chars, got %d", len(string(id)))
 	}
 }
+
+// TestCheckFreeLabourer applies the double freedom of Vol. I Ch. 6 §3–§4 as a
+// precondition, not only a predicate (issue #526, R-d6bf9e): "free in the
+// double sense, that as a free man he can dispose of his labour-power as
+// his own commodity, and that on the other hand he has no other commodity
+// for sale".
+func TestCheckFreeLabourer(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		worker  agent.Worker
+		wantErr bool
+	}{
+		{"Mary, free in both senses", agent.Worker{OwnsLabourPower: true, OwnsCommoditiesToSell: false}, false},
+		{"slave: labour-power is the owner's, not his own", agent.Worker{OwnsLabourPower: false, OwnsCommoditiesToSell: false}, true},
+		{"independent producer with commodities of his own to sell", agent.Worker{OwnsLabourPower: true, OwnsCommoditiesToSell: true}, true},
+		{"neither condition", agent.Worker{OwnsLabourPower: false, OwnsCommoditiesToSell: true}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := agent.CheckFreeLabourer(tc.worker)
+			if tc.wantErr && !errors.Is(err, agent.ErrNotFreeLabourer) {
+				t.Fatalf("expected ErrNotFreeLabourer, got %v", err)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("free labourer rejected: %v", err)
+			}
+			if (err == nil) != agent.IsFreeLabourer(tc.worker) {
+				t.Fatalf("CheckFreeLabourer and IsFreeLabourer disagree")
+			}
+		})
+	}
+}

@@ -102,6 +102,25 @@ func IsFreeLabourer(w Worker) bool {
 	return w.OwnsLabourPower && !w.OwnsCommoditiesToSell
 }
 
+// ErrNotFreeLabourer is returned when labour-power is offered or bought from
+// a worker who is not free in Marx's double sense [§3, §4]: "free in the double
+// sense, that as a free man he can dispose of his labour-power as his own
+// commodity, and that on the other hand he has no other commodity for sale".
+var ErrNotFreeLabourer = errors.New("agent: seller must be a free labourer (owns_labour_power and not owns_commodities_to_sell)")
+
+// ErrUnknownParty is returned when a labour-power contract names a worker or
+// capitalist that does not exist.
+var ErrUnknownParty = errors.New("agent: contract party not found")
+
+// CheckFreeLabourer turns IsFreeLabourer into a precondition of M—C(Lp): only
+// a doubly free worker can put labour-power on the market as a commodity.
+func CheckFreeLabourer(w Worker) error {
+	if !IsFreeLabourer(w) {
+		return ErrNotFreeLabourer
+	}
+	return nil
+}
+
 // SubsistenceItem is a single commodity in the worker's subsistence basket.
 // Essential marks physically indispensable items used by MinimumValue [§5].
 type SubsistenceItem struct {

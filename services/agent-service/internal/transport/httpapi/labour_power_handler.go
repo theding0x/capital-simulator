@@ -138,6 +138,10 @@ func (h *Handler) CreateOffering(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.requireFreeLabourer(r, req.OwnerID); err != nil {
+		writePartyError(w, err)
+		return
+	}
 	created, err := h.LabourPowerStore.CreateOffering(r.Context(), offering)
 	if err != nil {
 		writeAppError(w, err)
@@ -175,7 +179,7 @@ func (h *Handler) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.validatePurchaseParties(r, req.SellerID, req.BuyerID); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writePartyError(w, err)
 		return
 	}
 	created, err := h.LabourPowerStore.CreatePurchase(r.Context(), purchase)
@@ -187,19 +191,40 @@ func (h *Handler) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) validatePurchaseParties(r *http.Request, sellerID, buyerID agent.AgentID) error {
-	if _, err := h.LabourPowerStore.GetWorker(r.Context(), sellerID); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return agent.ErrInvalidContract
-		}
+	if err := h.requireFreeLabourer(r, sellerID); err != nil {
 		return err
 	}
 	if _, err := h.LabourPowerStore.GetCapitalist(r.Context(), buyerID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return agent.ErrInvalidContract
+			return agent.ErrUnknownParty
 		}
 		return err
 	}
 	return nil
+}
+
+// writePartyError maps a contract-party failure to 400 and anything else
+// (a store failure) to writeAppError, so a store failure is a 5xx rather
+// than a validation error.
+func writePartyError(w http.ResponseWriter, err error) {
+	if errors.Is(err, agent.ErrNotFreeLabourer) || errors.Is(err, agent.ErrUnknownParty) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeAppError(w, err)
+}
+
+// requireFreeLabourer fetches the worker who sells labour-power and checks the
+// double freedom of Ch. 6 §3–§4. An unknown worker is ErrUnknownParty.
+func (h *Handler) requireFreeLabourer(r *http.Request, workerID agent.AgentID) error {
+	w, err := h.LabourPowerStore.GetWorker(r.Context(), workerID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return agent.ErrUnknownParty
+		}
+		return err
+	}
+	return agent.CheckFreeLabourer(w)
 }
 
 func (h *Handler) GetPurchase(w http.ResponseWriter, r *http.Request) {
