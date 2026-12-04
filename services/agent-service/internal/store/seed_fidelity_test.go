@@ -130,3 +130,49 @@ func TestMigration00034_Ch13TwelveMasonsSeed(t *testing.T) {
 		t.Errorf("Up has %d UPDATEs but Down has %d", strings.Count(up, "UPDATE"), strings.Count(down, "UPDATE"))
 	}
 }
+
+// 00037 restates the Ch. 19 wage form and the Ch. 20 sessions in minutes
+// (issue #526): 00026/00027 renamed the hours columns without converting the
+// seeded 12 and 15. Every seeded id must be touched in Up and reversed in
+// Down, and only while the stored value is still in hours, so re-running
+// against a corrected row is a no-op.
+func TestMigration00037_Ch19Ch20SeedMinutes(t *testing.T) {
+	t.Parallel()
+	raw, err := migrationsFS.ReadFile("migrations/00037_v1_ch19_ch20_seed_minutes.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	for _, want := range []string{
+		"id = '5eed000000000000001900f1' AND working_day_minutes = 12",
+		"id = '5eed000000000000002000f1' AND working_day_minutes = 12",
+		"id = '5eed000000000000002000f2' AND working_day_minutes = 15",
+		"working_day_minutes * 60",
+	} {
+		if !strings.Contains(up, want) {
+			t.Errorf("Up missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		"id = '5eed000000000000001900f1' AND working_day_minutes = 720",
+		"id = '5eed000000000000002000f1' AND working_day_minutes = 720",
+		"id = '5eed000000000000002000f2' AND working_day_minutes = 900",
+		"working_day_minutes / 60",
+	} {
+		if !strings.Contains(down, want) {
+			t.Errorf("Down missing %q", want)
+		}
+	}
+	// The corrected Ch. 19 form satisfies the new rule (necessary ≤ day).
+	wf := agent.WageForm{
+		AgentID:          "5eed000000000000001900ff",
+		Wage:             agent.Wage{DailyPence: 36, WorkingDayMinutes: 12 * 60},
+		LabourPowerValue: agent.WageLabourValue{DailyPence: 36, NecessaryMinutes: 360},
+	}
+	if err := wf.Validate(); err != nil {
+		t.Fatalf("restated Ch. 19 seed fails Validate: %v", err)
+	}
+}

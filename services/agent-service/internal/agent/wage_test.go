@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/agent-service/internal/agent"
@@ -148,4 +149,31 @@ func TestWageForm_Validate(t *testing.T) {
 			t.Fatal("expected error for zero necessary_minutes")
 		}
 	})
+}
+
+// TestWageForm_NecessaryExceedsWorkingDay covers issue #526 (R-0e46bf):
+// UnpaidMinutes = WorkingDayMinutes − NecessaryMinutes, so a form whose
+// necessary labour exceeds the working day decomposes into negative unpaid
+// labour. Ch. 19's own fixture (3s. = 6 hours' value, 12-hour day) is valid;
+// a 5-hour day against 6 hours of necessary labour is not: the wage would
+// pay for labour the worker never performed. A day exactly equal to the
+// necessary labour (no surplus) is admissible.
+func TestWageForm_NecessaryExceedsWorkingDay(t *testing.T) {
+	t.Parallel()
+	mk := func(dayMinutes agent.LabourMinutes) agent.WageForm {
+		return agent.WageForm{
+			AgentID:          "5eed000000000000001900ff",
+			Wage:             agent.Wage{DailyPence: 36, WorkingDayMinutes: dayMinutes},
+			LabourPowerValue: agent.WageLabourValue{DailyPence: 36, NecessaryMinutes: 360},
+		}
+	}
+	if err := mk(720).Validate(); err != nil {
+		t.Fatalf("Ch. 19 fixture rejected: %v", err)
+	}
+	if err := mk(360).Validate(); err != nil {
+		t.Fatalf("day equal to necessary labour rejected: %v", err)
+	}
+	if err := mk(300).Validate(); !errors.Is(err, agent.ErrNecessaryExceedsWorkingDay) {
+		t.Fatalf("expected ErrNecessaryExceedsWorkingDay, got %v", err)
+	}
 }

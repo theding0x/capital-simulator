@@ -88,6 +88,12 @@ func Appearance(w Wage) WageAppearance {
 	}
 }
 
+// ErrNecessaryExceedsWorkingDay is returned when a WageForm's necessary labour
+// is longer than its working day. UnpaidMinutes = WorkingDayMinutes −
+// NecessaryMinutes would then be negative: the wage would pay for more
+// labour than the worker performs, which no wage-form conceals.
+var ErrNecessaryExceedsWorkingDay = errors.New("wage_form: necessary_minutes cannot exceed working_day_minutes")
+
 func (wf WageForm) Validate() error {
 	if wf.AgentID.IsZero() {
 		return errors.New("wage_form: agent_id is required")
@@ -103,6 +109,9 @@ func (wf WageForm) Validate() error {
 	}
 	if wf.LabourPowerValue.NecessaryMinutes <= 0 {
 		return errors.New("wage_form: necessary_minutes must be positive")
+	}
+	if wf.LabourPowerValue.NecessaryMinutes > wf.Wage.WorkingDayMinutes {
+		return ErrNecessaryExceedsWorkingDay
 	}
 	return nil
 }
