@@ -664,6 +664,8 @@ Marx's Part VII ("The Accumulation of Capital") covers Ch. 23–25 as a single c
 
 - **HTTP API.** `POST /v1/money-circuits`, `GET /v1/money-circuits`, `GET /v1/money-circuits/{id}`, `POST /v1/money-circuits/{id}/purchase`, `POST /v1/money-circuits/{id}/produce`, `POST /v1/money-circuits/{id}/commodity`, `POST /v1/money-circuits/{id}/realise`. Validation errors map to 400; `ErrNotFound` maps to 404.
 
+- **Invariants at the M—C node.** `MoneyCircuit.CheckPurchase` requires `labour_leg.amount + means_leg.amount == advance.amount` (L-MC3, `ErrPurchaseNotEquivalent`). `MoneyCircuit.CheckProductive` requires, on entering P, `c + v == advance.amount` (`ErrMagnitudeNotPreserved`) and then `constant_pence == means_leg.amount` and `variable_pence == labour_leg.amount` (`ErrCompositionNotPreserved`, issue #526): the capital laid out in labour-power is the variable part (Vol. I Ch. 8), so the c/v split is settled at M—C, not chosen at P. The MySQL store carries both checks into the `UPDATE`'s `WHERE` clause. The spec states only the total invariant; the component identity is an addition pending a spec line.
+
 - **React UI.** "Vol. II Ch. 1 — The Circuit of Money-Capital" panel: animated circuit diagram (active node highlighted per current moment), circuit list + create form (advance pence, optional agent ID), detail panel with moment-progress chips, balance sheet (M → C decomposition → P → C′ → M′/ΔM), and step-by-step phase forms (each form appears only when the circuit is at the preceding moment).
 
 ### Vol. II Ch. 5 — what was built

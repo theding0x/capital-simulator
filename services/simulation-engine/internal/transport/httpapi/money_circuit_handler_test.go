@@ -245,3 +245,32 @@ func TestRecordMoneyPurchase_NotEquivalent(t *testing.T) {
 		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
 }
+
+// TestRecordMoneyProduce_CompositionNotPreserved maps issue #526 (R-3eebad)
+// to 400 on the Spinning Mill 1871 legs (Vol. II Ch. 1 §I): M—C bought £50
+// of labour-power and £372 of means, so P cannot enter as c = £50, v = £372.
+func TestRecordMoneyProduce_CompositionNotPreserved(t *testing.T) {
+	t.Parallel()
+	h := newMoneyCircuitHandler(t)
+	id := createSpinningMill1871MC(t, h)
+
+	purchaseBody := `{"labour_amount":5000,"labour_power_hours":3000,"means_amount":37200,"means_capacity_hours":3000}`
+	pr := httptest.NewRequest(http.MethodPost, "/v1/money-circuits/"+id+"/purchase", strings.NewReader(purchaseBody))
+	pr.Header.Set("Content-Type", "application/json")
+	pr.SetPathValue("id", id)
+	pw := httptest.NewRecorder()
+	h.RecordMoneyPurchase(pw, pr)
+	if pw.Code != http.StatusOK {
+		t.Fatalf("purchase status = %d; body: %s", pw.Code, pw.Body.String())
+	}
+
+	body := `{"constant_pence":5000,"variable_pence":37200}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/money-circuits/"+id+"/produce", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.RecordMoneyProduce(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+}

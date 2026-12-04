@@ -33,6 +33,14 @@ var (
 	// magnitude: buying at value creates no surplus-value, so ΔM at this
 	// node must be zero.
 	ErrPurchaseNotEquivalent = errors.New("circulation: purchase legs must equal the money advanced (labour_amount + means_amount == advance.amount)")
+
+	// ErrCompositionNotPreserved is returned when P's split into constant and
+	// variable capital differs from the M—C legs that bought it. The capital
+	// laid out in labour-power is the variable part, and that laid out in
+	// means of production the constant part (Vol. I Ch. 8); passing from
+	// M—C to P changes only their form, so c == MeansLeg.Amount and
+	// v == LabourLeg.Amount.
+	ErrCompositionNotPreserved = errors.New("circulation: productive capital must match the purchase legs (constant_pence == means_leg.amount, variable_pence == labour_leg.amount)")
 )
 
 // MoneyCircuitID is a 96-bit hex identifier.
@@ -180,6 +188,27 @@ func (mc MoneyCircuit) CheckPurchase(p PurchasePhase) error {
 	}
 	if p.Total() != mc.Advance.Amount {
 		return ErrPurchaseNotEquivalent
+	}
+	return nil
+}
+
+// CheckProductive enforces the M—C → P invariants against this circuit:
+// the magnitude law (c + v == M, ErrMagnitudeNotPreserved) and then the
+// composition law (c == MeansLeg.Amount, v == LabourLeg.Amount,
+// ErrCompositionNotPreserved). Marx §II: productive capital "consumes its
+// own component parts", and those parts are the commodities M—C bought, so
+// the split into c and v is settled at M—C, not chosen afresh at P. A
+// circuit with no recorded purchase has no legs to compare against and
+// returns ErrInvalidPhaseTransition.
+func (mc MoneyCircuit) CheckProductive(ps ProductiveState) error {
+	if mc.Purchase == nil {
+		return ErrInvalidPhaseTransition
+	}
+	if ps.TotalAdvance() != mc.Advance.Amount {
+		return ErrMagnitudeNotPreserved
+	}
+	if ps.ConstantPence != mc.Purchase.MeansLeg.Amount || ps.VariablePence != mc.Purchase.LabourLeg.Amount {
+		return ErrCompositionNotPreserved
 	}
 	return nil
 }

@@ -352,5 +352,6 @@ func isMoneyCircuitValidationError(err error) bool {
 		errors.Is(err, circulation.ErrInvalidPhaseTransition) ||
 		errors.Is(err, circulation.ErrMagnitudeNotPreserved) ||
 		errors.Is(err, circulation.ErrPurchaseNotEquivalent) ||
+		errors.Is(err, circulation.ErrCompositionNotPreserved) ||
 		isValidationError(err)
 }
