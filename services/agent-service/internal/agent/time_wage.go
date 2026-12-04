@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"math"
 	"time"
 )
 
@@ -22,7 +23,7 @@ func NewWorkingSessionID() WorkingSessionID {
 }
 
 // DailyLabourPowerValue is the money expression of the daily value of labour-power
-// — the denominator of the Ch. 20 hourly-price fraction.
+// — the numerator of the Ch. 20 hourly-price fraction.
 type DailyLabourPowerValue struct {
 	Pence int64 `json:"pence"`
 }
@@ -30,6 +31,8 @@ type DailyLabourPowerValue struct {
 // HourlyPriceOfLabour is the price of one hour of labour expressed as an exact
 // rational fraction (DailyLabourPowerValue / WorkingDayMinutes÷60). Stored without
 // rounding so the inverse relationship between day length and hourly price is exact.
+// It is reduced only by the factor the minutes share with 60, so a whole-hour
+// day reads as pence/hours (36/9 for 9 hours, not 4/1).
 type HourlyPriceOfLabour struct {
 	Numerator   int64 `json:"numerator"`
 	Denominator int64 `json:"denominator"`
@@ -88,6 +91,13 @@ type WorkingSession struct {
 	CreatedAt             time.Time             `json:"created_at"`
 }
 
+// MaxDailyPence bounds a daily value so that ComputeHourlyPrice's numerator
+// (pence × at most 60) cannot overflow int64.
+const MaxDailyPence = math.MaxInt64 / 60
+
+// ErrDailyPenceTooLarge is returned when a daily value exceeds MaxDailyPence.
+var ErrDailyPenceTooLarge = errors.New("time_wage: daily_labour_power_value.pence is too large")
+
 // ErrTimeWageInvalidPeriod is returned when wage_period is neither "daily" nor "weekly".
 var ErrTimeWageInvalidPeriod = errors.New("time_wage: wage_period must be 'daily' or 'weekly'")
 
@@ -97,6 +107,9 @@ func (s WorkingSession) Validate() error {
 	}
 	if s.WageFormID.IsZero() && s.DailyLabourPowerValue.Pence <= 0 {
 		return errors.New("time_wage: daily_labour_power_value.pence must be positive when wage_form_id is absent")
+	}
+	if s.DailyLabourPowerValue.Pence > MaxDailyPence {
+		return ErrDailyPenceTooLarge
 	}
 	if s.WorkingDayMinutes.Minutes <= 0 {
 		return errors.New("time_wage: working_day_minutes.minutes must be positive")
@@ -114,11 +127,30 @@ func (s WorkingSession) Validate() error {
 }
 
 // ComputeHourlyPrice returns the price of one hour of labour as an exact rational
-// fraction: Numerator = daily value in pence, Denominator = working-day hours.
+// fraction: daily value in pence ÷ working-day hours, where the hours may be
+// fractional. With g = gcd(60, minutes) the fraction is
+// (pence · 60/g) / (minutes/g), which equals pence / hours exactly and, for a
+// whole-hour day, is pence / hours itself (36/12 for 3s. over 12 hours).
+// A 9½-hour day gives 72/19, not 36/9: the old Minutes/60 denominator dropped
+// the part-hour, and was zero for a session under an hour (#526, R-900e25).
 // Never rounds — the fraction is the invariant form Marx uses to show that
 // lengthening the day lowers the hourly price even when nominal pay is unchanged.
+// A non-positive day has no hourly price and returns the zero fraction.
 func ComputeHourlyPrice(v DailyLabourPowerValue, m WorkingDayMinutes) HourlyPriceOfLabour {
-	return HourlyPriceOfLabour{Numerator: v.Pence, Denominator: int64(m.Minutes) / 60}
+	minutes := int64(m.Minutes)
+	if minutes <= 0 {
+		return HourlyPriceOfLabour{}
+	}
+	g := gcd(60, minutes)
+	return HourlyPriceOfLabour{Numerator: v.Pence * (60 / g), Denominator: minutes / g}
+}
+
+// gcd returns the greatest common divisor of two positive integers.
+func gcd(a, b int64) int64 {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
 }
 
 // ComputeSessionWage returns the total nominal money paid for the session:

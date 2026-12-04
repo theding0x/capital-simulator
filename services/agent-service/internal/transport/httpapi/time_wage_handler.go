@@ -57,6 +57,10 @@ func (h *Handler) ComputeHourlyPrice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "daily_pence must be positive")
 		return
 	}
+	if req.DailyPence > agent.MaxDailyPence {
+		writeError(w, http.StatusBadRequest, agent.ErrDailyPenceTooLarge.Error())
+		return
+	}
 	if req.WorkingDayMinutes <= 0 {
 		writeError(w, http.StatusBadRequest, "working_day_minutes must be positive")
 		return

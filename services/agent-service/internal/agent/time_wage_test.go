@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/agent-service/internal/agent"
@@ -251,5 +252,85 @@ func TestHourlyPriceOfLabour_AsFloat_ZeroDenominator(t *testing.T) {
 	hp := agent.HourlyPriceOfLabour{Numerator: 36, Denominator: 0}
 	if hp.AsFloat() != 0 {
 		t.Errorf("as_float = %f, want 0 for zero denominator", hp.AsFloat())
+	}
+}
+
+// TestComputeHourlyPrice_FractionalHourDay covers issue #526 (R-900e25): the
+// denominator used to be Minutes/60, truncated to whole hours, so a 9½-hour
+// day (570 min) at 3s. priced the hour at 36/9 = 4d. instead of
+// 36 ÷ 9½ = 72/19 ≈ 3.79d. — the day's last half-hour vanished from the
+// fraction that is supposed to show how a longer day cheapens the hour.
+func TestComputeHourlyPrice_FractionalHourDay(t *testing.T) {
+	t.Parallel()
+	hp := agent.ComputeHourlyPrice(
+		agent.DailyLabourPowerValue{Pence: 36},
+		agent.WorkingDayMinutes{Minutes: 570},
+	)
+	if hp.Numerator != 72 || hp.Denominator != 19 {
+		t.Fatalf("fraction = %d/%d, want 72/19", hp.Numerator, hp.Denominator)
+	}
+	// 9½ hours lies between 9 and 10, so the price must too.
+	nine := agent.ComputeHourlyPrice(agent.DailyLabourPowerValue{Pence: 36}, agent.WorkingDayMinutes{Minutes: 540})
+	ten := agent.ComputeHourlyPrice(agent.DailyLabourPowerValue{Pence: 36}, agent.WorkingDayMinutes{Minutes: 600})
+	if !(hp.AsFloat() < nine.AsFloat() && hp.AsFloat() > ten.AsFloat()) {
+		t.Fatalf("9½h price %f not between 10h %f and 9h %f", hp.AsFloat(), ten.AsFloat(), nine.AsFloat())
+	}
+}
+
+// TestComputeHourlyPrice_UnderAnHour covers the other half of R-900e25: a
+// session shorter than 60 minutes had denominator 0, so the fraction was
+// undefined and AsFloat silently returned 0. A 45-minute stint at 3s. a day
+// prices the hour at 36 ÷ ¾ = 48d.
+func TestComputeHourlyPrice_UnderAnHour(t *testing.T) {
+	t.Parallel()
+	hp := agent.ComputeHourlyPrice(
+		agent.DailyLabourPowerValue{Pence: 36},
+		agent.WorkingDayMinutes{Minutes: 45},
+	)
+	if hp.Denominator == 0 {
+		t.Fatal("denominator is zero for a 45-minute session")
+	}
+	if got := hp.AsFloat(); got != 48 {
+		t.Fatalf("as_float = %f, want 48", got)
+	}
+}
+
+// TestComputeHourlyPrice_StrictlyDecreasing checks the Ch. 20 law minute by
+// minute: with the daily value fixed, every lengthening of the day — not
+// only whole-hour steps — lowers the price of an hour.
+func TestComputeHourlyPrice_StrictlyDecreasing(t *testing.T) {
+	t.Parallel()
+	v := agent.DailyLabourPowerValue{Pence: 36}
+	prev := agent.ComputeHourlyPrice(v, agent.WorkingDayMinutes{Minutes: 1})
+	for m := agent.LabourMinutes(2); m <= 18*60; m++ {
+		hp := agent.ComputeHourlyPrice(v, agent.WorkingDayMinutes{Minutes: m})
+		// a/b < c/d  ⇔  a·d < c·b for positive denominators.
+		if hp.Numerator*prev.Denominator >= prev.Numerator*hp.Denominator {
+			t.Fatalf("price did not fall from %d to %d minutes: %d/%d vs %d/%d",
+				m-1, m, prev.Numerator, prev.Denominator, hp.Numerator, hp.Denominator)
+		}
+		prev = hp
+	}
+}
+
+// TestWorkingSession_DailyPenceBound keeps ComputeHourlyPrice's numerator
+// (pence × up to 60) inside int64: a session above MaxDailyPence is refused.
+func TestWorkingSession_DailyPenceBound(t *testing.T) {
+	t.Parallel()
+	s := agent.WorkingSession{
+		AgentID:               "5eed000000000000001900ff",
+		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: agent.MaxDailyPence + 1},
+		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 7},
+		WagePeriod:            agent.WagePeriodDaily,
+	}
+	if err := s.Validate(); !errors.Is(err, agent.ErrDailyPenceTooLarge) {
+		t.Fatalf("expected ErrDailyPenceTooLarge, got %v", err)
+	}
+	s.DailyLabourPowerValue.Pence = agent.MaxDailyPence
+	if err := s.Validate(); err != nil {
+		t.Fatalf("MaxDailyPence rejected: %v", err)
+	}
+	if hp := agent.ComputeHourlyPrice(s.DailyLabourPowerValue, s.WorkingDayMinutes); hp.Numerator <= 0 {
+		t.Fatalf("numerator overflowed: %d", hp.Numerator)
 	}
 }

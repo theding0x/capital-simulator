@@ -85,6 +85,7 @@ export function Ch19WageForm() {
             <input
               type="number"
               min={1}
+              max={workingDayHours * 60}
               value={necessaryMinutes}
               onChange={(e) => setNecessaryMinutes(Number(e.target.value))}
               required
