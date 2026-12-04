@@ -19,7 +19,9 @@ type createSellingPhaseDetailedRequest struct {
 	BuyerSearchMinutes      int64  `json:"buyer_search_minutes"`
 	BargainingMinutes       int64  `json:"bargaining_minutes"`
 	LegalSettlementMinutes  int64  `json:"legal_settlement_minutes"`
-	TotalMinutes            int64  `json:"total_minutes"`
+	// TotalMinutes is optional: the handler derives it from the parent phase
+	// and refuses a non-zero value that disagrees (#526, R-9a6534).
+	TotalMinutes int64 `json:"total_minutes"`
 	// DistanceLagRelationID is optional. When provided, the lag-bound
 	// invariant is validated against the referenced relation.
 	DistanceLagRelationID string `json:"distance_lag_relation_id"`
@@ -34,8 +36,9 @@ type createBuyingPhaseDetailedRequest struct {
 	SupplierSearchMinutes   int64  `json:"supplier_search_minutes"`
 	OrderProcessingMinutes  int64  `json:"order_processing_minutes"`
 	LegalSettlementMinutes  int64  `json:"legal_settlement_minutes"`
-	TotalMinutes            int64  `json:"total_minutes"`
-	DistanceLagRelationID   string `json:"distance_lag_relation_id"`
+	// TotalMinutes is optional, as in createSellingPhaseDetailedRequest.
+	TotalMinutes          int64  `json:"total_minutes"`
+	DistanceLagRelationID string `json:"distance_lag_relation_id"`
 }
 
 type createDistanceLagRelationRequest struct {
@@ -56,7 +59,9 @@ type createCirculationSpeedImprovementRequest struct {
 
 // UpgradeSellingPhase handles POST /v1/turnover-time/{id}/selling-phase/{phaseId}/detail.
 // It is non-destructive: it does not alter the parent SellingPhase's OpenedAt,
-// ClosedAt, or Outcome.
+// ClosedAt, or Outcome. TotalMinutes is derived from the parent phase, which
+// must exist under {id} (404) and be closed (422); a stated total_minutes
+// that disagrees with it is a 400.
 func (h *Handler) UpgradeSellingPhase(w http.ResponseWriter, r *http.Request) {
 	turnoverID := circulation.TurnoverTimeID(r.PathValue("id"))
 	phaseID := circulation.SellingPhaseID(r.PathValue("phaseId"))
@@ -77,7 +82,27 @@ func (h *Handler) UpgradeSellingPhase(w http.ResponseWriter, r *http.Request) {
 		BuyerSearchMinutes:      req.BuyerSearchMinutes,
 		BargainingMinutes:       req.BargainingMinutes,
 		LegalSettlementMinutes:  req.LegalSettlementMinutes,
-		TotalMinutes:            req.TotalMinutes,
+	}
+
+	// The detail decomposes the Ch. 5 phase; its total is the phase's
+	// elapsed duration, not a figure the request supplies (#526, R-9a6534).
+	parent, err := h.Store.GetSellingPhase(r.Context(), turnoverID, phaseID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if err := d.BindToPhase(parent, req.TotalMinutes); err != nil {
+		writeBindError(w, err)
+		return
+	}
+	// The detail belongs to the phase's capital; a request naming another
+	// is refused, an omitted one is taken from the phase.
+	switch {
+	case d.IndustrialCapitalID == "":
+		d.IndustrialCapitalID = parent.IndustrialCapitalID
+	case d.IndustrialCapitalID != parent.IndustrialCapitalID:
+		writeError(w, http.StatusBadRequest, "industrial_capital_id disagrees with the parent phase's capital")
+		return
 	}
 
 	if err := d.ValidateSubSpans(); err != nil {
@@ -111,6 +136,7 @@ func (h *Handler) UpgradeSellingPhase(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpgradeBuyingPhase handles POST /v1/turnover-time/{id}/buying-phase/{phaseId}/detail.
+// TotalMinutes is derived from the parent phase, as in UpgradeSellingPhase.
 func (h *Handler) UpgradeBuyingPhase(w http.ResponseWriter, r *http.Request) {
 	turnoverID := circulation.TurnoverTimeID(r.PathValue("id"))
 	phaseID := circulation.BuyingPhaseID(r.PathValue("phaseId"))
@@ -131,7 +157,27 @@ func (h *Handler) UpgradeBuyingPhase(w http.ResponseWriter, r *http.Request) {
 		SupplierSearchMinutes:   req.SupplierSearchMinutes,
 		OrderProcessingMinutes:  req.OrderProcessingMinutes,
 		LegalSettlementMinutes:  req.LegalSettlementMinutes,
-		TotalMinutes:            req.TotalMinutes,
+	}
+
+	// The detail decomposes the Ch. 5 phase; its total is the phase's
+	// elapsed duration, not a figure the request supplies (#526, R-9a6534).
+	parent, err := h.Store.GetBuyingPhase(r.Context(), turnoverID, phaseID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if err := d.BindToPhase(parent, req.TotalMinutes); err != nil {
+		writeBindError(w, err)
+		return
+	}
+	// The detail belongs to the phase's capital; a request naming another
+	// is refused, an omitted one is taken from the phase.
+	switch {
+	case d.IndustrialCapitalID == "":
+		d.IndustrialCapitalID = parent.IndustrialCapitalID
+	case d.IndustrialCapitalID != parent.IndustrialCapitalID:
+		writeError(w, http.StatusBadRequest, "industrial_capital_id disagrees with the parent phase's capital")
+		return
 	}
 
 	if err := d.ValidateSubSpans(); err != nil {
@@ -161,6 +207,20 @@ func (h *Handler) UpgradeBuyingPhase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// writeBindError maps BindToPhase's refusals: an open phase is a state the
+// request cannot change (422); a contradicting total is a bad request (400);
+// a phase stored as closing before it opened is corrupt data (500).
+func writeBindError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, circulation.ErrPhaseNotClosed):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, circulation.ErrTotalDisagreesWithPhase):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 // CreateDistanceLagRelation handles POST /v1/distance-lag.

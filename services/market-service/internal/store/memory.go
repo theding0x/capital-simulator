@@ -60,6 +60,14 @@ type Memory struct {
 	circuits            map[market.CircuitID]market.Circuit
 }
 
+// NewMemoryWithClock returns an empty in-memory store whose timestamps come
+// from now, so tests can close a phase at a known instant.
+func NewMemoryWithClock(now func() time.Time) *Memory {
+	m := NewMemory()
+	m.now = now
+	return m
+}
+
 // NewMemory returns an empty in-memory store.
 func NewMemory() *Memory {
 	return &Memory{
@@ -554,6 +562,28 @@ func (m *Memory) CloseBuyingPhase(_ context.Context, id circulation.TurnoverTime
 	}
 	t.UpdatedAt = now
 	m.turnoverTimes[id] = t
+	return bp, nil
+}
+
+// GetSellingPhase returns a selling phase of turnover id, open or closed.
+func (m *Memory) GetSellingPhase(_ context.Context, id circulation.TurnoverTimeID, spID circulation.SellingPhaseID) (circulation.SellingPhase, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	sp, ok := m.sellingPhases[spID]
+	if !ok || sp.TurnoverTimeID != id {
+		return circulation.SellingPhase{}, ErrNotFound
+	}
+	return sp, nil
+}
+
+// GetBuyingPhase returns a buying phase of turnover id, open or closed.
+func (m *Memory) GetBuyingPhase(_ context.Context, id circulation.TurnoverTimeID, bpID circulation.BuyingPhaseID) (circulation.BuyingPhase, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	bp, ok := m.buyingPhases[bpID]
+	if !ok || bp.TurnoverTimeID != id {
+		return circulation.BuyingPhase{}, ErrNotFound
+	}
 	return bp, nil
 }
 

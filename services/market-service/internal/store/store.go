@@ -47,6 +47,10 @@ type TurnoverTimeStore interface {
 	ListValueLosses(ctx context.Context, id circulation.TurnoverTimeID) ([]circulation.ValueLoss, error)
 	OpenBuyingPhase(ctx context.Context, bp circulation.BuyingPhase) (circulation.BuyingPhase, error)
 	CloseBuyingPhase(ctx context.Context, id circulation.TurnoverTimeID, bpID circulation.BuyingPhaseID) (circulation.BuyingPhase, error)
+	// GetSellingPhase and GetBuyingPhase return a phase of the given turnover,
+	// open or closed. A phase of another turnover is ErrNotFound (#526, R-9a6534).
+	GetSellingPhase(ctx context.Context, id circulation.TurnoverTimeID, spID circulation.SellingPhaseID) (circulation.SellingPhase, error)
+	GetBuyingPhase(ctx context.Context, id circulation.TurnoverTimeID, bpID circulation.BuyingPhaseID) (circulation.BuyingPhase, error)
 
 	// Perishability and market separation.
 	SetPerishability(ctx context.Context, p circulation.Perishability) (circulation.Perishability, error)

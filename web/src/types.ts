@@ -2856,7 +2856,9 @@ export interface CreateSellingPhaseDetailedInput {
   buyer_search_minutes: number;
   bargaining_minutes: number;
   legal_settlement_minutes: number;
-  total_minutes: number;
+  /** Optional: the server derives it from the closed parent phase and
+   *  refuses a value that disagrees (#526, R-9a6534). */
+  total_minutes?: number;
   distance_lag_relation_id?: string;
 }
 
