@@ -2,6 +2,7 @@ package circulation_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
 )
@@ -151,5 +152,23 @@ func TestNewTurnoverTimeID_Unique(t *testing.T) {
 	}
 	if a.IsZero() || b.IsZero() {
 		t.Error("NewTurnoverTimeID() returned a zero ID")
+	}
+}
+
+// TestActiveFractionBasisPoints_MarxScaleSpans covers the overflow the
+// reviewer found with real latent durations: 10000 × production nanos
+// overflows int64 past ~10.7 days. The seed's 90-day ripening plus a week of
+// labour, against a week of circulation, must still give a fraction in
+// [0, 10000].
+func TestActiveFractionBasisPoints_MarxScaleSpans(t *testing.T) {
+	t.Parallel()
+	day := int64(24 * time.Hour)
+	tt := circulation.TurnoverTime{
+		Production:  circulation.ProductionTime{LabourTimeNanos: 7 * day, NaturalProcessNanos: 90 * day},
+		Circulation: circulation.CirculationTime{SellingTimeNanos: 5 * day, BuyingTimeNanos: 2 * day},
+	}
+	// 97 / 104 of the turnover is production: 9326 bp (floor).
+	if got := tt.ActiveFractionBasisPoints(); got != 9326 {
+		t.Fatalf("ActiveFractionBasisPoints = %d, want 9326", got)
 	}
 }

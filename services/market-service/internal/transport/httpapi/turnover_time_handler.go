@@ -30,6 +30,13 @@ type recordLatentMPRequest struct {
 	IndustrialCapitalID string `json:"industrial_capital_id"`
 	Pence               int64  `json:"pence"`
 	HeldAt              string `json:"held_at"`
+	// EnteredProductionAt is optional: given, the latent span is already
+	// closed and counts at once; omitted, it counts on enter-production.
+	EnteredProductionAt string `json:"entered_production_at,omitempty"`
+}
+
+type enterLatentProductionRequest struct {
+	EnteredProductionAt string `json:"entered_production_at"`
 }
 
 type recordNaturalProcessRequest struct {
@@ -182,12 +189,53 @@ func (h *Handler) RecordLatentMP(w http.ResponseWriter, r *http.Request) {
 		Pence:               circulation.Pence(req.Pence),
 		HeldAt:              heldAt,
 	}
+	if req.EnteredProductionAt != "" {
+		// time.Parse, not parseRFC3339: an empty value means "still latent",
+		// not "now".
+		entered, err := time.Parse(time.RFC3339, req.EnteredProductionAt)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid entered_production_at: "+err.Error())
+			return
+		}
+		entered = entered.UTC()
+		lpc.EnteredProductionAt = &entered
+	}
 	created, err := h.Store.RecordLatentMP(r.Context(), lpc)
 	if err != nil {
-		writeStoreError(w, err)
+		writeCirculationError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// EnterLatentProduction handles
+// POST /v1/turnover-time/{id}/latent-mp/{lpc_id}/enter-production: the
+// latent capital enters the production process, closing its latent span.
+func (h *Handler) EnterLatentProduction(w http.ResponseWriter, r *http.Request) {
+	id := circulation.TurnoverTimeID(r.PathValue("id"))
+	lpcID := circulation.LatentProductiveCapitalID(r.PathValue("lpc_id"))
+	var req enterLatentProductionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Required: defaulting to now would add the whole interval since held_at
+	// (155 years for the 1871 seed) as latent time.
+	if req.EnteredProductionAt == "" {
+		writeError(w, http.StatusBadRequest, "entered_production_at is required")
+		return
+	}
+	at, err := time.Parse(time.RFC3339, req.EnteredProductionAt)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid entered_production_at: "+err.Error())
+		return
+	}
+	lpc, err := h.Store.EnterLatentProduction(r.Context(), id, lpcID, at)
+	if err != nil {
+		writeCirculationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, lpc)
 }
 
 // RecordNaturalProcess handles POST /v1/turnover-time/{id}/natural-process.
@@ -212,7 +260,7 @@ func (h *Handler) RecordNaturalProcess(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := h.Store.RecordNaturalProcess(r.Context(), nps)
 	if err != nil {
-		writeStoreError(w, err)
+		writeCirculationError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)
@@ -408,11 +456,16 @@ func writeCirculationError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, store.ErrAlreadyExists):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, circulation.ErrLatentEntryBeforeHeld),
+		errors.Is(err, circulation.ErrSpanTooLong),
+		errors.Is(err, circulation.ErrNegativeDuration):
+		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, circulation.ErrConcurrentProductionAndCirculation),
 		errors.Is(err, circulation.ErrSellingPhaseAlreadyOpen),
 		errors.Is(err, circulation.ErrBuyingPhaseAlreadyOpen),
 		errors.Is(err, circulation.ErrNoOpenSellingPhase),
-		errors.Is(err, circulation.ErrNoOpenBuyingPhase):
+		errors.Is(err, circulation.ErrNoOpenBuyingPhase),
+		errors.Is(err, circulation.ErrLatentAlreadyEntered):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())

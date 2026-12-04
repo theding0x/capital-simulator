@@ -62,6 +62,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("POST /v1/turnover-time/{id}/labour-time", h.AddLabourTime)
 	s.HandleFunc("POST /v1/turnover-time/{id}/labour-interruption", h.AddLabourInterruption)
 	s.HandleFunc("POST /v1/turnover-time/{id}/latent-mp", h.RecordLatentMP)
+	s.HandleFunc("POST /v1/turnover-time/{id}/latent-mp/{lpc_id}/enter-production", h.EnterLatentProduction)
 	s.HandleFunc("POST /v1/turnover-time/{id}/natural-process", h.RecordNaturalProcess)
 	s.HandleFunc("POST /v1/turnover-time/{id}/selling-phase", h.RecordSellingPhase)
 	s.HandleFunc("GET /v1/turnover-time/{id}/value-losses", h.ListValueLosses)

@@ -376,38 +376,78 @@ func (m *Memory) AddLabourInterruption(_ context.Context, id circulation.Turnove
 }
 
 func (m *Memory) RecordLatentMP(_ context.Context, lpc circulation.LatentProductiveCapital) (circulation.LatentProductiveCapital, error) {
+	if err := lpc.Validate(); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.turnoverTimes[lpc.TurnoverTimeID]; !ok {
+	t, ok := m.turnoverTimes[lpc.TurnoverTimeID]
+	if !ok {
 		return circulation.LatentProductiveCapital{}, ErrNotFound
+	}
+	if t.CirculationOpen {
+		return circulation.LatentProductiveCapital{}, circulation.ErrConcurrentProductionAndCirculation
 	}
 	if lpc.ID.IsZero() {
 		lpc.ID = circulation.NewLatentProductiveCapitalID()
 	}
 	m.latentMPs[lpc.ID] = lpc
 
-	// Accumulate latent nanos in the parent TurnoverTime using HeldAt as 1-tick.
-	// Latent capital contributes to ProductionTime.LatentNanos; we add 1 tick
-	// per registration so the TurnoverTime reflects its presence.
-	t := m.turnoverTimes[lpc.TurnoverTimeID]
-	t.Production.LatentNanos += int64(time.Second) // 1-second symbolic tick
+	// Only a closed span (already entered production) adds latent time;
+	// a still-latent registration adds nothing until EnterLatentProduction.
+	t.Production.LatentNanos += lpc.LatentNanos()
 	t.UpdatedAt = m.now()
 	m.turnoverTimes[t.ID] = t
 	return lpc, nil
 }
 
-func (m *Memory) RecordNaturalProcess(_ context.Context, nps circulation.NaturalProcessSpan) (circulation.NaturalProcessSpan, error) {
+func (m *Memory) EnterLatentProduction(_ context.Context, id circulation.TurnoverTimeID, lpcID circulation.LatentProductiveCapitalID, at time.Time) (circulation.LatentProductiveCapital, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.turnoverTimes[nps.TurnoverTimeID]; !ok {
+	t, ok := m.turnoverTimes[id]
+	if !ok {
+		return circulation.LatentProductiveCapital{}, ErrNotFound
+	}
+	if t.CirculationOpen {
+		return circulation.LatentProductiveCapital{}, circulation.ErrConcurrentProductionAndCirculation
+	}
+	lpc, ok := m.latentMPs[lpcID]
+	if !ok || lpc.TurnoverTimeID != id {
+		return circulation.LatentProductiveCapital{}, ErrNotFound
+	}
+	if !lpc.IsLatent() {
+		return circulation.LatentProductiveCapital{}, circulation.ErrLatentAlreadyEntered
+	}
+	entered := at
+	lpc.EnteredProductionAt = &entered
+	if err := lpc.Validate(); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	m.latentMPs[lpcID] = lpc
+	t.Production.LatentNanos += lpc.LatentNanos()
+	t.UpdatedAt = m.now()
+	m.turnoverTimes[id] = t
+	return lpc, nil
+}
+
+func (m *Memory) RecordNaturalProcess(_ context.Context, nps circulation.NaturalProcessSpan) (circulation.NaturalProcessSpan, error) {
+	if err := nps.Validate(); err != nil {
+		return circulation.NaturalProcessSpan{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.turnoverTimes[nps.TurnoverTimeID]
+	if !ok {
 		return circulation.NaturalProcessSpan{}, ErrNotFound
+	}
+	if t.CirculationOpen {
+		return circulation.NaturalProcessSpan{}, circulation.ErrConcurrentProductionAndCirculation
 	}
 	if nps.ID.IsZero() {
 		nps.ID = circulation.NewNaturalProcessSpanID()
 	}
 	m.naturalProcessSpans[nps.ID] = nps
 
-	t := m.turnoverTimes[nps.TurnoverTimeID]
 	t.Production.NaturalProcessNanos += nps.DurationNanos
 	t.UpdatedAt = m.now()
 	m.turnoverTimes[t.ID] = t

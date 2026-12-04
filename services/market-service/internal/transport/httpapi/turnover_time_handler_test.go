@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/transport/httpapi"
@@ -283,5 +284,181 @@ func TestSetMarketSeparation_Created(t *testing.T) {
 	}
 	if resp["id"] == nil || resp["id"] == "" {
 		t.Error("response missing id")
+	}
+}
+
+// postTT issues a POST to a turnover-time sub-route on the given handler.
+func postTT(t *testing.T, fn http.HandlerFunc, id, path, body string, extra map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/turnover-time/"+id+path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", id)
+	for k, v := range extra {
+		req.SetPathValue(k, v)
+	}
+	w := httptest.NewRecorder()
+	fn(w, req)
+	return w
+}
+
+func getTT(t *testing.T, h *httpapi.Handler, id string) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/v1/turnover-time/"+id, nil)
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.GetTurnoverTime(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("get status = %d; body: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	return resp
+}
+
+func latentNanos(t *testing.T, h *httpapi.Handler, id string) float64 {
+	t.Helper()
+	prod, _ := getTT(t, h, id)["production"].(map[string]any)
+	return prod["latent_nanos"].(float64)
+}
+
+func openSelling(t *testing.T, h *httpapi.Handler, id string) {
+	t.Helper()
+	body := `{"industrial_capital_id":"5eed000000000000000502","commodity_circuit_id":"ccid","opened_at":"1871-01-01T00:00:00Z"}`
+	if w := postTT(t, h.RecordSellingPhase, id, "/selling-phase", body, nil); w.Code != http.StatusCreated {
+		t.Fatalf("open selling phase status = %d", w.Code)
+	}
+}
+
+// TestRecordLatentMP_DurationNotRegistrationCount covers issue #526
+// (R-930b05): registering latent capital used to add a fixed 1-second tick,
+// so LatentNanos counted registrations. Registering the £50 cotton
+// stockpile twice while it is still latent adds nothing; entering production
+// a week after it was held adds exactly that week.
+func TestRecordLatentMP_DurationNotRegistrationCount(t *testing.T) {
+	t.Parallel()
+	h := newTTHandler(t)
+	id := createSpinningMill1871TT(t, h)
+
+	body := `{"industrial_capital_id":"5eed000000000000000502","pence":12000,"held_at":"1871-01-01T00:00:00Z"}`
+	var lpcID string
+	for i := 0; i < 2; i++ {
+		w := postTT(t, h.RecordLatentMP, id, "/latent-mp", body, nil)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("latent-mp status = %d; body: %s", w.Code, w.Body.String())
+		}
+		var resp map[string]any
+		_ = json.NewDecoder(w.Body).Decode(&resp)
+		lpcID, _ = resp["id"].(string)
+	}
+	if got := latentNanos(t, h, id); got != 0 {
+		t.Fatalf("latent_nanos after two still-latent registrations = %v, want 0", got)
+	}
+
+	w := postTT(t, h.EnterLatentProduction, id, "/latent-mp/"+lpcID+"/enter-production",
+		`{"entered_production_at":"1871-01-08T00:00:00Z"}`, map[string]string{"lpc_id": lpcID})
+	if w.Code != http.StatusOK {
+		t.Fatalf("enter-production status = %d; body: %s", w.Code, w.Body.String())
+	}
+	if got, want := latentNanos(t, h, id), float64(7*24*time.Hour); got != want {
+		t.Fatalf("latent_nanos = %v, want %v (one week)", got, want)
+	}
+
+	// Entering twice is refused: the span is already closed.
+	w = postTT(t, h.EnterLatentProduction, id, "/latent-mp/"+lpcID+"/enter-production",
+		`{"entered_production_at":"1871-01-09T00:00:00Z"}`, map[string]string{"lpc_id": lpcID})
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("second entry status = %d, want 422", w.Code)
+	}
+}
+
+// TestRecordLatentMP_ClosedSpanAtRegistration accepts a span that is already
+// closed when registered (entered_production_at given) and counts it once.
+func TestRecordLatentMP_ClosedSpanAtRegistration(t *testing.T) {
+	t.Parallel()
+	h := newTTHandler(t)
+	id := createSpinningMill1871TT(t, h)
+	body := `{"industrial_capital_id":"5eed000000000000000502","pence":12000,"held_at":"1871-01-01T00:00:00Z","entered_production_at":"1871-01-03T00:00:00Z"}`
+	if w := postTT(t, h.RecordLatentMP, id, "/latent-mp", body, nil); w.Code != http.StatusCreated {
+		t.Fatalf("status = %d; body: %s", w.Code, w.Body.String())
+	}
+	if got, want := latentNanos(t, h, id), float64(48*time.Hour); got != want {
+		t.Fatalf("latent_nanos = %v, want %v", got, want)
+	}
+	bad := `{"industrial_capital_id":"5eed000000000000000502","pence":12000,"held_at":"1871-01-03T00:00:00Z","entered_production_at":"1871-01-01T00:00:00Z"}`
+	if w := postTT(t, h.RecordLatentMP, id, "/latent-mp", bad, nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("entry before held: status = %d, want 400", w.Code)
+	}
+}
+
+// TestProductionSpans_RefusedWhileCirculating extends the mutual-exclusion
+// invariant ("Time of circulation and time of production mutually exclude
+// each other") from labour-time to the other production sub-spans: latent
+// time and natural-process time cannot accrue while a selling phase is open.
+func TestProductionSpans_RefusedWhileCirculating(t *testing.T) {
+	t.Parallel()
+	h := newTTHandler(t)
+	id := createSpinningMill1871TT(t, h)
+	openSelling(t, h, id)
+
+	latent := `{"industrial_capital_id":"5eed000000000000000502","pence":12000,"held_at":"1871-01-01T00:00:00Z","entered_production_at":"1871-01-03T00:00:00Z"}`
+	if w := postTT(t, h.RecordLatentMP, id, "/latent-mp", latent, nil); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("latent-mp while circulating: status = %d, want 422", w.Code)
+	}
+	natural := `{"industrial_capital_id":"5eed000000000000000502","process":"fermentation","duration_nanos":1209600000000000,"started_at":"1871-03-01T00:00:00Z"}`
+	if w := postTT(t, h.RecordNaturalProcess, id, "/natural-process", natural, nil); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("natural-process while circulating: status = %d, want 422", w.Code)
+	}
+	prod, _ := getTT(t, h, id)["production"].(map[string]any)
+	if prod["latent_nanos"].(float64) != 0 || prod["natural_process_nanos"].(float64) != 0 {
+		t.Errorf("refused spans still accrued: %v", prod)
+	}
+}
+
+// TestEnterLatentProduction_Errors covers the new endpoint's refusals: an
+// unknown or foreign lpc_id is 404, a missing or pre-held entry time is 400,
+// and entry while circulation is open is 422.
+func TestEnterLatentProduction_Errors(t *testing.T) {
+	t.Parallel()
+	h := newTTHandler(t)
+	id := createSpinningMill1871TT(t, h)
+	other := createSpinningMill1871TT(t, h)
+	body := `{"industrial_capital_id":"5eed000000000000000502","pence":12000,"held_at":"1871-01-08T00:00:00Z"}`
+	w := postTT(t, h.RecordLatentMP, id, "/latent-mp", body, nil)
+	var resp map[string]any
+	_ = json.NewDecoder(w.Body).Decode(&resp)
+	lpcID, _ := resp["id"].(string)
+
+	enter := func(tt, lpc, b string) int {
+		return postTT(t, h.EnterLatentProduction, tt, "/latent-mp/"+lpc+"/enter-production", b, map[string]string{"lpc_id": lpc}).Code
+	}
+	if c := enter(id, "ghost", `{"entered_production_at":"1871-01-09T00:00:00Z"}`); c != http.StatusNotFound {
+		t.Errorf("unknown lpc: %d, want 404", c)
+	}
+	if c := enter(other, lpcID, `{"entered_production_at":"1871-01-09T00:00:00Z"}`); c != http.StatusNotFound {
+		t.Errorf("lpc of another turnover: %d, want 404", c)
+	}
+	if c := enter(id, lpcID, `{}`); c != http.StatusBadRequest {
+		t.Errorf("missing entered_production_at: %d, want 400", c)
+	}
+	if c := enter(id, lpcID, `{"entered_production_at":"1871-01-01T00:00:00Z"}`); c != http.StatusBadRequest {
+		t.Errorf("entry before held_at: %d, want 400", c)
+	}
+	openSelling(t, h, id)
+	if c := enter(id, lpcID, `{"entered_production_at":"1871-01-09T00:00:00Z"}`); c != http.StatusUnprocessableEntity {
+		t.Errorf("entry while circulating: %d, want 422", c)
+	}
+}
+
+// TestRecordNaturalProcess_NegativeDuration refuses a span that would
+// subtract production time.
+func TestRecordNaturalProcess_NegativeDuration(t *testing.T) {
+	t.Parallel()
+	h := newTTHandler(t)
+	id := createSpinningMill1871TT(t, h)
+	body := `{"industrial_capital_id":"5eed000000000000000502","process":"ripening","duration_nanos":-1,"started_at":"1871-03-01T00:00:00Z"}`
+	if w := postTT(t, h.RecordNaturalProcess, id, "/natural-process", body, nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", w.Code)
 	}
 }
