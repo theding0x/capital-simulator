@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/costs"
@@ -30,6 +31,9 @@ type TurnoverTimeStore interface {
 
 	// Sub-span records.
 	RecordLatentMP(ctx context.Context, lpc circulation.LatentProductiveCapital) (circulation.LatentProductiveCapital, error)
+	// EnterLatentProduction closes a latent span: the capital enters the
+	// production process at `at`, adding at − HeldAt to LatentNanos.
+	EnterLatentProduction(ctx context.Context, id circulation.TurnoverTimeID, lpcID circulation.LatentProductiveCapitalID, at time.Time) (circulation.LatentProductiveCapital, error)
 	RecordNaturalProcess(ctx context.Context, nps circulation.NaturalProcessSpan) (circulation.NaturalProcessSpan, error)
 
 	// Selling and buying phases. Open = ClosedAt nil; Close = ClosedAt set.

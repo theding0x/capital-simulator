@@ -491,76 +491,167 @@ func (m *MySQL) ListTurnoverTimes(ctx context.Context) ([]circulation.TurnoverTi
 }
 
 func (m *MySQL) AddLabourTime(ctx context.Context, id circulation.TurnoverTimeID, nanos int64) (circulation.TurnoverTime, error) {
-	const check = `SELECT circulation_open FROM turnover_times WHERE id = ?`
-	var open bool
-	if err := m.db.QueryRowContext(ctx, check, string(id)).Scan(&open); errors.Is(err, sql.ErrNoRows) {
-		return circulation.TurnoverTime{}, ErrNotFound
-	} else if err != nil {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
 		return circulation.TurnoverTime{}, err
 	}
-	if open {
-		return circulation.TurnoverTime{}, circulation.ErrConcurrentProductionAndCirculation
+	defer func() { _ = tx.Rollback() }()
+	if err := lockTurnoverForProduction(ctx, tx, id); err != nil {
+		return circulation.TurnoverTime{}, err
 	}
 	const q = `UPDATE turnover_times SET labour_time_nanos = labour_time_nanos + ?, updated_at = ? WHERE id = ?`
-	if _, err := m.db.ExecContext(ctx, q, nanos, m.now(), string(id)); err != nil {
+	if _, err := tx.ExecContext(ctx, q, nanos, m.now(), string(id)); err != nil {
+		return circulation.TurnoverTime{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return circulation.TurnoverTime{}, err
 	}
 	return m.GetTurnoverTime(ctx, id)
 }
 
 func (m *MySQL) AddLabourInterruption(ctx context.Context, id circulation.TurnoverTimeID, nanos int64) (circulation.TurnoverTime, error) {
-	const check = `SELECT circulation_open FROM turnover_times WHERE id = ?`
-	var open bool
-	if err := m.db.QueryRowContext(ctx, check, string(id)).Scan(&open); errors.Is(err, sql.ErrNoRows) {
-		return circulation.TurnoverTime{}, ErrNotFound
-	} else if err != nil {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
 		return circulation.TurnoverTime{}, err
 	}
-	if open {
-		return circulation.TurnoverTime{}, circulation.ErrConcurrentProductionAndCirculation
+	defer func() { _ = tx.Rollback() }()
+	if err := lockTurnoverForProduction(ctx, tx, id); err != nil {
+		return circulation.TurnoverTime{}, err
 	}
 	const q = `UPDATE turnover_times SET labour_interruption_nanos = labour_interruption_nanos + ?, updated_at = ? WHERE id = ?`
-	if _, err := m.db.ExecContext(ctx, q, nanos, m.now(), string(id)); err != nil {
+	if _, err := tx.ExecContext(ctx, q, nanos, m.now(), string(id)); err != nil {
+		return circulation.TurnoverTime{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return circulation.TurnoverTime{}, err
 	}
 	return m.GetTurnoverTime(ctx, id)
 }
 
+// lockTurnoverForProduction locks the turnover_times row inside tx and
+// refuses a production sub-span while circulation is open (the spec's
+// mutual-exclusion invariant).
+func lockTurnoverForProduction(ctx context.Context, tx *sql.Tx, id circulation.TurnoverTimeID) error {
+	const q = `SELECT circulation_open FROM turnover_times WHERE id = ? FOR UPDATE`
+	var open bool
+	if err := tx.QueryRowContext(ctx, q, string(id)).Scan(&open); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if open {
+		return circulation.ErrConcurrentProductionAndCirculation
+	}
+	return nil
+}
+
 func (m *MySQL) RecordLatentMP(ctx context.Context, lpc circulation.LatentProductiveCapital) (circulation.LatentProductiveCapital, error) {
+	if err := lpc.Validate(); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
 	if lpc.ID.IsZero() {
 		lpc.ID = circulation.NewLatentProductiveCapitalID()
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := lockTurnoverForProduction(ctx, tx, lpc.TurnoverTimeID); err != nil {
+		return circulation.LatentProductiveCapital{}, err
 	}
 	const q = `INSERT INTO latent_productive_capital
 		(id, turnover_time_id, industrial_capital_id, pence, held_at, entered_production_at)
 		VALUES (?,?,?,?,?,?)`
-	_, err := m.db.ExecContext(ctx, q,
+	if _, err := tx.ExecContext(ctx, q,
 		string(lpc.ID), string(lpc.TurnoverTimeID), string(lpc.IndustrialCapitalID),
-		int64(lpc.Pence), lpc.HeldAt, lpc.EnteredProductionAt)
+		int64(lpc.Pence), lpc.HeldAt, lpc.EnteredProductionAt); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	// Only a closed span adds latent time (#526, R-930b05).
+	const upd = `UPDATE turnover_times SET latent_nanos = latent_nanos + ?, updated_at = ? WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, upd, lpc.LatentNanos(), m.now(), string(lpc.TurnoverTimeID)); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	return lpc, nil
+}
+
+func (m *MySQL) EnterLatentProduction(ctx context.Context, id circulation.TurnoverTimeID, lpcID circulation.LatentProductiveCapitalID, at time.Time) (circulation.LatentProductiveCapital, error) {
+	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return circulation.LatentProductiveCapital{}, err
 	}
-	const upd = `UPDATE turnover_times SET latent_nanos = latent_nanos + ?, updated_at = ? WHERE id = ?`
-	if _, err := m.db.ExecContext(ctx, upd, int64(time.Second), m.now(), string(lpc.TurnoverTimeID)); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	if err := lockTurnoverForProduction(ctx, tx, id); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	const sel = `SELECT industrial_capital_id, pence, held_at, entered_production_at
+		FROM latent_productive_capital WHERE id = ? AND turnover_time_id = ? FOR UPDATE`
+	lpc := circulation.LatentProductiveCapital{ID: lpcID, TurnoverTimeID: id}
+	var capID string
+	var pence int64
+	var entered sql.NullTime
+	err = tx.QueryRowContext(ctx, sel, string(lpcID), string(id)).Scan(&capID, &pence, &lpc.HeldAt, &entered)
+	if errors.Is(err, sql.ErrNoRows) {
+		return circulation.LatentProductiveCapital{}, ErrNotFound
+	} else if err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	if entered.Valid {
+		return circulation.LatentProductiveCapital{}, circulation.ErrLatentAlreadyEntered
+	}
+	lpc.IndustrialCapitalID = circulation.IndustrialCapitalID(capID)
+	lpc.Pence = circulation.Pence(pence)
+	at = at.UTC()
+	lpc.EnteredProductionAt = &at
+	if err := lpc.Validate(); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	const updL = `UPDATE latent_productive_capital SET entered_production_at = ? WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, updL, at, string(lpcID)); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	const updT = `UPDATE turnover_times SET latent_nanos = latent_nanos + ?, updated_at = ? WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, updT, lpc.LatentNanos(), m.now(), string(id)); err != nil {
+		return circulation.LatentProductiveCapital{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return circulation.LatentProductiveCapital{}, err
 	}
 	return lpc, nil
 }
 
 func (m *MySQL) RecordNaturalProcess(ctx context.Context, nps circulation.NaturalProcessSpan) (circulation.NaturalProcessSpan, error) {
+	if err := nps.Validate(); err != nil {
+		return circulation.NaturalProcessSpan{}, err
+	}
 	if nps.ID.IsZero() {
 		nps.ID = circulation.NewNaturalProcessSpanID()
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return circulation.NaturalProcessSpan{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := lockTurnoverForProduction(ctx, tx, nps.TurnoverTimeID); err != nil {
+		return circulation.NaturalProcessSpan{}, err
 	}
 	const q = `INSERT INTO natural_process_spans
 		(id, turnover_time_id, industrial_capital_id, process, duration_nanos, started_at)
 		VALUES (?,?,?,?,?,?)`
-	_, err := m.db.ExecContext(ctx, q,
+	if _, err := tx.ExecContext(ctx, q,
 		string(nps.ID), string(nps.TurnoverTimeID), string(nps.IndustrialCapitalID),
-		string(nps.Process), nps.DurationNanos, nps.StartedAt)
-	if err != nil {
+		string(nps.Process), nps.DurationNanos, nps.StartedAt); err != nil {
 		return circulation.NaturalProcessSpan{}, err
 	}
 	const upd = `UPDATE turnover_times SET natural_process_nanos = natural_process_nanos + ?, updated_at = ? WHERE id = ?`
-	if _, err := m.db.ExecContext(ctx, upd, nps.DurationNanos, m.now(), string(nps.TurnoverTimeID)); err != nil {
+	if _, err := tx.ExecContext(ctx, upd, nps.DurationNanos, m.now(), string(nps.TurnoverTimeID)); err != nil {
+		return circulation.NaturalProcessSpan{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return circulation.NaturalProcessSpan{}, err
 	}
 	return nps, nil
@@ -730,8 +821,13 @@ func (m *MySQL) OpenBuyingPhase(ctx context.Context, bp circulation.BuyingPhase)
 
 func (m *MySQL) CloseBuyingPhase(ctx context.Context, id circulation.TurnoverTimeID, bpID circulation.BuyingPhaseID) (circulation.BuyingPhase, error) {
 	now := m.now()
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return circulation.BuyingPhase{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	const q = `UPDATE buying_phases SET closed_at = ? WHERE id = ? AND turnover_time_id = ? AND closed_at IS NULL`
-	res, err := m.db.ExecContext(ctx, q, now, string(bpID), string(id))
+	res, err := tx.ExecContext(ctx, q, now, string(bpID), string(id))
 	if err != nil {
 		return circulation.BuyingPhase{}, err
 	}
@@ -739,7 +835,7 @@ func (m *MySQL) CloseBuyingPhase(ctx context.Context, id circulation.TurnoverTim
 		return circulation.BuyingPhase{}, circulation.ErrNoOpenBuyingPhase
 	}
 	const sel = `SELECT id, turnover_time_id, industrial_capital_id, money_circuit_id, opened_at, closed_at, market_location FROM buying_phases WHERE id = ?`
-	row := m.db.QueryRowContext(ctx, sel, string(bpID))
+	row := tx.QueryRowContext(ctx, sel, string(bpID))
 	var bp circulation.BuyingPhase
 	var bid, ttid, capID, mcid string
 	if err := row.Scan(&bid, &ttid, &capID, &mcid, &bp.OpenedAt, &bp.ClosedAt, &bp.MarketLocation); err != nil {
@@ -750,8 +846,17 @@ func (m *MySQL) CloseBuyingPhase(ctx context.Context, id circulation.TurnoverTim
 	bp.IndustrialCapitalID = circulation.IndustrialCapitalID(capID)
 	bp.MoneyCircuitID = circulation.MoneyCircuitID(mcid)
 
-	const upd = `UPDATE turnover_times SET buying_time_nanos = buying_time_nanos + TIMESTAMPDIFF(second, ?, ?) * 1000000000, circulation_open = false, updated_at = ? WHERE id = ?`
-	if _, err := m.db.ExecContext(ctx, upd, bp.OpenedAt, now, now, string(id)); err != nil {
+	// Circulation stays open while a selling phase is still open, as in
+	// Memory.CloseBuyingPhase (#526, R-930b05).
+	const upd = `UPDATE turnover_times
+		SET buying_time_nanos = buying_time_nanos + TIMESTAMPDIFF(second, ?, ?) * 1000000000,
+		    circulation_open = EXISTS(SELECT 1 FROM selling_phases WHERE turnover_time_id = ? AND closed_at IS NULL),
+		    updated_at = ?
+		WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, upd, bp.OpenedAt, now, string(id), now, string(id)); err != nil {
+		return circulation.BuyingPhase{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return circulation.BuyingPhase{}, err
 	}
 	return bp, nil

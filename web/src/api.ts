@@ -1514,6 +1514,14 @@ export const turnoverTimeApi = {
       body: JSON.stringify({ industrial_capital_id, pence, held_at: new Date().toISOString() }),
     }),
 
+  // Closes a latent span: the held means of production enter the process,
+  // adding entered − held to production.latent_nanos (Vol. II Ch. 5).
+  enterLatentProduction: (id: string, lpcId: string, entered_production_at: string) =>
+    http<LatentProductiveCapital>(`/v1/turnover-time/${id}/latent-mp/${lpcId}/enter-production`, {
+      method: "POST",
+      body: JSON.stringify({ entered_production_at }),
+    }),
+
   recordNaturalProcess: (id: string, industrial_capital_id: string, process: NaturalProcessSpan["process"], duration_nanos: number) =>
     http<NaturalProcessSpan>(`/v1/turnover-time/${id}/natural-process`, {
       method: "POST",

@@ -1,6 +1,10 @@
 package circulation
 
-import "time"
+import (
+	"errors"
+	"math"
+	"time"
+)
 
 // NaturalProcessKind names the kinds of natural-process production span.
 type NaturalProcessKind string
@@ -65,6 +69,55 @@ type LatentProductiveCapital struct {
 	HeldAt              time.Time                 `json:"held_at"`
 	// EnteredProductionAt is nil while the capital is still latent.
 	EnteredProductionAt *time.Time `json:"entered_production_at,omitempty"`
+}
+
+// ErrLatentEntryBeforeHeld is returned when latent capital is said to enter
+// production before it was held in readiness: a negative latent span.
+var ErrLatentEntryBeforeHeld = errors.New("circulation: entered_production_at cannot precede held_at")
+
+// ErrLatentAlreadyEntered is returned when latent capital that has already
+// entered production is entered again; its latent span is closed.
+var ErrLatentAlreadyEntered = errors.New("circulation: latent productive capital has already entered production")
+
+// ErrSpanTooLong is returned when a span is too long to count in int64
+// nanoseconds (about 292 years): time.Time.Sub would saturate silently.
+var ErrSpanTooLong = errors.New("circulation: span exceeds the representable duration")
+
+// ErrNegativeDuration is returned for a natural-process span with negative
+// duration_nanos, which would subtract production time.
+var ErrNegativeDuration = errors.New("circulation: duration_nanos cannot be negative")
+
+// Validate refuses a latent span that would be negative or that saturates.
+func (l LatentProductiveCapital) Validate() error {
+	if l.EnteredProductionAt == nil {
+		return nil
+	}
+	if l.EnteredProductionAt.Before(l.HeldAt) {
+		return ErrLatentEntryBeforeHeld
+	}
+	if l.EnteredProductionAt.Sub(l.HeldAt) == time.Duration(math.MaxInt64) {
+		return ErrSpanTooLong
+	}
+	return nil
+}
+
+// Validate refuses a negative natural-process span.
+func (n NaturalProcessSpan) Validate() error {
+	if n.DurationNanos < 0 {
+		return ErrNegativeDuration
+	}
+	return nil
+}
+
+// LatentNanos is this capital's contribution to ProductionTime.LatentNanos:
+// the time it lay "held in readiness", EnteredProductionAt − HeldAt. While
+// the capital is still latent the span is open and contributes nothing yet;
+// it is counted once, when the capital enters production (#526, R-930b05).
+func (l LatentProductiveCapital) LatentNanos() int64 {
+	if l.EnteredProductionAt == nil {
+		return 0
+	}
+	return l.EnteredProductionAt.Sub(l.HeldAt).Nanoseconds()
 }
 
 // IsLatent reports whether this capital has not yet entered the production process.

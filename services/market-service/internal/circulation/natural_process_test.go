@@ -1,6 +1,7 @@
 package circulation_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -118,5 +119,39 @@ func TestNewLatentProductiveCapitalID_Unique(t *testing.T) {
 	b := circulation.NewLatentProductiveCapitalID()
 	if a == b {
 		t.Errorf("duplicate LatentProductiveCapitalID: %q", a)
+	}
+}
+
+// TestLatentProductiveCapital_LatentNanos covers issue #526 (R-930b05): the
+// latent sub-span is the time the means of production lie "held in
+// readiness" before entering the process, EnteredProductionAt − HeldAt, not
+// a fixed tick per registration. The spec's £50 cotton stockpile held for a
+// week (1871-01-01 to 01-08) contributes seven days.
+func TestLatentProductiveCapital_LatentNanos(t *testing.T) {
+	t.Parallel()
+	held := time.Date(1871, 1, 1, 0, 0, 0, 0, time.UTC)
+	entered := held.Add(7 * 24 * time.Hour)
+	stockpile := circulation.LatentProductiveCapital{Pence: 12000, HeldAt: held, EnteredProductionAt: &entered}
+	if got, want := stockpile.LatentNanos(), int64(7*24*time.Hour); got != want {
+		t.Fatalf("LatentNanos = %d, want %d", got, want)
+	}
+	still := circulation.LatentProductiveCapital{Pence: 12000, HeldAt: held}
+	if got := still.LatentNanos(); got != 0 {
+		t.Fatalf("still-latent capital has no closed span yet; LatentNanos = %d, want 0", got)
+	}
+}
+
+// TestLatentProductiveCapital_Validate refuses entry into production before
+// the capital was held in readiness: a negative latent span.
+func TestLatentProductiveCapital_Validate(t *testing.T) {
+	t.Parallel()
+	held := time.Date(1871, 1, 8, 0, 0, 0, 0, time.UTC)
+	early := held.Add(-time.Hour)
+	bad := circulation.LatentProductiveCapital{Pence: 12000, HeldAt: held, EnteredProductionAt: &early}
+	if err := bad.Validate(); !errors.Is(err, circulation.ErrLatentEntryBeforeHeld) {
+		t.Fatalf("expected ErrLatentEntryBeforeHeld, got %v", err)
+	}
+	if err := (circulation.LatentProductiveCapital{Pence: 12000, HeldAt: held}).Validate(); err != nil {
+		t.Fatalf("still-latent capital rejected: %v", err)
 	}
 }

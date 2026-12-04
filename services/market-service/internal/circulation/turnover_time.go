@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
@@ -131,7 +132,11 @@ func (t TurnoverTime) ActiveFractionBasisPoints() int64 {
 	if total == 0 {
 		return 0
 	}
-	return 10000 * t.Production.TotalNanos() / total
+	// 10000 × production overflows int64 past ~10.7 days of production
+	// time, which Marx-scale spans (weeks of latency, months of ripening)
+	// reach; compute the ratio in big.Int.
+	num := new(big.Int).Mul(big.NewInt(10000), big.NewInt(t.Production.TotalNanos()))
+	return num.Quo(num, big.NewInt(total)).Int64()
 }
 
 // Validate checks required fields.
