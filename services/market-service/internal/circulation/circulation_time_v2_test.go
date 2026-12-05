@@ -6,14 +6,44 @@ import (
 	"time"
 )
 
-// England–India fixture dimensions (from the seed migration).
-// Pre-telegraph (1850): 365-day selling phase; comm lag = 250 days.
-// Post-telegraph (1870): 30-day selling phase; comm lag = 1 day.
+// Marx's India example (Ch. 14): "Suppose a commodity is shipped to India.
+// This requires, say, four months. Let us assume that the selling time is
+// equal to zero ... The return of the money (no matter in what form)
+// requires another four months. Thus it takes altogether eight months before
+// a capital can again function as productive capital" (#526, R-ee9ff6).
+const fourMonthsMinutes = 120 * 24 * 60 // 172 800
 
 func TestSellingPhaseDetailed_ValidateSubSpans(t *testing.T) {
 	t.Parallel()
 
-	t.Run("valid pre-telegraph England-India phase sums correctly", func(t *testing.T) {
+	t.Run("Marx's India shipment: four months in transit, zero selling time", func(t *testing.T) {
+		t.Parallel()
+		d := SellingPhaseDetailed{
+			TransitMinutes: fourMonthsMinutes,
+			TotalMinutes:   fourMonthsMinutes,
+		}
+		if err := d.ValidateSubSpans(); err != nil {
+			t.Fatalf("expected no error, got: %v", err)
+		}
+	})
+
+	t.Run("transit is counted in the sum", func(t *testing.T) {
+		t.Parallel()
+		d := SellingPhaseDetailed{TransitMinutes: fourMonthsMinutes, TotalMinutes: 0}
+		if err := d.ValidateSubSpans(); !errors.Is(err, ErrSubSpanMismatch) {
+			t.Fatalf("expected ErrSubSpanMismatch, got: %v", err)
+		}
+	})
+
+	t.Run("negative transit is refused", func(t *testing.T) {
+		t.Parallel()
+		d := SellingPhaseDetailed{TransitMinutes: -100, BuyerSearchMinutes: 100}
+		if err := d.ValidateSubSpans(); !errors.Is(err, ErrSubSpanMismatch) {
+			t.Fatalf("expected ErrSubSpanMismatch, got: %v", err)
+		}
+	})
+
+	t.Run("illustrative four-way split (not Marx's figures) sums correctly", func(t *testing.T) {
 		t.Parallel()
 		d := SellingPhaseDetailed{
 			BuyerSearchMinutes:      72000,  // 50 days
@@ -125,6 +155,25 @@ func TestSellingPhaseDetailed_ValidateLagBound(t *testing.T) {
 
 func TestBuyingPhaseDetailed_ValidateSubSpans(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Marx's India example: the money's return takes four months", func(t *testing.T) {
+		t.Parallel()
+		d := BuyingPhaseDetailed{
+			TransitMinutes: fourMonthsMinutes,
+			TotalMinutes:   fourMonthsMinutes,
+		}
+		if err := d.ValidateSubSpans(); err != nil {
+			t.Fatalf("expected no error, got: %v", err)
+		}
+	})
+
+	t.Run("negative transit is refused", func(t *testing.T) {
+		t.Parallel()
+		d := BuyingPhaseDetailed{TransitMinutes: -100, SupplierSearchMinutes: 100}
+		if err := d.ValidateSubSpans(); !errors.Is(err, ErrSubSpanMismatch) {
+			t.Fatalf("expected ErrSubSpanMismatch, got: %v", err)
+		}
+	})
 
 	t.Run("valid buying sub-spans sum correctly", func(t *testing.T) {
 		t.Parallel()
@@ -321,10 +370,31 @@ func TestNewIDs(t *testing.T) {
 	})
 }
 
-// TestEnglandIndiaFixture validates the key quantitative result from Marx's text:
-// the 1870 telegraph collapsed the London-Bombay communication lag from ~250 days
-// to 1 day — a ratio of 58:1.
+// TestEnglandIndiaFixture checks Marx's own figures: four months out, four
+// months for the money to return, eight months before the capital can again
+// function as productive capital.
 func TestEnglandIndiaFixture(t *testing.T) {
+	t.Parallel()
+	sell := SellingPhaseDetailed{TransitMinutes: fourMonthsMinutes, TotalMinutes: fourMonthsMinutes}
+	buy := BuyingPhaseDetailed{TransitMinutes: fourMonthsMinutes, TotalMinutes: fourMonthsMinutes}
+	for _, err := range []error{sell.ValidateSubSpans(), buy.ValidateSubSpans()} {
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	const eightMonths = 240 * 24 * 60
+	if got := sell.TotalMinutes + buy.TotalMinutes; got != eightMonths {
+		t.Fatalf("circulation time = %d min, want %d (eight months)", got, eightMonths)
+	}
+	if sell.BuyerSearchMinutes+sell.BargainingMinutes != 0 {
+		t.Fatal("Marx assumes the selling time proper is zero: made to order, paid on delivery")
+	}
+}
+
+// TestDistanceLagTelegraph_Illustrative exercises the lag arithmetic on the
+// seed's London–Bombay figures (58 and 1 min/km). These figures are the
+// simulation's, not Marx's: Ch. 14 gives no lag per kilometre.
+func TestDistanceLagTelegraph_Illustrative(t *testing.T) {
 	t.Parallel()
 
 	telegraph := CirculationSpeedImprovement{

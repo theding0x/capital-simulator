@@ -2798,6 +2798,8 @@ export interface SellingPhaseDetailed {
   industrial_capital_id: string;
   market_id: string;
   market_distance_meters: number;
+  /** Transit over the distance (#526, R-ee9ff6). */
+  transit_minutes: number;
   communication_lag_minutes: number;
   buyer_search_minutes: number;
   bargaining_minutes: number;
@@ -2813,6 +2815,8 @@ export interface BuyingPhaseDetailed {
   industrial_capital_id: string;
   market_id: string;
   market_distance_meters: number;
+  /** Transit over the distance (#526, R-ee9ff6). */
+  transit_minutes: number;
   communication_lag_minutes: number;
   supplier_search_minutes: number;
   order_processing_minutes: number;
@@ -2853,6 +2857,8 @@ export interface CreateSellingPhaseDetailedInput {
   industrial_capital_id: string;
   market_id: string;
   market_distance_meters: number;
+  /** Transit over the distance (#526, R-ee9ff6). */
+  transit_minutes: number;
   communication_lag_minutes: number;
   buyer_search_minutes: number;
   bargaining_minutes: number;

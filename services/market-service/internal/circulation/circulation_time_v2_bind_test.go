@@ -2,6 +2,7 @@ package circulation
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -151,4 +152,28 @@ func TestBuyingPhaseDetailed_BindToPhase(t *testing.T) {
 			t.Fatalf("expected ErrPhaseNotClosed, got %v", err)
 		}
 	})
+}
+
+func TestValidateSubSpans_WrapAroundRefused(t *testing.T) {
+	t.Parallel()
+	// MaxInt64 + MaxInt64 + (T+2) wraps to T; each span must be <= T.
+	const total = 172800
+	s := SellingPhaseDetailed{
+		TransitMinutes:     math.MaxInt64,
+		BuyerSearchMinutes: math.MaxInt64,
+		BargainingMinutes:  total + 2,
+		TotalMinutes:       total,
+	}
+	if err := s.ValidateSubSpans(); !errors.Is(err, ErrSubSpanMismatch) {
+		t.Fatalf("selling: expected ErrSubSpanMismatch, got %v", err)
+	}
+	b := BuyingPhaseDetailed{
+		TransitMinutes:         math.MaxInt64,
+		SupplierSearchMinutes:  math.MaxInt64,
+		OrderProcessingMinutes: total + 2,
+		TotalMinutes:           total,
+	}
+	if err := b.ValidateSubSpans(); !errors.Is(err, ErrSubSpanMismatch) {
+		t.Fatalf("buying: expected ErrSubSpanMismatch, got %v", err)
+	}
 }

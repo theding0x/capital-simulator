@@ -19,14 +19,14 @@ func (m *MySQL) CreateSellingPhaseDetailed(ctx context.Context, d circulation.Se
 	const q = `
 		INSERT INTO selling_phase_details
 		    (id, selling_phase_id, turnover_time_id, industrial_capital_id,
-		     market_id, market_distance_meters, communication_lag_minutes,
+		     market_id, market_distance_meters, transit_minutes, communication_lag_minutes,
 		     buyer_search_minutes, bargaining_minutes, legal_settlement_minutes,
 		     total_minutes, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(d.ID), string(d.SellingPhaseID), string(d.TurnoverTimeID),
 		string(d.IndustrialCapitalID), string(d.MarketID),
-		d.MarketDistanceMeters, d.CommunicationLagMinutes,
+		d.MarketDistanceMeters, d.TransitMinutes, d.CommunicationLagMinutes,
 		d.BuyerSearchMinutes, d.BargainingMinutes, d.LegalSettlementMinutes,
 		d.TotalMinutes, d.CreatedAt,
 	)
@@ -42,7 +42,7 @@ func (m *MySQL) CreateSellingPhaseDetailed(ctx context.Context, d circulation.Se
 func (m *MySQL) GetSellingPhaseDetailed(ctx context.Context, id circulation.SellingPhaseDetailedID) (circulation.SellingPhaseDetailed, error) {
 	const q = `
 		SELECT id, selling_phase_id, turnover_time_id, industrial_capital_id,
-		       market_id, market_distance_meters, communication_lag_minutes,
+		       market_id, market_distance_meters, transit_minutes, communication_lag_minutes,
 		       buyer_search_minutes, bargaining_minutes, legal_settlement_minutes,
 		       total_minutes, created_at
 		FROM selling_phase_details WHERE id = ?`
@@ -61,7 +61,7 @@ func scanSellingPhaseDetailed(row *sql.Row) (circulation.SellingPhaseDetailed, e
 	)
 	err := row.Scan(
 		(*string)(&d.ID), &sellingPhaseID, &turnoverTimeID, &industrialCapitalID,
-		&marketID, &d.MarketDistanceMeters, &d.CommunicationLagMinutes,
+		&marketID, &d.MarketDistanceMeters, &d.TransitMinutes, &d.CommunicationLagMinutes,
 		&d.BuyerSearchMinutes, &d.BargainingMinutes, &d.LegalSettlementMinutes,
 		&d.TotalMinutes, &createdAt,
 	)
@@ -89,14 +89,14 @@ func (m *MySQL) CreateBuyingPhaseDetailed(ctx context.Context, d circulation.Buy
 	const q = `
 		INSERT INTO buying_phase_details
 		    (id, buying_phase_id, turnover_time_id, industrial_capital_id,
-		     market_id, market_distance_meters, communication_lag_minutes,
+		     market_id, market_distance_meters, transit_minutes, communication_lag_minutes,
 		     supplier_search_minutes, order_processing_minutes, legal_settlement_minutes,
 		     total_minutes, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(d.ID), string(d.BuyingPhaseID), string(d.TurnoverTimeID),
 		string(d.IndustrialCapitalID), string(d.MarketID),
-		d.MarketDistanceMeters, d.CommunicationLagMinutes,
+		d.MarketDistanceMeters, d.TransitMinutes, d.CommunicationLagMinutes,
 		d.SupplierSearchMinutes, d.OrderProcessingMinutes, d.LegalSettlementMinutes,
 		d.TotalMinutes, d.CreatedAt,
 	)
@@ -112,7 +112,7 @@ func (m *MySQL) CreateBuyingPhaseDetailed(ctx context.Context, d circulation.Buy
 func (m *MySQL) GetBuyingPhaseDetailed(ctx context.Context, id circulation.BuyingPhaseDetailedID) (circulation.BuyingPhaseDetailed, error) {
 	const q = `
 		SELECT id, buying_phase_id, turnover_time_id, industrial_capital_id,
-		       market_id, market_distance_meters, communication_lag_minutes,
+		       market_id, market_distance_meters, transit_minutes, communication_lag_minutes,
 		       supplier_search_minutes, order_processing_minutes, legal_settlement_minutes,
 		       total_minutes, created_at
 		FROM buying_phase_details WHERE id = ?`
@@ -131,7 +131,7 @@ func scanBuyingPhaseDetailed(row *sql.Row) (circulation.BuyingPhaseDetailed, err
 	)
 	err := row.Scan(
 		(*string)(&d.ID), &buyingPhaseID, &turnoverTimeID, &industrialCapitalID,
-		&marketID, &d.MarketDistanceMeters, &d.CommunicationLagMinutes,
+		&marketID, &d.MarketDistanceMeters, &d.TransitMinutes, &d.CommunicationLagMinutes,
 		&d.SupplierSearchMinutes, &d.OrderProcessingMinutes, &d.LegalSettlementMinutes,
 		&d.TotalMinutes, &createdAt,
 	)
