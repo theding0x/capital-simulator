@@ -330,14 +330,14 @@ func (m *MySQL) SetTransportTariff(ctx context.Context, t costs.TransportTariff)
 		t.ID = costs.NewTransportTariffID()
 	}
 	const q = `INSERT INTO transport_tariffs
-		(id, commodity_id, base_pence_per_ton_mile, fragility_multiplier_basis_points, breakage_risk_multiplier_basis_points)
+		(id, commodity_id, base_centipence_per_ton_mile, fragility_multiplier_basis_points, breakage_risk_multiplier_basis_points)
 		VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE
-		base_pence_per_ton_mile = VALUES(base_pence_per_ton_mile),
+		base_centipence_per_ton_mile = VALUES(base_centipence_per_ton_mile),
 		fragility_multiplier_basis_points = VALUES(fragility_multiplier_basis_points),
 		breakage_risk_multiplier_basis_points = VALUES(breakage_risk_multiplier_basis_points)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(t.ID), string(t.CommodityID),
-		int64(t.BasePencePerTonMile),
+		int64(t.BaseCentipencePerTonMile),
 		t.FragilityMultiplierBasisPoints,
 		t.BreakageRiskMultiplierBasisPoints)
 	if err != nil {
@@ -347,7 +347,7 @@ func (m *MySQL) SetTransportTariff(ctx context.Context, t costs.TransportTariff)
 }
 
 func (m *MySQL) GetTransportTariff(ctx context.Context, commodityID costs.CommodityID) (costs.TransportTariff, error) {
-	const q = `SELECT id, commodity_id, base_pence_per_ton_mile, fragility_multiplier_basis_points, breakage_risk_multiplier_basis_points
+	const q = `SELECT id, commodity_id, base_centipence_per_ton_mile, fragility_multiplier_basis_points, breakage_risk_multiplier_basis_points
 		FROM transport_tariffs WHERE commodity_id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(commodityID))
 	var t costs.TransportTariff
@@ -361,7 +361,7 @@ func (m *MySQL) GetTransportTariff(ctx context.Context, commodityID costs.Commod
 	}
 	t.ID = costs.TransportTariffID(id)
 	t.CommodityID = costs.CommodityID(cid)
-	t.BasePencePerTonMile = costs.Pence(base)
+	t.BaseCentipencePerTonMile = costs.Centipence(base)
 	t.FragilityMultiplierBasisPoints = fragility
 	t.BreakageRiskMultiplierBasisPoints = breakage
 	return t, nil

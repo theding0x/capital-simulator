@@ -144,21 +144,26 @@ export function Ch06CostsOfCirculation() {
               {tariffs.map((t) => {
                 const multiplier =
                   Math.max(t.fragility_multiplier_basis_points, t.breakage_risk_multiplier_basis_points);
-                const effectiveRate =
-                  multiplier === 0
-                    ? t.base_pence_per_ton_mile
-                    : Math.round((t.base_pence_per_ton_mile * multiplier) / 10000);
+                // Centipence → pence (2.4d for Birmingham glass, #526).
+                const baseD = t.base_centipence_per_ton_mile / 100;
+                // Mirrors Go: integer centipence, truncated.
+                const scaled = (mul: number) =>
+                  Math.floor((t.base_centipence_per_ton_mile * (mul > 0 ? mul : 10000)) / 10000) / 100;
+                const effectiveRate = scaled(multiplier);
+                // Value rate: fragility only; the breakage surcharge adds no value.
+                const valueRate = scaled(t.fragility_multiplier_basis_points);
                 return (
                   <div key={t.id} className="tariff-card">
                     <span className="tariff-commodity">{t.commodity_id}</span>
                     <span className="tariff-rate">
-                      {effectiveRate}p/ton-mile
+                      {effectiveRate}d/ton-mile charged
                     </span>
                     {multiplier > 0 && (
                       <span className="small muted">
-                        base {t.base_pence_per_ton_mile}p × {multiplier / 10000}×
+                        base {baseD}d × {multiplier / 10000}×
                       </span>
                     )}
+                    <span className="small muted">value added {valueRate}d/ton-mile</span>
                   </div>
                 );
               })}

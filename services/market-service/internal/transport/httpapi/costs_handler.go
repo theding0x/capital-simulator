@@ -49,7 +49,7 @@ type createStorageCostRequest struct {
 
 type setTransportTariffRequest struct {
 	CommodityID                       costs.CommodityID `json:"commodity_id"`
-	BasePencePerTonMile               costs.Pence       `json:"base_pence_per_ton_mile"`
+	BaseCentipencePerTonMile          costs.Centipence  `json:"base_centipence_per_ton_mile"`
 	FragilityMultiplierBasisPoints    int64             `json:"fragility_multiplier_basis_points"`
 	BreakageRiskMultiplierBasisPoints int64             `json:"breakage_risk_multiplier_basis_points"`
 }
@@ -263,9 +263,13 @@ func (h *Handler) SetTransportTariff(w http.ResponseWriter, r *http.Request) {
 	}
 	t := costs.TransportTariff{
 		CommodityID:                       req.CommodityID,
-		BasePencePerTonMile:               req.BasePencePerTonMile,
+		BaseCentipencePerTonMile:          req.BaseCentipencePerTonMile,
 		FragilityMultiplierBasisPoints:    req.FragilityMultiplierBasisPoints,
 		BreakageRiskMultiplierBasisPoints: req.BreakageRiskMultiplierBasisPoints,
+	}
+	if err := t.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	created, err := h.Store.SetTransportTariff(r.Context(), t)
 	if err != nil {
