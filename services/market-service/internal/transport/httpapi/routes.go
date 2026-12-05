@@ -53,6 +53,8 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("GET /v1/distance-lag", h.ListDistanceLagRelations)
 	s.HandleFunc("POST /v1/circulation-speed-improvements", h.CreateCirculationSpeedImprovement)
 	s.HandleFunc("GET /v1/circulation-speed-improvements", h.ListCirculationSpeedImprovements)
+	s.HandleFunc("GET /v1/circulation-speed-effect", h.GetCirculationSpeedEffect)
+	s.HandleFunc("GET /v1/money-capital-advance", h.GetMoneyCapitalAdvance)
 	s.HandleFunc("GET /v1/turnover-time/{id}/annual-surplus-penalty", h.GetAnnualSurplusPenalty)
 
 	// Vol. II Ch. 5 — Turnover time and circulation phases

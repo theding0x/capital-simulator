@@ -2855,7 +2855,10 @@ export interface DistanceLagRelation {
   market_id: string;
   distance_meters: number;
   lag_minutes_per_km: number;
+  /** Also the moment the rate comes into force. */
   created_at: string;
+  /** Set when a speed improvement replaced the rate (#526, R-f03bc3). */
+  superseded_at?: string;
 }
 
 export interface CirculationSpeedImprovement {
@@ -2898,6 +2901,8 @@ export interface CreateDistanceLagRelationInput {
   market_id: string;
   distance_meters: number;
   lag_minutes_per_km: number;
+  /** Optional RFC3339 date the rate came into force; default now. */
+  effective_at?: string;
 }
 
 export interface CreateCirculationSpeedImprovementInput {
@@ -2906,6 +2911,47 @@ export interface CreateCirculationSpeedImprovementInput {
   new_lag_minutes_per_km: number;
   reason: CirculationSpeedReason;
   effective_at: string;
+}
+
+/** POST /v1/circulation-speed-improvements response: the improvement with
+ *  the relations it closed and those that replace them (#526, R-f03bc3). */
+export interface SpeedImprovementApplied {
+  improvement: CirculationSpeedImprovement;
+  superseded: DistanceLagRelation[];
+  created: DistanceLagRelation[];
+}
+
+/** Ch. 14: the money-capital held for M—C (#526, R-87a02c). Money in pence. */
+export interface MoneyCapitalAdvanceInput {
+  wages_pence_per_day: number;
+  materials_pence_per_day: number;
+  wage_interval_days: number;
+  supply_renewal_days: number;
+  return_days: number;
+}
+
+export interface MoneyCapitalAdvanceResult {
+  wage_fund_pence: number;
+  material_reserve_pence: number;
+  money_capital_held_pence: number;
+  advance_against_return_pence: number;
+  total_advance_pence: number;
+}
+
+export type MoneyCapitalChangeKind = "set_free" | "tied_up" | "unchanged";
+
+export interface CirculationSpeedEffectInput {
+  old_lag_minutes_per_km: number;
+  new_lag_minutes_per_km: number;
+  distance_meters: number;
+  outlay_pence_per_day: number;
+}
+
+export interface MoneyCapitalChange {
+  kind: MoneyCapitalChangeKind;
+  /** Over both legs; negative when circulation is faster. */
+  circulation_minutes_change: number;
+  amount_pence: number;
 }
 
 // ── Vol. II Ch. 15 — The Effects of a Change of Prices ──────────────────────

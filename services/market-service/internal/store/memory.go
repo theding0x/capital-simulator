@@ -932,7 +932,9 @@ func (m *Memory) CreateDistanceLagRelation(_ context.Context, r circulation.Dist
 	if r.ID.IsZero() {
 		r.ID = circulation.NewDistanceLagRelationID()
 	}
-	r.CreatedAt = m.now()
+	if r.CreatedAt.IsZero() {
+		r.CreatedAt = m.now()
+	}
 	m.distanceLagRelations[r.ID] = r
 	return r, nil
 }
@@ -958,15 +960,34 @@ func (m *Memory) ListDistanceLagRelations(_ context.Context) ([]circulation.Dist
 	return out, nil
 }
 
-func (m *Memory) CreateCirculationSpeedImprovement(_ context.Context, csi circulation.CirculationSpeedImprovement) (circulation.CirculationSpeedImprovement, error) {
+func (m *Memory) ApplyCirculationSpeedImprovement(_ context.Context, csi circulation.CirculationSpeedImprovement) (circulation.SpeedImprovementApplied, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if csi.ID.IsZero() {
 		csi.ID = circulation.NewCirculationSpeedImprovementID()
 	}
+	if _, ok := m.circulationSpeedImprovements[csi.ID]; ok {
+		return circulation.SpeedImprovementApplied{}, ErrAlreadyExists
+	}
 	csi.CreatedAt = m.now()
+	csi.EffectiveAt = csi.EffectiveAt.UTC()
+	rels := make([]circulation.DistanceLagRelation, 0, len(m.distanceLagRelations))
+	for _, r := range m.distanceLagRelations {
+		rels = append(rels, r)
+	}
+	sort.Slice(rels, func(i, j int) bool { return rels[i].CreatedAt.Before(rels[j].CreatedAt) })
+	applied, err := csi.ApplyToRelations(rels)
+	if err != nil {
+		return circulation.SpeedImprovementApplied{}, err
+	}
+	for _, r := range applied.Superseded {
+		m.distanceLagRelations[r.ID] = r
+	}
+	for _, r := range applied.Created {
+		m.distanceLagRelations[r.ID] = r
+	}
 	m.circulationSpeedImprovements[csi.ID] = csi
-	return csi, nil
+	return applied, nil
 }
 
 func (m *Memory) ListCirculationSpeedImprovements(_ context.Context, marketID circulation.MarketID) ([]circulation.CirculationSpeedImprovement, error) {
