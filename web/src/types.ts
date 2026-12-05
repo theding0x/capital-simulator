@@ -2356,7 +2356,10 @@ export type CirculationCostKind =
   | "commodity_supply"
   | "transportation";
 
-export type CostNature = "value_preserving" | "value_adding";
+// Vol. II Ch. 6 (#526, R-b33d3b): §I costs are deductions from surplus-value
+// (value_preserving); §III transport adds value; §II storage enters price for
+// a normal supply and is a loss in realisation for a stagnant one.
+export type CostNature = "value_preserving" | "value_adding" | "price_adding" | "realisation_loss";
 
 export interface CirculationCost {
   id: string;
@@ -2365,6 +2368,7 @@ export interface CirculationCost {
   nature: CostNature;
   pence: number;
   incurred_at: string;
+  commodity_supply_id?: string; // storage kinds only; nature follows the supply
 }
 
 export interface CirculationCostList {
@@ -2388,12 +2392,18 @@ export interface MoneyAsFauxFrais {
   annual_replacement_pence: number;
 }
 
+// Marx's three components of supply-formation costs (§II(b)): mass lost,
+// quality lost, and the materialised and living labour of preservation
+// (building + labour + preservation labour).
 export interface StorageCost {
   id: string;
   commodity_supply_id: string;
+  quantitative_loss_pence: number;
+  qualitative_loss_pence: number;
   building_pence: number;
   labour_pence: number;
   preservation_labour_pence: number;
+  nature?: CostNature; // the supply's: price_adding or realisation_loss
 }
 
 export interface CommoditySupply {
@@ -2403,7 +2413,7 @@ export interface CommoditySupply {
   pence: number;
   held_since: string;
   is_voluntary: boolean;
-  storage_costs: StorageCost[];
+  stage_block_id?: string; // involuntary supplies only: the Ch. 4 StageBlock
 }
 
 export interface TransportTariff {
@@ -2432,9 +2442,14 @@ export interface TransportLeg {
 export interface AggregateCirculationCostsResult {
   industrial_capital_id: string;
   period: string;
-  value_preserving_pence: number;
-  value_adding_pence: number;
-  total_pence: number;
+  total_faux_frais_pence: number;
+  deduction_from_surplus_value_pence: number;
+  price_addition_pence: number;
+  total_transport_pence: number;
+  surplus_value_pence?: number;
+  net_surplus_value_pence?: number;
+  items: CirculationCost[];
+  storage_costs: StorageCost[];
 }
 
 export interface SystemFauxFraisResult {

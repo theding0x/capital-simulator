@@ -1597,15 +1597,21 @@ export const circulationCostsApi = {
   get: (id: string) =>
     http<import("./types").CirculationCost>(`/v1/circulation-costs/${id}`),
 
-  create: (industrial_capital_id: string, kind: import("./types").CirculationCostKind, pence: number) =>
+  create: (
+    industrial_capital_id: string,
+    kind: import("./types").CirculationCostKind,
+    pence: number,
+    commodity_supply_id?: string,
+  ) =>
     http<import("./types").CirculationCost>("/v1/circulation-costs", {
       method: "POST",
-      body: JSON.stringify({ industrial_capital_id, kind, pence }),
+      body: JSON.stringify({ industrial_capital_id, kind, pence, commodity_supply_id }),
     }),
 
-  aggregate: (industrial_capital_id: string, period?: string) => {
+  aggregate: (industrial_capital_id: string, period?: string, surplus_value_pence?: number) => {
     const params = new URLSearchParams({ industrial_capital_id });
     if (period) params.set("period", period);
+    if (surplus_value_pence !== undefined) params.set("surplus_value_pence", String(surplus_value_pence));
     return http<import("./types").AggregateCirculationCostsResult>(`/v1/circulation-costs/aggregate?${params}`);
   },
 
@@ -1632,21 +1638,25 @@ export const circulationCostsApi = {
       body: JSON.stringify({ pence, annual_replacement_pence, industrial_capital_id }),
     }),
 
-  createCommoditySupply: (industrial_capital_id: string, pence: number, is_voluntary: boolean, commodity_id?: string) =>
+  createCommoditySupply: (
+    industrial_capital_id: string,
+    pence: number,
+    is_voluntary: boolean,
+    commodity_id?: string,
+    stage_block_id?: string,
+  ) =>
     http<import("./types").CommoditySupply>("/v1/commodity-supplies", {
       method: "POST",
-      body: JSON.stringify({ industrial_capital_id, pence, is_voluntary, commodity_id }),
+      body: JSON.stringify({ industrial_capital_id, pence, is_voluntary, commodity_id, stage_block_id }),
     }),
 
   addStorageCost: (
     supply_id: string,
-    building_pence: number,
-    labour_pence: number,
-    preservation_labour_pence: number,
+    cost: Omit<import("./types").StorageCost, "id" | "commodity_supply_id" | "nature">,
   ) =>
     http<import("./types").StorageCost>(`/v1/commodity-supplies/${supply_id}/storage-cost`, {
       method: "POST",
-      body: JSON.stringify({ building_pence, labour_pence, preservation_labour_pence }),
+      body: JSON.stringify(cost),
     }),
 
   setTransportTariff: (

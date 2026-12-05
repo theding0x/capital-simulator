@@ -4,6 +4,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/theding0x/capital-simulator/services/market-service/internal/costs"
@@ -17,6 +18,7 @@ type createCirculationCostRequest struct {
 	Kind                costs.CirculationCostKind `json:"kind"`
 	Pence               costs.Pence               `json:"pence"`
 	IncurredAt          *time.Time                `json:"incurred_at,omitempty"`
+	CommoditySupplyID   costs.CommoditySupplyID   `json:"commodity_supply_id,omitempty"`
 }
 
 type createCirculationAgentRequest struct {
@@ -39,9 +41,12 @@ type createCommoditySupplyRequest struct {
 	CommodityID         costs.CommodityID         `json:"commodity_id,omitempty"`
 	Pence               costs.Pence               `json:"pence"`
 	IsVoluntary         bool                      `json:"is_voluntary"`
+	StageBlockID        string                    `json:"stage_block_id,omitempty"`
 }
 
 type createStorageCostRequest struct {
+	QuantitativeLossPence   costs.Pence `json:"quantitative_loss_pence"`
+	QualitativeLossPence    costs.Pence `json:"qualitative_loss_pence"`
 	BuildingPence           costs.Pence `json:"building_pence"`
 	LabourPence             costs.Pence `json:"labour_pence"`
 	PreservationLabourPence costs.Pence `json:"preservation_labour_pence"`
@@ -80,7 +85,24 @@ func (h *Handler) CreateCirculationCost(w http.ResponseWriter, r *http.Request) 
 	if req.IncurredAt != nil {
 		at = *req.IncurredAt
 	}
-	c, err := costs.NewCirculationCost(req.IndustrialCapitalID, req.Kind, req.Pence, at)
+	var c costs.CirculationCost
+	var err error
+	if req.CommoditySupplyID != "" {
+		// §II: a storage cost on a known supply takes the supply's nature
+		// (#526, R-b33d3b).
+		supply, gerr := h.Store.GetCommoditySupply(r.Context(), req.CommoditySupplyID)
+		if gerr != nil {
+			writeStoreError(w, gerr)
+			return
+		}
+		if req.IndustrialCapitalID != "" && req.IndustrialCapitalID != supply.IndustrialCapitalID {
+			writeError(w, http.StatusBadRequest, "commodity_supply_id belongs to another industrial capital")
+			return
+		}
+		c, err = costs.NewStorageCirculationCost(supply, req.Kind, req.Pence, at)
+	} else {
+		c, err = costs.NewCirculationCost(req.IndustrialCapitalID, req.Kind, req.Pence, at)
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -125,11 +147,39 @@ func (h *Handler) ListCirculationCosts(w http.ResponseWriter, r *http.Request) {
 // AggregateCirculationCosts handles GET /v1/circulation-costs/aggregate.
 func (h *Handler) AggregateCirculationCosts(w http.ResponseWriter, r *http.Request) {
 	icID := costs.IndustrialCapitalID(r.URL.Query().Get("industrial_capital_id"))
+	if icID == "" {
+		writeError(w, http.StatusBadRequest, "industrial_capital_id is required")
+		return
+	}
 	period := r.URL.Query().Get("period")
+	var surplus *costs.Pence
+	if raw := r.URL.Query().Get("surplus_value_pence"); raw != "" {
+		v, perr := strconv.ParseInt(raw, 10, 64)
+		if perr != nil || v < 0 {
+			writeError(w, http.StatusBadRequest, "surplus_value_pence must be a non-negative integer")
+			return
+		}
+		p := costs.Pence(v)
+		surplus = &p
+	}
 	res, err := h.Store.AggregateForCapital(r.Context(), icID, period)
 	if err != nil {
+		if errors.Is(err, costs.ErrAggregateOverflow) || errors.Is(err, costs.ErrInvalidStorageCost) {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if surplus != nil {
+		// R-87dab0: §I costs and stagnant storage come out of surplus-value.
+		net, nerr := costs.NetSurplusValue(*surplus, res)
+		if nerr != nil {
+			writeError(w, http.StatusBadRequest, nerr.Error())
+			return
+		}
+		res.SurplusValuePence = surplus
+		res.NetSurplusValuePence = &net
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -212,6 +262,11 @@ func (h *Handler) CreateCommoditySupply(w http.ResponseWriter, r *http.Request) 
 		Pence:               req.Pence,
 		HeldSince:           time.Now().UTC(),
 		IsVoluntary:         req.IsVoluntary,
+		StageBlockID:        req.StageBlockID,
+	}
+	if err := s.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	created, err := h.Store.CreateCommoditySupply(r.Context(), s)
 	if err != nil {
@@ -225,7 +280,8 @@ func (h *Handler) CreateCommoditySupply(w http.ResponseWriter, r *http.Request) 
 // AddStorageCost handles POST /v1/commodity-supplies/{id}/storage-cost.
 func (h *Handler) AddStorageCost(w http.ResponseWriter, r *http.Request) {
 	supplyID := costs.CommoditySupplyID(r.PathValue("id"))
-	if _, err := h.Store.GetCommoditySupply(r.Context(), supplyID); err != nil {
+	supply, err := h.Store.GetCommoditySupply(r.Context(), supplyID)
+	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
@@ -240,15 +296,23 @@ func (h *Handler) AddStorageCost(w http.ResponseWriter, r *http.Request) {
 	}
 	sc := costs.StorageCost{
 		CommoditySupplyID:       supplyID,
+		QuantitativeLossPence:   req.QuantitativeLossPence,
+		QualitativeLossPence:    req.QualitativeLossPence,
 		BuildingPence:           req.BuildingPence,
 		LabourPence:             req.LabourPence,
 		PreservationLabourPence: req.PreservationLabourPence,
+	}
+	if err := sc.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	created, err := h.Store.CreateStorageCost(r.Context(), sc)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// §II(b): normal storage enters price; stagnant storage is a loss.
+	created.Nature = costs.StorageNature(supply.IsVoluntary)
 	writeJSON(w, http.StatusCreated, created)
 }
 

@@ -10,14 +10,15 @@ import (
 
 // --- NatureOf ---------------------------------------------------------------
 
+// §I: the genuine costs of circulation, "which originate in a mere change of
+// form of value … do not enter into the value of commodities" (§II opening).
+// Storage kinds are §II and are tested in costs_storage_test.go.
 func TestNatureOf_FauxFrais(t *testing.T) {
 	t.Parallel()
 	fauxFrais := []costs.CirculationCostKind{
 		costs.CostPurchaseSaleTime,
 		costs.CostBookKeeping,
 		costs.CostMoneyAsFauxFraisKind,
-		costs.CostSupplyFormation,
-		costs.CostCommoditySupply,
 	}
 	for _, k := range fauxFrais {
 		k := k

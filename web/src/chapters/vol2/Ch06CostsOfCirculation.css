@@ -30,6 +30,8 @@
 }
 .nature-pill.value_preserving { background: rgba(90, 106, 154, 0.25); color: #9ab; }
 .nature-pill.value_adding     { background: rgba(74, 154, 106, 0.25); color: #6c9; }
+.nature-pill.price_adding     { background: rgba(176, 140, 60, 0.25); color: #db6; }
+.nature-pill.realisation_loss { background: rgba(176, 70, 60, 0.25);  color: #e87; }
 
 /* ── Costs list ── */
 .cost-list {

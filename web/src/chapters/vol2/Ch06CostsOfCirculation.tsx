@@ -1,22 +1,41 @@
 // Vol. II Ch. 6 — The Costs of Circulation
 // §I: Faux frais of production (purchase/sale time, book-keeping, money as faux frais)
-// §II: Costs of storage (commodity supply, voluntary vs involuntary)
+// §II: Costs of storage — enter price for a normal supply; a loss in
+//      realisation for a supply swollen by stagnation (#526, R-b33d3b)
 // §III: Costs of transport (value-adding; LabourCost + MeansOfTransport + Surplus)
 import { useEffect, useState } from "react";
 import { circulationCostsApi } from "../../api";
 import type {
+  AggregateCirculationCostsResult,
   CirculationCost,
+  CostNature,
   SystemFauxFraisResult,
   TransportTariff,
   TransportLeg,
 } from "../../types";
 import "./Ch06CostsOfCirculation.css";
 
-function NaturePill({ nature }: { nature: string }) {
-  return (
-    <span className={`nature-pill ${nature}`}>
-      {nature === "value_adding" ? "value-adding" : "faux frais"}
-    </span>
+const NATURE_LABEL: Record<CostNature, string> = {
+  value_preserving: "deducted from s",
+  value_adding: "value-adding",
+  price_adding: "enters price",
+  realisation_loss: "loss in realisation",
+};
+
+function NaturePill({ nature }: { nature: CostNature }) {
+  return <span className={`nature-pill ${nature}`}>{NATURE_LABEL[nature] ?? nature}</span>;
+}
+
+// Sums the per-capital aggregates the server computes, so storage costs
+// recorded on supplies count with the listed costs (#526, R-87dab0).
+function sumAggregates(aggs: AggregateCirculationCostsResult[]) {
+  return aggs.reduce(
+    (t, a) => ({
+      deduction: t.deduction + a.deduction_from_surplus_value_pence,
+      price: t.price + a.price_addition_pence,
+      transport: t.transport + a.total_transport_pence,
+    }),
+    { deduction: 0, price: 0, transport: 0 },
   );
 }
 
@@ -29,9 +48,18 @@ export function Ch06CostsOfCirculation() {
   const [fauxFrais, setFauxFrais] = useState<SystemFauxFraisResult | null>(null);
   const [tariffs, setTariffs] = useState<TransportTariff[]>([]);
   const [legs, setLegs] = useState<TransportLeg[]>([]);
+  const [aggs, setAggs] = useState<AggregateCirculationCostsResult[]>([]);
 
   useEffect(() => {
-    circulationCostsApi.list().then((r) => setCosts(r.items)).catch(() => {});
+    circulationCostsApi
+      .list()
+      .then((r) => {
+        setCosts(r.items);
+        const capitals = [...new Set(r.items.map((c) => c.industrial_capital_id).filter(Boolean))];
+        return Promise.all(capitals.map((ic) => circulationCostsApi.aggregate(ic)));
+      })
+      .then((a) => setAggs(a ?? []))
+      .catch(() => {});
     circulationCostsApi.systemFauxFrais().then(setFauxFrais).catch(() => {});
 
     Promise.all([
@@ -43,13 +71,8 @@ export function Ch06CostsOfCirculation() {
     });
   }, []);
 
-  const vpTotal = costs
-    .filter((c) => c.nature === "value_preserving")
-    .reduce((s, c) => s + c.pence, 0);
-  const vaTotal = costs
-    .filter((c) => c.nature === "value_adding")
-    .reduce((s, c) => s + c.pence, 0);
-  const total = vpTotal + vaTotal;
+  const totals = sumAggregates(aggs);
+  const total = totals.deduction + totals.price + totals.transport;
 
   return (
     <div className="ch06-panel">
@@ -57,8 +80,10 @@ export function Ch06CostsOfCirculation() {
       <section className="ch06-section">
         <h2 className="ch06-h2">§I — Costs of Circulation (Faux Frais)</h2>
         <p className="small muted">
-          Purchase/sale time, book-keeping, and money reserve are pure deductions from
-          surplus-value — they preserve value but add none.
+          Purchase/sale time, book-keeping and the money reserve arise from a mere change of
+          form: they add no value and are deducted from surplus-value. Storage costs (§II) enter
+          the price of a normal supply, but are a loss in realisation when the supply is swollen
+          by stagnation.
         </p>
         {costs.length === 0 ? (
           <p className="cost-empty">No circulation costs recorded.</p>
@@ -82,12 +107,16 @@ export function Ch06CostsOfCirculation() {
           <h2 className="ch06-h2">Aggregate</h2>
           <div className="aggregate-block">
             <div className="agg-card">
-              <span className="agg-label">Faux frais (value-preserving)</span>
-              <span className="agg-value">{penceStr(vpTotal)}</span>
+              <span className="agg-label">Deducted from surplus-value (§I, stagnant storage)</span>
+              <span className="agg-value">{penceStr(totals.deduction)}</span>
             </div>
             <div className="agg-card">
-              <span className="agg-label">Transport (value-adding)</span>
-              <span className="agg-value">{penceStr(vaTotal)}</span>
+              <span className="agg-label">Added to price (normal storage, §II)</span>
+              <span className="agg-value">{penceStr(totals.price)}</span>
+            </div>
+            <div className="agg-card">
+              <span className="agg-label">Transport (value-adding, §III)</span>
+              <span className="agg-value">{penceStr(totals.transport)}</span>
             </div>
             <div className="agg-card">
               <span className="agg-label">Total circulation costs</span>

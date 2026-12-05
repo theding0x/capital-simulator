@@ -1,13 +1,20 @@
 // Package costs models the costs of circulation from Capital Vol. II, Ch. 6.
-// Circulation costs are sub-divided into:
+// Circulation costs are sub-divided as Marx divides them:
 //
-//   - Five "faux frais" (spurious costs): purchase/sale time, book-keeping,
-//     money-as-faux-frais, supply formation, and commodity-supply holding.
-//     These are deductions from surplus-value and do NOT add to commodity-value.
+//   - §I, the genuine costs of circulation (purchase/sale time, book-keeping,
+//     money): costs of a mere change of form, which "do not enter into the
+//     value of commodities" and are deductions from surplus-value.
 //
-//   - Transportation: the one productive cost of circulation that DOES add
-//     value to the transported commodity (labour + wear of transport-MP +
-//     surplus appropriated by the transport-capitalist).
+//   - §II, costs of storage (supply formation, commodity-supply): for a normal
+//     supply they "enter to a certain extent into the value of the
+//     commodities, i.e., they increase the prices", distributed pro rata,
+//     though they stay deductions from social wealth; for a supply formed by
+//     a stagnation of circulation they "do not enter into the values … but
+//     constitute deductions, losses of value in the realisation of the value".
+//
+//   - §III, transportation: the productive cost of circulation that adds value
+//     to the transported commodity (labour + wear of transport-MP + surplus
+//     appropriated by the transport-capitalist).
 package costs
 
 import (
@@ -44,6 +51,9 @@ var (
 	ErrInvalidTransportLeg    = errors.New("costs: invalid transport leg")
 	ErrInvalidCommoditySupply = errors.New("costs: invalid commodity supply")
 	ErrInvalidTransportTariff = errors.New("costs: invalid transport tariff")
+	ErrInvalidStorageCost     = errors.New("costs: invalid storage cost")
+	ErrAggregateOverflow      = errors.New("costs: aggregate exceeds int64 pence")
+	ErrInvalidSurplusValue    = errors.New("costs: surplus-value cannot be negative")
 )
 
 // --- ID types ---------------------------------------------------------------
@@ -126,32 +136,90 @@ const (
 	CostTransportation CirculationCostKind = "transportation"
 )
 
-// NatureOf returns the CostNature that always accompanies the given kind.
-// Only transportation is value-adding; all others are value-preserving faux frais.
+// IsValid reports whether kind is one of the six kinds.
+func (k CirculationCostKind) IsValid() bool {
+	switch k {
+	case CostPurchaseSaleTime, CostBookKeeping, CostMoneyAsFauxFraisKind,
+		CostSupplyFormation, CostCommoditySupply, CostTransportation:
+		return true
+	}
+	return false
+}
+
+// IsStorage reports whether kind is one of the two §II costs of storage.
+func (k CirculationCostKind) IsStorage() bool {
+	return k == CostSupplyFormation || k == CostCommoditySupply
+}
+
+// NatureOf returns the CostNature of a kind recorded without reference to a
+// particular supply. Transportation adds value (§III); the §I kinds are
+// deductions; a storage kind is taken in its normal case, entering price
+// (§II). Use NatureFor when the supply is known.
 func NatureOf(kind CirculationCostKind) CostNature {
-	if kind == CostTransportation {
+	switch {
+	case kind == CostTransportation:
 		return NatureValueAdding
+	case kind.IsStorage():
+		return NaturePriceAdding
 	}
 	return NatureValuePreserving
 }
 
-// CostNature records whether a cost adds to commodity-value or merely
-// deducts from surplus-value without adding to social wealth.
+// StorageNature is the nature of a cost of storing a supply. A supply held as
+// "a premise of commodity circulation" is normal and its costs increase prices
+// pro rata; a supply swollen by "the impossibility of selling the goods" is a
+// stagnation, and "the costs are the same, but … they do not enter into the
+// values of the commodities but constitute deductions, losses of value in the
+// realisation of the value" [§II(b)] (#526, R-b33d3b).
+func StorageNature(isVoluntary bool) CostNature {
+	if isVoluntary {
+		return NaturePriceAdding
+	}
+	return NatureRealisationLoss
+}
+
+// NatureFor returns the nature of a cost of kind incurred on supply. A storage
+// kind on a known supply follows the supply; every other kind, or a storage
+// kind with no supply, falls back to NatureOf.
+func NatureFor(kind CirculationCostKind, supply *CommoditySupply) CostNature {
+	if kind.IsStorage() && supply != nil {
+		return StorageNature(supply.IsVoluntary)
+	}
+	return NatureOf(kind)
+}
+
+// CostNature records where a cost of circulation goes: into the commodity's
+// value, into its price only, or out of surplus-value.
 type CostNature string
 
 const (
-	// NatureValuePreserving — faux frais; deducted from surplus-value, not
-	// added to commodity-value.
+	// NatureValuePreserving — §I faux frais of a mere change of form; deducted
+	// from surplus-value, not added to commodity-value. (The wire value is
+	// kept from before #526; "preserving" means it adds nothing.)
 	NatureValuePreserving CostNature = "value_preserving"
 	// NatureValueAdding — transportation labour + MP wear + transport-surplus;
 	// added to the transported commodity's value.
 	NatureValueAdding CostNature = "value_adding"
+	// NaturePriceAdding — §II storage of a normal supply: "they increase the
+	// prices of commodities", distributed pro rata, while remaining
+	// "deductions from the social wealth".
+	NaturePriceAdding CostNature = "price_adding"
+	// NatureRealisationLoss — §II storage of a supply formed by stagnation:
+	// "deductions, losses of value in the realisation of the value".
+	NatureRealisationLoss CostNature = "realisation_loss"
 )
+
+// IsDeduction reports whether a cost of this nature is deducted from the
+// surplus-value of the capital that bears it.
+func (n CostNature) IsDeduction() bool {
+	return n == NatureValuePreserving || n == NatureRealisationLoss
+}
 
 // --- CirculationCost --------------------------------------------------------
 
 // CirculationCost records one incurred cost of circulation for an industrial
-// capital. Its Nature is derived deterministically from its Kind.
+// capital. Its Nature is derived deterministically from its Kind and, for a
+// storage kind, from the supply it was incurred on (CommoditySupplyID).
 type CirculationCost struct {
 	ID                  CirculationCostID   `json:"id"`
 	IndustrialCapitalID IndustrialCapitalID `json:"industrial_capital_id"`
@@ -159,11 +227,14 @@ type CirculationCost struct {
 	Nature              CostNature          `json:"nature"`
 	Pence               Pence               `json:"pence"`
 	IncurredAt          time.Time           `json:"incurred_at"`
+	CommoditySupplyID   CommoditySupplyID   `json:"commodity_supply_id,omitempty"`
 }
 
-// NewCirculationCost constructs a CirculationCost with Nature derived from Kind.
+// NewCirculationCost constructs a CirculationCost with Nature derived from
+// Kind (NatureOf). A storage cost on a known supply uses
+// NewStorageCirculationCost instead.
 func NewCirculationCost(icID IndustrialCapitalID, kind CirculationCostKind, pence Pence, at time.Time) (CirculationCost, error) {
-	if icID == "" {
+	if icID == "" || !kind.IsValid() {
 		return CirculationCost{}, ErrInvalidCirculationCost
 	}
 	if pence < 0 {
@@ -177,6 +248,47 @@ func NewCirculationCost(icID IndustrialCapitalID, kind CirculationCostKind, penc
 		Pence:               pence,
 		IncurredAt:          at,
 	}, nil
+}
+
+// Validate checks the cost's capital, kind, magnitude and nature: a cost on a
+// supply must be a storage kind with a storage nature; any other cost has the
+// nature of its kind (NatureOf).
+func (c CirculationCost) Validate() error {
+	if c.IndustrialCapitalID == "" || !c.Kind.IsValid() || c.Pence < 0 {
+		return ErrInvalidCirculationCost
+	}
+	if c.CommoditySupplyID == "" {
+		if c.Nature != NatureOf(c.Kind) {
+			return fmt.Errorf("%w: nature %q does not follow kind %q", ErrInvalidCirculationCost, c.Nature, c.Kind)
+		}
+		return nil
+	}
+	if !c.Kind.IsStorage() {
+		return fmt.Errorf("%w: only a storage cost can name a commodity supply", ErrInvalidCirculationCost)
+	}
+	if len(c.CommoditySupplyID) > 24 {
+		return fmt.Errorf("%w: commodity_supply_id is too long", ErrInvalidCirculationCost)
+	}
+	if c.Nature != NaturePriceAdding && c.Nature != NatureRealisationLoss {
+		return fmt.Errorf("%w: a storage cost on a supply takes the supply's nature", ErrInvalidCirculationCost)
+	}
+	return nil
+}
+
+// NewStorageCirculationCost constructs a §II storage cost incurred on supply:
+// it belongs to the supply's capital and its nature follows the supply
+// (StorageNature).
+func NewStorageCirculationCost(supply CommoditySupply, kind CirculationCostKind, pence Pence, at time.Time) (CirculationCost, error) {
+	if !kind.IsStorage() || supply.ID == "" {
+		return CirculationCost{}, ErrInvalidCirculationCost
+	}
+	c, err := NewCirculationCost(supply.IndustrialCapitalID, kind, pence, at)
+	if err != nil {
+		return CirculationCost{}, err
+	}
+	c.CommoditySupplyID = supply.ID
+	c.Nature = StorageNature(supply.IsVoluntary)
+	return c, nil
 }
 
 // --- CirculationAgent -------------------------------------------------------
@@ -244,13 +356,20 @@ type MoneyAsFauxFrais struct {
 // --- CommoditySupply --------------------------------------------------------
 
 // CommoditySupply records capital held in commodity-form as unsold stock.
-// When IsVoluntary=true, this is a normal buffer held for steady sale.
-// When IsVoluntary=false, the supply exists because of sales resistance
-// (stagnation) — both cases incur identical storage costs, but the latter
-// is a pure loss.
+// When IsVoluntary=true, this is a normal supply, "a premise of commodity
+// circulation", and its storage costs increase prices. When
+// IsVoluntary=false, it is swollen by a stagnation of circulation: the
+// storage costs are the same, but they are losses of value in realisation
+// (StorageNature).
 //
-// [§II(a): "Whether the formation of a supply is voluntary or involuntary…
-// cannot effect the matter essentially."]
+// Marx raises the question only to reject it: whether the supply is voluntary
+// or involuntary "cannot effect the matter essentially, it would seem. But
+// for the solution of this problem it is useful to know what distinguishes
+// voluntary from involuntary supply formation" [§II(b)] (#526, R-b33d3b).
+//
+// StageBlockID optionally names the Vol. II Ch. 4 StageBlock (owned by
+// simulation-engine; not checked across services) that holds the capital in
+// commodity-form. Only an involuntary supply can have one (R-5a7842).
 type CommoditySupply struct {
 	ID                  CommoditySupplyID   `json:"id"`
 	IndustrialCapitalID IndustrialCapitalID `json:"industrial_capital_id"`
@@ -258,10 +377,41 @@ type CommoditySupply struct {
 	Pence               Pence               `json:"pence"`
 	HeldSince           time.Time           `json:"held_since"`
 	IsVoluntary         bool                `json:"is_voluntary"`
+	StageBlockID        string              `json:"stage_block_id,omitempty"`
 }
 
-// SupplyDeteriorationKind names one of Marx's three modes of supply
-// deterioration cost. [§II(a)]
+// isHexID reports whether id is a 24-character lowercase hex id, the shape
+// newHexID and the 5eed… seed ids share.
+func isHexID(id string) bool {
+	if len(id) != 24 {
+		return false
+	}
+	for _, r := range id {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate checks the supply's capital, magnitude and stagnation link.
+func (s CommoditySupply) Validate() error {
+	if s.IndustrialCapitalID == "" || s.Pence < 0 {
+		return ErrInvalidCommoditySupply
+	}
+	if s.StageBlockID != "" && !isHexID(s.StageBlockID) {
+		return fmt.Errorf("%w: stage_block_id must be a 24-character hex id", ErrInvalidCommoditySupply)
+	}
+	if s.IsVoluntary && s.StageBlockID != "" {
+		return fmt.Errorf("%w: a voluntary supply is no stagnation and cannot name a stage block", ErrInvalidCommoditySupply)
+	}
+	return nil
+}
+
+// SupplyDeteriorationKind names one of Marx's three components of the costs
+// of supply formation: "1) of a quantitative diminution of the mass of the
+// products …; 2) of a deterioration of quality; 3) of the materialised and
+// living labour required for the preservation of the supply" [§II(b)].
 type SupplyDeteriorationKind string
 
 const (
@@ -269,25 +419,63 @@ const (
 	DeteriorationQuantitative SupplyDeteriorationKind = "quantitative"
 	// DeteriorationQualitative: spoilage, quality degradation.
 	DeteriorationQualitative SupplyDeteriorationKind = "qualitative"
-	// DeteriorationLabour: preservation outlay.
+	// DeteriorationLabour: the materialised and living labour of preservation
+	// (StorageCost's building, storing labour and preservation labour).
 	DeteriorationLabour SupplyDeteriorationKind = "labour"
 )
 
 // --- StorageCost ------------------------------------------------------------
 
-// StorageCost records the three Marx-ian cost buckets of holding a
-// CommoditySupply. All three are faux frais.
+// StorageCost records the costs of holding a CommoditySupply in Marx's three
+// components (SupplyDeteriorationKind): the mass lost, the quality lost, and
+// the materialised and living labour of preservation. The third is kept in
+// the parts Marx names: "buildings, stores, storage places, warehouses …
+// constant capital", "labour-power for placing the commodities in storage",
+// and the labour that protects them since "commodities spoil" (#526,
+// R-5a7842).
+//
+// Nature is not stored: it is the supply's StorageNature, filled in when the
+// cost is returned.
 type StorageCost struct {
 	ID                      StorageCostID     `json:"id"`
 	CommoditySupplyID       CommoditySupplyID `json:"commodity_supply_id"`
+	QuantitativeLossPence   Pence             `json:"quantitative_loss_pence"`
+	QualitativeLossPence    Pence             `json:"qualitative_loss_pence"`
 	BuildingPence           Pence             `json:"building_pence"`
 	LabourPence             Pence             `json:"labour_pence"`
 	PreservationLabourPence Pence             `json:"preservation_labour_pence"`
+	Nature                  CostNature        `json:"nature,omitempty"`
 }
 
-// Total returns the aggregate storage cost.
+// Validate refuses a negative component or a total that overflows.
+func (sc StorageCost) Validate() error {
+	var sum Pence
+	for _, p := range []Pence{sc.QuantitativeLossPence, sc.QualitativeLossPence, sc.BuildingPence, sc.LabourPence, sc.PreservationLabourPence} {
+		if p < 0 || sum > Pence(math.MaxInt64)-p {
+			return ErrInvalidStorageCost
+		}
+		sum += p
+	}
+	return nil
+}
+
+// Bucket returns the cost under one of Marx's three components.
+func (sc StorageCost) Bucket(kind SupplyDeteriorationKind) Pence {
+	switch kind {
+	case DeteriorationQuantitative:
+		return sc.QuantitativeLossPence
+	case DeteriorationQualitative:
+		return sc.QualitativeLossPence
+	case DeteriorationLabour:
+		return sc.BuildingPence + sc.LabourPence + sc.PreservationLabourPence
+	}
+	return 0
+}
+
+// Total returns the aggregate storage cost. Callers Validate first.
 func (sc StorageCost) Total() Pence {
-	return sc.BuildingPence + sc.LabourPence + sc.PreservationLabourPence
+	return sc.QuantitativeLossPence + sc.QualitativeLossPence +
+		sc.BuildingPence + sc.LabourPence + sc.PreservationLabourPence
 }
 
 // --- TransportTariff --------------------------------------------------------
@@ -513,12 +701,101 @@ func apportion(total Pence, parts []Pence, weight int64) []Pence {
 // --- AggregateResult --------------------------------------------------------
 
 // AggregateResult is the response body for GET /v1/circulation-costs/aggregate.
+//
+// TotalFauxFraisPence is every cost that adds nothing to social wealth (all
+// but transport); it splits into DeductionFromSurplusValuePence (§I costs and
+// stagnation storage) and PriceAdditionPence (normal storage, which enters
+// price pro rata). Storage costs recorded on the capital's supplies count
+// with the CirculationCost items (#526, R-87dab0).
 type AggregateResult struct {
-	IndustrialCapitalID IndustrialCapitalID `json:"industrial_capital_id"`
-	Period              string              `json:"period"`
-	TotalFauxFraisPence Pence               `json:"total_faux_frais_pence"`
-	TotalTransportPence Pence               `json:"total_transport_pence"`
-	Items               []CirculationCost   `json:"items"`
+	IndustrialCapitalID            IndustrialCapitalID `json:"industrial_capital_id"`
+	Period                         string              `json:"period"`
+	TotalFauxFraisPence            Pence               `json:"total_faux_frais_pence"`
+	DeductionFromSurplusValuePence Pence               `json:"deduction_from_surplus_value_pence"`
+	PriceAdditionPence             Pence               `json:"price_addition_pence"`
+	TotalTransportPence            Pence               `json:"total_transport_pence"`
+	SurplusValuePence              *Pence              `json:"surplus_value_pence,omitempty"`
+	NetSurplusValuePence           *Pence              `json:"net_surplus_value_pence,omitempty"`
+	Items                          []CirculationCost   `json:"items"`
+	StorageCosts                   []StorageCost       `json:"storage_costs"`
+}
+
+// addChecked adds b to *a, refusing overflow.
+func addChecked(a *Pence, b Pence) error {
+	if b < 0 || *a > Pence(math.MaxInt64)-b {
+		return ErrAggregateOverflow
+	}
+	*a += b
+	return nil
+}
+
+// Aggregate totals a capital's costs of circulation by where they go. Each
+// storage cost must belong to one of supplies; its nature is the supply's
+// StorageNature and is filled in on the returned copy.
+//
+// A storage-kind CirculationCost naming a supply and a StorageCost on that
+// supply are separate records and both count: the first is a lump cost of
+// keeping the supply, the second its itemised components. Record a given
+// outlay one way, not both.
+func Aggregate(icID IndustrialCapitalID, period string, items []CirculationCost, supplies []CommoditySupply, storage []StorageCost) (AggregateResult, error) {
+	res := AggregateResult{
+		IndustrialCapitalID: icID,
+		Period:              period,
+		Items:               append([]CirculationCost{}, items...),
+		StorageCosts:        make([]StorageCost, 0, len(storage)),
+	}
+	add := func(n CostNature, p Pence) error {
+		switch {
+		case n == NatureValueAdding:
+			return addChecked(&res.TotalTransportPence, p)
+		case n.IsDeduction():
+			if err := addChecked(&res.DeductionFromSurplusValuePence, p); err != nil {
+				return err
+			}
+		case n == NaturePriceAdding:
+			if err := addChecked(&res.PriceAdditionPence, p); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("%w: unknown nature %q", ErrInvalidCirculationCost, n)
+		}
+		return addChecked(&res.TotalFauxFraisPence, p)
+	}
+	for _, c := range items {
+		if err := add(c.Nature, c.Pence); err != nil {
+			return AggregateResult{}, err
+		}
+	}
+	byID := make(map[CommoditySupplyID]CommoditySupply, len(supplies))
+	for _, s := range supplies {
+		byID[s.ID] = s
+	}
+	for _, sc := range storage {
+		s, ok := byID[sc.CommoditySupplyID]
+		if !ok {
+			return AggregateResult{}, fmt.Errorf("%w: supply %s is not the capital's", ErrInvalidStorageCost, sc.CommoditySupplyID)
+		}
+		if err := sc.Validate(); err != nil {
+			return AggregateResult{}, err
+		}
+		sc.Nature = StorageNature(s.IsVoluntary)
+		if err := add(sc.Nature, sc.Total()); err != nil {
+			return AggregateResult{}, err
+		}
+		res.StorageCosts = append(res.StorageCosts, sc)
+	}
+	return res, nil
+}
+
+// NetSurplusValue deducts the aggregate's deductions from a capital's
+// surplus-value: §I's costs are "merely deductions from the productively
+// expended capital", and stagnation storage is a loss in realisation. The
+// result may be negative (the costs exceed the surplus-value).
+func NetSurplusValue(surplus Pence, agg AggregateResult) (Pence, error) {
+	if surplus < 0 || agg.DeductionFromSurplusValuePence < 0 {
+		return 0, ErrInvalidSurplusValue
+	}
+	return surplus - agg.DeductionFromSurplusValuePence, nil
 }
 
 // SystemFauxFraisResult is the response body for GET /v1/circulation-costs/system-faux-frais.

@@ -639,7 +639,12 @@ func (m *Memory) CreateCirculationCost(_ context.Context, c costs.CirculationCos
 	if c.IncurredAt.IsZero() {
 		c.IncurredAt = m.now()
 	}
-	c.Nature = costs.NatureOf(c.Kind)
+	if c.Nature == "" {
+		c.Nature = costs.NatureOf(c.Kind)
+	}
+	if err := c.Validate(); err != nil {
+		return costs.CirculationCost{}, err
+	}
 	m.circulationCosts[c.ID] = c
 	return c, nil
 }
@@ -726,6 +731,9 @@ func (m *Memory) CreateCommoditySupply(_ context.Context, s costs.CommoditySuppl
 	if s.HeldSince.IsZero() {
 		s.HeldSince = m.now()
 	}
+	if err := s.Validate(); err != nil {
+		return costs.CommoditySupply{}, err
+	}
 	m.commoditySupplies[s.ID] = s
 	return s, nil
 }
@@ -760,6 +768,10 @@ func (m *Memory) CreateStorageCost(_ context.Context, sc costs.StorageCost) (cos
 	if sc.ID == "" {
 		sc.ID = costs.NewStorageCostID()
 	}
+	if err := sc.Validate(); err != nil {
+		return costs.StorageCost{}, err
+	}
+	sc.Nature = "" // derived from the supply on read, never stored
 	m.storageCosts[sc.ID] = sc
 	return sc, nil
 }
@@ -774,6 +786,23 @@ func (m *Memory) ListStorageCosts(_ context.Context, supplyID costs.CommoditySup
 		}
 	}
 	return out, nil
+}
+
+func (m *Memory) ListStorageCostsForCapital(_ context.Context, icID costs.IndustrialCapitalID) ([]costs.StorageCost, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.storageCostsForCapitalLocked(icID), nil
+}
+
+func (m *Memory) storageCostsForCapitalLocked(icID costs.IndustrialCapitalID) []costs.StorageCost {
+	out := []costs.StorageCost{}
+	for _, sc := range m.storageCosts {
+		if s, ok := m.commoditySupplies[sc.CommoditySupplyID]; ok && s.IndustrialCapitalID == icID {
+			out = append(out, sc)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 func (m *Memory) SetTransportTariff(_ context.Context, t costs.TransportTariff) (costs.TransportTariff, error) {
@@ -822,24 +851,20 @@ func (m *Memory) ListTransportLegs(_ context.Context, commodityID costs.Commodit
 func (m *Memory) AggregateForCapital(_ context.Context, icID costs.IndustrialCapitalID, period string) (costs.AggregateResult, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	res := costs.AggregateResult{
-		IndustrialCapitalID: icID,
-		Period:              period,
-		Items:               []costs.CirculationCost{},
-	}
+	items := []costs.CirculationCost{}
 	for _, c := range m.circulationCosts {
-		if c.IndustrialCapitalID != icID {
-			continue
-		}
-		res.Items = append(res.Items, c)
-		if c.Nature == costs.NatureValueAdding {
-			res.TotalTransportPence += c.Pence
-		} else {
-			res.TotalFauxFraisPence += c.Pence
+		if c.IndustrialCapitalID == icID {
+			items = append(items, c)
 		}
 	}
-	sort.Slice(res.Items, func(i, j int) bool { return res.Items[i].IncurredAt.Before(res.Items[j].IncurredAt) })
-	return res, nil
+	sort.Slice(items, func(i, j int) bool { return items[i].IncurredAt.Before(items[j].IncurredAt) })
+	supplies := []costs.CommoditySupply{}
+	for _, s := range m.commoditySupplies {
+		if s.IndustrialCapitalID == icID {
+			supplies = append(supplies, s)
+		}
+	}
+	return costs.Aggregate(icID, period, items, supplies, m.storageCostsForCapitalLocked(icID))
 }
 
 func (m *Memory) SystemFauxFrais(_ context.Context, period string) (costs.SystemFauxFraisResult, error) {
