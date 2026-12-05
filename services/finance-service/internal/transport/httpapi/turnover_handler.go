@@ -9,13 +9,13 @@ import (
 // turnoverRequest is the body for POST /v1/profit/turnover-analysis. Capital
 // magnitudes are LabourMinutes: the total capital C and the variable capital
 // advanced v (the v in C). SRate is the rate of surplus-value s' in basis points
-// (100% = 10000 bp), and N is the number of turnovers of the variable capital
-// per year. The annual rate of profit p' = s'·n·(v/C) is derived server-side.
+// (100% = 10000 bp), and NTenths is the number of turnovers of the
+// variable capital per year in tenths (85 = 8½). The annual rate of profit p' = s'·n·(v/C) is derived server-side.
 type turnoverRequest struct {
-	C     int64 `json:"c"`
-	V     int64 `json:"v"`
-	SRate int64 `json:"s_rate"`
-	N     int64 `json:"n"`
+	C       int64 `json:"c"`
+	V       int64 `json:"v"`
+	SRate   int64 `json:"s_rate"`
+	NTenths int64 `json:"n_tenths"`
 }
 
 // CreateTurnoverAnalysis handles POST /v1/profit/turnover-analysis — from a
@@ -29,19 +29,26 @@ func (h *Handler) CreateTurnoverAnalysis(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.C < 0 || req.V < 0 || req.SRate < 0 || req.N < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "c, v, s_rate and n must be non-negative")
+	if req.C < 0 || req.V < 0 || req.SRate < 0 || req.NTenths < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "c, v, s_rate and n_tenths must be non-negative")
 		return
 	}
 	if req.V > req.C {
 		writeError(w, http.StatusUnprocessableEntity, "variable capital v cannot exceed total capital c")
 		return
 	}
+	// Every product the analysis forms must fit in int64; refuse rather than
+	// return a wrapped rate (#526).
+	if err := profit.CheckTurnoverInputs(profit.TotalCapital(req.C), profit.VariableCapitalPerTurnover(req.V),
+		profit.RateOfSurplusValue(req.SRate), profit.TurnoverTenths(req.NTenths)); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	analysis := profit.ComputeTurnoverAnalysis(
 		profit.TotalCapital(req.C),
 		profit.VariableCapitalPerTurnover(req.V),
 		profit.RateOfSurplusValue(req.SRate),
-		profit.TurnoverCount(req.N),
+		profit.TurnoverTenths(req.NTenths),
 	)
 	saved, err := h.Store.CreateTurnoverAnalysis(r.Context(), analysis)
 	if err != nil {

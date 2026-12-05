@@ -14,7 +14,7 @@ import (
 func TestCreateTurnoverAnalysis_Marx(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
-	body := `{"c":100,"v":20,"s_rate":10000,"n":2}`
+	body := `{"c":100,"v":20,"s_rate":10000,"n_tenths":20}`
 	res, err := http.Post(ts.URL+"/v1/profit/turnover-analysis", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -59,7 +59,7 @@ func TestCreateTurnoverAnalysis_BadJSON(t *testing.T) {
 func TestCreateTurnoverAnalysis_Negative(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
-	body := `{"c":100,"v":20,"s_rate":10000,"n":-1}`
+	body := `{"c":100,"v":20,"s_rate":10000,"n_tenths":-10}`
 	res, err := http.Post(ts.URL+"/v1/profit/turnover-analysis", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -73,7 +73,7 @@ func TestCreateTurnoverAnalysis_Negative(t *testing.T) {
 func TestCreateTurnoverAnalysis_VariableExceedsTotal(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
-	body := `{"c":100,"v":200,"s_rate":10000,"n":2}`
+	body := `{"c":100,"v":200,"s_rate":10000,"n_tenths":20}`
 	res, err := http.Post(ts.URL+"/v1/profit/turnover-analysis", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -102,7 +102,7 @@ func TestCreateThenGetTurnoverAnalysis(t *testing.T) {
 	ts, _ := newFinanceTestServer(t)
 	// Capital B: 200C, 40v, s' = 100%, n = 1 → annual p' = 20%.
 	res, err := http.Post(ts.URL+"/v1/profit/turnover-analysis", "application/json",
-		strings.NewReader(`{"c":200,"v":40,"s_rate":10000,"n":1}`))
+		strings.NewReader(`{"c":200,"v":40,"s_rate":10000,"n_tenths":10}`))
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -151,5 +151,29 @@ func TestListTurnoverAnalyses_NeverNull(t *testing.T) {
 	}
 	if body.Items == nil {
 		t.Error("items should be a non-nil array, not null")
+	}
+}
+
+// Inputs where any product the analysis forms would overflow int64 are refused
+// (#526): the triple product, the single-turnover s'·v when n = 0, S' = s'·n
+// when v = 0, vn when s' = 0, and the rounding headroom on the triple product.
+func TestCreateTurnoverAnalysis_OverflowRefused(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	for _, body := range []string{
+		`{"c":9000000000000000000,"v":1,"s_rate":1,"n_tenths":1}`,
+		`{"c":10,"v":2,"s_rate":9223372036854775807,"n_tenths":0}`,
+		`{"c":0,"v":0,"s_rate":9000000000000000000,"n_tenths":85}`,
+		`{"c":400000000000000000,"v":400000000000000000,"s_rate":0,"n_tenths":85}`,
+		`{"c":100000000000000000,"v":100000000000000000,"s_rate":92,"n_tenths":1}`,
+	} {
+		res, err := http.Post(ts.URL+"/v1/profit/turnover-analysis", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status = %d, want 422", body, res.StatusCode)
+		}
 	}
 }

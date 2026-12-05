@@ -209,7 +209,7 @@ func TestMemory_TurnoverAnalysisRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	// Marx's Capital A: 100C, 20v, s' = 100%, n = 2 → annual p' = 40%.
-	a := profit.ComputeTurnoverAnalysis(100, 20, 10000, 2)
+	a := profit.ComputeTurnoverAnalysis(100, 20, 10000, 20)
 	created, err := m.CreateTurnoverAnalysis(ctx, a)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -242,7 +242,7 @@ func TestMemory_CreateTurnoverAnalysisDuplicate(t *testing.T) {
 	t.Parallel()
 	m := NewMemory()
 	ctx := context.Background()
-	a := profit.ComputeTurnoverAnalysis(100, 20, 10000, 2)
+	a := profit.ComputeTurnoverAnalysis(100, 20, 10000, 20)
 	a.ID = profit.TurnoverAnalysisID("fixed-id-3456")
 
 	if _, err := m.CreateTurnoverAnalysis(ctx, a); err != nil {

@@ -3352,7 +3352,8 @@ export interface ProfitRateComparisonResponse {
 
 export interface AnnualProfitRateV3 {
   surplus_value_rate: number;
-  turnovers: number;
+  // n in tenths of a turnover (85 = Marx's Manchester 8½).
+  turnovers_tenths: number;
   variable_capital: number;
   total_capital: number;
   basis_points: number;
@@ -3363,7 +3364,8 @@ export interface TurnoverAnalysisResponse {
   c: number;
   v: number;
   s_rate: number;
-  n: number;
+  // n in tenths of a turnover (85 = 8½).
+  n_tenths: number;
   annual_profit_rate: AnnualProfitRateV3;
   single_turnover_profit_rate: number;
   annual_surplus_value_rate: number;
