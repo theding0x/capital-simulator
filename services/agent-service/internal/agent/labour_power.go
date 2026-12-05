@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"time"
+	"unicode/utf8"
 )
 
 // LabourMinutes is the canonical value-magnitude unit: socially-necessary labour-time
@@ -68,19 +70,57 @@ type LabourPower struct {
 // Worker is the agent who owns their labour-power and sells it as a commodity.
 // They are "free" in the double sense: free to sell, and freed from other means
 // of subsistence [§3, §4].
+//
+// LabourPowerValueMinutes is the value of a day's labour-power. When the worker
+// carries a SubsistenceBasket it is derived from it, "the value of the means of
+// subsistence necessary for the maintenance of the labourer" [§5], rather than
+// taken as a free input (#526, R-842658).
 type Worker struct {
 	LabourAgent
-	OwnsLabourPower         bool          `json:"owns_labour_power"`
-	OwnsCommoditiesToSell   bool          `json:"owns_commodities_to_sell"`
-	LabourPower             LabourPower   `json:"labour_power"`
-	LabourPowerValueMinutes LabourMinutes `json:"labour_power_value_minutes"`
+	OwnsLabourPower         bool              `json:"owns_labour_power"`
+	OwnsCommoditiesToSell   bool              `json:"owns_commodities_to_sell"`
+	LabourPower             LabourPower       `json:"labour_power"`
+	LabourPowerValueMinutes LabourMinutes     `json:"labour_power_value_minutes"`
+	SubsistenceBasket       SubsistenceBasket `json:"subsistence_basket"`
 }
+
+// ErrLabourPowerValueMismatch is returned when a worker's stated value of
+// labour-power differs from the SNLT of their subsistence basket.
+var ErrLabourPowerValueMismatch = errors.New("agent: labour_power_value_minutes must equal the subsistence basket's SNLT")
 
 func (w Worker) Validate() error {
 	if w.LabourPower.CapacityMinutesPerDay <= 0 {
 		return errors.New("agent: labour_power capacity_minutes_per_day must be positive")
 	}
+	if w.LabourPowerValueMinutes < 0 {
+		return errors.New("agent: labour_power_value_minutes cannot be negative")
+	}
+	if err := w.SubsistenceBasket.Validate(); err != nil {
+		return err
+	}
+	if len(w.SubsistenceBasket) > 0 && w.LabourPowerValueMinutes != w.SubsistenceBasket.TotalSNLT() {
+		return ErrLabourPowerValueMismatch
+	}
 	return nil
+}
+
+// DeriveLabourPowerValue sets LabourPowerValueMinutes from the subsistence
+// basket when the worker has one: the daily value of labour-power is the SNLT
+// of the means of subsistence for the average day [§5]. A stated value that
+// contradicts the basket is refused rather than overwritten.
+func DeriveLabourPowerValue(w Worker) (Worker, error) {
+	if len(w.SubsistenceBasket) == 0 {
+		return w, nil
+	}
+	if err := w.SubsistenceBasket.Validate(); err != nil {
+		return w, err
+	}
+	derived := LabourPowerValue{Basket: w.SubsistenceBasket}.DailyValue()
+	if w.LabourPowerValueMinutes != 0 && w.LabourPowerValueMinutes != derived {
+		return w, ErrLabourPowerValueMismatch
+	}
+	w.LabourPowerValueMinutes = derived
+	return w, nil
 }
 
 // Capitalist is the agent who possesses money-capital and purchases labour-power.
@@ -132,6 +172,33 @@ type SubsistenceItem struct {
 // SubsistenceBasket is the set of commodities required to maintain and reproduce
 // the worker [§5].
 type SubsistenceBasket []SubsistenceItem
+
+// MaxBasketItems bounds a basket so its SNLT sum cannot overflow.
+const MaxBasketItems = 64
+
+// MaxItemSNLTMinutes bounds one item's SNLT (a century of labour-minutes).
+const MaxItemSNLTMinutes LabourMinutes = 100 * 365 * 24 * 60
+
+// MaxItemNameLen bounds an item's name, in characters.
+const MaxItemNameLen = 128
+
+// ErrInvalidSubsistenceBasket is returned for a basket item with no name or an
+// overlong one, a negative or oversized SNLT, or too many items.
+var ErrInvalidSubsistenceBasket = fmt.Errorf("agent: subsistence_basket takes at most %d items, each with a name of 1 to %d characters and 0 <= snlt_minutes <= %d",
+	MaxBasketItems, MaxItemNameLen, MaxItemSNLTMinutes)
+
+// Validate checks every item in the basket.
+func (b SubsistenceBasket) Validate() error {
+	if len(b) > MaxBasketItems {
+		return ErrInvalidSubsistenceBasket
+	}
+	for _, item := range b {
+		if n := utf8.RuneCountInString(item.Name); n == 0 || n > MaxItemNameLen || item.SNLTMinutes < 0 || item.SNLTMinutes > MaxItemSNLTMinutes {
+			return ErrInvalidSubsistenceBasket
+		}
+	}
+	return nil
+}
 
 // TotalSNLT returns the sum of SNLT across all items in the basket.
 func (b SubsistenceBasket) TotalSNLT() LabourMinutes {
@@ -200,13 +267,48 @@ func (o LabourPowerOffering) Validate() error {
 }
 
 // LabourPowerPurchase is the completed transaction of buying labour-power.
+// SellerValueMinutes records the seller's daily value of labour-power at the
+// moment of purchase, so the exchange can be judged against it: "the owner of
+// the money pays the value of a day's labour-power" [§5]. WageMinutes is the
+// daily wage, like the offering's asking wage (#526, R-842658).
 type LabourPowerPurchase struct {
-	ID           PurchaseID    `json:"id"`
-	SellerID     AgentID       `json:"seller_id"`
-	BuyerID      AgentID       `json:"buyer_id"`
-	WageMinutes  LabourMinutes `json:"wage_minutes"`
-	ContractDays int64         `json:"contract_days"`
-	CreatedAt    time.Time     `json:"created_at"`
+	ID                 PurchaseID    `json:"id"`
+	SellerID           AgentID       `json:"seller_id"`
+	BuyerID            AgentID       `json:"buyer_id"`
+	WageMinutes        LabourMinutes `json:"wage_minutes"`
+	SellerValueMinutes LabourMinutes `json:"seller_value_minutes"`
+	ContractDays       int64         `json:"contract_days"`
+	CreatedAt          time.Time     `json:"created_at"`
+}
+
+// LabourPowerExchange says how a purchase's daily wage stands to the value of
+// the labour-power bought.
+type LabourPowerExchange string
+
+const (
+	// ExchangeAtValue is the exchange of equivalents Ch. 6 assumes.
+	ExchangeAtValue LabourPowerExchange = "at_value"
+	// ExchangeBelowValue pays less than the daily value of labour-power.
+	ExchangeBelowValue LabourPowerExchange = "below_value"
+	// ExchangeAboveValue pays more than the daily value of labour-power.
+	ExchangeAboveValue LabourPowerExchange = "above_value"
+	// ExchangeValueUnknown is a purchase whose seller had no recorded value.
+	ExchangeValueUnknown LabourPowerExchange = "value_unknown"
+)
+
+// Exchange classifies the purchase against the seller's value of
+// labour-power. A zero recorded value means the value was never stated.
+func (p LabourPowerPurchase) Exchange() LabourPowerExchange {
+	switch {
+	case p.SellerValueMinutes <= 0:
+		return ExchangeValueUnknown
+	case p.WageMinutes == p.SellerValueMinutes:
+		return ExchangeAtValue
+	case p.WageMinutes < p.SellerValueMinutes:
+		return ExchangeBelowValue
+	default:
+		return ExchangeAboveValue
+	}
 }
 
 func (p LabourPowerPurchase) Validate() error {
@@ -218,6 +320,9 @@ func (p LabourPowerPurchase) Validate() error {
 	}
 	if p.WageMinutes < 0 {
 		return errors.New("agent: wage_minutes cannot be negative")
+	}
+	if p.SellerValueMinutes < 0 {
+		return errors.New("agent: seller_value_minutes cannot be negative")
 	}
 	if p.ContractDays <= 0 {
 		return ErrInvalidContract

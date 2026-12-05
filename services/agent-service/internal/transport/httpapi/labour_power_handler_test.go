@@ -5,6 +5,8 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -114,5 +116,58 @@ func TestCreateOffering_NotFreeLabourer(t *testing.T) {
 				t.Fatalf("body %s does not contain %q", w.Body.String(), tc.msg)
 			}
 		})
+	}
+}
+
+// Ch. 6 §5: a worker posted with Marx's average-day basket (6 hours) gets
+// the value of labour-power from it; a contradicting value is refused
+// (#526, R-842658).
+func TestCreateWorker_ValueFromBasket(t *testing.T) {
+	t.Parallel()
+	f := newLabourPowerFixture(t)
+	basket := `[{"name":"means of subsistence for the average day","snlt_minutes":360,"essential":true}]`
+	rec := postJSON(t, f.h.CreateWorker, "/v1/workers",
+		`{"owns_labour_power":true,"capacity_minutes_per_day":720,"subsistence_basket":`+basket+`}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body %s", rec.Code, rec.Body.String())
+	}
+	var got agent.Worker
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.LabourPowerValueMinutes != 360 || len(got.SubsistenceBasket) != 1 {
+		t.Errorf("worker = %+v, want value 360 from a one-item basket", got)
+	}
+	rec = postJSON(t, f.h.CreateWorker, "/v1/workers",
+		`{"owns_labour_power":true,"capacity_minutes_per_day":720,"labour_power_value_minutes":480,"subsistence_basket":`+basket+`}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("contradicting value: status = %d, want 400", rec.Code)
+	}
+}
+
+// The purchase records Mary's value (360) and says whether the wage is an
+// exchange of equivalents.
+func TestCreatePurchase_RecordsSellerValue(t *testing.T) {
+	t.Parallel()
+	f := newLabourPowerFixture(t)
+	for _, tc := range []struct {
+		wage int
+		want agent.LabourPowerExchange
+	}{
+		{360, agent.ExchangeAtValue},
+		{300, agent.ExchangeBelowValue},
+	} {
+		body := fmt.Sprintf(`{"seller_id":%q,"buyer_id":%q,"wage_minutes":%d,"contract_days":1}`, f.mary, f.millOwner, tc.wage)
+		rec := postJSON(t, f.h.CreatePurchase, "/v1/purchases", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("wage %d: status = %d; body %s", tc.wage, rec.Code, rec.Body.String())
+		}
+		var got purchaseResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.SellerValueMinutes != 360 || got.Exchange != tc.want {
+			t.Errorf("wage %d: seller value %d, exchange %s; want 360, %s", tc.wage, got.SellerValueMinutes, got.Exchange, tc.want)
+		}
 	}
 }

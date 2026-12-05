@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"strings"
 	"time"
@@ -351,15 +352,23 @@ func (m *MySQL) CreateWorker(ctx context.Context, w agent.Worker) (agent.Worker,
 	w.CreatedAt = now
 	w.UpdatedAt = now
 	w.Kind = agent.AgentKindWorker
+	if w.SubsistenceBasket == nil {
+		w.SubsistenceBasket = agent.SubsistenceBasket{}
+	}
+	basketJSON, err := json.Marshal(w.SubsistenceBasket)
+	if err != nil {
+		return agent.Worker{}, err
+	}
 	const q = `INSERT INTO labour_workers
 		(id, kind, owns_labour_power, owns_commodities_to_sell,
-		 capacity_minutes_per_day, labour_power_value_minutes, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q,
+		 capacity_minutes_per_day, labour_power_value_minutes, subsistence_basket_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	_, err = m.db.ExecContext(ctx, q,
 		string(w.ID), string(w.Kind),
 		w.OwnsLabourPower, w.OwnsCommoditiesToSell,
 		int64(w.LabourPower.CapacityMinutesPerDay),
 		int64(w.LabourPowerValueMinutes),
+		string(basketJSON),
 		w.CreatedAt, w.UpdatedAt,
 	)
 	if err != nil {
@@ -370,7 +379,7 @@ func (m *MySQL) CreateWorker(ctx context.Context, w agent.Worker) (agent.Worker,
 
 func (m *MySQL) GetWorker(ctx context.Context, id agent.AgentID) (agent.Worker, error) {
 	const q = `SELECT id, kind, owns_labour_power, owns_commodities_to_sell,
-		capacity_minutes_per_day, labour_power_value_minutes, created_at, updated_at
+		capacity_minutes_per_day, labour_power_value_minutes, subsistence_basket_json, created_at, updated_at
 		FROM labour_workers WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	return scanWorker(row)
@@ -378,7 +387,7 @@ func (m *MySQL) GetWorker(ctx context.Context, id agent.AgentID) (agent.Worker, 
 
 func (m *MySQL) ListWorkers(ctx context.Context) ([]agent.Worker, error) {
 	const q = `SELECT id, kind, owns_labour_power, owns_commodities_to_sell,
-		capacity_minutes_per_day, labour_power_value_minutes, created_at, updated_at
+		capacity_minutes_per_day, labour_power_value_minutes, subsistence_basket_json, created_at, updated_at
 		FROM labour_workers ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -503,11 +512,11 @@ func (m *MySQL) CreatePurchase(ctx context.Context, p agent.LabourPowerPurchase)
 	}
 	p.CreatedAt = m.now().UTC()
 	const q = `INSERT INTO labour_power_purchases
-		(id, seller_id, buyer_id, wage_minutes, contract_days, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)`
+		(id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(p.ID), string(p.SellerID), string(p.BuyerID),
-		int64(p.WageMinutes), p.ContractDays, p.CreatedAt,
+		int64(p.WageMinutes), int64(p.SellerValueMinutes), p.ContractDays, p.CreatedAt,
 	)
 	if err != nil {
 		return agent.LabourPowerPurchase{}, err
@@ -516,13 +525,13 @@ func (m *MySQL) CreatePurchase(ctx context.Context, p agent.LabourPowerPurchase)
 }
 
 func (m *MySQL) GetPurchase(ctx context.Context, id agent.PurchaseID) (agent.LabourPowerPurchase, error) {
-	const q = `SELECT id, seller_id, buyer_id, wage_minutes, contract_days, created_at
+	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, created_at
 		FROM labour_power_purchases WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	var p agent.LabourPowerPurchase
 	var pid, sellerID, buyerID string
-	var wage int64
-	err := row.Scan(&pid, &sellerID, &buyerID, &wage, &p.ContractDays, &p.CreatedAt)
+	var wage, sellerValue int64
+	err := row.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.LabourPowerPurchase{}, ErrNotFound
 	}
@@ -533,11 +542,12 @@ func (m *MySQL) GetPurchase(ctx context.Context, id agent.PurchaseID) (agent.Lab
 	p.SellerID = agent.AgentID(sellerID)
 	p.BuyerID = agent.AgentID(buyerID)
 	p.WageMinutes = agent.LabourMinutes(wage)
+	p.SellerValueMinutes = agent.LabourMinutes(sellerValue)
 	return p, nil
 }
 
 func (m *MySQL) ListPurchases(ctx context.Context) ([]agent.LabourPowerPurchase, error) {
-	const q = `SELECT id, seller_id, buyer_id, wage_minutes, contract_days, created_at
+	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, created_at
 		FROM labour_power_purchases ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -548,14 +558,15 @@ func (m *MySQL) ListPurchases(ctx context.Context) ([]agent.LabourPowerPurchase,
 	for rows.Next() {
 		var p agent.LabourPowerPurchase
 		var pid, sellerID, buyerID string
-		var wage int64
-		if err := rows.Scan(&pid, &sellerID, &buyerID, &wage, &p.ContractDays, &p.CreatedAt); err != nil {
+		var wage, sellerValue int64
+		if err := rows.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		p.ID = agent.PurchaseID(pid)
 		p.SellerID = agent.AgentID(sellerID)
 		p.BuyerID = agent.AgentID(buyerID)
 		p.WageMinutes = agent.LabourMinutes(wage)
+		p.SellerValueMinutes = agent.LabourMinutes(sellerValue)
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -565,8 +576,9 @@ func scanWorker(row *sql.Row) (agent.Worker, error) {
 	var w agent.Worker
 	var id, kind string
 	var cap, lpv int64
+	var basket sql.NullString
 	err := row.Scan(&id, &kind, &w.OwnsLabourPower, &w.OwnsCommoditiesToSell,
-		&cap, &lpv, &w.CreatedAt, &w.UpdatedAt)
+		&cap, &lpv, &basket, &w.CreatedAt, &w.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.Worker{}, ErrNotFound
 	}
@@ -577,6 +589,12 @@ func scanWorker(row *sql.Row) (agent.Worker, error) {
 	w.Kind = agent.AgentKind(kind)
 	w.LabourPower.CapacityMinutesPerDay = agent.LabourMinutes(cap)
 	w.LabourPowerValueMinutes = agent.LabourMinutes(lpv)
+	w.SubsistenceBasket = agent.SubsistenceBasket{}
+	if basket.Valid && basket.String != "" {
+		if err := json.Unmarshal([]byte(basket.String), &w.SubsistenceBasket); err != nil {
+			return agent.Worker{}, fmt.Errorf("store: decode subsistence_basket_json for worker %s: %w", id, err)
+		}
+	}
 	return w, nil
 }
 
@@ -584,14 +602,21 @@ func scanWorkerRow(rows *sql.Rows) (agent.Worker, error) {
 	var w agent.Worker
 	var id, kind string
 	var cap, lpv int64
+	var basket sql.NullString
 	if err := rows.Scan(&id, &kind, &w.OwnsLabourPower, &w.OwnsCommoditiesToSell,
-		&cap, &lpv, &w.CreatedAt, &w.UpdatedAt); err != nil {
+		&cap, &lpv, &basket, &w.CreatedAt, &w.UpdatedAt); err != nil {
 		return agent.Worker{}, err
 	}
 	w.ID = agent.AgentID(id)
 	w.Kind = agent.AgentKind(kind)
 	w.LabourPower.CapacityMinutesPerDay = agent.LabourMinutes(cap)
 	w.LabourPowerValueMinutes = agent.LabourMinutes(lpv)
+	w.SubsistenceBasket = agent.SubsistenceBasket{}
+	if basket.Valid && basket.String != "" {
+		if err := json.Unmarshal([]byte(basket.String), &w.SubsistenceBasket); err != nil {
+			return agent.Worker{}, fmt.Errorf("store: decode subsistence_basket_json for worker %s: %w", id, err)
+		}
+	}
 	return w, nil
 }
 

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strconv"
@@ -204,5 +205,50 @@ func TestMigration00040_Ch22OldenburgSeed(t *testing.T) {
 		if !strings.Contains(down, want) {
 			t.Errorf("Down missing %q", want)
 		}
+	}
+}
+
+// Migration 00043 (#526, R-cef4a9, R-842658) gives Mary the basket her 360
+// minutes come from, Marx's "6 hours of social labour" for the average day,
+// and 00044 backfills purchases with their seller's value.
+func TestMigration00043_Ch6BasketAndSellerValue(t *testing.T) {
+	t.Parallel()
+	raw, err := migrationsFS.ReadFile("migrations/00043_v1_ch06_seed_basket_and_value.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	var basket agent.SubsistenceBasket
+	start := strings.Index(up, "'[")
+	end := strings.Index(up, "]'")
+	if start < 0 || end < 0 {
+		t.Fatal("Up has no basket literal")
+	}
+	if err := json.Unmarshal([]byte(up[start+1:end+1]), &basket); err != nil {
+		t.Fatalf("basket literal: %v", err)
+	}
+	if got := (agent.LabourPowerValue{Basket: basket}).DailyValue(); got != 360 {
+		t.Errorf("basket SNLT = %d, want 360 (6 hours)", got)
+	}
+	if !strings.Contains(up, "WHERE id = '5eed00000000000000060001' AND labour_power_value_minutes = 360") {
+		t.Error("Up must update only Mary's seeded row")
+	}
+	backfill, err := migrationsFS.ReadFile("migrations/00044_v1_ch06_purchase_seller_value_backfill.sql")
+	if err != nil {
+		t.Fatalf("read backfill migration: %v", err)
+	}
+	for _, want := range []string{
+		"SET p.seller_value_minutes = w.labour_power_value_minutes",
+		"WHERE p.seller_value_minutes = 0",
+	} {
+		if !strings.Contains(string(backfill), want) {
+			t.Errorf("00044 missing %q", want)
+		}
+	}
+	if !strings.Contains(down, "subsistence_basket_json = NULL") || !strings.Contains(down, "'5eed00000000000000060001'") {
+		t.Error("Down must clear only Mary's basket")
 	}
 }
