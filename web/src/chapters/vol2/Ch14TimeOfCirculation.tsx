@@ -8,15 +8,17 @@ import "./Ch14TimeOfCirculation.css";
 
 // Vol. II Ch. 14 — The Time of Circulation (refined).
 //
-// Key result: selling-time and buying-time each decompose into four sub-spans.
-// The 1870 England–India telegraph collapsed a ~250-day communication lag to
-// 1 day — liberating capital previously tied up in the time of circulation.
+// Marx's figures (Ch. 14): a commodity shipped to India takes "say, four
+// months"; with the selling time proper zero (made to order, paid on
+// delivery), "the return of the money ... requires another four months", so
+// eight months pass "before a capital can again function as productive
+// capital". The sub-span split of each phase is this simulation's device,
+// not Marx's (#526, R-8328ae, R-ee9ff6).
 //
-// Seed fixtures (00008_v2_ch14_seed.sql):
-//   Pre-telegraph (1850):  365-day selling phase, comm-lag 250d, penalty 5000 bp
-//   Post-telegraph (1870):  30-day selling phase, comm-lag 1d
-//   DistanceLagRelations:  London-Manchester 320km, London-Bombay 9000km x2
-//   SpeedImprovements:     railway 1840, steamship 1845, telegraph 1870, telephone 1876
+// Seed fixtures (00008, corrected by 00018):
+//   1850: 120-day selling phase, all transit; 120-day buying phase (money's return), all transit
+//   1870: 30-day selling phase, illustrative telegraph split (not Marx's figures)
+//   DistanceLagRelations / SpeedImprovements: illustrative, not from the text
 
 function fmtMin(m: number): string {
   const days = m / 1440;
@@ -25,50 +27,41 @@ function fmtMin(m: number): string {
   return `${m} min`;
 }
 
-// ---- EnglandIndiaSlider ----------------------------------------------------
+// ---- IndiaTransitWidget ----------------------------------------------------
 
-const PRE = { comm: 360000, search: 72000, bargain: 72000, legal: 21600, total: 525600 };
-const POST = { comm: 1440, search: 14400, bargain: 14400, legal: 12960, total: 43200 };
+const MONTH_MIN = 30 * 1440;
 
-function lerp(a: number, b: number, t: number) {
-  return Math.round(a + (b - a) * t);
-}
-
-function EnglandIndiaSlider() {
-  const [t, setT] = useState(0);
-  const comm = lerp(PRE.comm, POST.comm, t);
-  const search = lerp(PRE.search, POST.search, t);
-  const bargain = lerp(PRE.bargain, POST.bargain, t);
-  const legal = lerp(PRE.legal, POST.legal, t);
-  const total = lerp(PRE.total, POST.total, t);
+function IndiaTransitWidget() {
+  // Marx: "This requires, say, four months." The slider varies the voyage.
+  const [months, setMonths] = useState(4);
+  const transit = months * MONTH_MIN;
+  const total = 2 * transit;
   const pct = (v: number) => `${((v / total) * 100).toFixed(1)}%`;
 
   return (
     <div className="ch14-slider-wrapper">
       <div className="ch14-era-label">
-        <span>Pre-telegraph (1850) — 365-day phase</span>
-        <span>Post-telegraph (1870) — 30-day phase</span>
+        <span>Voyage each way: {months} months</span>
       </div>
-      <input type="range" className="ch14-slider" min={0} max={100}
-        value={Math.round(t * 100)} onChange={(e) => setT(Number(e.target.value) / 100)} />
+      <input type="range" className="ch14-slider" min={1} max={8}
+        value={months} onChange={(e) => setMonths(Number(e.target.value))} />
       <div className="ch14-bars">
         {[
-          { label: "Comm. lag", value: comm, cls: "ch14-bar-comm" },
-          { label: "Buyer search", value: search, cls: "ch14-bar-search" },
-          { label: "Bargaining", value: bargain, cls: "ch14-bar-bargain" },
-          { label: "Legal settle.", value: legal, cls: "ch14-bar-legal" },
+          { label: "Transit to India (C′—M′)", value: transit, cls: "ch14-bar-comm" },
+          { label: "Selling time proper", value: 0, cls: "ch14-bar-search" },
+          { label: "Return of the money", value: transit, cls: "ch14-bar-legal" },
         ].map(({ label, value, cls }) => (
           <div className="ch14-bar-group" key={label}>
             <label>{label}</label>
             <div className="ch14-bar-outer">
               <div className={`ch14-bar-inner ${cls}`} style={{ width: pct(value) }} />
             </div>
-            <div className="ch14-bar-val">{fmtMin(value)}</div>
+            <div className="ch14-bar-val">{value === 0 ? "0" : `${value / MONTH_MIN} mo`}</div>
           </div>
         ))}
       </div>
       <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-        Total selling time: <strong>{fmtMin(total)}</strong>
+        Before the capital can again function as productive capital: <strong>{2 * months} months</strong>
       </div>
     </div>
   );
@@ -216,13 +209,15 @@ export default function Ch14TimeOfCirculation() {
   return (
     <div className="ch14-root">
       <div className="ch14-section">
-        <h3>§1 — England–India: Circulation-time collapse (telegraph slider)</h3>
+        <h3>§1 — England–India: four months out, four months back</h3>
         <p style={{ fontSize: "0.8rem", color: "#475569", marginBottom: "0.75rem" }}>
-          Before 1870 the London–Bombay selling phase required ~365 days; 250 of those days were
-          pure communication lag (ship post). The 1870 telegraph reduced that lag to 1 day.{" "}
-          <em>§: "the communication required from 12 to 18 months — now a few hours."</em>
+          <em>"Suppose a commodity is shipped to India. This requires, say, four months. Let us
+          assume that the selling time is equal to zero … The return of the money (no matter in
+          what form) requires another four months. Thus it takes altogether eight months before a
+          capital can again function as productive capital."</em> During the voyage, capital is
+          "fettered in the state of commodity-capital".
         </p>
-        <EnglandIndiaSlider />
+        <IndiaTransitWidget />
       </div>
 
       <div className="ch14-section">
@@ -233,7 +228,8 @@ export default function Ch14TimeOfCirculation() {
       <div className="ch14-section">
         <h3>§3 — Speed-improvement timeline</h3>
         <p style={{ fontSize: "0.8rem", color: "#475569", marginBottom: "0.75rem" }}>
-          Each event reduces LagMinutesPerKm, shortening the communication sub-span and releasing tied-up capital.
+          Illustrative figures (not from the text). Marx: improved communication "cuts down absolutely
+          the wandering period of the commodities but does not eliminate the relative difference".
         </p>
         <SpeedTimeline items={improvements} />
       </div>

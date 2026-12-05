@@ -525,3 +525,34 @@ func TestUpgradeSellingPhase_CapitalDisagreesWithPhase(t *testing.T) {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+// Marx's India shipment (Ch. 14): four months in transit with the selling
+// time proper zero, so the detail is all transit (#526, R-ee9ff6).
+func TestUpgradeSellingPhase_IndiaTransitFourMonths(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, false, 120*24*time.Hour)
+
+	w := f.post(t, false, map[string]any{"transit_minutes": 172800})
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["transit_minutes"] != float64(172800) || resp["total_minutes"] != float64(172800) {
+		t.Fatalf("transit/total = %v/%v, want 172800/172800", resp["transit_minutes"], resp["total_minutes"])
+	}
+}
+
+func TestUpgradeBuyingPhase_IndiaMoneyReturnFourMonths(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, true, 120*24*time.Hour)
+
+	w := f.post(t, true, map[string]any{"transit_minutes": 172800})
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+}

@@ -15,6 +15,7 @@ type createSellingPhaseDetailedRequest struct {
 	IndustrialCapitalID     string `json:"industrial_capital_id"`
 	MarketID                string `json:"market_id"`
 	MarketDistanceMeters    int64  `json:"market_distance_meters"`
+	TransitMinutes          int64  `json:"transit_minutes"`
 	CommunicationLagMinutes int64  `json:"communication_lag_minutes"`
 	BuyerSearchMinutes      int64  `json:"buyer_search_minutes"`
 	BargainingMinutes       int64  `json:"bargaining_minutes"`
@@ -32,6 +33,7 @@ type createBuyingPhaseDetailedRequest struct {
 	IndustrialCapitalID     string `json:"industrial_capital_id"`
 	MarketID                string `json:"market_id"`
 	MarketDistanceMeters    int64  `json:"market_distance_meters"`
+	TransitMinutes          int64  `json:"transit_minutes"`
 	CommunicationLagMinutes int64  `json:"communication_lag_minutes"`
 	SupplierSearchMinutes   int64  `json:"supplier_search_minutes"`
 	OrderProcessingMinutes  int64  `json:"order_processing_minutes"`
@@ -78,6 +80,7 @@ func (h *Handler) UpgradeSellingPhase(w http.ResponseWriter, r *http.Request) {
 		IndustrialCapitalID:     circulation.IndustrialCapitalID(req.IndustrialCapitalID),
 		MarketID:                circulation.MarketID(req.MarketID),
 		MarketDistanceMeters:    req.MarketDistanceMeters,
+		TransitMinutes:          req.TransitMinutes,
 		CommunicationLagMinutes: req.CommunicationLagMinutes,
 		BuyerSearchMinutes:      req.BuyerSearchMinutes,
 		BargainingMinutes:       req.BargainingMinutes,
@@ -153,6 +156,7 @@ func (h *Handler) UpgradeBuyingPhase(w http.ResponseWriter, r *http.Request) {
 		IndustrialCapitalID:     circulation.IndustrialCapitalID(req.IndustrialCapitalID),
 		MarketID:                circulation.MarketID(req.MarketID),
 		MarketDistanceMeters:    req.MarketDistanceMeters,
+		TransitMinutes:          req.TransitMinutes,
 		CommunicationLagMinutes: req.CommunicationLagMinutes,
 		SupplierSearchMinutes:   req.SupplierSearchMinutes,
 		OrderProcessingMinutes:  req.OrderProcessingMinutes,

@@ -1,11 +1,17 @@
 // Vol. II Ch. 14 — The Time of Circulation (refined).
 //
 // This file deepens Ch. 5's two-span model by decomposing selling-time and
-// buying-time into sub-spans (buyer-search, bargaining, communication-lag,
-// legal settlement), adding distance-lag relations, and introducing
+// buying-time into sub-spans, adding distance-lag relations, and introducing
 // circulation-speed-improvement events (telegraph, steamship, railway,
-// telephone). The England–India fixture shows how the 1870 telegraph collapsed
-// a 12-month communication lag to 1 day.
+// telephone).
+//
+// The sub-span partition is this simulation's modelling device, not Marx's:
+// Ch. 14 names no such decomposition (#526, R-8328ae). What the chapter does
+// say is that distance from the market lengthens the selling time — "During
+// the entire trip to the market, capital finds itself fettered in the state
+// of commodity-capital" — and that improved communication "cuts down
+// absolutely the wandering period of the commodities but does not eliminate
+// the relative difference in the time of circulation".
 package circulation
 
 import (
@@ -32,6 +38,17 @@ var (
 	// total_minutes other than the parent phase's elapsed duration.
 	ErrTotalDisagreesWithPhase = errors.New("circulation: total_minutes disagrees with the parent phase's elapsed duration")
 )
+
+// spansWithin refuses any sub-span longer than the total, so the sum of
+// non-negative spans cannot wrap around int64 and land on the total.
+func spansWithin(total int64, spans ...int64) error {
+	for _, v := range spans {
+		if v > total {
+			return fmt.Errorf("%w: a sub-span of %d min exceeds the %d-min total", ErrSubSpanMismatch, v, total)
+		}
+	}
+	return nil
+}
 
 // PhaseMinutes returns the whole minutes from openedAt to closedAt, rounded
 // to the nearest minute. It works in seconds rather than time.Duration so a
@@ -80,23 +97,27 @@ func NewSellingPhaseDetailedID() SellingPhaseDetailedID {
 	return SellingPhaseDetailedID(newHexID())
 }
 
-// SellingPhaseDetailed decomposes a Ch. 5 SellingPhase into four sub-spans.
+// SellingPhaseDetailed decomposes a Ch. 5 SellingPhase into sub-spans: the
+// transit to the market, then four further spans.
 // The sub-spans must sum to TotalMinutes (the elapsed duration of the parent
-// SellingPhase).
-// §: "the time of sale divides into: search for buyers, bargaining,
-//
-//	communication-lag, legal settlement."
+// SellingPhase). Transit is Marx's; the four-way split after it is a
+// modelling choice; Marx treats the
+// selling time as "the period during which capital exists in the state of
+// commodity-capital" without dividing it so.
 type SellingPhaseDetailed struct {
-	ID                      SellingPhaseDetailedID `json:"id"`
-	SellingPhaseID          SellingPhaseID         `json:"selling_phase_id"`
-	TurnoverTimeID          TurnoverTimeID         `json:"turnover_time_id"`
-	IndustrialCapitalID     IndustrialCapitalID    `json:"industrial_capital_id"`
-	MarketID                MarketID               `json:"market_id"`
-	MarketDistanceMeters    int64                  `json:"market_distance_meters"`
-	CommunicationLagMinutes int64                  `json:"communication_lag_minutes"`
-	BuyerSearchMinutes      int64                  `json:"buyer_search_minutes"`
-	BargainingMinutes       int64                  `json:"bargaining_minutes"`
-	LegalSettlementMinutes  int64                  `json:"legal_settlement_minutes"`
+	ID                   SellingPhaseDetailedID `json:"id"`
+	SellingPhaseID       SellingPhaseID         `json:"selling_phase_id"`
+	TurnoverTimeID       TurnoverTimeID         `json:"turnover_time_id"`
+	IndustrialCapitalID  IndustrialCapitalID    `json:"industrial_capital_id"`
+	MarketID             MarketID               `json:"market_id"`
+	MarketDistanceMeters int64                  `json:"market_distance_meters"`
+	// TransitMinutes is the trip to the market, during which "capital finds
+	// itself fettered in the state of commodity-capital" (#526, R-ee9ff6).
+	TransitMinutes          int64 `json:"transit_minutes"`
+	CommunicationLagMinutes int64 `json:"communication_lag_minutes"`
+	BuyerSearchMinutes      int64 `json:"buyer_search_minutes"`
+	BargainingMinutes       int64 `json:"bargaining_minutes"`
+	LegalSettlementMinutes  int64 `json:"legal_settlement_minutes"`
 	// TotalMinutes is the elapsed duration of the parent SellingPhase.
 	// Sub-spans must sum to this value.
 	TotalMinutes int64     `json:"total_minutes"`
@@ -118,11 +139,15 @@ func (s *SellingPhaseDetailed) BindToPhase(sp SellingPhase, requested int64) err
 // ValidateSubSpans returns ErrSubSpanMismatch when the sub-spans do not sum
 // to TotalMinutes.
 func (s SellingPhaseDetailed) ValidateSubSpans() error {
-	if s.BuyerSearchMinutes < 0 || s.BargainingMinutes < 0 ||
+	if s.TransitMinutes < 0 || s.BuyerSearchMinutes < 0 || s.BargainingMinutes < 0 ||
 		s.CommunicationLagMinutes < 0 || s.LegalSettlementMinutes < 0 {
 		return fmt.Errorf("%w: sub-spans cannot be negative", ErrSubSpanMismatch)
 	}
-	sum := s.BuyerSearchMinutes + s.BargainingMinutes +
+	if err := spansWithin(s.TotalMinutes, s.TransitMinutes, s.BuyerSearchMinutes,
+		s.BargainingMinutes, s.CommunicationLagMinutes, s.LegalSettlementMinutes); err != nil {
+		return err
+	}
+	sum := s.TransitMinutes + s.BuyerSearchMinutes + s.BargainingMinutes +
 		s.CommunicationLagMinutes + s.LegalSettlementMinutes
 	if sum != s.TotalMinutes {
 		return fmt.Errorf("%w: got %d min, want %d min", ErrSubSpanMismatch, sum, s.TotalMinutes)
@@ -158,23 +183,28 @@ func NewBuyingPhaseDetailedID() BuyingPhaseDetailedID {
 	return BuyingPhaseDetailedID(newHexID())
 }
 
-// BuyingPhaseDetailed decomposes a Ch. 5 BuyingPhase into four sub-spans.
-// §: "the time of purchase divides into: supplier-search, order-processing,
-//
-//	communication-lag, legal settlement."
+// BuyingPhaseDetailed decomposes a Ch. 5 BuyingPhase into transit and four
+// further sub-spans; the four-way split is again a modelling choice. Marx
+// ties buying time to distance: "the greater
+// or smaller distance from the main sources of the raw material, makes it
+// necessary to purchase raw material for a longer period".
 type BuyingPhaseDetailed struct {
-	ID                      BuyingPhaseDetailedID `json:"id"`
-	BuyingPhaseID           BuyingPhaseID         `json:"buying_phase_id"`
-	TurnoverTimeID          TurnoverTimeID         `json:"turnover_time_id"`
-	IndustrialCapitalID     IndustrialCapitalID    `json:"industrial_capital_id"`
-	MarketID                MarketID               `json:"market_id"`
-	MarketDistanceMeters    int64                  `json:"market_distance_meters"`
-	CommunicationLagMinutes int64                  `json:"communication_lag_minutes"`
-	SupplierSearchMinutes   int64                  `json:"supplier_search_minutes"`
-	OrderProcessingMinutes  int64                  `json:"order_processing_minutes"`
-	LegalSettlementMinutes  int64                  `json:"legal_settlement_minutes"`
-	TotalMinutes            int64                  `json:"total_minutes"`
-	CreatedAt               time.Time              `json:"created_at"`
+	ID                   BuyingPhaseDetailedID `json:"id"`
+	BuyingPhaseID        BuyingPhaseID         `json:"buying_phase_id"`
+	TurnoverTimeID       TurnoverTimeID        `json:"turnover_time_id"`
+	IndustrialCapitalID  IndustrialCapitalID   `json:"industrial_capital_id"`
+	MarketID             MarketID              `json:"market_id"`
+	MarketDistanceMeters int64                 `json:"market_distance_meters"`
+	// TransitMinutes is the carriage of money or means of production over
+	// the distance: in Marx's India example, "the return of the money ...
+	// requires another four months".
+	TransitMinutes          int64     `json:"transit_minutes"`
+	CommunicationLagMinutes int64     `json:"communication_lag_minutes"`
+	SupplierSearchMinutes   int64     `json:"supplier_search_minutes"`
+	OrderProcessingMinutes  int64     `json:"order_processing_minutes"`
+	LegalSettlementMinutes  int64     `json:"legal_settlement_minutes"`
+	TotalMinutes            int64     `json:"total_minutes"`
+	CreatedAt               time.Time `json:"created_at"`
 }
 
 // BindToPhase sets TotalMinutes to the elapsed duration of the parent
@@ -191,11 +221,15 @@ func (b *BuyingPhaseDetailed) BindToPhase(bp BuyingPhase, requested int64) error
 // ValidateSubSpans returns ErrSubSpanMismatch when the sub-spans do not sum
 // to TotalMinutes.
 func (b BuyingPhaseDetailed) ValidateSubSpans() error {
-	if b.SupplierSearchMinutes < 0 || b.OrderProcessingMinutes < 0 ||
+	if b.TransitMinutes < 0 || b.SupplierSearchMinutes < 0 || b.OrderProcessingMinutes < 0 ||
 		b.CommunicationLagMinutes < 0 || b.LegalSettlementMinutes < 0 {
 		return fmt.Errorf("%w: sub-spans cannot be negative", ErrSubSpanMismatch)
 	}
-	sum := b.SupplierSearchMinutes + b.OrderProcessingMinutes +
+	if err := spansWithin(b.TotalMinutes, b.TransitMinutes, b.SupplierSearchMinutes,
+		b.OrderProcessingMinutes, b.CommunicationLagMinutes, b.LegalSettlementMinutes); err != nil {
+		return err
+	}
+	sum := b.TransitMinutes + b.SupplierSearchMinutes + b.OrderProcessingMinutes +
 		b.CommunicationLagMinutes + b.LegalSettlementMinutes
 	if sum != b.TotalMinutes {
 		return fmt.Errorf("%w: got %d min, want %d min", ErrSubSpanMismatch, sum, b.TotalMinutes)
@@ -233,9 +267,9 @@ func NewDistanceLagRelationID() DistanceLagRelationID {
 
 // DistanceLagRelation records the median communication lag per kilometre for a
 // market route, given the dominant transmission medium of the era.
-// §: "the greater the distance the buyer's market is from the producer, the
-//
-//	longer is the time of circulation."
+// Ch. 14: "One cause which acts permanently in differentiating the times of
+// selling, and thus the periods of turnover in general, is the distance of
+// the market in which a commodity is sold from its place of production."
 type DistanceLagRelation struct {
 	ID              DistanceLagRelationID `json:"id"`
 	MarketID        MarketID              `json:"market_id"`
@@ -275,15 +309,15 @@ const (
 
 // CirculationSpeedImprovement records a historical event that changed the
 // communication-lag rate for a market route.
-// §: "with every improvement in the means of communication and transport,
-//
-//	the time of circulation diminishes."
+// Ch. 14: "The improvement of the means of communication and transportation
+// cuts down absolutely the wandering period of the commodities but does not
+// eliminate the relative difference in the time of circulation".
 type CirculationSpeedImprovement struct {
 	ID                 CirculationSpeedImprovementID `json:"id"`
 	MarketID           MarketID                      `json:"market_id"`
 	OldLagMinutesPerKm int64                         `json:"old_lag_minutes_per_km"`
 	NewLagMinutesPerKm int64                         `json:"new_lag_minutes_per_km"`
-	Reason             CirculationSpeedReason         `json:"reason"`
+	Reason             CirculationSpeedReason        `json:"reason"`
 	EffectiveAt        time.Time                     `json:"effective_at"`
 	CreatedAt          time.Time                     `json:"created_at"`
 }
@@ -310,15 +344,16 @@ func NewAnnualSurplusPenaltyID() AnnualSurplusPenaltyID {
 // by circulation time. IdealAnnualRateBasisPoints is the rate achievable with
 // zero circulation time; ActualAnnualRateBasisPoints is the realised rate given
 // actual circulation time. Full calculation is deferred to Vol. II Ch. 16.
-// §: "the longer the time of circulation … the less surplus-value is produced."
+// The effect of circulation time on the annual rate of surplus-value is
+// worked out in Vol. II Ch. 16, not quoted from Ch. 14.
 type AnnualSurplusPenalty struct {
-	ID                          AnnualSurplusPenaltyID `json:"id"`
-	IndustrialCapitalID         IndustrialCapitalID    `json:"industrial_capital_id"`
+	ID                  AnnualSurplusPenaltyID `json:"id"`
+	IndustrialCapitalID IndustrialCapitalID    `json:"industrial_capital_id"`
 	// Period is a label for the annual accounting period (e.g. "1871").
-	Period                      string                 `json:"period"`
-	IdealAnnualRateBasisPoints  int64                  `json:"ideal_annual_rate_basis_points"`
-	ActualAnnualRateBasisPoints int64                  `json:"actual_annual_rate_basis_points"`
-	PenaltyBasisPoints          int64                  `json:"penalty_basis_points"`
+	Period                      string `json:"period"`
+	IdealAnnualRateBasisPoints  int64  `json:"ideal_annual_rate_basis_points"`
+	ActualAnnualRateBasisPoints int64  `json:"actual_annual_rate_basis_points"`
+	PenaltyBasisPoints          int64  `json:"penalty_basis_points"`
 }
 
 // ComputePenalty returns max(0, IdealAnnualRateBasisPoints - ActualAnnualRateBasisPoints).
