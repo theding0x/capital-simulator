@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"math"
 	"time"
 )
 
@@ -32,9 +33,9 @@ type StandardisedWage struct {
 	Amount      int64       `json:"amount"`
 }
 
-// RelativeLabourPrice is the price of labour relative to the value it creates.
-// Inversely related to national intensity: higher intensity → lower relative
-// price despite potentially higher nominal wage.
+// RelativeLabourPrice is the price of labour relative to the value it creates,
+// in pence per intensity-weighted hour of product. Inversely related to
+// national intensity and to the length of the day.
 type RelativeLabourPrice struct {
 	CountryCode CountryCode `json:"country_code"`
 	Ratio       float64     `json:"ratio"`
@@ -59,23 +60,33 @@ type WageComparison struct {
 
 var (
 	ErrNationalIntensityFactor       = errors.New("national_intensity: factor must be positive")
-	ErrDayWageNominalPence           = errors.New("day_wage: nominal_pence must be positive")
-	ErrDayWageWorkingDayMinutes      = errors.New("day_wage: working_day_minutes must be positive")
+	ErrDayWageNominalPence           = errors.New("day_wage: nominal_pence must be positive and at most 1e9")
+	ErrDayWageWorkingDayMinutes      = errors.New("day_wage: working_day_minutes must be between 1 and 1440")
 	ErrSpindleRatioSpindlesPerWorker = errors.New("spindle_ratio: spindles_per_worker must be positive")
 )
 
+// Bounds that keep ComputeRelativePrice finite: a factor near zero would
+// overflow the ratio to +Inf, which encoding/json cannot encode, and a day is
+// at most 24 hours.
+const (
+	MinIntensityFactor   = 1e-6
+	MaxIntensityFactor   = 1e6
+	MaxWorkingDayMinutes = 24 * 60
+	MaxDayWagePence      = 1_000_000_000
+)
+
 func (ni NationalIntensity) Validate() error {
-	if ni.Factor <= 0 {
+	if math.IsNaN(ni.Factor) || ni.Factor < MinIntensityFactor || ni.Factor > MaxIntensityFactor {
 		return ErrNationalIntensityFactor
 	}
 	return nil
 }
 
 func (w DayWage) Validate() error {
-	if w.NominalPence <= 0 {
+	if w.NominalPence <= 0 || w.NominalPence > MaxDayWagePence {
 		return ErrDayWageNominalPence
 	}
-	if w.WorkingDayMinutes <= 0 {
+	if w.WorkingDayMinutes <= 0 || w.WorkingDayMinutes > MaxWorkingDayMinutes {
 		return ErrDayWageWorkingDayMinutes
 	}
 	return nil
@@ -97,14 +108,21 @@ func StandardiseWage(w DayWage, referenceDayMinutes int64) StandardisedWage {
 	}
 }
 
-// ComputeRelativePrice returns the price of labour relative to the value it
-// produces: nominal wage per unit of intensity (NominalPence / Factor).
-// Higher intensity reduces the ratio even when nominal wages are higher —
-// encoding Marx's observation that "wages are virtually lower to the capitalist,
-// though higher to the operative" in high-intensity nations (Cowell, 1833).
+// ComputeRelativePrice returns the relative price of labour: "the price of
+// labour as compared both with surplus-value and with the value of the
+// product" (Ch. 22). The value of a day's product is its duration weighted by
+// national intensity, WorkingDayMinutes × Factor, so the ratio is the day wage
+// over that product, in pence per intensity-weighted hour:
+//
+//	Ratio = NominalPence × 60 / (WorkingDayMinutes × Factor)
+//
+// A longer day or a higher intensity at the same wage lowers the ratio, which
+// is how a higher nominal wage can still be "virtually lower to the
+// capitalist" (Cowell, 1833). Before #526 (R-e254b1) the ratio was
+// NominalPence / Factor and ignored the length of the day.
 func ComputeRelativePrice(w DayWage, ni NationalIntensity) RelativeLabourPrice {
 	return RelativeLabourPrice{
 		CountryCode: w.CountryCode,
-		Ratio:       float64(w.NominalPence) / ni.Factor,
+		Ratio:       float64(w.NominalPence) * 60 / (float64(w.WorkingDayMinutes) * ni.Factor),
 	}
 }

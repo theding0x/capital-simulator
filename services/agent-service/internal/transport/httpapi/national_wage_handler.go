@@ -144,7 +144,10 @@ func (h *Handler) GetWageComparison(w http.ResponseWriter, r *http.Request) {
 	for _, dw := range wages {
 		countries = append(countries, dw.CountryCode)
 		standardised = append(standardised, agent.StandardiseWage(dw, refDay))
-		if ni, ok := intensityByCountry[dw.CountryCode]; ok {
+		// A row stored before the bounds (or written straight to MySQL) that
+		// fails Validate would give a non-finite ratio and break the whole
+		// response, so it is left out of the relative prices.
+		if ni, ok := intensityByCountry[dw.CountryCode]; ok && ni.Validate() == nil && dw.Validate() == nil {
 			relativePrices = append(relativePrices, agent.ComputeRelativePrice(dw, ni))
 		}
 	}

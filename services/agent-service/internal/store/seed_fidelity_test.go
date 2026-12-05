@@ -176,3 +176,33 @@ func TestMigration00037_Ch19Ch20SeedMinutes(t *testing.T) {
 		t.Fatalf("restated Ch. 19 seed fails Validate: %v", err)
 	}
 }
+
+// Migration 00040 (#526, R-e254b1) reworks the seeded DE row on Redgrave's
+// Oldenburg mill; each step is guarded on the seeded value it replaces.
+func TestMigration00040_Ch22OldenburgSeed(t *testing.T) {
+	t.Parallel()
+	raw, err := migrationsFS.ReadFile("migrations/00040_v1_ch22_oldenburg_seed.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	for _, want := range []string{
+		"SET working_day_minutes = 870 WHERE country_code = 'DE' AND working_day_minutes = 720",
+		"SET factor = 0.6 WHERE country_code = 'DE' AND factor = 1.0",
+	} {
+		if !strings.Contains(up, want) {
+			t.Errorf("Up missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		"SET factor = 1.0 WHERE country_code = 'DE' AND factor = 0.6",
+		"SET working_day_minutes = 720 WHERE country_code = 'DE' AND working_day_minutes = 870",
+	} {
+		if !strings.Contains(down, want) {
+			t.Errorf("Down missing %q", want)
+		}
+	}
+}
