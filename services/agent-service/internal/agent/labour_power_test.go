@@ -12,9 +12,11 @@ import (
 func TestLabourPower_ZeroCapacity(t *testing.T) {
 	t.Parallel()
 	w := agent.Worker{
-		OwnsLabourPower:       true,
-		OwnsCommoditiesToSell: false,
-		LabourPower:           agent.LabourPower{CapacityMinutesPerDay: 0},
+		OwnsLabourPower:         true,
+		OwnsCommoditiesToSell:   false,
+		LabourPower:             agent.LabourPower{CapacityMinutesPerDay: 0},
+		SubsistenceBasket:       marxAverageDay,
+		LabourPowerValueMinutes: 360,
 	}
 	if err := w.Validate(); err == nil {
 		t.Error("worker with zero capacity should fail validation")
@@ -209,9 +211,21 @@ func TestDeriveLabourPowerValue(t *testing.T) {
 	if err := w.Validate(); !errors.Is(err, agent.ErrLabourPowerValueMismatch) {
 		t.Errorf("Validate on contradicting value: err = %v, want ErrLabourPowerValueMismatch", err)
 	}
-	noBasket := agent.Worker{LabourPower: agent.LabourPower{CapacityMinutesPerDay: 720}, LabourPowerValueMinutes: 240}
-	if got, err := agent.DeriveLabourPowerValue(noBasket); err != nil || got.LabourPowerValueMinutes != 240 {
-		t.Errorf("no basket keeps the stated value: %d, %v", got.LabourPowerValueMinutes, err)
+}
+
+// The value of labour-power is never a free input (#526, R-486fd9): a worker
+// with no basket is refused, both when the value is derived and when the
+// worker is validated, whatever value is stated.
+func TestWorker_BasketRequired(t *testing.T) {
+	t.Parallel()
+	for _, stated := range []agent.LabourMinutes{0, 240} {
+		noBasket := agent.Worker{LabourPower: agent.LabourPower{CapacityMinutesPerDay: 720}, LabourPowerValueMinutes: stated}
+		if _, err := agent.DeriveLabourPowerValue(noBasket); !errors.Is(err, agent.ErrSubsistenceBasketRequired) {
+			t.Errorf("derive, stated %d: err = %v, want ErrSubsistenceBasketRequired", stated, err)
+		}
+		if err := noBasket.Validate(); !errors.Is(err, agent.ErrSubsistenceBasketRequired) {
+			t.Errorf("validate, stated %d: err = %v, want ErrSubsistenceBasketRequired", stated, err)
+		}
 	}
 }
 

@@ -312,7 +312,7 @@ function WorkerListPanel({ workers }: { workers: LabourWorker[] }) {
               Owns LP: {w.owns_labour_power ? "yes" : "no"} &middot;
               Owns commodities: {w.owns_commodities_to_sell ? "yes" : "no"}
             </p>
-            <SubsistenceBasketBar valueMinutes={w.labour_power_value_minutes} basket={w.subsistence_basket ?? []} />
+            <SubsistenceBasketBar valueMinutes={w.labour_power_value_minutes} basket={w.subsistence_basket} />
           </div>
         ))}
       </div>

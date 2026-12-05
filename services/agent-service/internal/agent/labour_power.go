@@ -71,10 +71,10 @@ type LabourPower struct {
 // They are "free" in the double sense: free to sell, and freed from other means
 // of subsistence [§3, §4].
 //
-// LabourPowerValueMinutes is the value of a day's labour-power. When the worker
-// carries a SubsistenceBasket it is derived from it, "the value of the means of
-// subsistence necessary for the maintenance of the labourer" [§5], rather than
-// taken as a free input (#526, R-842658).
+// LabourPowerValueMinutes is the value of a day's labour-power. It is always
+// derived from the worker's SubsistenceBasket, which is required: "the value
+// of the means of subsistence necessary for the maintenance of the labourer"
+// [§5], never a free input (#526, R-842658, R-486fd9).
 type Worker struct {
 	LabourAgent
 	OwnsLabourPower         bool              `json:"owns_labour_power"`
@@ -88,6 +88,11 @@ type Worker struct {
 // labour-power differs from the SNLT of their subsistence basket.
 var ErrLabourPowerValueMismatch = errors.New("agent: labour_power_value_minutes must equal the subsistence basket's SNLT")
 
+// ErrSubsistenceBasketRequired: the value of labour-power is the SNLT of the
+// means of subsistence [§5], so a worker must carry the basket it comes from;
+// a bare number is not accepted (#526, R-486fd9).
+var ErrSubsistenceBasketRequired = errors.New("agent: subsistence_basket is required; the value of labour-power is derived from it")
+
 func (w Worker) Validate() error {
 	if w.LabourPower.CapacityMinutesPerDay <= 0 {
 		return errors.New("agent: labour_power capacity_minutes_per_day must be positive")
@@ -95,22 +100,26 @@ func (w Worker) Validate() error {
 	if w.LabourPowerValueMinutes < 0 {
 		return errors.New("agent: labour_power_value_minutes cannot be negative")
 	}
+	if len(w.SubsistenceBasket) == 0 {
+		return ErrSubsistenceBasketRequired
+	}
 	if err := w.SubsistenceBasket.Validate(); err != nil {
 		return err
 	}
-	if len(w.SubsistenceBasket) > 0 && w.LabourPowerValueMinutes != w.SubsistenceBasket.TotalSNLT() {
+	if w.LabourPowerValueMinutes != w.SubsistenceBasket.TotalSNLT() {
 		return ErrLabourPowerValueMismatch
 	}
 	return nil
 }
 
 // DeriveLabourPowerValue sets LabourPowerValueMinutes from the subsistence
-// basket when the worker has one: the daily value of labour-power is the SNLT
-// of the means of subsistence for the average day [§5]. A stated value that
-// contradicts the basket is refused rather than overwritten.
+// basket: the daily value of labour-power is the SNLT of the means of
+// subsistence for the average day [§5]. A worker without a basket is refused
+// (ErrSubsistenceBasketRequired), and a stated value that contradicts the
+// basket is refused rather than overwritten.
 func DeriveLabourPowerValue(w Worker) (Worker, error) {
 	if len(w.SubsistenceBasket) == 0 {
-		return w, nil
+		return w, ErrSubsistenceBasketRequired
 	}
 	if err := w.SubsistenceBasket.Validate(); err != nil {
 		return w, err

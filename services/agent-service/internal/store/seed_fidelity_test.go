@@ -252,3 +252,36 @@ func TestMigration00043_Ch6BasketAndSellerValue(t *testing.T) {
 		t.Error("Down must clear only Mary's basket")
 	}
 }
+
+// Migration 00045 (#526, R-486fd9) gives every worker still without a basket
+// a one-item basket equal to its stored value, so no row is left that
+// Worker.Validate would refuse; the Ch. 19 seed worker gets Marx's item.
+func TestMigration00045_BasketBackfill(t *testing.T) {
+	t.Parallel()
+	raw, err := migrationsFS.ReadFile("migrations/00045_v1_ch06_basket_backfill.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	for _, want := range []string{
+		"'snlt_minutes', labour_power_value_minutes",
+		"'essential', CAST('true' AS JSON)",
+		"WHERE id = '5eed000000000000001900ff'\n      AND labour_power_value_minutes = 360",
+		"'means of subsistence for the average day'",
+		"WHERE subsistence_basket_json IS NULL OR JSON_LENGTH(subsistence_basket_json) = 0;",
+	} {
+		if !strings.Contains(up, want) {
+			t.Errorf("Up missing %q", want)
+		}
+	}
+	if strings.Contains(up, "SET labour_power_value_minutes") {
+		t.Error("Up must not change any worker's value")
+	}
+	if !strings.Contains(down, "'means of subsistence (carried over, not itemised)'") ||
+		!strings.Contains(down, "WHERE id = '5eed000000000000001900ff'") {
+		t.Error("Down must clear only the rows Up filled")
+	}
+}

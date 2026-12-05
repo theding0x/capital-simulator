@@ -35,6 +35,7 @@ func newLabourPowerFixture(t *testing.T) labourPowerFixture {
 			OwnsCommoditiesToSell:   ownsC,
 			LabourPower:             agent.LabourPower{CapacityMinutesPerDay: 720},
 			LabourPowerValueMinutes: 360,
+			SubsistenceBasket:       agent.SubsistenceBasket{{Name: "means of subsistence for the average day", SNLTMinutes: 360, Essential: true}},
 		})
 		if err != nil {
 			t.Fatalf("CreateWorker: %v", err)
@@ -142,6 +143,22 @@ func TestCreateWorker_ValueFromBasket(t *testing.T) {
 		`{"owns_labour_power":true,"capacity_minutes_per_day":720,"labour_power_value_minutes":480,"subsistence_basket":`+basket+`}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("contradicting value: status = %d, want 400", rec.Code)
+	}
+}
+
+// A worker posted without a basket is refused, even with a stated value: the
+// value of labour-power is not a free input (#526, R-486fd9).
+func TestCreateWorker_BasketRequired(t *testing.T) {
+	t.Parallel()
+	f := newLabourPowerFixture(t)
+	for _, body := range []string{
+		`{"owns_labour_power":true,"capacity_minutes_per_day":720,"labour_power_value_minutes":360}`,
+		`{"owns_labour_power":true,"capacity_minutes_per_day":720,"subsistence_basket":[]}`,
+	} {
+		rec := postJSON(t, f.h.CreateWorker, "/v1/workers", body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", body, rec.Code)
+		}
 	}
 }
 

@@ -11,9 +11,11 @@ import (
 
 func makeWorker() agent.Worker {
 	return agent.Worker{
-		OwnsLabourPower:       true,
-		OwnsCommoditiesToSell: false,
-		LabourPower:           agent.LabourPower{CapacityMinutesPerDay: 480},
+		OwnsLabourPower:         true,
+		OwnsCommoditiesToSell:   false,
+		LabourPower:             agent.LabourPower{CapacityMinutesPerDay: 480},
+		LabourPowerValueMinutes: 360,
+		SubsistenceBasket:       agent.SubsistenceBasket{{Name: "means of subsistence for the average day", SNLTMinutes: 360, Essential: true}},
 	}
 }
 
