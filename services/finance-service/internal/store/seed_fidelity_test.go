@@ -115,3 +115,53 @@ func TestMigration00115_ManchesterEightAndAHalf(t *testing.T) {
 		}
 	}
 }
+
+// 00116 (#526, R-b8d68d) restarts the Ch. 6 §I seeds from the chapter's own
+// capital, 2,000c + 400v + 600s (p' = 25%), and checks that each stored rate
+// is what the domain computes from the stored inputs.
+func TestMigration00116_Ch6MarxCapital(t *testing.T) {
+	t.Parallel()
+	raw, err := migrationsFS.ReadFile("migrations/00116_v3_ch06_seed_marx_capital.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	for _, row := range []struct {
+		id         string
+		factor     int64
+		newRateBP  int64
+		guardFixed string
+	}{
+		{"5eed000000000000000601", 150, 2143, "fixed_capital = 320"},
+		{"5eed000000000000000602", 50, 3000, "fixed_capital = 20"},
+	} {
+		e := profit.ConstantCapitalPriceEffect{FixedCapital: 1200, OriginalMaterialCapital: 800, PriceFactor: row.factor, VariableCapital: 400, SurplusValue: 600}
+		if e.OldProfitRate() != 2500 || e.NewProfitRate() != row.newRateBP {
+			t.Errorf("%s: domain gives %d → %d, seed says 2500 → %d", row.id, e.OldProfitRate(), e.NewProfitRate(), row.newRateBP)
+		}
+		set := fmt.Sprintf("price_factor = %d,\n        variable_capital = 400, surplus_value = 600, old_profit_rate_bp = 2500, new_profit_rate_bp = %d", row.factor, row.newRateBP)
+		if !strings.Contains(up, set) || !strings.Contains(up, "WHERE id = '"+row.id+"'\n      AND "+row.guardFixed) {
+			t.Errorf("%s: Up must set %q guarded on %q", row.id, set, row.guardFixed)
+		}
+		if !strings.Contains(down, "WHERE id = '"+row.id+"'") {
+			t.Errorf("%s: Down must restore the row", row.id)
+		}
+	}
+	// Down restores the state just before 00116: 00108 had already rounded
+	// 0602's rate half-up to 3226.
+	for _, want := range []string{
+		"variable_capital = 100, surplus_value = 100, old_profit_rate_bp = 2000, new_profit_rate_bp = 1724",
+		"variable_capital = 100, surplus_value = 100, old_profit_rate_bp = 2000, new_profit_rate_bp = 3226",
+	} {
+		if !strings.Contains(down, want) {
+			t.Errorf("Down must restore %q", want)
+		}
+	}
+	if !strings.Contains(up, "DELETE FROM price_fluctuation_analyses\n    WHERE id = '5eed000000000000000603'") ||
+		!strings.Contains(down, "'5eed000000000000000603', 'fall', 40, 360, 75") {
+		t.Error("0603 must be deleted by id in Up and restored in Down")
+	}
+}

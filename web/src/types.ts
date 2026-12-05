@@ -3477,6 +3477,35 @@ export interface PriceFluctuationAnalysisResponse {
   created_at: string;
 }
 
+// VariableCapitalRevaluationResult mirrors profit.VariableCapitalRevaluationResult
+// (Vol. III Ch. 6 §II; #526, R-4f97ab): a depreciation of labour-power releases
+// variable capital (released > 0), an appreciation ties it up (released < 0).
+// The *_at_old_outlay fields are the "dual effect" on capital already engaged
+// that keeps its old variable capital.
+export type RevaluationKind = "depreciation" | "appreciation" | "none";
+
+export interface VariableCapitalRevaluationInput {
+  labourers: number;
+  constant_capital: number;
+  value_product: number;
+  original_variable_capital: number;
+  new_variable_capital: number;
+}
+
+export interface VariableCapitalRevaluationResult {
+  kind: RevaluationKind;
+  released: number;
+  old_surplus_value: number;
+  new_surplus_value: number;
+  old_rate_of_surplus_value_bp: number;
+  new_rate_of_surplus_value_bp: number;
+  old_profit_rate_bp: number;
+  new_profit_rate_bp: number;
+  labourers_at_old_outlay: number;
+  surplus_value_at_old_outlay: number;
+  constant_capital_for_labourers: number;
+}
+
 // StockCapitalRelease mirrors profit.StockCapitalRelease (Vol. III Ch. 6).
 // §II — the capital tied up in a stock of raw material. A price fall releases
 // capital previously advanced to hold the stock; a price rise ties up more. For a

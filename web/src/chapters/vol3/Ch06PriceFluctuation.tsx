@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { financeApi } from "../../api";
-import type { PriceFluctuationAnalysisResponse } from "../../types";
+import type {
+  PriceFluctuationAnalysisResponse,
+  VariableCapitalRevaluationInput,
+  VariableCapitalRevaluationResult,
+} from "../../types";
 import "./Ch06PriceFluctuation.css";
 
 // Rates arrive in basis points (10000 bp = 100%); render as percent.
@@ -13,11 +17,11 @@ function money(n: number): string {
   return `£${n.toLocaleString("en-GB")}`;
 }
 
-// Client-side mirror of the Go profitRateBP: s / (c + v) in basis points, with
-// truncating (floor) division to match the server to the last basis point.
+// Client-side mirror of the Go profitRateBP: s / (c + v) in basis points,
+// rounded half-up like the server's roundHalfUp.
 function profitRateBp(s: number, c: number, v: number): number {
   const total = c + v;
-  return total > 0 ? Math.floor((s * 10000) / total) : 0;
+  return total > 0 ? Math.floor((s * 10000 + Math.floor(total / 2)) / total) : 0;
 }
 
 interface FluctuationPreset {
@@ -30,44 +34,53 @@ interface FluctuationPreset {
   s: number;
 }
 
-// The three seeded fluctuations, drawn from Ch. 6's §I illustrations. All start
-// from c = £400, v = £100, s = £100 (p' = 20%) and move only the raw-material price.
+// The seeded fluctuations (#526, R-b8d68d). §I is algebraic — the price of raw
+// material moves by d, and s/(c + v) becomes s/((c ± d) + v) — so both start
+// from the chapter's only figures, §II's 2,000c + 400v + 600s (p′ = 25%). The
+// £800 raw-material share and d = £400 are illustrative.
 const PRESETS: FluctuationPreset[] = [
   {
-    label: "Cotton doubles (§I)",
-    note: "£320 fixed + £80 raw material. Doubling the price lifts c to £480; p′ falls 20% → 17.24%.",
-    fixed: 320,
-    material: 80,
-    factor: 200,
-    v: 100,
-    s: 100,
+    label: "Raw material rises by d (§I)",
+    note: "£1,200 fixed + £800 raw material; d = £400 lifts c to £2,400; p′ falls 25% → 21.43%.",
+    fixed: 1200,
+    material: 800,
+    factor: 150,
+    v: 400,
+    s: 600,
   },
   {
-    label: "Cotton halves (§I)",
-    note: "£20 fixed + £380 raw material. Halving the price drops c to £210; p′ rises 20% → 32.26%.",
-    fixed: 20,
-    material: 380,
+    label: "Raw material falls by d (§I)",
+    note: "£1,200 fixed + £800 raw material; d = £400 drops c to £1,600; p′ rises 25% → 30%.",
+    fixed: 1200,
+    material: 800,
     factor: 50,
-    v: 100,
-    s: 100,
+    v: 400,
+    s: 600,
+  },
+];
+
+// §II's two cases of the variable capital, in Marx's own figures: 500 labourers
+// producing £1,000 a week, with c = £2,000. The old-outlay figures of the
+// depreciation case (625 labourers) extend his reasoning; he gives them only
+// for the appreciation case (400 labourers, £400, £1,600).
+const REVALUATIONS: { label: string; input: VariableCapitalRevaluationInput }[] = [
+  {
+    label: "Labour-power depreciates: £500 → £400",
+    input: { labourers: 500, constant_capital: 2000, value_product: 1000, original_variable_capital: 500, new_variable_capital: 400 },
   },
   {
-    label: "Cotton falls a quarter (§I)",
-    note: "£40 fixed + £360 raw material. A 25% fall drops c to £310; p′ rises 20% → 24.39%.",
-    fixed: 40,
-    material: 360,
-    factor: 75,
-    v: 100,
-    s: 100,
+    label: "Labour-power appreciates: £400 → £500",
+    input: { labourers: 500, constant_capital: 2000, value_product: 1000, original_variable_capital: 400, new_variable_capital: 500 },
   },
 ];
 
 export function Ch06PriceFluctuation() {
-  const [fixed, setFixed] = useState(320);
-  const [material, setMaterial] = useState(80);
-  const [factor, setFactor] = useState(200);
-  const [v, setV] = useState(100);
-  const [s, setS] = useState(100);
+  const [fixed, setFixed] = useState(1200);
+  const [material, setMaterial] = useState(800);
+  const [factor, setFactor] = useState(150);
+  const [v, setV] = useState(400);
+  const [s, setS] = useState(600);
+  const [revaluations, setRevaluations] = useState<VariableCapitalRevaluationResult[]>([]);
 
   // §II — the capital tied up in a stock of raw material, released by a fall and
   // absorbed by a rise. The two are one magnitude with opposite sign.
@@ -102,6 +115,9 @@ export function Ch06PriceFluctuation() {
 
   useEffect(() => {
     refreshRecorded();
+    Promise.all(REVALUATIONS.map((r) => financeApi.variableCapitalRevaluation(r.input)))
+      .then(setRevaluations)
+      .catch(() => {});
   }, []);
 
   function applyPreset(p: FluctuationPreset) {
@@ -155,12 +171,12 @@ export function Ch06PriceFluctuation() {
         <div className="v3-ch06-controls">
           <label className="v3-ch06-control">
             <span>Fixed capital (machinery, buildings) — {money(fixed)}</span>
-            <input type="range" min={0} max={1000} step={10} value={fixed}
+            <input type="range" min={0} max={3000} step={10} value={fixed}
               onChange={(e) => setFixed(Number(e.target.value))} />
           </label>
           <label className="v3-ch06-control">
             <span>Raw-material capital (circulating) — {money(material)}</span>
-            <input type="range" min={0} max={1000} step={10} value={material}
+            <input type="range" min={0} max={3000} step={10} value={material}
               onChange={(e) => setMaterial(Number(e.target.value))} />
           </label>
           <label className="v3-ch06-control">
@@ -170,12 +186,12 @@ export function Ch06PriceFluctuation() {
           </label>
           <label className="v3-ch06-control">
             <span>Variable capital v — {money(v)}</span>
-            <input type="range" min={0} max={1000} step={10} value={v}
+            <input type="range" min={0} max={3000} step={10} value={v}
               onChange={(e) => setV(Number(e.target.value))} />
           </label>
           <label className="v3-ch06-control">
             <span>Surplus-value s — {money(s)}</span>
-            <input type="range" min={0} max={1000} step={10} value={s}
+            <input type="range" min={0} max={3000} step={10} value={s}
               onChange={(e) => setS(Number(e.target.value))} />
           </label>
         </div>
@@ -248,6 +264,31 @@ export function Ch06PriceFluctuation() {
           </span>
           <span className="v3-ch06-stat-value">{money(Math.abs(released))}</span>
         </div>
+      </section>
+
+      <section className="v3-ch06-release" aria-label="Variable capital released and tied up">
+        <h4>§II — variable capital released and tied up</h4>
+        <p className="v3-ch06-sub-title">
+          A change in the value of labour-power alters the wage for the same labourers. New
+          capital feels only the new rate of surplus-value; capital already engaged also has
+          variable capital <em>released</em> (depreciation) or <em>tied up</em> (appreciation).
+        </p>
+        {revaluations.map((r, i) => (
+          <div key={REVALUATIONS[i].label} className={`v3-ch06-release-card ${r.released >= 0 ? "v3-ch06-fall" : "v3-ch06-rise"}`}>
+            <span className="v3-ch06-stat-label">{REVALUATIONS[i].label}</span>
+            <span className="v3-ch06-stat-value">
+              {r.released >= 0 ? "released " : "tied up "}
+              {money(Math.abs(r.released))}
+            </span>
+            <span className="v3-ch06-result-detail">
+              s′ {pct(r.old_rate_of_surplus_value_bp)} → {pct(r.new_rate_of_surplus_value_bp)}; p′{" "}
+              {pct(r.old_profit_rate_bp)} → {pct(r.new_profit_rate_bp)}. At the old outlay:{" "}
+              {r.labourers_at_old_outlay} labourers, {money(r.surplus_value_at_old_outlay)} surplus-value,{" "}
+              {money(r.constant_capital_for_labourers)} constant capital set in motion
+              {r.kind === "depreciation" ? " (illustrative: Marx gives these only for the appreciation case)." : "."}
+            </span>
+          </div>
+        ))}
       </section>
 
       <section className="v3-ch06-presets-section" aria-label="Marx's worked fluctuations">

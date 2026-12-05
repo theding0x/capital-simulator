@@ -5,31 +5,36 @@ import (
 	"testing"
 )
 
-// Marx's §I illustration, rising branch: a capital of £320 fixed + £80 raw
-// material + £100 v + £100 s shows p' = 20%. Doubling the price of the raw
-// material swells the circulating component from £80 to £160, so c rises from
-// £400 to £480 and C' = £580; the rate of profit falls to 100/580 = 17.24%.
-func TestConstantCapitalPriceEffectDoubling(t *testing.T) {
+// §I is algebraic: "Should the price of raw material fall by an amount = d,
+// then s/C, or s/(c + v) becomes s/(C - d), or s/((c - d) + v). Thus, the rate
+// of profit rises. Conversely, if the price of raw material rises …" The
+// chapter's only figures are §II's capital, 2,000c + 400v + 600s, p' =
+// 600/2,400 = 25%, and the fixtures start from it (#526, R-b8d68d). The
+// raw-material share of c (£800) and d (£400) are illustrative, not Marx's.
+//
+// Rising branch: d = +£400 (factor 150), c = 2,400, C' = 2,800, p' = 600/2,800
+// = 21.43% (2143 bp, rounded half-up).
+func TestConstantCapitalPriceEffect_MarxCapital_Rise(t *testing.T) {
 	t.Parallel()
 
 	e := ConstantCapitalPriceEffect{
-		FixedCapital:            320,
-		OriginalMaterialCapital: 80,
-		PriceFactor:             200, // the price has doubled
-		VariableCapital:         100,
-		SurplusValue:            100,
+		FixedCapital:            1200,
+		OriginalMaterialCapital: 800,
+		PriceFactor:             150,
+		VariableCapital:         400,
+		SurplusValue:            600,
 	}
-	if got := e.OriginalConstantCapital(); got != 400 {
-		t.Errorf("original c: got %d, want 400", got)
+	if got := e.OriginalConstantCapital(); got != 2000 {
+		t.Errorf("original c: got %d, want 2000", got)
 	}
-	if got := e.NewConstantCapital(); got != 480 {
-		t.Errorf("new c: got %d, want 480", got)
+	if got := e.NewConstantCapital(); got != 2400 {
+		t.Errorf("new c: got %d, want 2400 (c + d)", got)
 	}
-	if got := e.OldProfitRate(); got != 2000 {
-		t.Errorf("old p': got %d bp, want 2000", got)
+	if got := e.OldProfitRate(); got != 2500 {
+		t.Errorf("old p': got %d bp, want 2500 (600/2,400)", got)
 	}
-	if got := e.NewProfitRate(); got != 1724 {
-		t.Errorf("new p': got %d bp, want 1724", got)
+	if got := e.NewProfitRate(); got != 2143 {
+		t.Errorf("new p': got %d bp, want 2143", got)
 	}
 	// Invariant [§I]: a price rise lowers the rate of profit (s, v unchanged).
 	if e.Kind() != KindRise {
@@ -40,29 +45,26 @@ func TestConstantCapitalPriceEffectDoubling(t *testing.T) {
 	}
 }
 
-// Marx's §I illustration, falling branch: a capital of £20 fixed + £380 raw
-// material + £100 v + £100 s also shows p' = 20%. Halving the price of the raw
-// material shrinks the circulating component from £380 to £190, so c falls from
-// £400 to £210 and C' = £310; the rate of profit rises to 100/310 = 32.26%
-// (3226 bp, rounded half-up — the Vol. III house convention).
-func TestConstantCapitalPriceEffectHalving(t *testing.T) {
+// Falling branch: d = £400 (factor 50), c = 1,600, C' = 2,000, p' = s/((c -
+// d) + v) = 600/2,000 = 30%.
+func TestConstantCapitalPriceEffect_MarxCapital_Fall(t *testing.T) {
 	t.Parallel()
 
 	e := ConstantCapitalPriceEffect{
-		FixedCapital:            20,
-		OriginalMaterialCapital: 380,
-		PriceFactor:             50, // the price has halved
-		VariableCapital:         100,
-		SurplusValue:            100,
+		FixedCapital:            1200,
+		OriginalMaterialCapital: 800,
+		PriceFactor:             50,
+		VariableCapital:         400,
+		SurplusValue:            600,
 	}
-	if got := e.NewConstantCapital(); got != 210 {
-		t.Errorf("new c: got %d, want 210", got)
+	if got := e.NewConstantCapital(); got != 1600 {
+		t.Errorf("new c: got %d, want 1600 (c - d)", got)
 	}
-	if got := e.OldProfitRate(); got != 2000 {
-		t.Errorf("old p': got %d bp, want 2000", got)
+	if got := e.OldProfitRate(); got != 2500 {
+		t.Errorf("old p': got %d bp, want 2500", got)
 	}
-	if got := e.NewProfitRate(); got != 3226 {
-		t.Errorf("new p': got %d bp, want 3226", got)
+	if got := e.NewProfitRate(); got != 3000 {
+		t.Errorf("new p': got %d bp, want 3000", got)
 	}
 	// Invariant [§I]: a price fall raises the rate of profit (s, v unchanged).
 	if e.Kind() != KindFall {
@@ -78,7 +80,7 @@ func TestConstantCapitalPriceEffectHalving(t *testing.T) {
 func TestConstantCapitalPriceEffectBoundaries(t *testing.T) {
 	t.Parallel()
 
-	noChange := ConstantCapitalPriceEffect{FixedCapital: 320, OriginalMaterialCapital: 80, PriceFactor: 100, VariableCapital: 100, SurplusValue: 100}
+	noChange := ConstantCapitalPriceEffect{FixedCapital: 1200, OriginalMaterialCapital: 800, PriceFactor: 100, VariableCapital: 400, SurplusValue: 600}
 	if noChange.NewProfitRate() != noChange.OldProfitRate() {
 		t.Errorf("factor 100: new %d != old %d", noChange.NewProfitRate(), noChange.OldProfitRate())
 	}
@@ -98,14 +100,14 @@ func TestComputePriceFluctuationAnalysis(t *testing.T) {
 	t.Parallel()
 
 	a := ComputePriceFluctuationAnalysis(ConstantCapitalPriceEffect{
-		FixedCapital:            320,
-		OriginalMaterialCapital: 80,
-		PriceFactor:             200,
-		VariableCapital:         100,
-		SurplusValue:            100,
+		FixedCapital:            1200,
+		OriginalMaterialCapital: 800,
+		PriceFactor:             150,
+		VariableCapital:         400,
+		SurplusValue:            600,
 	})
-	if a.OldProfitRate != 2000 || a.NewProfitRate != 1724 {
-		t.Errorf("got old=%d new=%d, want 2000/1724", a.OldProfitRate, a.NewProfitRate)
+	if a.OldProfitRate != 2500 || a.NewProfitRate != 2143 {
+		t.Errorf("got old=%d new=%d, want 2500/2143", a.OldProfitRate, a.NewProfitRate)
 	}
 	if a.Kind != KindRise {
 		t.Errorf("kind: got %q, want rise", a.Kind)
