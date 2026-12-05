@@ -6,6 +6,7 @@ import type {
   LabourCapitalist,
   LabourPowerOffering,
   LabourPowerPurchase,
+  SubsistenceItem,
 } from "../../types";
 import "./Ch06LabourPower.css";
 
@@ -24,10 +25,13 @@ function minutesToHours(m: number): string {
   return min === 0 ? `${h}h` : `${h}h ${min}m`;
 }
 
-// 19th-century working-class budget proportions Marx invokes throughout §5:
-// food (means of subsistence proper), shelter, clothing. These sum to the
-// daily SNLT to reproduce labour-power.
-const BASKET_SPLIT = { food: 0.55, shelter: 0.25, clothing: 0.20 } as const;
+// How a purchase's wage stands to the value of labour-power (#526).
+const EXCHANGE_LABEL: Record<LabourPowerPurchase["exchange"], string> = {
+  at_value: "at value (equivalents)",
+  below_value: "below value",
+  above_value: "above value",
+  value_unknown: "value not recorded",
+};
 
 export function Ch06LabourPower({ onSharedChanged: _onSharedChanged }: Ch06Props) {
   const [workers, setWorkers] = useState<LabourWorker[]>([]);
@@ -170,7 +174,10 @@ function Coda() {
 }
 
 function RegisterWorkerPanel({ onCreated }: { onCreated: () => void }) {
-  const [capacity, setCapacity] = useState(480);
+  const [capacity, setCapacity] = useState(720);
+  // §5: "6 hours of social labour" in the means of subsistence for the
+  // average day. The worker's value of labour-power is derived from it.
+  const [subsistenceMinutes, setSubsistenceMinutes] = useState(360);
   const [ownsLP, setOwnsLP] = useState(true);
   const [ownsCommodities, setOwnsCommodities] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -183,6 +190,9 @@ function RegisterWorkerPanel({ onCreated }: { onCreated: () => void }) {
         owns_labour_power: ownsLP,
         owns_commodities_to_sell: ownsCommodities,
         capacity_minutes_per_day: capacity,
+        subsistence_basket: [
+          { name: "means of subsistence for the average day", snlt_minutes: subsistenceMinutes, essential: true },
+        ],
       });
       onCreated();
     } catch (e) {
@@ -204,6 +214,15 @@ function RegisterWorkerPanel({ onCreated }: { onCreated: () => void }) {
             value={capacity}
             onChange={(e) => setCapacity(Number(e.target.value))}
             min={1}
+          />
+        </label>
+        <label>
+          <span>Subsistence for the average day (minutes SNLT)</span>
+          <input
+            type="number"
+            value={subsistenceMinutes}
+            onChange={(e) => setSubsistenceMinutes(Number(e.target.value))}
+            min={0}
           />
         </label>
         <label>
@@ -272,28 +291,10 @@ function WorkerListPanel({ workers }: { workers: LabourWorker[] }) {
   return (
     <section className="card">
       <h2>Workers</h2>
-      <p className="v1-ch06-basket-legend">
-        <span>
-          <span
-            className="v1-ch06-basket-legend-swatch"
-            style={{ background: "var(--gold-bright)" }}
-          />
-          Food
-        </span>
-        <span>
-          <span
-            className="v1-ch06-basket-legend-swatch"
-            style={{ background: "var(--lead-hover)" }}
-          />
-          Shelter
-        </span>
-        <span>
-          <span
-            className="v1-ch06-basket-legend-swatch"
-            style={{ background: "var(--red)" }}
-          />
-          Clothing
-        </span>
+      <p className="small muted">
+        The value of labour-power is the SNLT of the means of subsistence for
+        the average day (§5). A worker with a recorded basket shows its items;
+        one without shows only the stated value.
       </p>
       <div className="item-list">
         {workers.map((w) => (
@@ -311,7 +312,7 @@ function WorkerListPanel({ workers }: { workers: LabourWorker[] }) {
               Owns LP: {w.owns_labour_power ? "yes" : "no"} &middot;
               Owns commodities: {w.owns_commodities_to_sell ? "yes" : "no"}
             </p>
-            <SubsistenceBasketBar valueMinutes={w.labour_power_value_minutes} />
+            <SubsistenceBasketBar valueMinutes={w.labour_power_value_minutes} basket={w.subsistence_basket ?? []} />
           </div>
         ))}
       </div>
@@ -319,31 +320,30 @@ function WorkerListPanel({ workers }: { workers: LabourWorker[] }) {
   );
 }
 
-function SubsistenceBasketBar({ valueMinutes }: { valueMinutes: number }) {
-  const food = Math.round(valueMinutes * BASKET_SPLIT.food);
-  const shelter = Math.round(valueMinutes * BASKET_SPLIT.shelter);
-  const clothing = valueMinutes - food - shelter;
+function SubsistenceBasketBar({ valueMinutes, basket }: { valueMinutes: number; basket: SubsistenceItem[] }) {
+  const segClass = ["food", "shelter", "clothing"];
   const pct = (n: number) =>
     valueMinutes > 0 ? `${(n / valueMinutes) * 100}%` : "0%";
   return (
     <div className="v1-ch06-worker-basket" role="img" aria-label="Subsistence basket composition">
-      <span className="v1-ch06-basket-label">Basket</span>
+      <span className="v1-ch06-basket-label">{basket.length > 0 ? "Basket" : "Value"}</span>
       <div className="v1-ch06-basket-track">
-        <div
-          className="v1-ch06-basket-seg v1-ch06-basket-seg--food"
-          style={{ flexBasis: pct(food) }}
-          title={`Food: ${minutesToHours(food)}`}
-        />
-        <div
-          className="v1-ch06-basket-seg v1-ch06-basket-seg--shelter"
-          style={{ flexBasis: pct(shelter) }}
-          title={`Shelter: ${minutesToHours(shelter)}`}
-        />
-        <div
-          className="v1-ch06-basket-seg v1-ch06-basket-seg--clothing"
-          style={{ flexBasis: pct(clothing) }}
-          title={`Clothing: ${minutesToHours(clothing)}`}
-        />
+        {basket.length > 0 ? (
+          basket.map((item, i) => (
+            <div
+              key={`${item.name}-${i}`}
+              className={`v1-ch06-basket-seg v1-ch06-basket-seg--${segClass[i % segClass.length]}`}
+              style={{ flexBasis: pct(item.snlt_minutes) }}
+              title={`${item.name}: ${minutesToHours(item.snlt_minutes)}`}
+            />
+          ))
+        ) : (
+          <div
+            className="v1-ch06-basket-seg v1-ch06-basket-seg--shelter"
+            style={{ flexBasis: "100%" }}
+            title="Stated value; no subsistence basket recorded"
+          />
+        )}
       </div>
       <span className="v1-ch06-basket-total">{minutesToHours(valueMinutes)} / day</span>
     </div>
@@ -377,9 +377,9 @@ function PostOfferingPanel({
   onCreated: () => void;
 }) {
   const [ownerID, setOwnerID] = useState("");
-  const [capacity, setCapacity] = useState(480);
+  const [capacity, setCapacity] = useState(720);
   const [contractDays, setContractDays] = useState(5);
-  const [askingWage, setAskingWage] = useState(240);
+  const [askingWage, setAskingWage] = useState(360);
   const [err, setErr] = useState<string | null>(null);
 
   async function submit(e: FormEvent) {
@@ -505,7 +505,7 @@ function PurchasePanel({
 }) {
   const [sellerID, setSellerID] = useState("");
   const [buyerID, setBuyerID] = useState("");
-  const [wageMinutes, setWageMinutes] = useState(240);
+  const [wageMinutes, setWageMinutes] = useState(360);
   const [contractDays, setContractDays] = useState(5);
   const [err, setErr] = useState<string | null>(null);
 
@@ -604,6 +604,8 @@ function PurchaseHistoryPanel({
             <th>Wage / day</th>
             <th>Days</th>
             <th>Total wage</th>
+            <th>Seller's value / day</th>
+            <th>Exchange</th>
           </tr>
         </thead>
         <tbody>
@@ -621,6 +623,8 @@ function PurchaseHistoryPanel({
                 <td>{minutesToHours(p.wage_minutes)}</td>
                 <td>{p.contract_days}</td>
                 <td>{minutesToHours(p.wage_minutes * p.contract_days)}</td>
+                <td>{p.seller_value_minutes > 0 ? minutesToHours(p.seller_value_minutes) : "—"}</td>
+                <td>{EXCHANGE_LABEL[p.exchange] ?? p.exchange}</td>
               </tr>
             );
           })}

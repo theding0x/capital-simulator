@@ -245,6 +245,7 @@ func (m *Memory) CreateWorker(_ context.Context, w agent.Worker) (agent.Worker, 
 	w.CreatedAt = now
 	w.UpdatedAt = now
 	w.Kind = agent.AgentKindWorker
+	w.SubsistenceBasket = append(agent.SubsistenceBasket{}, w.SubsistenceBasket...)
 	m.labourWorkers[w.ID] = w
 	return w, nil
 }
@@ -256,6 +257,7 @@ func (m *Memory) GetWorker(_ context.Context, id agent.AgentID) (agent.Worker, e
 	if !ok {
 		return agent.Worker{}, ErrNotFound
 	}
+	w.SubsistenceBasket = append(agent.SubsistenceBasket{}, w.SubsistenceBasket...)
 	return w, nil
 }
 
@@ -264,6 +266,7 @@ func (m *Memory) ListWorkers(_ context.Context) ([]agent.Worker, error) {
 	defer m.mu.RUnlock()
 	out := make([]agent.Worker, 0, len(m.labourWorkers))
 	for _, w := range m.labourWorkers {
+		w.SubsistenceBasket = append(agent.SubsistenceBasket{}, w.SubsistenceBasket...)
 		out = append(out, w)
 	}
 	sort.Slice(out, func(i, j int) bool {

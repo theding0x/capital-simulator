@@ -9,10 +9,22 @@ import (
 )
 
 type createWorkerRequest struct {
-	OwnsLabourPower         bool                `json:"owns_labour_power"`
-	OwnsCommoditiesToSell   bool                `json:"owns_commodities_to_sell"`
-	CapacityMinutesPerDay   agent.LabourMinutes `json:"capacity_minutes_per_day"`
-	LabourPowerValueMinutes agent.LabourMinutes `json:"labour_power_value_minutes"`
+	OwnsLabourPower         bool                    `json:"owns_labour_power"`
+	OwnsCommoditiesToSell   bool                    `json:"owns_commodities_to_sell"`
+	CapacityMinutesPerDay   agent.LabourMinutes     `json:"capacity_minutes_per_day"`
+	LabourPowerValueMinutes agent.LabourMinutes     `json:"labour_power_value_minutes"`
+	SubsistenceBasket       agent.SubsistenceBasket `json:"subsistence_basket"`
+}
+
+// purchaseResponse adds how the wage stands to the seller's value of
+// labour-power (#526, R-842658).
+type purchaseResponse struct {
+	agent.LabourPowerPurchase
+	Exchange agent.LabourPowerExchange `json:"exchange"`
+}
+
+func newPurchaseResponse(p agent.LabourPowerPurchase) purchaseResponse {
+	return purchaseResponse{LabourPowerPurchase: p, Exchange: p.Exchange()}
 }
 
 type createCapitalistRequest struct {
@@ -33,7 +45,11 @@ type createPurchaseRequest struct {
 	ContractDays int64               `json:"contract_days"`
 }
 
+// maxCreateWorkerBody bounds POST /v1/workers now that it carries a basket.
+const maxCreateWorkerBody = 64 << 10
+
 func (h *Handler) CreateWorker(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxCreateWorkerBody)
 	var req createWorkerRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -44,6 +60,14 @@ func (h *Handler) CreateWorker(w http.ResponseWriter, r *http.Request) {
 		OwnsCommoditiesToSell:   req.OwnsCommoditiesToSell,
 		LabourPower:             agent.LabourPower{CapacityMinutesPerDay: req.CapacityMinutesPerDay},
 		LabourPowerValueMinutes: req.LabourPowerValueMinutes,
+		SubsistenceBasket:       req.SubsistenceBasket,
+	}
+	// The value of labour-power comes from the basket when there is one
+	// (Ch. 6 §5); a stated value that contradicts it is refused.
+	worker, err := agent.DeriveLabourPowerValue(worker)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if err := worker.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -138,7 +162,7 @@ func (h *Handler) CreateOffering(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := h.requireFreeLabourer(r, req.OwnerID); err != nil {
+	if _, err := h.requireFreeLabourer(r, req.OwnerID); err != nil {
 		writePartyError(w, err)
 		return
 	}
@@ -178,29 +202,33 @@ func (h *Handler) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := h.validatePurchaseParties(r, req.SellerID, req.BuyerID); err != nil {
+	seller, err := h.validatePurchaseParties(r, req.SellerID, req.BuyerID)
+	if err != nil {
 		writePartyError(w, err)
 		return
 	}
+	// Record the seller's value of labour-power at the moment of sale.
+	purchase.SellerValueMinutes = seller.LabourPowerValueMinutes
 	created, err := h.LabourPowerStore.CreatePurchase(r.Context(), purchase)
 	if err != nil {
 		writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, created)
+	writeJSON(w, http.StatusCreated, newPurchaseResponse(created))
 }
 
-func (h *Handler) validatePurchaseParties(r *http.Request, sellerID, buyerID agent.AgentID) error {
-	if err := h.requireFreeLabourer(r, sellerID); err != nil {
-		return err
+func (h *Handler) validatePurchaseParties(r *http.Request, sellerID, buyerID agent.AgentID) (agent.Worker, error) {
+	seller, err := h.requireFreeLabourer(r, sellerID)
+	if err != nil {
+		return agent.Worker{}, err
 	}
 	if _, err := h.LabourPowerStore.GetCapitalist(r.Context(), buyerID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return agent.ErrUnknownParty
+			return agent.Worker{}, agent.ErrUnknownParty
 		}
-		return err
+		return agent.Worker{}, err
 	}
-	return nil
+	return seller, nil
 }
 
 // writePartyError maps a contract-party failure to 400 and anything else
@@ -216,15 +244,15 @@ func writePartyError(w http.ResponseWriter, err error) {
 
 // requireFreeLabourer fetches the worker who sells labour-power and checks the
 // double freedom of Ch. 6 §3–§4. An unknown worker is ErrUnknownParty.
-func (h *Handler) requireFreeLabourer(r *http.Request, workerID agent.AgentID) error {
+func (h *Handler) requireFreeLabourer(r *http.Request, workerID agent.AgentID) (agent.Worker, error) {
 	w, err := h.LabourPowerStore.GetWorker(r.Context(), workerID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return agent.ErrUnknownParty
+			return agent.Worker{}, agent.ErrUnknownParty
 		}
-		return err
+		return agent.Worker{}, err
 	}
-	return agent.CheckFreeLabourer(w)
+	return w, agent.CheckFreeLabourer(w)
 }
 
 func (h *Handler) GetPurchase(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +262,7 @@ func (h *Handler) GetPurchase(w http.ResponseWriter, r *http.Request) {
 		writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, purchase)
+	writeJSON(w, http.StatusOK, newPurchaseResponse(purchase))
 }
 
 func (h *Handler) ListPurchases(w http.ResponseWriter, r *http.Request) {
@@ -243,8 +271,9 @@ func (h *Handler) ListPurchases(w http.ResponseWriter, r *http.Request) {
 		writeAppError(w, err)
 		return
 	}
-	if purchases == nil {
-		purchases = []agent.LabourPowerPurchase{}
+	items := make([]purchaseResponse, 0, len(purchases))
+	for _, p := range purchases {
+		items = append(items, newPurchaseResponse(p))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": purchases})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

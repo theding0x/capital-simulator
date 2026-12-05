@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/agent-service/internal/agent"
@@ -89,15 +90,22 @@ func TestLabourPowerValue_DailyValueEqualsBasketTotal(t *testing.T) {
 	}
 }
 
-// §5: Half-day subsistence cost → DailyValue = 240 labour-minutes
-func TestLabourPowerValue_HalfDaySubsistence(t *testing.T) {
+// §5: "suppose that in this mass of commodities requisite for the average day
+// there are embodied 6 hours of social labour, then there is incorporated daily
+// in labour-power half a day's average social labour". 6 hours = 360
+// labour-minutes, half of a 12-hour (720-minute) day (#526, R-cef4a9).
+var marxAverageDay = agent.SubsistenceBasket{
+	{Name: "means of subsistence for the average day", SNLTMinutes: 360, Essential: true},
+}
+
+func TestLabourPowerValue_SixHoursHalfADay(t *testing.T) {
 	t.Parallel()
-	basket := agent.SubsistenceBasket{
-		{Name: "subsistence", SNLTMinutes: 240, Essential: true},
+	lpv := agent.LabourPowerValue{Basket: marxAverageDay}
+	if got := lpv.DailyValue(); got != 360 {
+		t.Errorf("DailyValue: want 360 (6 hours), got %d", got)
 	}
-	lpv := agent.LabourPowerValue{Basket: basket}
-	if got := lpv.DailyValue(); got != agent.LabourMinutes(240) {
-		t.Errorf("DailyValue: want 240, got %d", got)
+	if got := lpv.DailyValue() * 2; got != 720 {
+		t.Errorf("6 hours should be half a 12-hour day: 2 × %d = %d, want 720", lpv.DailyValue(), got)
 	}
 }
 
@@ -142,21 +150,82 @@ func TestLabourPowerValue_ReproductionCost(t *testing.T) {
 	}
 }
 
-// §1: WageMinutes == DailyValue is an exchange of equivalents — purchase is valid
-func TestLabourPowerPurchase_FairPrice_Valid(t *testing.T) {
+// §5: the purchase records the seller's value of labour-power, so paying the
+// 6 hours' value is an exchange of equivalents and any other wage is not. The
+// invariant was vacuous while the purchase held no value to compare against
+// (#526, R-842658).
+func TestLabourPowerPurchase_ExchangeAgainstValue(t *testing.T) {
 	t.Parallel()
-	basket := agent.SubsistenceBasket{
-		{Name: "subsistence", SNLTMinutes: 240, Essential: true},
+	value := agent.LabourPowerValue{Basket: marxAverageDay}.DailyValue()
+	for _, tc := range []struct {
+		wage agent.LabourMinutes
+		want agent.LabourPowerExchange
+	}{
+		{value, agent.ExchangeAtValue},
+		{value - 60, agent.ExchangeBelowValue},
+		{value + 60, agent.ExchangeAboveValue},
+	} {
+		p := agent.LabourPowerPurchase{
+			SellerID:           agent.NewAgentID(),
+			BuyerID:            agent.NewAgentID(),
+			WageMinutes:        tc.wage,
+			SellerValueMinutes: value,
+			ContractDays:       1,
+		}
+		if err := p.Validate(); err != nil {
+			t.Fatalf("wage %d: %v", tc.wage, err)
+		}
+		if got := p.Exchange(); got != tc.want {
+			t.Errorf("wage %d against value %d: got %s, want %s", tc.wage, value, got, tc.want)
+		}
 	}
-	lpv := agent.LabourPowerValue{Basket: basket}
-	p := agent.LabourPowerPurchase{
-		SellerID:     agent.NewAgentID(),
-		BuyerID:      agent.NewAgentID(),
-		WageMinutes:  lpv.DailyValue(),
-		ContractDays: 1,
+	unknown := agent.LabourPowerPurchase{WageMinutes: 360}
+	if got := unknown.Exchange(); got != agent.ExchangeValueUnknown {
+		t.Errorf("no recorded value: got %s, want value_unknown", got)
 	}
-	if err := p.Validate(); err != nil {
-		t.Errorf("fair-price purchase should be valid: %v", err)
+}
+
+// The worker's value of labour-power is derived from the basket (#526,
+// R-842658): a missing value is filled in, a matching one is kept, and a
+// contradicting one is refused.
+func TestDeriveLabourPowerValue(t *testing.T) {
+	t.Parallel()
+	w := agent.Worker{LabourPower: agent.LabourPower{CapacityMinutesPerDay: 720}, SubsistenceBasket: marxAverageDay}
+	got, err := agent.DeriveLabourPowerValue(w)
+	if err != nil || got.LabourPowerValueMinutes != 360 {
+		t.Fatalf("derived value = %d, %v; want 360", got.LabourPowerValueMinutes, err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Errorf("derived worker should validate: %v", err)
+	}
+	w.LabourPowerValueMinutes = 360
+	if _, err := agent.DeriveLabourPowerValue(w); err != nil {
+		t.Errorf("matching stated value: %v", err)
+	}
+	w.LabourPowerValueMinutes = 480
+	if _, err := agent.DeriveLabourPowerValue(w); !errors.Is(err, agent.ErrLabourPowerValueMismatch) {
+		t.Errorf("contradicting value: err = %v, want ErrLabourPowerValueMismatch", err)
+	}
+	if err := w.Validate(); !errors.Is(err, agent.ErrLabourPowerValueMismatch) {
+		t.Errorf("Validate on contradicting value: err = %v, want ErrLabourPowerValueMismatch", err)
+	}
+	noBasket := agent.Worker{LabourPower: agent.LabourPower{CapacityMinutesPerDay: 720}, LabourPowerValueMinutes: 240}
+	if got, err := agent.DeriveLabourPowerValue(noBasket); err != nil || got.LabourPowerValueMinutes != 240 {
+		t.Errorf("no basket keeps the stated value: %d, %v", got.LabourPowerValueMinutes, err)
+	}
+}
+
+func TestSubsistenceBasketValidate(t *testing.T) {
+	t.Parallel()
+	for _, b := range []agent.SubsistenceBasket{
+		{{Name: "", SNLTMinutes: 10}},
+		{{Name: "bread", SNLTMinutes: -1}},
+		{{Name: "bread", SNLTMinutes: agent.MaxItemSNLTMinutes + 1}},
+		{{Name: strings.Repeat("b", agent.MaxItemNameLen+1), SNLTMinutes: 10}},
+	} {
+		if err := b.Validate(); !errors.Is(err, agent.ErrInvalidSubsistenceBasket) {
+			t.Errorf("%+v: err = %v, want ErrInvalidSubsistenceBasket", b, err)
+		}
 	}
 }
 
