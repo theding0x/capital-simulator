@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"time"
 )
@@ -23,11 +24,19 @@ import (
 //
 // The 240/£ scale is ASSUMED (from the architecture.md table) and is not
 // verified by any fixture: costs_test.go only checks the 5.5 ratio, which
-// holds at any scale; seed 00006 stores no crate values; and the 24
-// base_pence_per_ton_mile tariff is scale-neutral. For that reason this type
+// holds at any scale; seed 00006 stores no crate values; and the
+// per-ton-mile tariff (in Centipence) is scale-neutral. For that reason this type
 // is deliberately NOT aliased to money.Pence (ADR 0001, #449): no bridge or
 // alias is added where the scale cannot be verified.
 type Pence int64
+
+// Centipence is a hundredth of a penny. Transport tariffs use it because
+// Marx's Birmingham rate, 10s per ton over 50 miles, is 2.4d per ton-mile,
+// which whole pence cannot carry (#526, R-fdde40).
+type Centipence int64
+
+// CentipencePerPenny is the number of Centipence in one Pence.
+const CentipencePerPenny = 100
 
 // Sentinel errors.
 var (
@@ -283,31 +292,75 @@ func (sc StorageCost) Total() Pence {
 
 // --- TransportTariff --------------------------------------------------------
 
-// TransportTariff defines the per-ton-mile rate model for a commodity.
-// Fragility and breakage-risk multipliers are in basis points (10000 bp = 1×).
-// A BreakageRiskMultiplierBasisPoints of 30000 means 3× the base rate.
-// [§III Birmingham glass: "the rate for carriage is the same as it was
-// formerly, and higher than it was previously… the rate to cover risk of
-// breakage is three times that amount."]
+// TransportTariff defines the per-ton-mile rate model for a commodity, in
+// Centipence. Fragility and breakage-risk multipliers are in basis points
+// (10000 bp = 1×).
+//
+// The two multipliers are not alike. Fragility stands for the labour of
+// careful handling, so it enters the value transport adds. Breakage risk is
+// what the carrier charges on top: Marx gives the Birmingham glass case,
+// where "the rate to cover risk of breakage is three times that amount",
+// among the "routine pretexts for fraudulent charges". It raises
+// TransportCharge, never TransportValue (#526, R-fdde40).
 type TransportTariff struct {
 	ID                                TransportTariffID `json:"id"`
 	CommodityID                       CommodityID       `json:"commodity_id"`
-	BasePencePerTonMile               Pence             `json:"base_pence_per_ton_mile"`
+	BaseCentipencePerTonMile          Centipence        `json:"base_centipence_per_ton_mile"`
 	FragilityMultiplierBasisPoints    int64             `json:"fragility_multiplier_basis_points"`
 	BreakageRiskMultiplierBasisPoints int64             `json:"breakage_risk_multiplier_basis_points"`
 }
 
-// EffectiveRatePencePerTonMile applies the highest applicable multiplier to
-// the base rate.
-func (t TransportTariff) EffectiveRatePencePerTonMile() Pence {
+// Validate rejects a negative base rate or multiplier. A zero multiplier
+// means 1× (no multiplier).
+func (t TransportTariff) Validate() error {
+	if t.BaseCentipencePerTonMile < 0 || t.FragilityMultiplierBasisPoints < 0 || t.BreakageRiskMultiplierBasisPoints < 0 {
+		return fmt.Errorf("%w: base rate and multipliers must be non-negative", ErrInvalidTransportTariff)
+	}
+	return nil
+}
+
+// basisPoints treats a zero (or negative) multiplier as 1×.
+func basisPoints(mul int64) int64 {
+	if mul <= 0 {
+		return 10000
+	}
+	return mul
+}
+
+// valueMultiplier is the fragility multiplier only.
+func (t TransportTariff) valueMultiplier() int64 {
+	return basisPoints(t.FragilityMultiplierBasisPoints)
+}
+
+// chargeMultiplier is the higher of the two multipliers.
+func (t TransportTariff) chargeMultiplier() int64 {
 	mul := t.FragilityMultiplierBasisPoints
 	if t.BreakageRiskMultiplierBasisPoints > mul {
 		mul = t.BreakageRiskMultiplierBasisPoints
 	}
-	if mul <= 0 {
-		mul = 10000 // 1× — no multiplier
+	return basisPoints(mul)
+}
+
+// scaledRate returns base × mul / 10000, saturating rather than wrapping.
+func (t TransportTariff) scaledRate(mul int64) Centipence {
+	r := new(big.Int).Mul(big.NewInt(int64(t.BaseCentipencePerTonMile)), big.NewInt(mul))
+	r.Quo(r, big.NewInt(10000))
+	if !r.IsInt64() {
+		return Centipence(math.MaxInt64)
 	}
-	return Pence(int64(t.BasePencePerTonMile) * mul / 10000)
+	return Centipence(r.Int64())
+}
+
+// ValueRateCentipencePerTonMile is the rate at which carriage adds value:
+// the base rate times the fragility multiplier only.
+func (t TransportTariff) ValueRateCentipencePerTonMile() Centipence {
+	return t.scaledRate(t.valueMultiplier())
+}
+
+// EffectiveRateCentipencePerTonMile is the rate the carrier charges: the
+// base rate times the higher of the two multipliers.
+func (t TransportTariff) EffectiveRateCentipencePerTonMile() Centipence {
+	return t.scaledRate(t.chargeMultiplier())
 }
 
 // --- TransportLeg -----------------------------------------------------------
@@ -352,7 +405,7 @@ type TransportLeg struct {
 // acquires a lawful composition through PricedBy. Once priced:
 //   - Monotonic in DistanceMeters: doubling distance doubles AddedValue().
 //   - Antitonic in productivity: halving productivity (doubling
-//     BasePencePerTonMile) doubles AddedValue().
+//     BaseCentipencePerTonMile) doubles AddedValue().
 func (tl TransportLeg) AddedValue() Pence {
 	return tl.LabourCostPence + tl.MeansOfTransportPence + tl.SurplusPence
 }
@@ -362,18 +415,33 @@ func (tl TransportLeg) AddedValue() Pence {
 // to the productive power of the transport industry and in direct proportion
 // to the distance traveled."
 //
-// It returns effective rate × tonnes × miles, rounded half-up to the penny.
+// It returns value rate × tonnes × miles, rounded half-up to the penny.
 // The tariff's per-ton-mile rate is the inverse of productivity: a less
 // productive transport industry spends more labour per ton-mile. The product
 // is computed with arbitrary precision, so long, heavy legs do not overflow.
+// The breakage-risk surcharge is excluded; see TransportCharge.
 func TransportValue(distanceMeters, weightGrams int64, t TransportTariff) (Pence, error) {
-	if distanceMeters < 0 || weightGrams < 0 || t.BasePencePerTonMile < 0 {
-		return 0, fmt.Errorf("%w: distance, weight and rate must be non-negative", ErrInvalidTransportLeg)
+	return tonMiles(distanceMeters, weightGrams, t, t.valueMultiplier())
+}
+
+// TransportCharge is what the carrier asks for the leg: the effective rate,
+// breakage-risk surcharge included, × tonnes × miles. The excess of the
+// charge over TransportValue adds no value to the commodity.
+func TransportCharge(distanceMeters, weightGrams int64, t TransportTariff) (Pence, error) {
+	return tonMiles(distanceMeters, weightGrams, t, t.chargeMultiplier())
+}
+
+// tonMiles computes base × mul/10000 × tonnes × miles in pence, rounded
+// half-up once at the end, wholly in arbitrary precision.
+func tonMiles(distanceMeters, weightGrams int64, t TransportTariff, mul int64) (Pence, error) {
+	if distanceMeters < 0 || weightGrams < 0 || t.Validate() != nil {
+		return 0, fmt.Errorf("%w: distance, weight, rate and multipliers must be non-negative", ErrInvalidTransportLeg)
 	}
-	num := new(big.Int).SetInt64(int64(t.EffectiveRatePencePerTonMile()))
+	num := big.NewInt(int64(t.BaseCentipencePerTonMile))
+	num.Mul(num, big.NewInt(mul))
 	num.Mul(num, big.NewInt(weightGrams))
 	num.Mul(num, big.NewInt(distanceMeters))
-	den := big.NewInt(GramsPerTonne * MetersPerMile)
+	den := new(big.Int).Mul(big.NewInt(GramsPerTonne*MetersPerMile*CentipencePerPenny), big.NewInt(10000))
 	// Round half-up: (num + den/2) / den.
 	num.Add(num, new(big.Int).Rsh(den, 1))
 	num.Quo(num, den)

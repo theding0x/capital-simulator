@@ -1651,13 +1651,13 @@ export const circulationCostsApi = {
 
   setTransportTariff: (
     commodity_id: string,
-    base_pence_per_ton_mile: number,
+    base_centipence_per_ton_mile: number,
     fragility_multiplier_basis_points: number,
     breakage_risk_multiplier_basis_points: number,
   ) =>
     http<import("./types").TransportTariff>("/v1/transport-tariffs", {
       method: "POST",
-      body: JSON.stringify({ commodity_id, base_pence_per_ton_mile, fragility_multiplier_basis_points, breakage_risk_multiplier_basis_points }),
+      body: JSON.stringify({ commodity_id, base_centipence_per_ton_mile, fragility_multiplier_basis_points, breakage_risk_multiplier_basis_points }),
     }),
 
   createTransportLeg: (leg: {

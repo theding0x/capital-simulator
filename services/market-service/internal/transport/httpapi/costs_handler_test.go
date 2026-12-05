@@ -157,7 +157,7 @@ func TestSetTransportTariff_201_EffectiveRate(t *testing.T) {
 	h := newCostsHandler()
 	rr := postCosts(t, h.SetTransportTariff, map[string]any{
 		"commodity_id":                          "glass-birmingham",
-		"base_pence_per_ton_mile":               24,
+		"base_centipence_per_ton_mile":          240,
 		"fragility_multiplier_basis_points":     0,
 		"breakage_risk_multiplier_basis_points": 30000,
 	})
@@ -166,19 +166,31 @@ func TestSetTransportTariff_201_EffectiveRate(t *testing.T) {
 	}
 	var tt costs.TransportTariff
 	_ = json.Unmarshal(rr.Body.Bytes(), &tt)
-	if tt.EffectiveRatePencePerTonMile() != 72 {
-		t.Errorf("EffectiveRate = %d, want 72 (3×24)", tt.EffectiveRatePencePerTonMile())
+	if tt.EffectiveRateCentipencePerTonMile() != 720 {
+		t.Errorf("EffectiveRate = %d, want 720 (3×240)", tt.EffectiveRateCentipencePerTonMile())
+	}
+}
+
+func TestSetTransportTariff_400_NegativeRate(t *testing.T) {
+	t.Parallel()
+	h := newCostsHandler()
+	rr := postCosts(t, h.SetTransportTariff, map[string]any{
+		"commodity_id":                 "glass-birmingham",
+		"base_centipence_per_ton_mile": -240,
+	})
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body: %s", rr.Code, rr.Body)
 	}
 }
 
 // birminghamLeg is the §III fixture: 1 tonne of glass, 50 miles (80,450 m)
-// Birmingham→London, with a 5:1 labour-to-wear composition.
+// out from Birmingham (Marx's radius), with a 5:1 labour-to-wear composition.
 func birminghamLeg() map[string]any {
 	return map[string]any{
 		"commodity_id":             "glass-birmingham",
 		"quantity":                 1,
 		"origin_id":                "birmingham",
-		"destination_id":           "london",
+		"destination_id":           "within-50-miles",
 		"distance_meters":          80450,
 		"weight_grams":             1000000,
 		"labour_cost_pence":        100,
@@ -190,31 +202,31 @@ func birminghamLeg() map[string]any {
 func setBirminghamTariff(t *testing.T, h *httpapi.Handler, base int) {
 	t.Helper()
 	rr := postCosts(t, h.SetTransportTariff, map[string]any{
-		"commodity_id":            "glass-birmingham",
-		"base_pence_per_ton_mile": base,
+		"commodity_id":                 "glass-birmingham",
+		"base_centipence_per_ton_mile": base,
 	})
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("set tariff: status = %d; body: %s", rr.Code, rr.Body)
 	}
 }
 
-// The server computes AddedValue() from the tariff: 1 t × 50 mi × 24 p = 1,200 p,
+// The server computes AddedValue() from the tariff: 1 t × 50 mi × 2.4d = 120d (10s),
 // apportioned 5:1:0 as the caller's composition gives it.
 func TestCreateTransportLeg_201_AddedValueFromTariff(t *testing.T) {
 	t.Parallel()
 	h := newCostsHandler()
-	setBirminghamTariff(t, h, 24)
+	setBirminghamTariff(t, h, 240)
 	rr := postCosts(t, h.CreateTransportLeg, birminghamLeg())
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("status = %d; body: %s", rr.Code, rr.Body)
 	}
 	var leg costs.TransportLeg
 	_ = json.Unmarshal(rr.Body.Bytes(), &leg)
-	if leg.AddedValue() != 1200 {
-		t.Errorf("AddedValue = %d, want 1200", leg.AddedValue())
+	if leg.AddedValue() != 120 {
+		t.Errorf("AddedValue = %d, want 120", leg.AddedValue())
 	}
-	if leg.LabourCostPence != 1000 || leg.MeansOfTransportPence != 200 {
-		t.Errorf("composition = %d/%d, want 1000/200", leg.LabourCostPence, leg.MeansOfTransportPence)
+	if leg.LabourCostPence != 100 || leg.MeansOfTransportPence != 20 {
+		t.Errorf("composition = %d/%d, want 100/20", leg.LabourCostPence, leg.MeansOfTransportPence)
 	}
 	if rr.Header().Get("Location") == "" {
 		t.Error("Location header must be set")
@@ -225,7 +237,7 @@ func TestCreateTransportLeg_201_AddedValueFromTariff(t *testing.T) {
 func TestCreateTransportLeg_DistanceDrivesAddedValue(t *testing.T) {
 	t.Parallel()
 	h := newCostsHandler()
-	setBirminghamTariff(t, h, 24)
+	setBirminghamTariff(t, h, 240)
 	body := birminghamLeg()
 	body["distance_meters"] = 2 * 80450
 	rr := postCosts(t, h.CreateTransportLeg, body)
@@ -234,8 +246,8 @@ func TestCreateTransportLeg_DistanceDrivesAddedValue(t *testing.T) {
 	}
 	var leg costs.TransportLeg
 	_ = json.Unmarshal(rr.Body.Bytes(), &leg)
-	if leg.AddedValue() != 2400 {
-		t.Errorf("AddedValue = %d, want 2400", leg.AddedValue())
+	if leg.AddedValue() != 240 {
+		t.Errorf("AddedValue = %d, want 240", leg.AddedValue())
 	}
 }
 
@@ -253,7 +265,7 @@ func TestCreateTransportLeg_422_NoTariff(t *testing.T) {
 func TestCreateTransportLeg_400_NoComposition(t *testing.T) {
 	t.Parallel()
 	h := newCostsHandler()
-	setBirminghamTariff(t, h, 24)
+	setBirminghamTariff(t, h, 240)
 	body := birminghamLeg()
 	body["labour_cost_pence"] = 0
 	body["means_of_transport_pence"] = 0

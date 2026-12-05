@@ -2399,7 +2399,8 @@ export interface CommoditySupply {
 export interface TransportTariff {
   id: string;
   commodity_id: string;
-  base_pence_per_ton_mile: number;
+  /** Hundredths of a penny per ton-mile (#526, R-fdde40). */
+  base_centipence_per_ton_mile: number;
   fragility_multiplier_basis_points: number;
   breakage_risk_multiplier_basis_points: number;
 }

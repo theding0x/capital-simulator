@@ -156,38 +156,39 @@ func TestStorageCost_Total(t *testing.T) {
 
 // --- TransportTariff --------------------------------------------------------
 
-// §III Birmingham glass: historic 10s/ton over 50 miles ≈ 2.4d/ton-mile.
-// Modern: 3× for breakage risk (BreakageRiskMultiplierBasisPoints = 30000).
+// §III Birmingham glass: historic 10s/ton over 50 miles = 120d / 50 =
+// 2.4d/ton-mile = 240 centipence (#526, R-fdde40: formerly 24 whole pence,
+// ten times the text). Modern: the railway charges 3× to cover breakage.
 func TestTransportTariff_EffectiveRate_BreakageRisk3x(t *testing.T) {
 	t.Parallel()
 	tariff := costs.TransportTariff{
-		BasePencePerTonMile:               24,
+		BaseCentipencePerTonMile:          240,
 		BreakageRiskMultiplierBasisPoints: 30000,
 	}
-	got := tariff.EffectiveRatePencePerTonMile()
-	want := costs.Pence(72)
+	got := tariff.EffectiveRateCentipencePerTonMile()
+	want := costs.Centipence(720)
 	if got != want {
-		t.Errorf("EffectiveRatePencePerTonMile() = %d, want %d", got, want)
+		t.Errorf("EffectiveRateCentipencePerTonMile() = %d, want %d", got, want)
 	}
 }
 
 func TestTransportTariff_EffectiveRate_NoMultiplier(t *testing.T) {
 	t.Parallel()
-	tariff := costs.TransportTariff{BasePencePerTonMile: 10}
-	if got := tariff.EffectiveRatePencePerTonMile(); got != 10 {
-		t.Errorf("EffectiveRatePencePerTonMile() with no multiplier = %d, want 10", got)
+	tariff := costs.TransportTariff{BaseCentipencePerTonMile: 1000}
+	if got := tariff.EffectiveRateCentipencePerTonMile(); got != 1000 {
+		t.Errorf("EffectiveRateCentipencePerTonMile() with no multiplier = %d, want 1000", got)
 	}
 }
 
 func TestTransportTariff_EffectiveRate_FragilityBeatsBreakage(t *testing.T) {
 	t.Parallel()
 	tariff := costs.TransportTariff{
-		BasePencePerTonMile:               10,
+		BaseCentipencePerTonMile:          1000,
 		FragilityMultiplierBasisPoints:    20000,
 		BreakageRiskMultiplierBasisPoints: 15000,
 	}
-	if got := tariff.EffectiveRatePencePerTonMile(); got != 20 {
-		t.Errorf("EffectiveRatePencePerTonMile() = %d, want 20", got)
+	if got := tariff.EffectiveRateCentipencePerTonMile(); got != 2000 {
+		t.Errorf("EffectiveRateCentipencePerTonMile() = %d, want 2000", got)
 	}
 }
 
@@ -219,20 +220,22 @@ func TestTransportLeg_AddedValue_ZeroForEmptyLeg(t *testing.T) {
 // commodities stands in inverse proportion to the productive power of the
 // transport industry and in direct proportion to the distance traveled."
 
-// birminghamGlass is the §III fixture: base 24 pence per ton-mile, no multiplier.
+// birminghamGlass is the §III fixture: 10s per ton within 50 miles of
+// Birmingham, i.e. 2.4d = 240 centipence per ton-mile, no multiplier.
 func birminghamGlass() costs.TransportTariff {
-	return costs.TransportTariff{CommodityID: "glass-birmingham-historic", BasePencePerTonMile: 24}
+	return costs.TransportTariff{CommodityID: "glass-birmingham-historic", BaseCentipencePerTonMile: 240}
 }
 
-// 50 miles (80,450 m) × 1 tonne × 24 p/ton-mile = 1,200 pence.
-func TestTransportValue_BirminghamToLondon(t *testing.T) {
+// A full 50 miles (80,450 m) × 1 tonne × 2.4d/ton-mile = 120d = 10s, Marx's
+// figure for "about 10 s. per ton, within 50 miles of Birmingham".
+func TestTransportValue_BirminghamTenShillingsPerTon(t *testing.T) {
 	t.Parallel()
 	got, err := costs.TransportValue(80450, costs.GramsPerTonne, birminghamGlass())
 	if err != nil {
 		t.Fatalf("TransportValue: %v", err)
 	}
-	if got != 1200 {
-		t.Errorf("TransportValue = %d, want 1200", got)
+	if got != 120 {
+		t.Errorf("TransportValue = %d, want 120 (10s)", got)
 	}
 }
 
@@ -261,7 +264,7 @@ func TestTransportValue_InverselyProportionalToProductivity(t *testing.T) {
 	t.Parallel()
 	productive := birminghamGlass()
 	halfAsProductive := productive
-	halfAsProductive.BasePencePerTonMile = 2 * productive.BasePencePerTonMile
+	halfAsProductive.BaseCentipencePerTonMile = 2 * productive.BaseCentipencePerTonMile
 
 	v1, err := costs.TransportValue(80450, costs.GramsPerTonne, productive)
 	if err != nil {
@@ -286,17 +289,75 @@ func TestTransportValue_ProportionalToWeight(t *testing.T) {
 	}
 }
 
-// §III Birmingham glass, modern: breakage risk 3× raises the value 3×.
-func TestTransportValue_AppliesEffectiveRate(t *testing.T) {
+// §III Birmingham glass, modern: the railway charges three times the old
+// rate "to cover risk of breakage", which Marx gives among the "routine
+// pretexts for fraudulent charges". The charge triples; the value the
+// carriage adds does not (#526, R-fdde40).
+func TestTransportValue_BreakageRiskRaisesChargeNotValue(t *testing.T) {
 	t.Parallel()
 	modern := birminghamGlass()
 	modern.BreakageRiskMultiplierBasisPoints = 30000
-	got, err := costs.TransportValue(80450, costs.GramsPerTonne, modern)
+	value, err := costs.TransportValue(80450, costs.GramsPerTonne, modern)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != 3600 {
-		t.Errorf("TransportValue = %d, want 3600 (3 × 1200)", got)
+	if value != 120 {
+		t.Errorf("TransportValue = %d, want 120 (breakage risk adds no value)", value)
+	}
+	charge, err := costs.TransportCharge(80450, costs.GramsPerTonne, modern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if charge != 360 {
+		t.Errorf("TransportCharge = %d, want 360 (3 × 10s)", charge)
+	}
+}
+
+// A huge client-supplied rate must not wrap negative: the rate is scaled
+// inside the arbitrary-precision product, and an unrepresentable result is
+// refused rather than stored.
+func TestTransportValue_HugeRateDoesNotWrap(t *testing.T) {
+	t.Parallel()
+	tariff := costs.TransportTariff{BaseCentipencePerTonMile: 1 << 50, FragilityMultiplierBasisPoints: 30000}
+	got, err := costs.TransportValue(80450, costs.GramsPerTonne, tariff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got <= 0 {
+		t.Fatalf("TransportValue = %d, want positive", got)
+	}
+	if r := tariff.EffectiveRateCentipencePerTonMile(); r <= 0 {
+		t.Fatalf("EffectiveRate = %d, want positive (saturated)", r)
+	}
+}
+
+func TestTransportTariff_Validate(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]costs.TransportTariff{
+		"base":      {BaseCentipencePerTonMile: -1},
+		"fragility": {BaseCentipencePerTonMile: 240, FragilityMultiplierBasisPoints: -1},
+		"breakage":  {BaseCentipencePerTonMile: 240, BreakageRiskMultiplierBasisPoints: -1},
+	} {
+		if err := tt.Validate(); !errors.Is(err, costs.ErrInvalidTransportTariff) {
+			t.Errorf("%s: err = %v, want ErrInvalidTransportTariff", name, err)
+		}
+	}
+	if err := birminghamGlass().Validate(); err != nil {
+		t.Errorf("Birmingham glass: unexpected %v", err)
+	}
+}
+
+// Fragility is labour of careful handling, so it does enter the value.
+func TestTransportValue_FragilityRaisesValue(t *testing.T) {
+	t.Parallel()
+	fragile := birminghamGlass()
+	fragile.FragilityMultiplierBasisPoints = 20000
+	got, err := costs.TransportValue(80450, costs.GramsPerTonne, fragile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 240 {
+		t.Errorf("TransportValue = %d, want 240 (2 × 10s)", got)
 	}
 }
 
@@ -317,17 +378,17 @@ func TestTransportValue_RejectsNegativeInputs(t *testing.T) {
 		name     string
 		distance int64
 		weight   int64
-		base     costs.Pence
+		base     costs.Centipence
 	}{
-		{"distance", -1, costs.GramsPerTonne, 24},
-		{"weight", 80450, -1, 24},
-		{"rate", 80450, costs.GramsPerTonne, -24},
+		{"distance", -1, costs.GramsPerTonne, 240},
+		{"weight", 80450, -1, 240},
+		{"rate", 80450, costs.GramsPerTonne, -240},
 	}
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := costs.TransportValue(tc.distance, tc.weight, costs.TransportTariff{BasePencePerTonMile: tc.base})
+			_, err := costs.TransportValue(tc.distance, tc.weight, costs.TransportTariff{BaseCentipencePerTonMile: tc.base})
 			if !errors.Is(err, costs.ErrInvalidTransportLeg) {
 				t.Errorf("err = %v, want ErrInvalidTransportLeg", err)
 			}
@@ -338,14 +399,14 @@ func TestTransportValue_RejectsNegativeInputs(t *testing.T) {
 // Large but realistic legs (1,000 t over 1,000 km at 3x) must not overflow.
 func TestTransportValue_NoOverflowOnLargeLegs(t *testing.T) {
 	t.Parallel()
-	tariff := costs.TransportTariff{BasePencePerTonMile: 24, BreakageRiskMultiplierBasisPoints: 30000}
+	tariff := costs.TransportTariff{BaseCentipencePerTonMile: 240, FragilityMultiplierBasisPoints: 30000}
 	got, err := costs.TransportValue(1_000_000_000, 1000*costs.GramsPerTonne, tariff)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 1,000,000 km / 1.609 km per mile × 1,000 t × 72 p ≈ 4.4748e10
-	if got < 44_740_000_000 || got > 44_760_000_000 {
-		t.Errorf("TransportValue = %d, want ≈ 44,748,290,864", got)
+	// 1,000,000 km / 1.609 km per mile × 1,000 t × 7.2d ≈ 4.4748e9
+	if got < 4_474_000_000 || got > 4_476_000_000 {
+		t.Errorf("TransportValue = %d, want ≈ 4,474,829,086", got)
 	}
 }
 
@@ -365,11 +426,11 @@ func TestTransportLeg_PricedBy_MagnitudeFromTariff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PricedBy: %v", err)
 	}
-	if priced.AddedValue() != 1200 {
-		t.Errorf("AddedValue = %d, want 1200", priced.AddedValue())
+	if priced.AddedValue() != 120 {
+		t.Errorf("AddedValue = %d, want 120", priced.AddedValue())
 	}
-	if priced.LabourCostPence != 1000 || priced.MeansOfTransportPence != 200 || priced.SurplusPence != 0 {
-		t.Errorf("composition = %d/%d/%d, want 1000/200/0 (5:1:0 preserved)",
+	if priced.LabourCostPence != 100 || priced.MeansOfTransportPence != 20 || priced.SurplusPence != 0 {
+		t.Errorf("composition = %d/%d/%d, want 100/20/0 (5:1:0 preserved)",
 			priced.LabourCostPence, priced.MeansOfTransportPence, priced.SurplusPence)
 	}
 }
@@ -401,7 +462,7 @@ func TestTransportLeg_AddedValue_AntitonicInProductivity(t *testing.T) {
 	leg := costs.TransportLeg{DistanceMeters: 80450, WeightGrams: costs.GramsPerTonne,
 		LabourCostPence: 3, MeansOfTransportPence: 1, SurplusPence: 1}
 	lessProductive := birminghamGlass()
-	lessProductive.BasePencePerTonMile *= 2
+	lessProductive.BaseCentipencePerTonMile *= 2
 
 	p1, err := leg.PricedBy(birminghamGlass())
 	if err != nil {
@@ -421,7 +482,7 @@ func TestTransportLeg_PricedBy_PartsSumExactly(t *testing.T) {
 	t.Parallel()
 	leg := costs.TransportLeg{DistanceMeters: 80450, WeightGrams: costs.GramsPerTonne,
 		LabourCostPence: 1, MeansOfTransportPence: 1, SurplusPence: 1}
-	priced, err := leg.PricedBy(costs.TransportTariff{BasePencePerTonMile: 25}) // 1250, not divisible by 3
+	priced, err := leg.PricedBy(costs.TransportTariff{BaseCentipencePerTonMile: 2500}) // 1250, not divisible by 3
 	if err != nil {
 		t.Fatal(err)
 	}
