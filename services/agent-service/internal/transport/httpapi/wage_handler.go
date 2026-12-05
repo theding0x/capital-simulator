@@ -19,7 +19,7 @@ type createWageFormRequest struct {
 
 type wageFormResponse struct {
 	agent.WageForm
-	HourlyWage    agent.Pence               `json:"hourly_wage"`
+	HourlyWage    agent.HourlyPriceOfLabour `json:"hourly_wage"`
 	Appearance    agent.WageAppearance      `json:"appearance"`
 	Decomposition agent.LabourDecomposition `json:"decomposition"`
 }

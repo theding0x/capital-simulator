@@ -1,53 +1,55 @@
 package httpapi
 
 import (
+	"math"
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/agent-service/internal/agent"
 )
 
 type createPieceWageRequest struct {
-	WageFormID   string `json:"wage_form_id,omitempty"`
-	PricePence   int64  `json:"price_pence,omitempty"`
-	NormalOutput int64  `json:"normal_output"`
+	WageFormID     string          `json:"wage_form_id,omitempty"`
+	PriceFarthings agent.Farthings `json:"price_farthings,omitempty"`
+	NormalOutput   int64           `json:"normal_output"`
 }
 
+// pieceWageResponse: ImpliedDailyWage is in farthings, like the price.
 type pieceWageResponse struct {
 	agent.PieceWage
-	ImpliedDailyWage int64 `json:"implied_daily_wage"`
+	ImpliedDailyWage agent.Farthings `json:"implied_daily_wage"`
 }
 
 func buildPieceWageResponse(pw agent.PieceWage) pieceWageResponse {
 	return pieceWageResponse{
 		PieceWage:        pw,
-		ImpliedDailyWage: pw.PricePence * pw.NormalOutput,
+		ImpliedDailyWage: pw.PriceFarthings * agent.Farthings(pw.NormalOutput),
 	}
 }
 
 type computePiecePriceRequest struct {
-	DailyWageFarthings       int64  `json:"daily_wage_farthings"`
-	DayValueProductFarthings int64  `json:"day_value_product_farthings"`
-	NormalOutput             int64  `json:"normal_output"`
-	PiecesProduced           int64  `json:"pieces_produced"`
-	QualityOutcome           string `json:"quality_outcome"`
+	DailyWageFarthings       agent.Farthings `json:"daily_wage_farthings"`
+	DayValueProductFarthings agent.Farthings `json:"day_value_product_farthings"`
+	NormalOutput             int64           `json:"normal_output"`
+	PiecesProduced           int64           `json:"pieces_produced"`
+	QualityOutcome           string          `json:"quality_outcome"`
 }
 
 type computePiecePriceResponse struct {
-	PiecePrice     int64 `json:"piece_price"`
-	PieceValue     int64 `json:"piece_value"`
-	ActualEarnings int64 `json:"actual_earnings"`
+	PiecePrice     agent.Farthings `json:"piece_price"`
+	PieceValue     agent.Farthings `json:"piece_value"`
+	ActualEarnings agent.Farthings `json:"actual_earnings"`
 }
 
 type createSubContractRequest struct {
-	HeadLabourerID     string   `json:"head_labourer_id"`
-	AssistantIDs       []string `json:"assistant_ids"`
-	PieceRatePence     int64    `json:"piece_rate_pence"`
-	AssistantRatePence int64    `json:"assistant_rate_pence"`
+	HeadLabourerID         string          `json:"head_labourer_id"`
+	AssistantIDs           []string        `json:"assistant_ids"`
+	PieceRateFarthings     agent.Farthings `json:"piece_rate_farthings"`
+	AssistantRateFarthings agent.Farthings `json:"assistant_rate_farthings"`
 }
 
 type subContractResponse struct {
 	agent.SubContract
-	Spread int64 `json:"spread"`
+	Spread agent.Farthings `json:"spread"`
 }
 
 func buildSubContractResponse(sc agent.SubContract) subContractResponse {
@@ -66,10 +68,10 @@ func (h *Handler) CreatePieceWage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pw := agent.PieceWage{
-		AgentID:      agentID,
-		WageFormID:   agent.WageFormID(req.WageFormID),
-		PricePence:   req.PricePence,
-		NormalOutput: req.NormalOutput,
+		AgentID:        agentID,
+		WageFormID:     agent.WageFormID(req.WageFormID),
+		PriceFarthings: req.PriceFarthings,
+		NormalOutput:   req.NormalOutput,
 	}
 	if !pw.WageFormID.IsZero() {
 		wf, err := h.WageFormStore.GetWageForm(r.Context(), agentID)
@@ -77,7 +79,18 @@ func (h *Handler) CreatePieceWage(w http.ResponseWriter, r *http.Request) {
 			writeAppError(w, err)
 			return
 		}
-		pw.PricePence = int64(wf.Wage.DailyPence) / req.NormalOutput
+		if wf.ID != pw.WageFormID {
+			writeError(w, http.StatusBadRequest, "wage_form_id does not match the agent's wage form")
+			return
+		}
+		// The wage form is in pence, the piece price in farthings (#526,
+		// R-a665bf); a remainder is refused, never truncated.
+		price, err := agent.ExactPiecePrice(agent.PenceToFarthings(wf.Wage.DailyPence), req.NormalOutput)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		pw.PriceFarthings = price
 	}
 	if err := pw.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -122,12 +135,20 @@ func (h *Handler) ComputePiecePrice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "normal_output must be positive")
 		return
 	}
-	piecePrice := agent.ComputePiecePrice(req.DailyWageFarthings, req.NormalOutput)
+	piecePrice, err := agent.ExactPiecePrice(req.DailyWageFarthings, req.NormalOutput)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	pieceValue := agent.ComputePieceValue(req.DayValueProductFarthings, req.NormalOutput)
 
-	var actualEarnings int64
+	var actualEarnings agent.Farthings
 	if req.PiecesProduced > 0 && req.QualityOutcome != "" {
-		pw := agent.PieceWage{PricePence: piecePrice, NormalOutput: req.NormalOutput}
+		if req.PiecesProduced > math.MaxInt64/int64(piecePrice) {
+			writeError(w, http.StatusBadRequest, "pieces_produced is too large")
+			return
+		}
+		pw := agent.PieceWage{PriceFarthings: piecePrice, NormalOutput: req.NormalOutput}
 		s := agent.PieceSession{
 			PiecesProduced: req.PiecesProduced,
 			QualityOutcome: agent.QualityOutcome(req.QualityOutcome),
@@ -154,10 +175,10 @@ func (h *Handler) CreateSubContract(w http.ResponseWriter, r *http.Request) {
 		assistantIDs[i] = agent.AgentID(id)
 	}
 	sc := agent.SubContract{
-		HeadLabourerID:     agent.AgentID(req.HeadLabourerID),
-		AssistantIDs:       assistantIDs,
-		PieceRatePence:     req.PieceRatePence,
-		AssistantRatePence: req.AssistantRatePence,
+		HeadLabourerID:         agent.AgentID(req.HeadLabourerID),
+		AssistantIDs:           assistantIDs,
+		PieceRateFarthings:     req.PieceRateFarthings,
+		AssistantRateFarthings: req.AssistantRateFarthings,
 	}
 	if err := sc.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

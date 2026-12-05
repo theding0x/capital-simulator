@@ -1172,7 +1172,8 @@ export interface WageForm {
   wage: Wage;
   labour_power_value: WageLabourValue;
   created_at: string;
-  hourly_wage: number;
+  /** Exact pence per hour as a fraction (#526, R-eed482). */
+  hourly_wage: HourlyPriceOfLabour;
   appearance: WageAppearance;
   decomposition: LabourDecomposition;
 }
@@ -1243,12 +1244,13 @@ export interface ComputeHourlyPriceInput {
 }
 
 // --- Ch. 21: Piece-Wages ---
+// Every piece-wage amount is in farthings (¼d.) (#526, R-5c0c83).
 
 export interface PieceWage {
   id: string;
   agent_id: string;
   wage_form_id?: string;
-  price_pence: number;
+  price_farthings: number;
   normal_output: number;
   implied_daily_wage: number;
   created_at: string;
@@ -1256,7 +1258,7 @@ export interface PieceWage {
 
 export interface CreatePieceWageInput {
   wage_form_id?: string;
-  price_pence?: number;
+  price_farthings?: number;
   normal_output: number;
 }
 
@@ -1264,8 +1266,8 @@ export interface SubContract {
   id: string;
   head_labourer_id: string;
   assistant_ids: string[];
-  piece_rate_pence: number;
-  assistant_rate_pence: number;
+  piece_rate_farthings: number;
+  assistant_rate_farthings: number;
   created_at: string;
   spread: number;
 }
@@ -1273,8 +1275,8 @@ export interface SubContract {
 export interface CreateSubContractInput {
   head_labourer_id: string;
   assistant_ids: string[];
-  piece_rate_pence: number;
-  assistant_rate_pence: number;
+  piece_rate_farthings: number;
+  assistant_rate_farthings: number;
 }
 
 export interface ComputePiecePriceInput {
@@ -1299,7 +1301,7 @@ export interface PiecePricePoint {
   agent_id: string;
   sequence: number;
   productivity_factor: number;
-  price_pence: number;
+  price_farthings: number;
   normal_output: number;
   occurred_at: string;
 }

@@ -1249,11 +1249,11 @@ func (m *MySQL) CreatePieceWage(ctx context.Context, pw agent.PieceWage) (agent.
 	if !pw.WageFormID.IsZero() {
 		wfID = sql.NullString{String: string(pw.WageFormID), Valid: true}
 	}
-	const q = `INSERT INTO piece_wages (id, agent_id, wage_form_id, price_pence, normal_output, created_at)
+	const q = `INSERT INTO piece_wages (id, agent_id, wage_form_id, price_farthings, normal_output, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(pw.ID), string(pw.AgentID), wfID,
-		pw.PricePence, pw.NormalOutput, pw.CreatedAt,
+		pw.PriceFarthings, pw.NormalOutput, pw.CreatedAt,
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "Duplicate entry") {
@@ -1265,13 +1265,13 @@ func (m *MySQL) CreatePieceWage(ctx context.Context, pw agent.PieceWage) (agent.
 }
 
 func (m *MySQL) GetPieceWage(ctx context.Context, agentID agent.AgentID) (agent.PieceWage, error) {
-	const q = `SELECT id, agent_id, wage_form_id, price_pence, normal_output, created_at
+	const q = `SELECT id, agent_id, wage_form_id, price_farthings, normal_output, created_at
 		FROM piece_wages WHERE agent_id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(agentID))
 	var pw agent.PieceWage
 	var id, aid string
 	var wfID sql.NullString
-	err := row.Scan(&id, &aid, &wfID, &pw.PricePence, &pw.NormalOutput, &pw.CreatedAt)
+	err := row.Scan(&id, &aid, &wfID, &pw.PriceFarthings, &pw.NormalOutput, &pw.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.PieceWage{}, ErrNotFound
 	}
@@ -1287,7 +1287,7 @@ func (m *MySQL) GetPieceWage(ctx context.Context, agentID agent.AgentID) (agent.
 }
 
 func (m *MySQL) ListPieceWages(ctx context.Context) ([]agent.PieceWage, error) {
-	const q = `SELECT id, agent_id, wage_form_id, price_pence, normal_output, created_at
+	const q = `SELECT id, agent_id, wage_form_id, price_farthings, normal_output, created_at
 		FROM piece_wages ORDER BY id`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -1299,7 +1299,7 @@ func (m *MySQL) ListPieceWages(ctx context.Context) ([]agent.PieceWage, error) {
 		var pw agent.PieceWage
 		var id, aid string
 		var wfID sql.NullString
-		if err := rows.Scan(&id, &aid, &wfID, &pw.PricePence, &pw.NormalOutput, &pw.CreatedAt); err != nil {
+		if err := rows.Scan(&id, &aid, &wfID, &pw.PriceFarthings, &pw.NormalOutput, &pw.CreatedAt); err != nil {
 			return nil, err
 		}
 		pw.ID = agent.PieceWageID(id)
@@ -1325,10 +1325,10 @@ func (m *MySQL) AppendPiecePricePoint(ctx context.Context, p agent.PiecePricePoi
 	var last agent.PiecePricePoint
 	var lastID, lastAID string
 	err = tx.QueryRowContext(ctx,
-		`SELECT id, agent_id, sequence_num, productivity_factor, price_pence, normal_output, occurred_at
+		`SELECT id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, occurred_at
 		 FROM piece_price_points WHERE agent_id = ? ORDER BY sequence_num DESC LIMIT 1 FOR UPDATE`,
 		string(p.AgentID),
-	).Scan(&lastID, &lastAID, &last.Sequence, &last.ProductivityFactor, &last.PricePence, &last.NormalOutput, &last.OccurredAt)
+	).Scan(&lastID, &lastAID, &last.Sequence, &last.ProductivityFactor, &last.PriceFarthings, &last.NormalOutput, &last.OccurredAt)
 	hasLast := true
 	if errors.Is(err, sql.ErrNoRows) {
 		hasLast = false
@@ -1355,11 +1355,11 @@ func (m *MySQL) AppendPiecePricePoint(ctx context.Context, p agent.PiecePricePoi
 		p.OccurredAt = p.OccurredAt.UTC()
 	}
 	const insertQ = `INSERT INTO piece_price_points
-		(id, agent_id, sequence_num, productivity_factor, price_pence, normal_output, occurred_at)
+		(id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, occurred_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`
 	if _, err := tx.ExecContext(ctx, insertQ,
 		string(p.ID), string(p.AgentID), p.Sequence, p.ProductivityFactor,
-		p.PricePence, p.NormalOutput, p.OccurredAt,
+		p.PriceFarthings, p.NormalOutput, p.OccurredAt,
 	); err != nil {
 		return agent.PiecePricePoint{}, false, err
 	}
@@ -1370,7 +1370,7 @@ func (m *MySQL) AppendPiecePricePoint(ctx context.Context, p agent.PiecePricePoi
 }
 
 func (m *MySQL) ListPiecePricePoints(ctx context.Context, agentID agent.AgentID) ([]agent.PiecePricePoint, error) {
-	const q = `SELECT id, agent_id, sequence_num, productivity_factor, price_pence, normal_output, occurred_at
+	const q = `SELECT id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, occurred_at
 		FROM piece_price_points WHERE agent_id = ? ORDER BY sequence_num`
 	rows, err := m.db.QueryContext(ctx, q, string(agentID))
 	if err != nil {
@@ -1381,7 +1381,7 @@ func (m *MySQL) ListPiecePricePoints(ctx context.Context, agentID agent.AgentID)
 	for rows.Next() {
 		var p agent.PiecePricePoint
 		var id, aid string
-		if err := rows.Scan(&id, &aid, &p.Sequence, &p.ProductivityFactor, &p.PricePence, &p.NormalOutput, &p.OccurredAt); err != nil {
+		if err := rows.Scan(&id, &aid, &p.Sequence, &p.ProductivityFactor, &p.PriceFarthings, &p.NormalOutput, &p.OccurredAt); err != nil {
 			return nil, err
 		}
 		p.ID = agent.PiecePricePointID(id)
@@ -1404,12 +1404,12 @@ func (m *MySQL) CreateSubContract(ctx context.Context, sc agent.SubContract) (ag
 		return agent.SubContract{}, err
 	}
 	const q = `INSERT INTO sub_contracts
-		(id, head_labourer_id, assistant_ids, piece_rate_pence, assistant_rate_pence, created_at)
+		(id, head_labourer_id, assistant_ids, piece_rate_farthings, assistant_rate_farthings, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`
 	_, err = m.db.ExecContext(ctx, q,
 		string(sc.ID), string(sc.HeadLabourerID),
 		string(assistantJSON),
-		sc.PieceRatePence, sc.AssistantRatePence, sc.CreatedAt,
+		sc.PieceRateFarthings, sc.AssistantRateFarthings, sc.CreatedAt,
 	)
 	if err != nil {
 		return agent.SubContract{}, err
@@ -1418,12 +1418,12 @@ func (m *MySQL) CreateSubContract(ctx context.Context, sc agent.SubContract) (ag
 }
 
 func (m *MySQL) GetSubContract(ctx context.Context, id agent.SubContractID) (agent.SubContract, error) {
-	const q = `SELECT id, head_labourer_id, assistant_ids, piece_rate_pence, assistant_rate_pence, created_at
+	const q = `SELECT id, head_labourer_id, assistant_ids, piece_rate_farthings, assistant_rate_farthings, created_at
 		FROM sub_contracts WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	var sc agent.SubContract
 	var scID, headID, assistJSON string
-	err := row.Scan(&scID, &headID, &assistJSON, &sc.PieceRatePence, &sc.AssistantRatePence, &sc.CreatedAt)
+	err := row.Scan(&scID, &headID, &assistJSON, &sc.PieceRateFarthings, &sc.AssistantRateFarthings, &sc.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.SubContract{}, ErrNotFound
 	}

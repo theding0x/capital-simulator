@@ -33,7 +33,7 @@ type PiecePricePoint struct {
 	AgentID            AgentID           `json:"agent_id"`
 	Sequence           int64             `json:"sequence"`
 	ProductivityFactor float64           `json:"productivity_factor"`
-	PricePence         int64             `json:"price_pence"`
+	PriceFarthings     Farthings         `json:"price_farthings"`
 	NormalOutput       int64             `json:"normal_output"`
 	OccurredAt         time.Time         `json:"occurred_at"`
 }
@@ -41,7 +41,7 @@ type PiecePricePoint struct {
 // RepricePieceWage applies a productivity rise to a piece-wage and returns the
 // resulting price and normal output, holding the implied daily wage constant —
 // Marx's Ch. 21 law of piece-wages. Given the baseline implied daily wage
-// W = PricePence * NormalOutput, a productivity factor k raises the normal
+// W = PriceFarthings * NormalOutput, a productivity factor k raises the normal
 // output to round(NormalOutput * k) and lowers the price per piece to
 // W / newOutput. A factor <= 0 or == 1 is a no-op; a factor of 2 halves the
 // price (seed Spinning Mill: 6f at 24 pieces -> 3f at 48 pieces); a factor of
@@ -53,13 +53,13 @@ func RepricePieceWage(baseline PieceWage, productivityFactor float64) PieceWage 
 	if productivityFactor <= 0 {
 		return baseline
 	}
-	dailyWage := baseline.PricePence * baseline.NormalOutput
+	dailyWage := baseline.PriceFarthings * Farthings(baseline.NormalOutput)
 	newOutput := int64(math.Round(float64(baseline.NormalOutput) * productivityFactor))
 	if newOutput < 1 {
 		newOutput = 1
 	}
 	out := baseline
 	out.NormalOutput = newOutput
-	out.PricePence = dailyWage / newOutput
+	out.PriceFarthings = dailyWage / Farthings(newOutput)
 	return out
 }

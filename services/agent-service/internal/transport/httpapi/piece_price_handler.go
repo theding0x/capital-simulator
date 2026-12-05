@@ -44,7 +44,7 @@ func (h *Handler) RepricePieceWage(w http.ResponseWriter, r *http.Request) {
 	current, appended, err := h.PiecePricePoints.AppendPiecePricePoint(r.Context(), agent.PiecePricePoint{
 		AgentID:            agentID,
 		ProductivityFactor: req.ProductivityFactor,
-		PricePence:         repriced.PricePence,
+		PriceFarthings:     repriced.PriceFarthings,
 		NormalOutput:       repriced.NormalOutput,
 	})
 	if err != nil {

@@ -60,12 +60,12 @@ type WageForm struct {
 }
 
 // HourlyWage returns the apparent price of one hour of labour — the form in
-// which workers and economists reason about the cost of labour.
-func HourlyWage(w Wage) Pence {
-	if w.WorkingDayMinutes == 0 {
-		return 0
-	}
-	return Pence(int64(w.DailyPence) * 60 / int64(w.WorkingDayMinutes))
+// which workers and economists reason about the cost of labour. It is the
+// same exact fraction as ComputeHourlyPrice, so the wage form and the
+// time-wage never disagree; flooring it to whole pence per hour made a
+// 7½-hour day at 3s. read 4d. (#526, R-eed482).
+func HourlyWage(w Wage) HourlyPriceOfLabour {
+	return ComputeHourlyPrice(DailyLabourPowerValue{Pence: int64(w.DailyPence)}, WorkingDayMinutes{Minutes: w.WorkingDayMinutes})
 }
 
 // Decompose reveals the true paid/unpaid split beneath the wage form.
@@ -100,6 +100,10 @@ func (wf WageForm) Validate() error {
 	}
 	if wf.Wage.DailyPence <= 0 {
 		return errors.New("wage_form: daily_pence must be positive")
+	}
+	// The bound keeps HourlyWage and PenceToFarthings (×4) from overflowing.
+	if wf.Wage.DailyPence > MaxDailyPence || wf.LabourPowerValue.DailyPence > MaxDailyPence {
+		return ErrDailyPenceTooLarge
 	}
 	if wf.Wage.WorkingDayMinutes <= 0 {
 		return errors.New("wage_form: working_day_minutes must be positive")

@@ -16,28 +16,45 @@ import (
 func TestHourlyWage(t *testing.T) {
 	t.Parallel()
 
-	t.Run("standard fixture 3s/12h = 3p per hour", func(t *testing.T) {
+	t.Run("standard fixture 3s/12h = 36/12 pence per hour", func(t *testing.T) {
 		t.Parallel()
 		w := agent.Wage{DailyPence: 36, WorkingDayMinutes: 720}
-		if got := agent.HourlyWage(w); got != 3 {
-			t.Fatalf("HourlyWage = %d, want 3", got)
+		got := agent.HourlyWage(w)
+		if got.Numerator != 36 || got.Denominator != 12 {
+			t.Fatalf("HourlyWage = %d/%d, want 36/12", got.Numerator, got.Denominator)
 		}
 	})
 
-	t.Run("price falls: 2s/12h = 2p per hour", func(t *testing.T) {
+	t.Run("price falls: 2s/12h = 24/12 pence per hour", func(t *testing.T) {
 		t.Parallel()
 		// "value of labour-power may vary from 3 to 2 shillings"
 		w := agent.Wage{DailyPence: 24, WorkingDayMinutes: 720}
-		if got := agent.HourlyWage(w); got != 2 {
-			t.Fatalf("HourlyWage = %d, want 2", got)
+		got := agent.HourlyWage(w)
+		if got.Numerator != 24 || got.Denominator != 12 {
+			t.Fatalf("HourlyWage = %d/%d, want 24/12", got.Numerator, got.Denominator)
 		}
 	})
 
-	t.Run("zero working hours returns 0", func(t *testing.T) {
+	// #526 (R-eed482): a 7½-hour day was floored to whole pence per hour
+	// while ComputeHourlyPrice kept the fraction; the two now agree.
+	t.Run("part-hour day agrees with ComputeHourlyPrice", func(t *testing.T) {
+		t.Parallel()
+		w := agent.Wage{DailyPence: 36, WorkingDayMinutes: 450}
+		got := agent.HourlyWage(w)
+		want := agent.ComputeHourlyPrice(agent.DailyLabourPowerValue{Pence: 36}, agent.WorkingDayMinutes{Minutes: 450})
+		if got != want {
+			t.Fatalf("HourlyWage = %+v, want %+v", got, want)
+		}
+		if got.Numerator*450 != 36*60*got.Denominator {
+			t.Fatalf("HourlyWage = %d/%d is not 36d over 7½ hours", got.Numerator, got.Denominator)
+		}
+	})
+
+	t.Run("zero working hours returns the zero fraction", func(t *testing.T) {
 		t.Parallel()
 		w := agent.Wage{DailyPence: 36, WorkingDayMinutes: 0}
-		if got := agent.HourlyWage(w); got != 0 {
-			t.Fatalf("HourlyWage = %d, want 0", got)
+		if got := agent.HourlyWage(w); got != (agent.HourlyPriceOfLabour{}) {
+			t.Fatalf("HourlyWage = %+v, want zero", got)
 		}
 	})
 }
@@ -175,5 +192,19 @@ func TestWageForm_NecessaryExceedsWorkingDay(t *testing.T) {
 	}
 	if err := mk(300).Validate(); !errors.Is(err, agent.ErrNecessaryExceedsWorkingDay) {
 		t.Fatalf("expected ErrNecessaryExceedsWorkingDay, got %v", err)
+	}
+}
+
+// A daily wage above MaxDailyPence would overflow the hourly fraction and
+// the ×4 conversion to farthings (#526).
+func TestWageFormValidate_DailyPenceBound(t *testing.T) {
+	t.Parallel()
+	wf := agent.WageForm{
+		AgentID:          "5eed00000000000000190001",
+		Wage:             agent.Wage{DailyPence: agent.Pence(agent.MaxDailyPence + 1), WorkingDayMinutes: 720},
+		LabourPowerValue: agent.WageLabourValue{DailyPence: 36, NecessaryMinutes: 360},
+	}
+	if err := wf.Validate(); !errors.Is(err, agent.ErrDailyPenceTooLarge) {
+		t.Errorf("Validate() = %v, want ErrDailyPenceTooLarge", err)
 	}
 }
