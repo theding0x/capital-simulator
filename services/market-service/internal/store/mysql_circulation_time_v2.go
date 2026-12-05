@@ -155,7 +155,12 @@ func (m *MySQL) CreateDistanceLagRelation(ctx context.Context, r circulation.Dis
 	if r.ID.IsZero() {
 		r.ID = circulation.NewDistanceLagRelationID()
 	}
-	r.CreatedAt = m.now().UTC()
+	// CreatedAt is the moment the rate comes into force; a caller may date a
+	// historical rate, otherwise it is now.
+	if r.CreatedAt.IsZero() {
+		r.CreatedAt = m.now()
+	}
+	r.CreatedAt = r.CreatedAt.UTC()
 	const q = `
 		INSERT INTO distance_lag_relations
 		    (id, market_id, distance_meters, lag_minutes_per_km, created_at)
@@ -223,9 +228,11 @@ func (m *MySQL) ListDistanceLagRelations(ctx context.Context) ([]circulation.Dis
 // --- CirculationSpeedImprovement --------------------------------------------
 
 // ApplyCirculationSpeedImprovement records the improvement and carries its
-// new rate into the market's open relations in one transaction. The open
-// relations are locked FOR UPDATE so two improvements on one market cannot
-// both close the same row.
+// new rate into the market's open relations in one transaction. Every
+// relation of the market, closed ones included, is read FOR UPDATE: a
+// concurrent improvement on the same market waits, and if its locking read
+// then misses the replacement row the first one inserted, it still sees the
+// closed row and is refused (ApplyToRelations) rather than recorded alone.
 func (m *MySQL) ApplyCirculationSpeedImprovement(ctx context.Context, csi circulation.CirculationSpeedImprovement) (out circulation.SpeedImprovementApplied, err error) {
 	if csi.ID.IsZero() {
 		csi.ID = circulation.NewCirculationSpeedImprovementID()
@@ -249,7 +256,7 @@ func (m *MySQL) ApplyCirculationSpeedImprovement(ctx context.Context, csi circul
 	const sel = `
 		SELECT id, market_id, distance_meters, lag_minutes_per_km, created_at, superseded_at
 		FROM distance_lag_relations
-		WHERE market_id = ? AND superseded_at IS NULL
+		WHERE market_id = ?
 		ORDER BY created_at
 		FOR UPDATE`
 	rows, err := tx.QueryContext(ctx, sel, string(csi.MarketID))

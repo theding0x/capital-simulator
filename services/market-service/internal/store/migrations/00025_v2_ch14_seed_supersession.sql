@@ -26,8 +26,30 @@ WHERE EXISTS (SELECT 1 FROM distance_lag_relations
 
 -- +goose Down
 
-DELETE FROM distance_lag_relations WHERE id = '5eed000000000000001418';
+-- Only undo what 00025 did, and only while no later improvement has moved
+-- the market on: 1418 is removed while it is still the open Manchester
+-- rate; 1403 is reopened only if no Manchester rate is then open; 1404 only
+-- if 1405 is still the sole open Bombay rate. Otherwise the rows are left,
+-- so a rollback cannot leave two open rates at different levels.
+DELETE FROM distance_lag_relations
+    WHERE id = '5eed000000000000001418' AND superseded_at IS NULL;
 
 UPDATE distance_lag_relations
     SET superseded_at = NULL
-    WHERE id IN ('5eed000000000000001403', '5eed000000000000001404');
+    WHERE id = '5eed000000000000001403'
+      AND superseded_at = '1876-01-01 00:00:00.000000'
+      AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM distance_lag_relations
+                                     WHERE market_id = 'london-manchester'
+                                       AND superseded_at IS NULL) AS open_rows);
+
+UPDATE distance_lag_relations
+    SET superseded_at = NULL
+    WHERE id = '5eed000000000000001404'
+      AND superseded_at = '1870-01-01 00:00:00.000000'
+      AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM distance_lag_relations
+                                     WHERE market_id = 'london-bombay'
+                                       AND superseded_at IS NULL
+                                       AND id <> '5eed000000000000001405') AS open_rows)
+      AND EXISTS (SELECT 1 FROM (SELECT id FROM distance_lag_relations
+                                 WHERE id = '5eed000000000000001405'
+                                   AND superseded_at IS NULL) AS seeded_open);

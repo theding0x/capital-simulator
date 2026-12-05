@@ -45,9 +45,15 @@ func TestMigrations00024to00025_Ch14Supersession(t *testing.T) {
 			t.Errorf("00025 Up missing %q", want)
 		}
 	}
-	if !strings.Contains(down, "DELETE FROM distance_lag_relations WHERE id = '5eed000000000000001418';") ||
-		!strings.Contains(down, "WHERE id IN ('5eed000000000000001403', '5eed000000000000001404')") {
-		t.Error("00025 Down must delete 1418 by id and reopen 1403/1404")
+	for _, want := range []string{
+		"WHERE id = '5eed000000000000001418' AND superseded_at IS NULL;",
+		"WHERE id = '5eed000000000000001403'\n      AND superseded_at = '1876-01-01 00:00:00.000000'",
+		"WHERE id = '5eed000000000000001404'\n      AND superseded_at = '1870-01-01 00:00:00.000000'",
+		"AND id <> '5eed000000000000001405'",
+	} {
+		if !strings.Contains(down, want) {
+			t.Errorf("00025 Down missing guard %q", want)
+		}
 	}
 	if strings.Count(down, "DELETE") != 1 {
 		t.Error("00025 Down must delete only the seeded row")

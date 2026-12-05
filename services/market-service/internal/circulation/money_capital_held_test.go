@@ -2,6 +2,7 @@ package circulation
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -186,6 +187,23 @@ func TestSpeedImprovement_NoChange(t *testing.T) {
 	}
 }
 
+func TestSpeedImprovement_EffectExtremesDoNotOverflow(t *testing.T) {
+	t.Parallel()
+	for _, imp := range []CirculationSpeedImprovement{
+		{OldLagMinutesPerKm: MaxLagMinutesPerKm, NewLagMinutesPerKm: 0},
+		{OldLagMinutesPerKm: 0, NewLagMinutesPerKm: MaxLagMinutesPerKm},
+	} {
+		eff, err := imp.MoneyCapitalEffect(MaxRouteMeters, MaxDailyOutlayPence)
+		if err != nil {
+			t.Fatalf("MoneyCapitalEffect: %v", err)
+		}
+		wantMinutes := 2 * MaxLagMinutesPerKm * MaxRouteMeters / 1000
+		if eff.AmountPence <= 0 || eff.AmountPence != Pence(int64(MaxDailyOutlayPence)*wantMinutes/minutesPerDay) {
+			t.Errorf("%+v: amount %d overflowed or is wrong", imp, eff.AmountPence)
+		}
+	}
+}
+
 func TestSpeedImprovement_EffectRoundsHalfUp(t *testing.T) {
 	t.Parallel()
 	// 1 min/km × 360 km × 2 legs = 720 min = half a day of a 1d. outlay.
@@ -220,10 +238,12 @@ func TestSpeedImprovement_Validate(t *testing.T) {
 		t.Fatalf("valid improvement refused: %v", err)
 	}
 	for name, c := range map[string]CirculationSpeedImprovement{
-		"no market":  {OldLagMinutesPerKm: 1, Reason: ReasonOther},
-		"bad reason": {MarketID: "m", Reason: "teleport"},
-		"negative":   {MarketID: "m", OldLagMinutesPerKm: -1, Reason: ReasonOther},
-		"too large":  {MarketID: "m", NewLagMinutesPerKm: MaxLagMinutesPerKm + 1, Reason: ReasonOther},
+		"no market":   {OldLagMinutesPerKm: 1, Reason: ReasonOther},
+		"bad reason":  {MarketID: "m", Reason: "teleport"},
+		"negative":    {MarketID: "m", OldLagMinutesPerKm: -1, Reason: ReasonOther},
+		"too large":   {MarketID: "m", NewLagMinutesPerKm: MaxLagMinutesPerKm + 1, Reason: ReasonOther},
+		"no change":   {MarketID: "m", OldLagMinutesPerKm: 4, NewLagMinutesPerKm: 4, Reason: ReasonOther},
+		"long market": {MarketID: MarketID(strings.Repeat("m", MaxMarketIDLength+1)), OldLagMinutesPerKm: 1, Reason: ReasonOther},
 	} {
 		if err := c.Validate(); !errors.Is(err, ErrInvalidSpeedImprovement) {
 			t.Errorf("%s: err = %v", name, err)
@@ -329,6 +349,15 @@ func TestSpeedImprovement_ApplyToRelations(t *testing.T) {
 	got, err = lone.ApplyToRelations(rels)
 	if err != nil || len(got.Created) != 0 || got.Superseded == nil {
 		t.Errorf("lone improvement: %+v, %v", got, err)
+	}
+
+	// Every relation of the market already closed: another improvement got
+	// there first, so this one is refused rather than recorded alone.
+	allClosed := []DistanceLagRelation{
+		{ID: "gone", MarketID: "london-bombay", LagMinutesPerKm: 58, CreatedAt: old, SupersededAt: &closedAt},
+	}
+	if _, err := imp.ApplyToRelations(allClosed); !errors.Is(err, ErrSpeedImprovementMismatch) {
+		t.Errorf("all relations closed: err = %v", err)
 	}
 
 	bad := imp

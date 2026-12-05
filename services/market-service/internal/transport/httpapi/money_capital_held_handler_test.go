@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
@@ -68,5 +69,38 @@ func TestGetCirculationSpeedEffect(t *testing.T) {
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: expected 400, got %d", q, w.Code)
 		}
+	}
+}
+
+// A historical rate entered with effective_at can be superseded by a dated
+// improvement; without it the rate holds from now and a historical
+// improvement predates it.
+func TestDistanceLag_EffectiveAtAllowsHistoricalImprovement(t *testing.T) {
+	t.Parallel()
+	h := newV2Handler()
+	post := func(path string, body string, fn func(http.ResponseWriter, *http.Request)) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		fn(w, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		return w
+	}
+	w := post("/v1/distance-lag", `{"market_id":"london-calcutta","distance_meters":9000000,"lag_minutes_per_km":58,"effective_at":"1845-01-01T00:00:00Z"}`, h.CreateDistanceLagRelation)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("relation: expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var rel circulation.DistanceLagRelation
+	_ = json.NewDecoder(w.Body).Decode(&rel)
+	if rel.CreatedAt.Year() != 1845 {
+		t.Errorf("created_at = %v, want 1845", rel.CreatedAt)
+	}
+	imp := `{"market_id":"london-calcutta","old_lag_minutes_per_km":58,"new_lag_minutes_per_km":1,"reason":"telegraph","effective_at":"1870-01-01T00:00:00Z"}`
+	if w := post("/v1/circulation-speed-improvements", imp, h.CreateCirculationSpeedImprovement); w.Code != http.StatusCreated {
+		t.Errorf("improvement: expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	if w := post("/v1/distance-lag", `{"market_id":"x","effective_at":"nope"}`, h.CreateDistanceLagRelation); w.Code != http.StatusBadRequest {
+		t.Errorf("bad effective_at: expected 400, got %d", w.Code)
+	}
+	same := `{"market_id":"london-calcutta","old_lag_minutes_per_km":1,"new_lag_minutes_per_km":1,"reason":"other","effective_at":"1880-01-01T00:00:00Z"}`
+	if w := post("/v1/circulation-speed-improvements", same, h.CreateCirculationSpeedImprovement); w.Code != http.StatusBadRequest {
+		t.Errorf("equal rates: expected 400, got %d", w.Code)
 	}
 }

@@ -277,9 +277,15 @@ function SpeedEffectWidget() {
       {error && <div className="ch14-error">{error}</div>}
       {result && (
         <div className="ch14-effect">
-          Circulation time {result.circulation_minutes_change <= 0 ? "shortened" : "lengthened"} by{" "}
-          {fmtMin(Math.abs(result.circulation_minutes_change))} over both legs: money-capital{" "}
-          <strong>{label}</strong>{result.kind !== "unchanged" && <> of <strong>{fmtPounds(result.amount_pence)}</strong></>}.
+          {result.kind === "unchanged" ? (
+            <>Circulation time unchanged: no money-capital set free or tied up.</>
+          ) : (
+            <>
+              Circulation time {result.circulation_minutes_change < 0 ? "shortened" : "lengthened"} by{" "}
+              {fmtMin(Math.abs(result.circulation_minutes_change))} over both legs: money-capital{" "}
+              <strong>{label}</strong> of <strong>{fmtPounds(result.amount_pence)}</strong>.
+            </>
+          )}
         </div>
       )}
     </div>
@@ -373,7 +379,9 @@ export default function Ch14TimeOfCirculation() {
           in the form of money-capital."</em> The wage money "is just as continually expended again
           at short intervals"; the money for raw material "must be accumulated for rather long
           periods, as a reserve fund for either buying or paying". The daily outlays are
-          illustrative; the eight-month India return is Marx's.
+          illustrative; the eight-month India return is Marx's. Adding the money held to the
+          outlay advanced over the return time is this simulation's construction, not a formula
+          Marx gives.
         </p>
         <MoneyCapitalWidget />
       </div>

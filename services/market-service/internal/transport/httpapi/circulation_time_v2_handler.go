@@ -47,6 +47,9 @@ type createDistanceLagRelationRequest struct {
 	MarketID        string `json:"market_id"`
 	DistanceMeters  int64  `json:"distance_meters"`
 	LagMinutesPerKm int64  `json:"lag_minutes_per_km"`
+	// EffectiveAt (RFC3339, optional) dates a historical rate, so a dated
+	// speed improvement can supersede it; omitted, the rate holds from now.
+	EffectiveAt string `json:"effective_at"`
 }
 
 type createCirculationSpeedImprovementRequest struct {
@@ -254,6 +257,14 @@ func (h *Handler) CreateDistanceLagRelation(w http.ResponseWriter, r *http.Reque
 		MarketID:        circulation.MarketID(req.MarketID),
 		DistanceMeters:  req.DistanceMeters,
 		LagMinutesPerKm: req.LagMinutesPerKm,
+	}
+	if req.EffectiveAt != "" {
+		at, err := parseRFC3339(req.EffectiveAt)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "effective_at: "+err.Error())
+			return
+		}
+		rel.CreatedAt = at
 	}
 	created, err := h.Store.CreateDistanceLagRelation(r.Context(), rel)
 	if err != nil {

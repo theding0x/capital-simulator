@@ -40,12 +40,18 @@ var (
 	ErrRelationSuperseded = errors.New("circulation: distance-lag relation was superseded by a speed improvement")
 )
 
-// Bounds that keep every product below int64.
+// Bounds that keep every product below int64. The tightest is
+// MoneyCapitalEffect: 2 × MaxLagMinutesPerKm × MaxRouteMeters/1000 minutes
+// × MaxDailyOutlayPence ≈ 8.0e18, under the int64 maximum of 9.22e18;
+// raising any bound needs that product rechecked
+// (TestSpeedImprovement_EffectExtremesDoNotOverflow).
 const (
 	MaxDailyOutlayPence Pence = 1_000_000_000 // about £4.2m a day
 	MaxAdvanceDays      int64 = 36_500        // a century
 	MaxRouteMeters      int64 = 40_075_000    // once round the earth
 	MaxLagMinutesPerKm  int64 = 100_000
+	// MaxMarketIDLength matches the VARCHAR(64) market_id columns.
+	MaxMarketIDLength = 64
 
 	minutesPerDay int64 = 24 * 60
 )
@@ -141,11 +147,14 @@ type MoneyCapitalChange struct {
 	AmountPence Pence `json:"amount_pence"`
 }
 
-// Validate refuses an improvement with no market, an unknown reason or a lag
-// rate outside 0..MaxLagMinutesPerKm.
+// Validate refuses an improvement with no market, an unknown reason, a lag
+// rate outside 0..MaxLagMinutesPerKm, or equal old and new rates.
 func (c CirculationSpeedImprovement) Validate() error {
-	if c.MarketID == "" {
-		return fmt.Errorf("%w: market_id is required", ErrInvalidSpeedImprovement)
+	if c.MarketID == "" || len(c.MarketID) > MaxMarketIDLength {
+		return fmt.Errorf("%w: market_id must be 1..%d bytes", ErrInvalidSpeedImprovement, MaxMarketIDLength)
+	}
+	if c.OldLagMinutesPerKm == c.NewLagMinutesPerKm {
+		return fmt.Errorf("%w: old and new lag rates are equal; nothing changed", ErrInvalidSpeedImprovement)
 	}
 	if !c.Reason.Valid() {
 		return fmt.Errorf("%w: unknown reason %q", ErrInvalidSpeedImprovement, c.Reason)
@@ -174,8 +183,9 @@ func (r CirculationSpeedReason) Valid() bool {
 // MoneyCapitalEffect returns the money-capital the change in lag sets free
 // or ties up on a route of distanceMeters, for a business laying out
 // outlayPerDay. The change applies to both legs, as in Marx's India case
-// (four months out, four for the money's return), and the amount is the
-// outlay over the days gained or lost, rounded half-up to the penny.
+// (four months out, four for the money's return). The minutes per leg are
+// truncated to whole minutes, as in MaxLagMinutes; the amount is the outlay
+// over the days gained or lost, rounded half-up to the penny.
 func (c CirculationSpeedImprovement) MoneyCapitalEffect(distanceMeters int64, outlayPerDay Pence) (MoneyCapitalChange, error) {
 	if err := c.validateRates(); err != nil {
 		return MoneyCapitalChange{}, err
@@ -262,15 +272,22 @@ type SpeedImprovementApplied struct {
 
 // ApplyToRelations applies c to every open relation of its market in rels,
 // all or nothing: one open relation that the improvement does not match
-// refuses the whole improvement. Relations of other markets and closed ones
-// are skipped. A market with no relations yet records the improvement alone.
+// refuses the whole improvement. Relations of other markets are skipped. A
+// market with no relations at all records the improvement alone; a market
+// whose relations are all closed is refused, since every close inserts a
+// replacement, so that state means another improvement got there first.
 func (c CirculationSpeedImprovement) ApplyToRelations(rels []DistanceLagRelation) (SpeedImprovementApplied, error) {
 	out := SpeedImprovementApplied{Improvement: c, Superseded: []DistanceLagRelation{}, Created: []DistanceLagRelation{}}
 	if err := c.Validate(); err != nil {
 		return out, err
 	}
+	closedOnly := false
 	for _, rel := range rels {
-		if rel.MarketID != c.MarketID || rel.SupersededAt != nil {
+		if rel.MarketID != c.MarketID {
+			continue
+		}
+		if rel.SupersededAt != nil {
+			closedOnly = true
 			continue
 		}
 		closed, next, err := c.Apply(rel)
@@ -279,6 +296,9 @@ func (c CirculationSpeedImprovement) ApplyToRelations(rels []DistanceLagRelation
 		}
 		out.Superseded = append(out.Superseded, closed)
 		out.Created = append(out.Created, next)
+	}
+	if closedOnly && len(out.Superseded) == 0 {
+		return SpeedImprovementApplied{}, fmt.Errorf("%w: market %q has no open relation", ErrSpeedImprovementMismatch, c.MarketID)
 	}
 	return out, nil
 }

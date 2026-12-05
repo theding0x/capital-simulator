@@ -932,7 +932,9 @@ func (m *Memory) CreateDistanceLagRelation(_ context.Context, r circulation.Dist
 	if r.ID.IsZero() {
 		r.ID = circulation.NewDistanceLagRelationID()
 	}
-	r.CreatedAt = m.now()
+	if r.CreatedAt.IsZero() {
+		r.CreatedAt = m.now()
+	}
 	m.distanceLagRelations[r.ID] = r
 	return r, nil
 }
@@ -968,6 +970,7 @@ func (m *Memory) ApplyCirculationSpeedImprovement(_ context.Context, csi circula
 		return circulation.SpeedImprovementApplied{}, ErrAlreadyExists
 	}
 	csi.CreatedAt = m.now()
+	csi.EffectiveAt = csi.EffectiveAt.UTC()
 	rels := make([]circulation.DistanceLagRelation, 0, len(m.distanceLagRelations))
 	for _, r := range m.distanceLagRelations {
 		rels = append(rels, r)

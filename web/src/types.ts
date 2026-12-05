@@ -2901,6 +2901,8 @@ export interface CreateDistanceLagRelationInput {
   market_id: string;
   distance_meters: number;
   lag_minutes_per_km: number;
+  /** Optional RFC3339 date the rate came into force; default now. */
+  effective_at?: string;
 }
 
 export interface CreateCirculationSpeedImprovementInput {
