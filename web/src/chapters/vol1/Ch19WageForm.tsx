@@ -106,7 +106,7 @@ export function Ch19WageForm() {
               <p className="ch19-card-subtitle">How the wage presents itself</p>
               <dl>
                 <dt>Hourly wage</dt>
-                <dd>{result.hourly_wage}p/hr</dd>
+                <dd>{result.hourly_wage.numerator}/{result.hourly_wage.denominator}d/hr (≈{(result.hourly_wage.denominator ? result.hourly_wage.numerator / result.hourly_wage.denominator : 0).toFixed(2)}d)</dd>
                 <dt>Paid hours</dt>
                 <dd>{result.appearance.paid_hours} h</dd>
                 <dt>Unpaid hours visible</dt>

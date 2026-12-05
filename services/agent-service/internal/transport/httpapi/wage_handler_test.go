@@ -14,7 +14,7 @@ import (
 
 // § core fixture from Ch. 19:
 // daily_pence=36 (3s), working_day_minutes=720, lpv_daily_pence=36, necessary_minutes=360
-// → hourly_wage=3, appearance={paid:12,unpaid:0}, decomposition={paid:360,unpaid:360}
+// → hourly_wage=36/12, appearance={paid:12,unpaid:0}, decomposition={paid:360,unpaid:360}
 
 func TestCreateWageForm(t *testing.T) {
 	t.Parallel()
@@ -22,11 +22,11 @@ func TestCreateWageForm(t *testing.T) {
 	h := httpapi.New(store.NewMemory(), nil)
 
 	body := map[string]any{
-		"agent_id":          "abc123",
-		"daily_pence":       36,
+		"agent_id":            "abc123",
+		"daily_pence":         36,
 		"working_day_minutes": 720,
-		"lpv_daily_pence":   36,
-		"necessary_minutes": 360,
+		"lpv_daily_pence":     36,
+		"necessary_minutes":   360,
 	}
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/v1/wage-forms", bytes.NewReader(b))
@@ -40,15 +40,15 @@ func TestCreateWageForm(t *testing.T) {
 
 	var resp struct {
 		agent.WageForm
-		HourlyWage    agent.Pence               `json:"hourly_wage"`
-		Appearance    agent.WageAppearance       `json:"appearance"`
-		Decomposition agent.LabourDecomposition  `json:"decomposition"`
+		HourlyWage    agent.HourlyPriceOfLabour `json:"hourly_wage"`
+		Appearance    agent.WageAppearance      `json:"appearance"`
+		Decomposition agent.LabourDecomposition `json:"decomposition"`
 	}
 	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.HourlyWage != 3 {
-		t.Errorf("hourly_wage = %d, want 3", resp.HourlyWage)
+	if resp.HourlyWage != (agent.HourlyPriceOfLabour{Numerator: 36, Denominator: 12}) {
+		t.Errorf("hourly_wage = %+v, want 36/12", resp.HourlyWage)
 	}
 	if resp.Appearance.PaidHours != 12 || resp.Appearance.UnpaidHours != 0 {
 		t.Errorf("appearance = {%d,%d}, want {12,0}", resp.Appearance.PaidHours, resp.Appearance.UnpaidHours)
@@ -88,13 +88,13 @@ func TestGetWageForm(t *testing.T) {
 	}
 
 	var resp struct {
-		HourlyWage agent.Pence `json:"hourly_wage"`
+		HourlyWage agent.HourlyPriceOfLabour `json:"hourly_wage"`
 	}
 	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.HourlyWage != 2 {
-		t.Errorf("hourly_wage = %d, want 2 (2s/12h)", resp.HourlyWage)
+	if resp.HourlyWage != (agent.HourlyPriceOfLabour{Numerator: 24, Denominator: 12}) {
+		t.Errorf("hourly_wage = %+v, want 24/12 (2s/12h)", resp.HourlyWage)
 	}
 }
 
@@ -245,10 +245,10 @@ func TestCreateWageForm_InvalidRequest(t *testing.T) {
 	t.Run("missing agent_id", func(t *testing.T) {
 		t.Parallel()
 		body := map[string]any{
-			"daily_pence":       36,
+			"daily_pence":         36,
 			"working_day_minutes": 720,
-			"lpv_daily_pence":   36,
-			"necessary_minutes": 360,
+			"lpv_daily_pence":     36,
+			"necessary_minutes":   360,
 		}
 		b, _ := json.Marshal(body)
 		req := httptest.NewRequest(http.MethodPost, "/v1/wage-forms", bytes.NewReader(b))
@@ -263,11 +263,11 @@ func TestCreateWageForm_InvalidRequest(t *testing.T) {
 	t.Run("zero daily_pence", func(t *testing.T) {
 		t.Parallel()
 		body := map[string]any{
-			"agent_id":          "abc",
-			"daily_pence":       0,
+			"agent_id":            "abc",
+			"daily_pence":         0,
 			"working_day_minutes": 720,
-			"lpv_daily_pence":   36,
-			"necessary_minutes": 360,
+			"lpv_daily_pence":     36,
+			"necessary_minutes":   360,
 		}
 		b, _ := json.Marshal(body)
 		req := httptest.NewRequest(http.MethodPost, "/v1/wage-forms", bytes.NewReader(b))

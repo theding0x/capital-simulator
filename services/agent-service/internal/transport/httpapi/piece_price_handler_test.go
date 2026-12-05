@@ -17,9 +17,9 @@ import (
 func seedPieceWage(t *testing.T, mem *store.Memory, agentID string) {
 	t.Helper()
 	if _, err := mem.CreatePieceWage(t.Context(), agent.PieceWage{
-		AgentID:      agent.AgentID(agentID),
-		PricePence:   6,
-		NormalOutput: 24,
+		AgentID:        agent.AgentID(agentID),
+		PriceFarthings: 6,
+		NormalOutput:   24,
 	}); err != nil {
 		t.Fatalf("seed piece wage: %v", err)
 	}
@@ -57,13 +57,13 @@ func TestRepricePieceWage_DoubleProductivityHalvesPrice(t *testing.T) {
 	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.Current.PricePence != 3 {
-		t.Errorf("price = %d, want 3 (halved from 6)", resp.Current.PricePence)
+	if resp.Current.PriceFarthings != 3 {
+		t.Errorf("price = %d, want 3 (halved from 6)", resp.Current.PriceFarthings)
 	}
 	if resp.Current.NormalOutput != 48 {
 		t.Errorf("output = %d, want 48 (doubled from 24)", resp.Current.NormalOutput)
 	}
-	if dw := resp.Current.PricePence * resp.Current.NormalOutput; dw != 144 {
+	if dw := resp.Current.PriceFarthings * agent.Farthings(resp.Current.NormalOutput); dw != 144 {
 		t.Errorf("implied daily wage = %d, want 144 (unchanged)", dw)
 	}
 	if !resp.Appended {
@@ -175,13 +175,13 @@ func TestListPieceWages_ReturnsSeeded(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rr.Code)
 	}
 	var pws []struct {
-		AgentID    string `json:"agent_id"`
-		PricePence int64  `json:"price_pence"`
+		AgentID        string `json:"agent_id"`
+		PriceFarthings int64  `json:"price_farthings"`
 	}
 	if err := json.NewDecoder(rr.Body).Decode(&pws); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(pws) != 1 || pws[0].AgentID != "listed-worker" || pws[0].PricePence != 6 {
+	if len(pws) != 1 || pws[0].AgentID != "listed-worker" || pws[0].PriceFarthings != 6 {
 		t.Errorf("got %+v, want one piece-wage for listed-worker at 6f", pws)
 	}
 }

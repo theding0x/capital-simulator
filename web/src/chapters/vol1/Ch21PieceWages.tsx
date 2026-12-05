@@ -44,7 +44,7 @@ function PiecePriceSeries({ points }: { points: PiecePricePoint[] }) {
   const W = 320;
   const H = 140;
   const pad = 24;
-  const maxPrice = Math.max(...points.map((p) => p.price_pence), 1);
+  const maxPrice = Math.max(...points.map((p) => p.price_farthings), 1);
   const x = (i: number) =>
     points.length === 1 ? W / 2 : pad + (i / (points.length - 1)) * (W - 2 * pad);
   const y = (price: number) => pad + (1 - price / maxPrice) * (H - 2 * pad);
@@ -59,17 +59,17 @@ function PiecePriceSeries({ points }: { points: PiecePricePoint[] }) {
         <polyline
           className="v1-ch21-series-line"
           fill="none"
-          points={points.map((p, i) => `${x(i)},${y(p.price_pence)}`).join(" ")}
+          points={points.map((p, i) => `${x(i)},${y(p.price_farthings)}`).join(" ")}
         />
         {points.map((p, i) => (
           <circle
             key={p.id}
             cx={x(i)}
-            cy={y(p.price_pence)}
+            cy={y(p.price_farthings)}
             r={3.5}
             className="v1-ch21-series-dot"
           >
-            <title>{`${p.productivity_factor}× productivity → ${p.price_pence}f per piece`}</title>
+            <title>{`${p.productivity_factor}× productivity → ${p.price_farthings}f per piece`}</title>
           </circle>
         ))}
       </svg>
@@ -86,9 +86,9 @@ function PiecePriceSeries({ points }: { points: PiecePricePoint[] }) {
           {points.map((p) => (
             <tr key={p.id}>
               <td>{p.productivity_factor}×</td>
-              <td>{p.price_pence}f</td>
+              <td>{p.price_farthings}f</td>
               <td>{p.normal_output}</td>
-              <td>{p.price_pence * p.normal_output}f</td>
+              <td>{p.price_farthings * p.normal_output}f</td>
             </tr>
           ))}
         </tbody>
@@ -139,9 +139,9 @@ function DynamicPiecePrice() {
   // floor(dailyWage / output) in whole farthings, so the realised wage only
   // equals the baseline exactly when the factor divides it evenly.
   const baselineDailyWage =
-    points.length > 0 ? points[0].price_pence * points[0].normal_output : 0;
+    points.length > 0 ? points[0].price_farthings * points[0].normal_output : 0;
   const latestDailyWage = latest
-    ? latest.price_pence * latest.normal_output
+    ? latest.price_farthings * latest.normal_output
     : 0;
 
   return (
@@ -160,7 +160,7 @@ function DynamicPiecePrice() {
       <PiecePriceSeries points={points} />
       {latest && (
         <p className="v1-ch21-series-current">
-          Current: <strong>{latest.price_pence}f</strong> per piece at{" "}
+          Current: <strong>{latest.price_farthings}f</strong> per piece at{" "}
           {latest.productivity_factor}× productivity — {latest.normal_output}{" "}
           pieces/day, implied daily wage{" "}
           <strong>{latestDailyWage}f</strong>
@@ -293,7 +293,7 @@ export function Ch21PieceWages() {
     setContractError(null);
     try {
       const res = await api.createPieceWage(contractAgentID, {
-        price_pence: contractPrice,
+        price_farthings: contractPrice,
         normal_output: contractOutput,
       });
       setContract(res);
@@ -313,8 +313,8 @@ export function Ch21PieceWages() {
       const res = await api.createSubContract({
         head_labourer_id: subHeadID,
         assistant_ids: assistantIds,
-        piece_rate_pence: subPieceRate,
-        assistant_rate_pence: subAssistantRate,
+        piece_rate_farthings: subPieceRate,
+        assistant_rate_farthings: subAssistantRate,
       });
       setSubContract(res);
     } catch (err) {
@@ -506,7 +506,7 @@ export function Ch21PieceWages() {
         {contract && (
           <dl className="ch21-contract-result">
             <dt>Piece price</dt>
-            <dd>{fmt(contract.price_pence)}</dd>
+            <dd>{fmt(contract.price_farthings)}</dd>
             <dt>Normal output</dt>
             <dd>{contract.normal_output} pieces</dd>
             <dt>Implied daily wage</dt>
@@ -570,9 +570,9 @@ export function Ch21PieceWages() {
         {subContract && (
           <dl className="ch21-contract-result v1-ch21-sub-result">
             <dt>Head rate</dt>
-            <dd>{fmt(subContract.piece_rate_pence)}</dd>
+            <dd>{fmt(subContract.piece_rate_farthings)}</dd>
             <dt>Assistant rate</dt>
-            <dd>{fmt(subContract.assistant_rate_pence)}</dd>
+            <dd>{fmt(subContract.assistant_rate_farthings)}</dd>
             <dt>Spread (per piece)</dt>
             <dd className="ch21-total">{fmt(subContract.spread)}</dd>
             <dt>Assistants</dt>
