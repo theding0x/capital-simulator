@@ -29,18 +29,20 @@ function GBParadoxCallout({ comparison }: { comparison: WageComparison | null })
   const gbStd = comparison.standardised_wages.find((s) => s.country_code === "GB");
   const gbRel = comparison.relative_prices.find((r) => r.country_code === "GB");
   if (!gbWage || !gbRel) return null;
-  const others = comparison.relative_prices.filter((r) => r.country_code !== "GB");
-  const isLowestRelative =
-    others.length > 0 && others.every((r) => gbRel.ratio < r.ratio);
+  const deRel = comparison.relative_prices.find((r) => r.country_code === "DE");
+  const belowOldenburg = deRel !== undefined && gbRel.ratio < deRel.ratio;
   return (
     <aside className="v1-ch22-paradox">
       <h3 className="v1-ch22-paradox-h3">The GB paradox</h3>
       <p className="v1-ch22-paradox-prose">
-        England: highest nominal daily wage ({gbWage.nominal_pence}d.) yet
-        {isLowestRelative ? " the lowest" : " a low"} relative price of labour
-        ({gbRel.ratio.toFixed(3)}). The capitalist who buys English labour gets
-        more value back per shilling spent than the capitalist who buys it
-        anywhere else in the dataset.
+        England: the higher nominal daily wage ({gbWage.nominal_pence}d.), yet
+        a relative price of labour of {gbRel.ratio.toFixed(3)}d. per hour of
+        product
+        {deRel
+          ? belowOldenburg
+            ? `, below Oldenburg's ${deRel.ratio.toFixed(3)}d. (Redgrave, 1866): wages "virtually lower to the capitalist, though higher to the operative".`
+            : `, not below Oldenburg's ${deRel.ratio.toFixed(3)}d.: at this intensity the inversion does not hold.`
+          : "."}
       </p>
       <dl className="v1-ch22-paradox-kpis">
         <div>
@@ -53,7 +55,7 @@ function GBParadoxCallout({ comparison }: { comparison: WageComparison | null })
         </div>
         <div>
           <dt>Relative price</dt>
-          <dd>{gbRel.ratio.toFixed(3)}</dd>
+          <dd>{gbRel.ratio.toFixed(3)}d./hr</dd>
         </div>
       </dl>
     </aside>
@@ -185,9 +187,10 @@ export function Ch22NationalWages() {
         <h2>Cross-National Wage Comparison</h2>
         <p className="ch22-explainer">
           Nominal wages differ across nations, but comparing them requires first reducing to a
-          uniform working day, then adjusting for national intensity and productivity. England's
-          higher nominal wage paradoxically represents a <em>lower</em> relative labour price
-          to the capitalist — "wages are virtually lower to the capitalist, though higher to the
+          uniform working day, then adjusting for national intensity and productivity. The relative
+          price is the day wage over the day's product, in pence per hour of product, so a
+          longer or less intense day raises it. Against Redgrave's Oldenburg mill, England's
+          higher nominal wage is the <em>lower</em> relative labour price to the capitalist — "wages are virtually lower to the capitalist, though higher to the
           operative than on the Continent" (Cowell, 1833; Redgrave, 1866).
         </p>
 
@@ -201,7 +204,7 @@ export function Ch22NationalWages() {
                   <th>Country</th>
                   <th>{modern ? "Nominal Wage (2025 £)" : "Nominal Wage (d.)"}</th>
                   <th>Std. Wage (600 min)</th>
-                  <th>Relative Price</th>
+                  <th>Relative price (d./hr of product)</th>
                   <th>Spindles/Worker</th>
                 </tr>
               </thead>
