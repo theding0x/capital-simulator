@@ -14,14 +14,23 @@ function money(n: number): string {
   return `£${n.toLocaleString("en-GB")}`;
 }
 
-// Client-side mirrors of the Go integer formulas, so the live slider matches the
-// server to the last basis point. Inputs are non-negative, so truncating
-// division is Math.floor.
-function annualProfitBp(c: number, v: number, sRateBp: number, n: number): number {
-  return c > 0 ? Math.floor((sRateBp * n * v) / c) : 0;
+// n travels in tenths of a turnover (85 = Marx's 8½); show it as a number of
+// turnovers.
+function turns(nTenths: number): string {
+  return (nTenths / 10).toLocaleString("en-GB", { maximumFractionDigits: 1 });
+}
+
+// Client-side mirrors of the Go integer formulas (rounded half-up, the Vol. III
+// house convention), so the live slider matches the server to the last basis
+// point. Inputs are non-negative.
+function roundHalfUp(numer: number, denom: number): number {
+  return Math.floor((numer + Math.floor(denom / 2)) / denom);
+}
+function annualProfitBp(c: number, v: number, sRateBp: number, nTenths: number): number {
+  return c > 0 ? roundHalfUp(sRateBp * nTenths * v, c * 10) : 0;
 }
 function singleTurnoverBp(c: number, v: number, sRateBp: number): number {
-  return c > 0 ? Math.floor((sRateBp * v) / c) : 0;
+  return c > 0 ? roundHalfUp(sRateBp * v, c) : 0;
 }
 
 interface CapitalPreset {
@@ -30,7 +39,7 @@ interface CapitalPreset {
   c: number;
   v: number;
   s_rate: number;
-  n: number;
+  n_tenths: number;
 }
 
 // Marx's §main worked capitals from Ch. 4.
@@ -41,7 +50,7 @@ const CAPITAL_PRESETS: CapitalPreset[] = [
     c: 100,
     v: 20,
     s_rate: 10000,
-    n: 2,
+    n_tenths: 20,
   },
   {
     label: "Capital B — n = 1",
@@ -49,7 +58,7 @@ const CAPITAL_PRESETS: CapitalPreset[] = [
     c: 200,
     v: 40,
     s_rate: 10000,
-    n: 1,
+    n_tenths: 10,
   },
   {
     label: "Capital I — n = 10",
@@ -57,7 +66,15 @@ const CAPITAL_PRESETS: CapitalPreset[] = [
     c: 11000,
     v: 500,
     s_rate: 10000,
-    n: 10,
+    n_tenths: 100,
+  },
+  {
+    label: "Manchester 1871 — n = 8½",
+    note: "£12,500C, £318v, s′ = 153 11/13%, the variable capital turned over almost exactly 8½ times → annual p′ = 33.27%.",
+    c: 12500,
+    v: 318,
+    s_rate: 15385,
+    n_tenths: 85,
   },
 ];
 
@@ -66,12 +83,12 @@ export function Ch04TurnoverEffect() {
   const [c, setC] = useState(100);
   const [v, setV] = useState(20);
   const [sRatePct, setSRatePct] = useState(100);
-  const [n, setN] = useState(2);
+  const [nTenths, setNTenths] = useState(20);
   const sRateBp = Math.round(sRatePct * 100);
   const single = singleTurnoverBp(c, v, sRateBp);
-  const annual = annualProfitBp(c, v, sRateBp, n);
-  const annualSurplus = sRateBp * n;
-  const annualWages = v * n;
+  const annual = annualProfitBp(c, v, sRateBp, nTenths);
+  const annualSurplus = roundHalfUp(sRateBp * nTenths, 10);
+  const annualWages = roundHalfUp(v * nTenths, 10);
 
   // The persisted turnover analyser.
   const [result, setResult] = useState<TurnoverAnalysisResponse | null>(null);
@@ -93,7 +110,7 @@ export function Ch04TurnoverEffect() {
   async function analyse(p: CapitalPreset) {
     setError(null);
     try {
-      const a = await financeApi.createTurnoverAnalysis({ c: p.c, v: p.v, s_rate: p.s_rate, n: p.n });
+      const a = await financeApi.createTurnoverAnalysis({ c: p.c, v: p.v, s_rate: p.s_rate, n_tenths: p.n_tenths });
       setResult(a);
       await refreshSaved();
     } catch (e) {
@@ -139,9 +156,9 @@ export function Ch04TurnoverEffect() {
               onChange={(e) => setSRatePct(Number(e.target.value))} />
           </label>
           <label className="v3-ch04-control">
-            <span>Turnovers per year n — {n}</span>
-            <input type="range" min={0} max={12} step={1} value={n}
-              onChange={(e) => setN(Number(e.target.value))} />
+            <span>Turnovers per year n — {turns(nTenths)}</span>
+            <input type="range" min={0} max={120} step={5} value={nTenths}
+              onChange={(e) => setNTenths(Number(e.target.value))} />
           </label>
         </div>
         <div className="v3-ch04-readout">
@@ -163,7 +180,7 @@ export function Ch04TurnoverEffect() {
           </div>
         </div>
         <p className="v3-ch04-slider-note">
-          Turning over <strong>{n}×</strong> a year multiplies the single-turnover
+          Turning over <strong>{turns(nTenths)}×</strong> a year multiplies the single-turnover
           rate <strong>{pct(single)}</strong> into the annual rate{" "}
           <strong>{pct(annual)}</strong>. The capitalist's books show only the
           year's wages <strong>{money(annualWages)}</strong> (vn), never the
@@ -184,13 +201,13 @@ export function Ch04TurnoverEffect() {
           <div className="v3-ch04-result">
             <div className="v3-ch04-shift">
               <span className="v3-ch04-shift-single">{pct(result.single_turnover_profit_rate)}</span>
-              <span className="v3-ch04-shift-arrow">×{result.n} →</span>
+              <span className="v3-ch04-shift-arrow">×{turns(result.n_tenths)} →</span>
               <span className="v3-ch04-shift-annual">{pct(result.annual_profit_rate.basis_points)}</span>
               <span className="v3-ch04-shift-word">annual p′</span>
             </div>
             <p className="v3-ch04-result-detail">
               {money(result.c)} total capital, {money(result.v)} variable, s′ ={" "}
-              {pct(result.s_rate)} over {result.n} turnover{result.n === 1 ? "" : "s"}. Annual
+              {pct(result.s_rate)} over {turns(result.n_tenths)} turnover{result.n_tenths === 10 ? "" : "s"}. Annual
               rate of surplus-value S′ = {pct(result.annual_surplus_value_rate)}; year's wage
               bill vn = {money(result.annual_wages)}.
             </p>
@@ -211,8 +228,10 @@ export function Ch04TurnoverEffect() {
           by no means a rarity" in times of greatest prosperity.
         </p>
         <p className="v3-ch04-manchester-note">
-          The model counts whole turnovers, so Marx's fractional 8½ is shown here
-          as his own figures rather than recomputed.
+          n is counted in tenths of a turnover, so the model carries Marx's 8½
+          and recomputes his 33.27% (the Manchester button above). S′ comes to
+          1,307.73% against Marx's 1,307 9/13%, because s′ is held to whole basis
+          points.
         </p>
       </section>
 
@@ -239,7 +258,7 @@ export function Ch04TurnoverEffect() {
                   <td>{money(a.c)}</td>
                   <td>{money(a.v)}</td>
                   <td>{pct(a.s_rate)}</td>
-                  <td>{a.n}</td>
+                  <td>{turns(a.n_tenths)}</td>
                   <td>{pct(a.single_turnover_profit_rate)}</td>
                   <td>{pct(a.annual_profit_rate.basis_points)}</td>
                   <td>{pct(a.annual_surplus_value_rate)}</td>

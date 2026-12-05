@@ -85,3 +85,33 @@ func TestMigration00111_Ch7SeedFidelity(t *testing.T) {
 		t.Errorf("Up has %d UPDATEs but Down has %d", strings.Count(up, "UPDATE"), strings.Count(down, "UPDATE"))
 	}
 }
+
+// 00115 restores Marx's 8½ to the §Manchester seed (#526, R-889995). The
+// stored magnitudes must be the ones the domain derives from n = 85 tenths,
+// and Down must restore the floored n = 8 values 00107 wrote.
+func TestMigration00115_ManchesterEightAndAHalf(t *testing.T) {
+	t.Parallel()
+	raw, err := migrationsFS.ReadFile("migrations/00115_v3_ch04_manchester_seed_fidelity.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	for _, tc := range []struct {
+		section, name string
+		n             profit.TurnoverTenths
+		guard         int64
+	}{
+		{up, "Up", 85, 80},
+		{down, "Down", 80, 85},
+	} {
+		a := profit.ComputeTurnoverAnalysis(12500, 318, 15385, tc.n)
+		want := fmt.Sprintf("SET turnovers_tenths = %d, annual_profit_rate_bp = %d, annual_surplus_value_rate_bp = %d, annual_wages = %d WHERE id = '5eed000000000000000404' AND turnovers_tenths = %d;",
+			tc.n, a.AnnualProfitRate.BasisPoints, a.AnnualSurplusValueRate, a.AnnualWages, tc.guard)
+		if !strings.Contains(strings.Join(strings.Fields(tc.section), " "), want) {
+			t.Errorf("%s missing derived values:\n%s", tc.name, want)
+		}
+	}
+}

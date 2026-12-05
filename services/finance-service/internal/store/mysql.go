@@ -226,12 +226,12 @@ func (m *MySQL) CreateTurnoverAnalysis(ctx context.Context, a profit.TurnoverAna
 	}
 
 	const q = `INSERT INTO turnover_analyses
-		(id, total_capital, variable_capital, surplus_value_rate_bp, turnovers,
+		(id, total_capital, variable_capital, surplus_value_rate_bp, turnovers_tenths,
 		 annual_profit_rate_bp, single_turnover_rate_bp, annual_surplus_value_rate_bp, annual_wages, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(a.ID),
-		int64(a.C), int64(a.V), int64(a.SRate), int64(a.N),
+		int64(a.C), int64(a.V), int64(a.SRate), int64(a.NTenths),
 		a.AnnualProfitRate.BasisPoints, a.SingleTurnoverProfitRate,
 		int64(a.AnnualSurplusValueRate), int64(a.AnnualWages),
 		a.CreatedAt,
@@ -247,7 +247,7 @@ func (m *MySQL) CreateTurnoverAnalysis(ctx context.Context, a profit.TurnoverAna
 
 // GetTurnoverAnalysis returns the analysis with id, or ErrNotFound.
 func (m *MySQL) GetTurnoverAnalysis(ctx context.Context, id profit.TurnoverAnalysisID) (profit.TurnoverAnalysis, error) {
-	const q = `SELECT id, total_capital, variable_capital, surplus_value_rate_bp, turnovers,
+	const q = `SELECT id, total_capital, variable_capital, surplus_value_rate_bp, turnovers_tenths,
 		annual_profit_rate_bp, single_turnover_rate_bp, annual_surplus_value_rate_bp, annual_wages, created_at
 		FROM turnover_analyses WHERE id = ?`
 	return scanTurnoverAnalysis(m.db.QueryRowContext(ctx, q, string(id)))
@@ -255,7 +255,7 @@ func (m *MySQL) GetTurnoverAnalysis(ctx context.Context, id profit.TurnoverAnaly
 
 // ListTurnoverAnalyses returns all stored turnover analyses, newest first.
 func (m *MySQL) ListTurnoverAnalyses(ctx context.Context) ([]profit.TurnoverAnalysis, error) {
-	const q = `SELECT id, total_capital, variable_capital, surplus_value_rate_bp, turnovers,
+	const q = `SELECT id, total_capital, variable_capital, surplus_value_rate_bp, turnovers_tenths,
 		annual_profit_rate_bp, single_turnover_rate_bp, annual_surplus_value_rate_bp, annual_wages, created_at
 		FROM turnover_analyses ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
@@ -679,14 +679,14 @@ func scanTurnoverAnalysis(s rowScanner) (profit.TurnoverAnalysis, error) {
 		return profit.TurnoverAnalysis{}, err
 	}
 	return profit.TurnoverAnalysis{
-		ID:    profit.TurnoverAnalysisID(id),
-		C:     profit.TotalCapital(totalCapital),
-		V:     profit.VariableCapitalPerTurnover(variableCapital),
-		SRate: profit.RateOfSurplusValue(sRateBP),
-		N:     profit.TurnoverCount(n),
+		ID:      profit.TurnoverAnalysisID(id),
+		C:       profit.TotalCapital(totalCapital),
+		V:       profit.VariableCapitalPerTurnover(variableCapital),
+		SRate:   profit.RateOfSurplusValue(sRateBP),
+		NTenths: profit.TurnoverTenths(n),
 		AnnualProfitRate: profit.AnnualProfitRate{
 			SurplusValueRate: profit.RateOfSurplusValue(sRateBP),
-			Turnovers:        profit.TurnoverCount(n),
+			TurnoversTenths:  profit.TurnoverTenths(n),
 			VariableCapital:  profit.VariableCapitalPerTurnover(variableCapital),
 			TotalCapital:     profit.TotalCapital(totalCapital),
 			BasisPoints:      annualBP,
@@ -6260,9 +6260,9 @@ func scanAbsoluteRent(s rowScanner) (rent.AbsoluteRent, error) {
 		return rent.AbsoluteRent{}, err
 	}
 	return rent.AbsoluteRent{
-		ID:              rent.AbsoluteRentID(id),
-		ParcelID:        parcelID,
-		ValuePriceGapID: valuePriceGapID,
+		ID:                         rent.AbsoluteRentID(id),
+		ParcelID:                   parcelID,
+		ValuePriceGapID:            valuePriceGapID,
 		SurplusValueLabourMinutes:  surplusValueBP,
 		AverageProfitLabourMinutes: averageProfitBP,
 		AbsoluteRentLabourMinutes:  absoluteRentBP,

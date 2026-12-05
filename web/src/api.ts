@@ -2227,7 +2227,7 @@ export const financeApi = {
   getTurnoverAnalysis: (id: string) =>
     http<import("./types").TurnoverAnalysisResponse>(`/v1/profit/turnover-analysis/${id}`),
 
-  createTurnoverAnalysis: (input: { c: number; v: number; s_rate: number; n: number }) =>
+  createTurnoverAnalysis: (input: { c: number; v: number; s_rate: number; n_tenths: number }) =>
     http<import("./types").TurnoverAnalysisResponse>("/v1/profit/turnover-analysis", {
       method: "POST",
       body: JSON.stringify(input),
