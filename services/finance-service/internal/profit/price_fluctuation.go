@@ -19,19 +19,21 @@ import (
 // capital (machinery, buildings) is not re-priced by the day's cotton market, so
 // only the circulating raw-material component fluctuates.
 //
-// Marx's §I illustration runs both ways from a capital of c = £400, v = £100,
-// s = £100 (p' = 20%): when the price of the raw material doubles the circulating
-// component swells and the rate of profit falls to 17.24%; when it halves the
-// component shrinks and the rate rises to 32.26%. The two movements are taken
-// from capitals with different fixed/circulating splits of the same £400 — the
-// rate of profit is the more sensitive to price the larger the raw-material share
-// of the constant capital.
+// Marx's §I is algebraic: "Should the price of raw material fall by an amount
+// = d, then s/C, or s/(c + v) becomes s/(C - d), or s/((c - d) + v)." The
+// fixtures start from the chapter's only figures, §II's 2,000c + 400v + 600s
+// (p' = 25%), with an illustrative £800 raw-material share moving by d = £400:
+// a rise gives 600/2,800 = 21.43%, a fall 600/2,000 = 30% (#526, R-b8d68d).
+// The rate of profit is the more sensitive to price the larger the
+// raw-material share of the constant capital.
 //
 // §II turns to the second face of the same movement: the capital tied up in a
 // stock of raw material. When prices fall, the capital that was advanced to hold
 // a given stock is *released* — set free for other employment; when they rise,
 // further capital must be *tied up* to hold the same stock. Release and tie-up
-// are the same magnitude with opposite sign.
+// are the same magnitude with opposite sign. §II's variable-capital half, the
+// release and tie-up by a depreciation or appreciation of labour-power, is in
+// variable_capital_revaluation.go.
 
 // ErrNonPositivePriceFactor is returned when a price factor is not strictly
 // positive. The factor is a percentage of the original price (100 = unchanged),

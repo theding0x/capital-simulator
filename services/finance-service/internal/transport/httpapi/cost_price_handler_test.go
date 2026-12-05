@@ -37,6 +37,7 @@ func newFinanceTestServer(t *testing.T) (*httptest.Server, *store.Memory) {
 	mux.HandleFunc("POST /v1/profit/price-fluctuation", h.CreatePriceFluctuationAnalysis)
 	mux.HandleFunc("GET /v1/profit/price-fluctuation", h.ListPriceFluctuationAnalyses)
 	mux.HandleFunc("GET /v1/profit/price-fluctuation/{id}", h.GetPriceFluctuationAnalysis)
+	mux.HandleFunc("GET /v1/profit/variable-capital-revaluation", h.GetVariableCapitalRevaluation)
 	mux.HandleFunc("POST /v1/profit/composition-effect", h.CreateCompositionEffect)
 	mux.HandleFunc("GET /v1/profit/composition-effect", h.ListCompositionEffects)
 	mux.HandleFunc("GET /v1/profit/composition-effect/{id}", h.GetCompositionEffect)

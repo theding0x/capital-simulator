@@ -371,6 +371,7 @@ func main() {
 	// Vol. III Ch. 6 — The Effect of Price Fluctuation on the Rate of Profit → finance-service
 	srv.Handle("/v1/profit/price-fluctuation", financeProxy)
 	srv.Handle("/v1/profit/price-fluctuation/{rest...}", financeProxy)
+	srv.Handle("/v1/profit/variable-capital-revaluation", financeProxy)
 	// Vol. III Ch. 7 — Supplementary Remarks (on the rate of profit) → finance-service
 	srv.Handle("/v1/profit/composition-effect", financeProxy)
 	srv.Handle("/v1/profit/composition-effect/{rest...}", financeProxy)

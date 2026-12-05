@@ -36,6 +36,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("POST /v1/profit/price-fluctuation", h.CreatePriceFluctuationAnalysis)
 	s.HandleFunc("GET /v1/profit/price-fluctuation", h.ListPriceFluctuationAnalyses)
 	s.HandleFunc("GET /v1/profit/price-fluctuation/{id}", h.GetPriceFluctuationAnalysis)
+	s.HandleFunc("GET /v1/profit/variable-capital-revaluation", h.GetVariableCapitalRevaluation)
 
 	// Vol. III Ch. 7 — Supplementary Remarks (on the rate of profit)
 	s.HandleFunc("POST /v1/profit/composition-effect", h.CreateCompositionEffect)

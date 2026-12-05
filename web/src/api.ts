@@ -2281,6 +2281,16 @@ export const financeApi = {
       body: JSON.stringify(input),
     }),
 
+  // §II — release and tie-up of variable capital (pure compute, GET).
+  variableCapitalRevaluation: (input: import("./types").VariableCapitalRevaluationInput) => {
+    const params = new URLSearchParams(
+      Object.entries(input).map(([k, v]) => [k, String(v)] as [string, string]),
+    );
+    return http<import("./types").VariableCapitalRevaluationResult>(
+      `/v1/profit/variable-capital-revaluation?${params}`,
+    );
+  },
+
   // Vol. III Ch. 7 — Supplementary Remarks (on the rate of profit)
   listCompositionEffects: () =>
     http<{ items: import("./types").CompositionEffectAnalysisResponse[] }>("/v1/profit/composition-effect").then((r) => r.items),
