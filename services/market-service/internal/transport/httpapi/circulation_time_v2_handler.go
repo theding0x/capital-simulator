@@ -120,6 +120,12 @@ func (h *Handler) UpgradeSellingPhase(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
+		// A rate a later improvement replaced does not bound a phase opened
+		// after it (#526, R-f03bc3).
+		if err := rel.CheckInForce(parent.OpenedAt); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		if err := d.ValidateLagBound(rel.LagMinutesPerKm); err != nil {
 			if errors.Is(err, circulation.ErrLagExceedsMaximum) {
 				writeError(w, http.StatusUnprocessableEntity, err.Error())
@@ -193,6 +199,12 @@ func (h *Handler) UpgradeBuyingPhase(w http.ResponseWriter, r *http.Request) {
 		rel, err := h.Store.GetDistanceLagRelation(r.Context(), circulation.DistanceLagRelationID(req.DistanceLagRelationID))
 		if err != nil {
 			writeStoreError(w, err)
+			return
+		}
+		// A rate a later improvement replaced does not bound a phase opened
+		// after it (#526, R-f03bc3).
+		if err := rel.CheckInForce(parent.OpenedAt); err != nil {
+			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
 		if err := d.ValidateLagBound(rel.LagMinutesPerKm); err != nil {
@@ -271,10 +283,6 @@ func (h *Handler) CreateCirculationSpeedImprovement(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.MarketID == "" {
-		writeError(w, http.StatusBadRequest, "market_id is required")
-		return
-	}
 	effectiveAt, err := parseRFC3339(req.EffectiveAt)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "effective_at: "+err.Error())
@@ -287,12 +295,25 @@ func (h *Handler) CreateCirculationSpeedImprovement(w http.ResponseWriter, r *ht
 		Reason:             circulation.CirculationSpeedReason(req.Reason),
 		EffectiveAt:        effectiveAt,
 	}
-	created, err := h.Store.CreateCirculationSpeedImprovement(r.Context(), csi)
-	if err != nil {
+	if err := csi.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// The improvement is applied, not only recorded: the market's open
+	// relations are closed and replaced at the new rate (#526, R-f03bc3).
+	applied, err := h.Store.ApplyCirculationSpeedImprovement(r.Context(), csi)
+	switch {
+	case errors.Is(err, circulation.ErrSpeedImprovementMismatch), errors.Is(err, circulation.ErrRelationSuperseded):
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	case errors.Is(err, circulation.ErrInvalidSpeedImprovement):
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case err != nil:
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, created)
+	writeJSON(w, http.StatusCreated, applied)
 }
 
 // ListCirculationSpeedImprovements handles GET /v1/circulation-speed-improvements.

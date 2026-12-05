@@ -106,6 +106,9 @@ func main() {
 	// /v1/turnover-time prefixes above.
 	srv.Handle("/v1/distance-lag", marketProxy)
 	srv.Handle("/v1/circulation-speed-improvements", marketProxy)
+	// #526 (R-87a02c, R-f03bc3): Ch. 14 money-capital computations (GET, pure).
+	srv.Handle("/v1/circulation-speed-effect", marketProxy)
+	srv.Handle("/v1/money-capital-advance", marketProxy)
 
 	// Reverse-proxy routes to agent-service.
 	agentURL := getenv("AGENT_SERVICE_URL", "http://agent-service:8082")

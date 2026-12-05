@@ -46,3 +46,31 @@
 @media (max-width: 640px) {
   .ch14-calc { grid-template-columns: 1fr; }
 }
+
+/* #526 (R-87a02c, R-f03bc3): money-capital widgets */
+.ch14-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.ch14-field {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.75rem;
+  color: #475569;
+  gap: 0.2rem;
+}
+.ch14-field input {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.4rem;
+}
+.ch14-effect {
+  font-size: 0.85rem;
+}
+.ch14-error {
+  font-size: 0.8rem;
+  color: #b91c1c;
+  margin-bottom: 0.5rem;
+}

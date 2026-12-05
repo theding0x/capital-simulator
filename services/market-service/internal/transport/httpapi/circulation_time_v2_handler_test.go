@@ -408,6 +408,79 @@ func TestCreateCirculationSpeedImprovement_Created(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
 	}
+	var resp circulation.SpeedImprovementApplied
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Improvement.ID.IsZero() || resp.Created == nil || resp.Superseded == nil {
+		t.Errorf("response = %+v, want the improvement and non-null relation lists", resp)
+	}
+}
+
+// The improvement is applied to the market's relations (#526, R-f03bc3): the
+// 1845 rate is closed at the telegraph, and a phase opened after it may not
+// be bounded by the old rate.
+func TestCreateCirculationSpeedImprovement_AppliesToRelations(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(1845, 1, 1, 0, 0, 0, 0, time.UTC)
+	s := store.NewMemoryWithClock(func() time.Time { return now })
+	h := New(s, nil)
+	rel, err := s.CreateDistanceLagRelation(ctx, circulation.DistanceLagRelation{MarketID: "london-bombay", DistanceMeters: 9_000_000, LagMinutesPerKm: 58})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	post := func(body map[string]any) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		h.CreateCirculationSpeedImprovement(w, httptest.NewRequest("POST", "/v1/circulation-speed-improvements", bytes.NewReader(b)))
+		return w
+	}
+	telegraph := map[string]any{
+		"market_id": "london-bombay", "old_lag_minutes_per_km": 58, "new_lag_minutes_per_km": 1,
+		"reason": "telegraph", "effective_at": "1849-12-01T00:00:00Z",
+	}
+	w := post(telegraph)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp circulation.SpeedImprovementApplied
+	_ = json.NewDecoder(w.Body).Decode(&resp)
+	if len(resp.Superseded) != 1 || resp.Superseded[0].ID != rel.ID || len(resp.Created) != 1 || resp.Created[0].LagMinutesPerKm != 1 {
+		t.Fatalf("response = %+v", resp)
+	}
+
+	// Posting it again: no open relation is at 58 now.
+	if w := post(telegraph); w.Code != http.StatusConflict {
+		t.Errorf("second telegraph: expected 409, got %d: %s", w.Code, w.Body.String())
+	}
+	// An unknown reason is a bad request.
+	bad := map[string]any{"market_id": "london-bombay", "reason": "teleport", "effective_at": "1850-01-01T00:00:00Z"}
+	if w := post(bad); w.Code != http.StatusBadRequest {
+		t.Errorf("bad reason: expected 400, got %d", w.Code)
+	}
+
+	// A selling phase opened in 1850, after the telegraph, cannot cite the
+	// superseded 1845 rate.
+	now = englandIndiaOpened.Add(10 * 24 * time.Hour)
+	tt, _ := s.CreateTurnoverTime(ctx, circulation.TurnoverTime{IndustrialCapitalID: "ic-001"})
+	sp, _ := s.OpenSellingPhase(ctx, circulation.SellingPhase{TurnoverTimeID: tt.ID, IndustrialCapitalID: "ic-001", OpenedAt: englandIndiaOpened})
+	if _, err := s.CloseSellingPhase(ctx, tt.ID, sp.ID, circulation.OutcomeSold); err != nil {
+		t.Fatal(err)
+	}
+	f := phaseFixture{h: h, ttID: string(tt.ID), phaseID: string(sp.ID)}
+	body := map[string]any{
+		"market_id": "london-bombay", "market_distance_meters": 9_000_000,
+		"transit_minutes": 14400, "distance_lag_relation_id": string(rel.ID),
+	}
+	if w := f.post(t, false, body); w.Code != http.StatusConflict {
+		t.Errorf("superseded relation: expected 409, got %d: %s", w.Code, w.Body.String())
+	}
+	body["distance_lag_relation_id"] = string(resp.Created[0].ID)
+	if w := f.post(t, false, body); w.Code != http.StatusCreated {
+		t.Errorf("current relation: expected 201, got %d: %s", w.Code, w.Body.String())
+	}
 }
 
 func TestCreateCirculationSpeedImprovement_BadEffectiveAt(t *testing.T) {
