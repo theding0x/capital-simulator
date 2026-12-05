@@ -311,3 +311,50 @@ func (m *MySQL) GetAnnualSurplusPenalty(ctx context.Context, icID circulation.In
 	asp.IndustrialCapitalID = circulation.IndustrialCapitalID(icIDStr)
 	return asp, nil
 }
+
+// GetSellingPhase returns a selling phase of the given turnover, open or
+// closed. The Ch. 14 detail handler derives TotalMinutes from it (#526, R-9a6534).
+func (m *MySQL) GetSellingPhase(ctx context.Context, id circulation.TurnoverTimeID, spID circulation.SellingPhaseID) (circulation.SellingPhase, error) {
+	const q = `SELECT id, turnover_time_id, industrial_capital_id, commodity_circuit_id,
+		commodity_id, commodity_value_pence, opened_at, closed_at, outcome
+		FROM selling_phases WHERE id = ? AND turnover_time_id = ?`
+	var sp circulation.SellingPhase
+	var sid, ttid, capID, ccid, cid, oc string
+	var valuePence int64
+	err := m.db.QueryRowContext(ctx, q, string(spID), string(id)).
+		Scan(&sid, &ttid, &capID, &ccid, &cid, &valuePence, &sp.OpenedAt, &sp.ClosedAt, &oc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return circulation.SellingPhase{}, ErrNotFound
+	} else if err != nil {
+		return circulation.SellingPhase{}, err
+	}
+	sp.ID = circulation.SellingPhaseID(sid)
+	sp.TurnoverTimeID = circulation.TurnoverTimeID(ttid)
+	sp.IndustrialCapitalID = circulation.IndustrialCapitalID(capID)
+	sp.CommodityCircuitID = circulation.CommodityCircuitID(ccid)
+	sp.CommodityID = circulation.CommodityID(cid)
+	sp.CommodityValuePence = circulation.Pence(valuePence)
+	sp.Outcome = circulation.SellingOutcome(oc)
+	return sp, nil
+}
+
+// GetBuyingPhase returns a buying phase of the given turnover, open or closed.
+func (m *MySQL) GetBuyingPhase(ctx context.Context, id circulation.TurnoverTimeID, bpID circulation.BuyingPhaseID) (circulation.BuyingPhase, error) {
+	const q = `SELECT id, turnover_time_id, industrial_capital_id, money_circuit_id,
+		opened_at, closed_at, market_location
+		FROM buying_phases WHERE id = ? AND turnover_time_id = ?`
+	var bp circulation.BuyingPhase
+	var bid, ttid, capID, mcid string
+	err := m.db.QueryRowContext(ctx, q, string(bpID), string(id)).
+		Scan(&bid, &ttid, &capID, &mcid, &bp.OpenedAt, &bp.ClosedAt, &bp.MarketLocation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return circulation.BuyingPhase{}, ErrNotFound
+	} else if err != nil {
+		return circulation.BuyingPhase{}, err
+	}
+	bp.ID = circulation.BuyingPhaseID(bid)
+	bp.TurnoverTimeID = circulation.TurnoverTimeID(ttid)
+	bp.IndustrialCapitalID = circulation.IndustrialCapitalID(capID)
+	bp.MoneyCircuitID = circulation.MoneyCircuitID(mcid)
+	return bp, nil
+}

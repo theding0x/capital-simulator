@@ -23,7 +23,47 @@ var (
 	// ErrSubSpanMismatch is returned when the sub-span sum does not equal
 	// the recorded total phase duration.
 	ErrSubSpanMismatch = errors.New("circulation: sub-spans do not sum to total phase duration")
+
+	// ErrPhaseNotClosed is returned when a detail is posted against a phase
+	// that is still open: its duration is not yet a fact (#526, R-9a6534).
+	ErrPhaseNotClosed = errors.New("circulation: parent phase is still open; its duration is not yet known")
+
+	// ErrTotalDisagreesWithPhase is returned when a request states a
+	// total_minutes other than the parent phase's elapsed duration.
+	ErrTotalDisagreesWithPhase = errors.New("circulation: total_minutes disagrees with the parent phase's elapsed duration")
 )
+
+// PhaseMinutes returns the whole minutes from openedAt to closedAt, rounded
+// to the nearest minute. It works in seconds rather than time.Duration so a
+// span longer than ~292 years cannot saturate or wrap. The span must not be
+// negative.
+func PhaseMinutes(openedAt, closedAt time.Time) int64 {
+	secs := closedAt.Unix() - openedAt.Unix()
+	nanos := int64(closedAt.Nanosecond() - openedAt.Nanosecond())
+	minutes := secs / 60
+	rem := (secs%60)*int64(time.Second) + nanos
+	if rem >= 30*int64(time.Second) {
+		minutes++
+	}
+	return minutes
+}
+
+// bindTotal derives TotalMinutes from a closed phase. The Ch. 14 detail
+// decomposes the Ch. 5 phase; it cannot assert a duration of its own.
+// requested == 0 means the caller left total_minutes out.
+func bindTotal(openedAt time.Time, closedAt *time.Time, requested int64) (int64, error) {
+	if closedAt == nil {
+		return 0, ErrPhaseNotClosed
+	}
+	if closedAt.Before(openedAt) {
+		return 0, fmt.Errorf("%w: phase closed before it opened", ErrNegativeDuration)
+	}
+	derived := PhaseMinutes(openedAt, *closedAt)
+	if requested != 0 && requested != derived {
+		return 0, fmt.Errorf("%w: got %d min, phase lasted %d min", ErrTotalDisagreesWithPhase, requested, derived)
+	}
+	return derived, nil
+}
 
 // MarketID is an opaque reference to a market entity.
 type MarketID string
@@ -63,9 +103,25 @@ type SellingPhaseDetailed struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
+// BindToPhase sets TotalMinutes to the elapsed duration of the parent
+// SellingPhase. It returns ErrPhaseNotClosed for an open phase and
+// ErrTotalDisagreesWithPhase when requested is non-zero and differs.
+func (s *SellingPhaseDetailed) BindToPhase(sp SellingPhase, requested int64) error {
+	total, err := bindTotal(sp.OpenedAt, sp.ClosedAt, requested)
+	if err != nil {
+		return err
+	}
+	s.TotalMinutes = total
+	return nil
+}
+
 // ValidateSubSpans returns ErrSubSpanMismatch when the sub-spans do not sum
 // to TotalMinutes.
 func (s SellingPhaseDetailed) ValidateSubSpans() error {
+	if s.BuyerSearchMinutes < 0 || s.BargainingMinutes < 0 ||
+		s.CommunicationLagMinutes < 0 || s.LegalSettlementMinutes < 0 {
+		return fmt.Errorf("%w: sub-spans cannot be negative", ErrSubSpanMismatch)
+	}
 	sum := s.BuyerSearchMinutes + s.BargainingMinutes +
 		s.CommunicationLagMinutes + s.LegalSettlementMinutes
 	if sum != s.TotalMinutes {
@@ -121,9 +177,24 @@ type BuyingPhaseDetailed struct {
 	CreatedAt               time.Time              `json:"created_at"`
 }
 
+// BindToPhase sets TotalMinutes to the elapsed duration of the parent
+// BuyingPhase, with the same refusals as SellingPhaseDetailed.BindToPhase.
+func (b *BuyingPhaseDetailed) BindToPhase(bp BuyingPhase, requested int64) error {
+	total, err := bindTotal(bp.OpenedAt, bp.ClosedAt, requested)
+	if err != nil {
+		return err
+	}
+	b.TotalMinutes = total
+	return nil
+}
+
 // ValidateSubSpans returns ErrSubSpanMismatch when the sub-spans do not sum
 // to TotalMinutes.
 func (b BuyingPhaseDetailed) ValidateSubSpans() error {
+	if b.SupplierSearchMinutes < 0 || b.OrderProcessingMinutes < 0 ||
+		b.CommunicationLagMinutes < 0 || b.LegalSettlementMinutes < 0 {
+		return fmt.Errorf("%w: sub-spans cannot be negative", ErrSubSpanMismatch)
+	}
 	sum := b.SupplierSearchMinutes + b.OrderProcessingMinutes +
 		b.CommunicationLagMinutes + b.LegalSettlementMinutes
 	if sum != b.TotalMinutes {

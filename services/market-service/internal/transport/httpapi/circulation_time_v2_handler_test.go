@@ -2,11 +2,14 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 )
 
@@ -14,14 +17,80 @@ func newV2Handler() *Handler {
 	return New(store.NewMemory(), nil)
 }
 
-// --- UpgradeSellingPhase ----------------------------------------------------
+// phaseFixture is a Ch. 5 phase recorded through the store, so that a Ch. 14
+// detail can be posted against it (#526, R-9a6534).
+type phaseFixture struct {
+	h       *Handler
+	ttID    string
+	phaseID string
+}
 
-func TestUpgradeSellingPhase_Created(t *testing.T) {
-	t.Parallel()
-	h := newV2Handler()
+// englandIndiaOpened is the 1850 England–India selling phase's opening.
+var englandIndiaOpened = time.Date(1850, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	body := map[string]any{
-		"selling_phase_id":          "phase-001",
+// newPhaseFixture opens a selling or buying phase at englandIndiaOpened and,
+// when elapsed > 0, closes it elapsed later on the store's clock.
+func newPhaseFixture(t *testing.T, buying bool, elapsed time.Duration) phaseFixture {
+	t.Helper()
+	ctx := context.Background()
+	closeAt := englandIndiaOpened.Add(elapsed)
+	s := store.NewMemoryWithClock(func() time.Time { return closeAt })
+	tt, err := s.CreateTurnoverTime(ctx, circulation.TurnoverTime{IndustrialCapitalID: "ic-001"})
+	if err != nil {
+		t.Fatalf("setup turnover: %v", err)
+	}
+	f := phaseFixture{h: New(s, nil), ttID: string(tt.ID)}
+	if buying {
+		bp, err := s.OpenBuyingPhase(ctx, circulation.BuyingPhase{TurnoverTimeID: tt.ID, IndustrialCapitalID: "ic-001", OpenedAt: englandIndiaOpened})
+		if err != nil {
+			t.Fatalf("setup buying phase: %v", err)
+		}
+		f.phaseID = string(bp.ID)
+		if elapsed > 0 {
+			if _, err := s.CloseBuyingPhase(ctx, tt.ID, bp.ID); err != nil {
+				t.Fatalf("close buying phase: %v", err)
+			}
+		}
+		return f
+	}
+	sp, err := s.OpenSellingPhase(ctx, circulation.SellingPhase{TurnoverTimeID: tt.ID, IndustrialCapitalID: "ic-001", OpenedAt: englandIndiaOpened})
+	if err != nil {
+		t.Fatalf("setup selling phase: %v", err)
+	}
+	f.phaseID = string(sp.ID)
+	if elapsed > 0 {
+		if _, err := s.CloseSellingPhase(ctx, tt.ID, sp.ID, circulation.OutcomeSold); err != nil {
+			t.Fatalf("close selling phase: %v", err)
+		}
+	}
+	return f
+}
+
+func (f phaseFixture) post(t *testing.T, buying bool, body map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	b, _ := json.Marshal(body)
+	kind := "selling-phase"
+	if buying {
+		kind = "buying-phase"
+	}
+	req := httptest.NewRequest("POST", "/v1/turnover-time/"+f.ttID+"/"+kind+"/"+f.phaseID+"/detail", bytes.NewReader(b))
+	req.SetPathValue("id", f.ttID)
+	req.SetPathValue("phaseId", f.phaseID)
+	w := httptest.NewRecorder()
+	if buying {
+		f.h.UpgradeBuyingPhase(w, req)
+	} else {
+		f.h.UpgradeSellingPhase(w, req)
+	}
+	return w
+}
+
+const year = 365 * 24 * time.Hour
+
+// englandIndia1850Spans: 250 days of communication lag, 50 of buyer search,
+// 50 of bargaining, 15 of legal settlement — one year in all.
+func englandIndia1850Spans() map[string]any {
+	return map[string]any{
 		"industrial_capital_id":     "ic-001",
 		"market_id":                 "london-bombay",
 		"market_distance_meters":    9000000,
@@ -29,15 +98,18 @@ func TestUpgradeSellingPhase_Created(t *testing.T) {
 		"buyer_search_minutes":      72000,
 		"bargaining_minutes":        72000,
 		"legal_settlement_minutes":  21600,
-		"total_minutes":             525600,
 	}
-	b, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/v1/turnover-time/tt-001/selling-phase/phase-001/detail", bytes.NewReader(b))
-	req.SetPathValue("id", "tt-001")
-	req.SetPathValue("phaseId", "phase-001")
-	w := httptest.NewRecorder()
+}
 
-	h.UpgradeSellingPhase(w, req)
+// --- UpgradeSellingPhase ----------------------------------------------------
+
+func TestUpgradeSellingPhase_Created(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, false, year)
+	body := englandIndia1850Spans()
+	body["total_minutes"] = 525600
+
+	w := f.post(t, false, body)
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
@@ -48,6 +120,86 @@ func TestUpgradeSellingPhase_Created(t *testing.T) {
 	}
 	if resp["id"] == "" || resp["id"] == nil {
 		t.Fatal("expected non-empty id in response")
+	}
+}
+
+func TestUpgradeSellingPhase_TotalDerivedFromPhase(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, false, year)
+
+	w := f.post(t, false, englandIndia1850Spans()) // no total_minutes
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if got := resp["total_minutes"]; got != float64(525600) {
+		t.Fatalf("total_minutes = %v, want 525600 (the phase's elapsed year)", got)
+	}
+}
+
+func TestUpgradeSellingPhase_TotalDisagreesWithPhase(t *testing.T) {
+	t.Parallel()
+	// The phase lasted 30 days; the request claims a year.
+	f := newPhaseFixture(t, false, 30*24*time.Hour)
+	body := englandIndia1850Spans()
+	body["total_minutes"] = 525600
+
+	w := f.post(t, false, body)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpgradeSellingPhase_SpansDisagreeWithDerivedTotal(t *testing.T) {
+	t.Parallel()
+	// Sub-spans sum to a year but the phase lasted 30 days: before #526 the
+	// request could agree with itself and be stored.
+	f := newPhaseFixture(t, false, 30*24*time.Hour)
+
+	w := f.post(t, false, englandIndia1850Spans())
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpgradeSellingPhase_OpenPhase_Returns422(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, false, 0)
+
+	w := f.post(t, false, englandIndia1850Spans())
+
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpgradeSellingPhase_UnknownPhase_Returns404(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, false, year)
+	f.phaseID = "000000000000000000000000"
+
+	w := f.post(t, false, englandIndia1850Spans())
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpgradeSellingPhase_PhaseOfAnotherTurnover_Returns404(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, false, year)
+	f.ttID = "000000000000000000000000"
+
+	w := f.post(t, false, englandIndia1850Spans())
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -66,9 +218,8 @@ func TestUpgradeSellingPhase_BadJSON(t *testing.T) {
 
 func TestUpgradeSellingPhase_SubSpanMismatch(t *testing.T) {
 	t.Parallel()
-	h := newV2Handler()
+	f := newPhaseFixture(t, false, 1000*time.Minute)
 	body := map[string]any{
-		"selling_phase_id":          "sp",
 		"total_minutes":             1000,
 		"buyer_search_minutes":      100,
 		"bargaining_minutes":        100,
@@ -76,12 +227,7 @@ func TestUpgradeSellingPhase_SubSpanMismatch(t *testing.T) {
 		"legal_settlement_minutes":  100,
 		// sum = 400 != 1000
 	}
-	b, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/v1/turnover-time/tt/selling-phase/sp/detail", bytes.NewReader(b))
-	req.SetPathValue("id", "tt")
-	req.SetPathValue("phaseId", "sp")
-	w := httptest.NewRecorder()
-	h.UpgradeSellingPhase(w, req)
+	w := f.post(t, false, body)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Code)
 	}
@@ -89,7 +235,7 @@ func TestUpgradeSellingPhase_SubSpanMismatch(t *testing.T) {
 
 func TestUpgradeSellingPhase_LagExceedsMax_Returns422(t *testing.T) {
 	t.Parallel()
-	h := newV2Handler()
+	f := newPhaseFixture(t, false, 1300*time.Minute)
 
 	// Create a distance-lag relation: london-manchester 320 km, 1 min/km.
 	relBody := map[string]any{
@@ -100,7 +246,7 @@ func TestUpgradeSellingPhase_LagExceedsMax_Returns422(t *testing.T) {
 	rb, _ := json.Marshal(relBody)
 	rreq := httptest.NewRequest("POST", "/v1/distance-lag", bytes.NewReader(rb))
 	rw := httptest.NewRecorder()
-	h.CreateDistanceLagRelation(rw, rreq)
+	f.h.CreateDistanceLagRelation(rw, rreq)
 	if rw.Code != http.StatusCreated {
 		t.Fatalf("setup: expected 201, got %d", rw.Code)
 	}
@@ -110,7 +256,6 @@ func TestUpgradeSellingPhase_LagExceedsMax_Returns422(t *testing.T) {
 
 	// Phase with comm lag 1000 > 1*320=320 min.
 	body := map[string]any{
-		"selling_phase_id":          "sp",
 		"market_id":                 "london-manchester",
 		"market_distance_meters":    320000,
 		"communication_lag_minutes": 1000,
@@ -120,14 +265,79 @@ func TestUpgradeSellingPhase_LagExceedsMax_Returns422(t *testing.T) {
 		"total_minutes":             1300,
 		"distance_lag_relation_id":  relID,
 	}
-	b, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", "/v1/turnover-time/tt/selling-phase/sp/detail", bytes.NewReader(b))
-	req.SetPathValue("id", "tt")
-	req.SetPathValue("phaseId", "sp")
-	w := httptest.NewRecorder()
-	h.UpgradeSellingPhase(w, req)
+	w := f.post(t, false, body)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// --- UpgradeBuyingPhase -----------------------------------------------------
+
+// The 1870 buying phase: 30 days = 43 200 minutes, split into 1 day of
+// telegraph lag, 20 of supplier search, 8 of order processing and 1 of
+// settlement.
+func buying1870Spans() map[string]any {
+	return map[string]any{
+		"industrial_capital_id":     "ic-001",
+		"market_id":                 "london-bombay",
+		"communication_lag_minutes": 1440,
+		"supplier_search_minutes":   28800,
+		"order_processing_minutes":  11520,
+		"legal_settlement_minutes":  1440,
+	}
+}
+
+func TestUpgradeBuyingPhase_TotalDerivedFromPhase(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, true, 30*24*time.Hour)
+
+	w := f.post(t, true, buying1870Spans())
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if got := resp["total_minutes"]; got != float64(43200) {
+		t.Fatalf("total_minutes = %v, want 43200", got)
+	}
+}
+
+func TestUpgradeBuyingPhase_TotalDisagreesWithPhase(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, true, 30*24*time.Hour)
+	body := buying1870Spans()
+	body["total_minutes"] = 43201
+
+	w := f.post(t, true, body)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpgradeBuyingPhase_OpenPhase_Returns422(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, true, 0)
+
+	w := f.post(t, true, buying1870Spans())
+
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpgradeBuyingPhase_UnknownPhase_Returns404(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, true, 30*24*time.Hour)
+	f.phaseID = "000000000000000000000000"
+
+	w := f.post(t, true, buying1870Spans())
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -256,5 +466,62 @@ func TestGetAnnualSurplusPenalty_NotFoundTurnover(t *testing.T) {
 	h.GetAnnualSurplusPenalty(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", w.Code)
+	}
+}
+
+func TestUpgradeBuyingPhase_PhaseOfAnotherTurnover_Returns404(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, true, 30*24*time.Hour)
+	f.ttID = "000000000000000000000000"
+
+	w := f.post(t, true, buying1870Spans())
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpgradeBuyingPhase_SpansDisagreeWithDerivedTotal(t *testing.T) {
+	t.Parallel()
+	// Sub-spans sum to 30 days but the phase lasted a year.
+	f := newPhaseFixture(t, true, year)
+
+	w := f.post(t, true, buying1870Spans())
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpgradeSellingPhase_CapitalTakenFromPhase(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, false, year)
+	body := englandIndia1850Spans()
+	delete(body, "industrial_capital_id")
+
+	w := f.post(t, false, body)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["industrial_capital_id"] != "ic-001" {
+		t.Fatalf("industrial_capital_id = %v, want the phase's ic-001", resp["industrial_capital_id"])
+	}
+}
+
+func TestUpgradeSellingPhase_CapitalDisagreesWithPhase(t *testing.T) {
+	t.Parallel()
+	f := newPhaseFixture(t, false, year)
+	body := englandIndia1850Spans()
+	body["industrial_capital_id"] = "ic-other"
+
+	w := f.post(t, false, body)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
