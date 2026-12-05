@@ -103,6 +103,9 @@ type CirculationCostStore interface {
 
 	CreateStorageCost(ctx context.Context, sc costs.StorageCost) (costs.StorageCost, error)
 	ListStorageCosts(ctx context.Context, supplyID costs.CommoditySupplyID) ([]costs.StorageCost, error)
+	// ListStorageCostsForCapital returns the storage costs of every supply of
+	// the capital (#526, R-87dab0).
+	ListStorageCostsForCapital(ctx context.Context, icID costs.IndustrialCapitalID) ([]costs.StorageCost, error)
 
 	SetTransportTariff(ctx context.Context, t costs.TransportTariff) (costs.TransportTariff, error)
 	GetTransportTariff(ctx context.Context, commodityID costs.CommodityID) (costs.TransportTariff, error)

@@ -18,13 +18,18 @@ func (m *MySQL) CreateCirculationCost(ctx context.Context, c costs.CirculationCo
 	if c.IncurredAt.IsZero() {
 		c.IncurredAt = m.now().UTC()
 	}
-	c.Nature = costs.NatureOf(c.Kind)
-	const q = `INSERT INTO circulation_costs (id, industrial_capital_id, kind, nature, pence, incurred_at)
-		VALUES (?,?,?,?,?,?)`
+	if c.Nature == "" {
+		c.Nature = costs.NatureOf(c.Kind)
+	}
+	if err := c.Validate(); err != nil {
+		return costs.CirculationCost{}, err
+	}
+	const q = `INSERT INTO circulation_costs (id, industrial_capital_id, kind, nature, pence, incurred_at, commodity_supply_id)
+		VALUES (?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(c.ID), string(c.IndustrialCapitalID),
 		string(c.Kind), string(c.Nature),
-		int64(c.Pence), c.IncurredAt)
+		int64(c.Pence), c.IncurredAt, string(c.CommoditySupplyID))
 	if err != nil {
 		return costs.CirculationCost{}, err
 	}
@@ -32,14 +37,14 @@ func (m *MySQL) CreateCirculationCost(ctx context.Context, c costs.CirculationCo
 }
 
 func (m *MySQL) GetCirculationCost(ctx context.Context, id costs.CirculationCostID) (costs.CirculationCost, error) {
-	const q = `SELECT id, industrial_capital_id, kind, nature, pence, incurred_at
+	const q = `SELECT id, industrial_capital_id, kind, nature, pence, incurred_at, commodity_supply_id
 		FROM circulation_costs WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	return scanCirculationCost(row)
 }
 
 func (m *MySQL) ListCirculationCosts(ctx context.Context, icID costs.IndustrialCapitalID, kind costs.CirculationCostKind, nature costs.CostNature) ([]costs.CirculationCost, error) {
-	q := `SELECT id, industrial_capital_id, kind, nature, pence, incurred_at
+	q := `SELECT id, industrial_capital_id, kind, nature, pence, incurred_at, commodity_supply_id
 		FROM circulation_costs WHERE 1=1`
 	args := []any{}
 	if icID != "" {
@@ -73,10 +78,10 @@ func (m *MySQL) ListCirculationCosts(ctx context.Context, icID costs.IndustrialC
 
 func scanCirculationCost(row *sql.Row) (costs.CirculationCost, error) {
 	var c costs.CirculationCost
-	var id, icID, kind, nature string
+	var id, icID, kind, nature, csID string
 	var pence int64
 	var incurredAt time.Time
-	if err := row.Scan(&id, &icID, &kind, &nature, &pence, &incurredAt); err != nil {
+	if err := row.Scan(&id, &icID, &kind, &nature, &pence, &incurredAt, &csID); err != nil {
 		if isNotFound(err) {
 			return costs.CirculationCost{}, ErrNotFound
 		}
@@ -88,15 +93,16 @@ func scanCirculationCost(row *sql.Row) (costs.CirculationCost, error) {
 	c.Nature = costs.CostNature(nature)
 	c.Pence = costs.Pence(pence)
 	c.IncurredAt = incurredAt
+	c.CommoditySupplyID = costs.CommoditySupplyID(csID)
 	return c, nil
 }
 
 func scanCirculationCostRow(rows *sql.Rows) (costs.CirculationCost, error) {
 	var c costs.CirculationCost
-	var id, icID, kind, nature string
+	var id, icID, kind, nature, csID string
 	var pence int64
 	var incurredAt time.Time
-	if err := rows.Scan(&id, &icID, &kind, &nature, &pence, &incurredAt); err != nil {
+	if err := rows.Scan(&id, &icID, &kind, &nature, &pence, &incurredAt, &csID); err != nil {
 		return costs.CirculationCost{}, err
 	}
 	c.ID = costs.CirculationCostID(id)
@@ -105,6 +111,7 @@ func scanCirculationCostRow(rows *sql.Rows) (costs.CirculationCost, error) {
 	c.Nature = costs.CostNature(nature)
 	c.Pence = costs.Pence(pence)
 	c.IncurredAt = incurredAt
+	c.CommoditySupplyID = costs.CommoditySupplyID(csID)
 	return c, nil
 }
 
@@ -210,11 +217,14 @@ func (m *MySQL) CreateCommoditySupply(ctx context.Context, s costs.CommoditySupp
 	if s.HeldSince.IsZero() {
 		s.HeldSince = m.now().UTC()
 	}
-	const q = `INSERT INTO commodity_supplies (id, industrial_capital_id, commodity_id, pence, held_since, is_voluntary)
-		VALUES (?,?,?,?,?,?)`
+	if err := s.Validate(); err != nil {
+		return costs.CommoditySupply{}, err
+	}
+	const q = `INSERT INTO commodity_supplies (id, industrial_capital_id, commodity_id, pence, held_since, is_voluntary, stage_block_id)
+		VALUES (?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(s.ID), string(s.IndustrialCapitalID), string(s.CommodityID),
-		int64(s.Pence), s.HeldSince, s.IsVoluntary)
+		int64(s.Pence), s.HeldSince, s.IsVoluntary, s.StageBlockID)
 	if err != nil {
 		return costs.CommoditySupply{}, err
 	}
@@ -222,15 +232,15 @@ func (m *MySQL) CreateCommoditySupply(ctx context.Context, s costs.CommoditySupp
 }
 
 func (m *MySQL) GetCommoditySupply(ctx context.Context, id costs.CommoditySupplyID) (costs.CommoditySupply, error) {
-	const q = `SELECT id, industrial_capital_id, commodity_id, pence, held_since, is_voluntary
+	const q = `SELECT id, industrial_capital_id, commodity_id, pence, held_since, is_voluntary, stage_block_id
 		FROM commodity_supplies WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	var s costs.CommoditySupply
-	var sid, icID, comID string
+	var sid, icID, comID, blockID string
 	var pence int64
 	var isVol bool
 	var heldSince time.Time
-	if err := row.Scan(&sid, &icID, &comID, &pence, &heldSince, &isVol); err != nil {
+	if err := row.Scan(&sid, &icID, &comID, &pence, &heldSince, &isVol, &blockID); err != nil {
 		if isNotFound(err) {
 			return costs.CommoditySupply{}, ErrNotFound
 		}
@@ -242,11 +252,12 @@ func (m *MySQL) GetCommoditySupply(ctx context.Context, id costs.CommoditySupply
 	s.Pence = costs.Pence(pence)
 	s.HeldSince = heldSince
 	s.IsVoluntary = isVol
+	s.StageBlockID = blockID
 	return s, nil
 }
 
 func (m *MySQL) ListCommoditySupplies(ctx context.Context, icID costs.IndustrialCapitalID) ([]costs.CommoditySupply, error) {
-	q := `SELECT id, industrial_capital_id, commodity_id, pence, held_since, is_voluntary
+	q := `SELECT id, industrial_capital_id, commodity_id, pence, held_since, is_voluntary, stage_block_id
 		FROM commodity_supplies WHERE 1=1`
 	args := []any{}
 	if icID != "" {
@@ -262,11 +273,11 @@ func (m *MySQL) ListCommoditySupplies(ctx context.Context, icID costs.Industrial
 	out := []costs.CommoditySupply{}
 	for rows.Next() {
 		var s costs.CommoditySupply
-		var sid, icid, comID string
+		var sid, icid, comID, blockID string
 		var pence int64
 		var isVol bool
 		var heldSince time.Time
-		if err := rows.Scan(&sid, &icid, &comID, &pence, &heldSince, &isVol); err != nil {
+		if err := rows.Scan(&sid, &icid, &comID, &pence, &heldSince, &isVol, &blockID); err != nil {
 			return nil, err
 		}
 		s.ID = costs.CommoditySupplyID(sid)
@@ -275,6 +286,7 @@ func (m *MySQL) ListCommoditySupplies(ctx context.Context, icID costs.Industrial
 		s.Pence = costs.Pence(pence)
 		s.HeldSince = heldSince
 		s.IsVoluntary = isVol
+		s.StageBlockID = blockID
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -286,10 +298,16 @@ func (m *MySQL) CreateStorageCost(ctx context.Context, sc costs.StorageCost) (co
 	if sc.ID == "" {
 		sc.ID = costs.NewStorageCostID()
 	}
-	const q = `INSERT INTO storage_costs (id, commodity_supply_id, building_pence, labour_pence, preservation_labour_pence)
-		VALUES (?,?,?,?,?)`
+	if err := sc.Validate(); err != nil {
+		return costs.StorageCost{}, err
+	}
+	sc.Nature = "" // derived from the supply on read, never stored
+	const q = `INSERT INTO storage_costs (id, commodity_supply_id, quantitative_loss_pence, qualitative_loss_pence,
+		building_pence, labour_pence, preservation_labour_pence)
+		VALUES (?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(sc.ID), string(sc.CommoditySupplyID),
+		int64(sc.QuantitativeLossPence), int64(sc.QualitativeLossPence),
 		int64(sc.BuildingPence), int64(sc.LabourPence), int64(sc.PreservationLabourPence))
 	if err != nil {
 		return costs.StorageCost{}, err
@@ -298,9 +316,24 @@ func (m *MySQL) CreateStorageCost(ctx context.Context, sc costs.StorageCost) (co
 }
 
 func (m *MySQL) ListStorageCosts(ctx context.Context, supplyID costs.CommoditySupplyID) ([]costs.StorageCost, error) {
-	const q = `SELECT id, commodity_supply_id, building_pence, labour_pence, preservation_labour_pence
-		FROM storage_costs WHERE commodity_supply_id = ?`
-	rows, err := m.db.QueryContext(ctx, q, string(supplyID))
+	const q = `SELECT id, commodity_supply_id, quantitative_loss_pence, qualitative_loss_pence,
+		building_pence, labour_pence, preservation_labour_pence
+		FROM storage_costs WHERE commodity_supply_id = ? ORDER BY id`
+	return m.queryStorageCosts(ctx, q, string(supplyID))
+}
+
+// ListStorageCostsForCapital returns the storage costs of every supply of the
+// capital in one query.
+func (m *MySQL) ListStorageCostsForCapital(ctx context.Context, icID costs.IndustrialCapitalID) ([]costs.StorageCost, error) {
+	const q = `SELECT sc.id, sc.commodity_supply_id, sc.quantitative_loss_pence, sc.qualitative_loss_pence,
+		sc.building_pence, sc.labour_pence, sc.preservation_labour_pence
+		FROM storage_costs sc JOIN commodity_supplies cs ON cs.id = sc.commodity_supply_id
+		WHERE cs.industrial_capital_id = ? ORDER BY sc.id`
+	return m.queryStorageCosts(ctx, q, string(icID))
+}
+
+func (m *MySQL) queryStorageCosts(ctx context.Context, q string, arg string) ([]costs.StorageCost, error) {
+	rows, err := m.db.QueryContext(ctx, q, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -309,12 +342,14 @@ func (m *MySQL) ListStorageCosts(ctx context.Context, supplyID costs.CommoditySu
 	for rows.Next() {
 		var sc costs.StorageCost
 		var id, csID string
-		var building, labour, preservation int64
-		if err := rows.Scan(&id, &csID, &building, &labour, &preservation); err != nil {
+		var quant, qual, building, labour, preservation int64
+		if err := rows.Scan(&id, &csID, &quant, &qual, &building, &labour, &preservation); err != nil {
 			return nil, err
 		}
 		sc.ID = costs.StorageCostID(id)
 		sc.CommoditySupplyID = costs.CommoditySupplyID(csID)
+		sc.QuantitativeLossPence = costs.Pence(quant)
+		sc.QualitativeLossPence = costs.Pence(qual)
 		sc.BuildingPence = costs.Pence(building)
 		sc.LabourPence = costs.Pence(labour)
 		sc.PreservationLabourPence = costs.Pence(preservation)
@@ -429,23 +464,22 @@ func (m *MySQL) ListTransportLegs(ctx context.Context, commodityID costs.Commodi
 // --- Aggregate queries ------------------------------------------------------
 
 func (m *MySQL) AggregateForCapital(ctx context.Context, icID costs.IndustrialCapitalID, period string) (costs.AggregateResult, error) {
+	// Storage costs are read before supplies: supplies are never deleted, so
+	// every supply a storage row names is in the later list, even if both
+	// were written between the two reads.
+	storage, err := m.ListStorageCostsForCapital(ctx, icID)
+	if err != nil {
+		return costs.AggregateResult{}, err
+	}
+	supplies, err := m.ListCommoditySupplies(ctx, icID)
+	if err != nil {
+		return costs.AggregateResult{}, err
+	}
 	items, err := m.ListCirculationCosts(ctx, icID, "", "")
 	if err != nil {
 		return costs.AggregateResult{}, err
 	}
-	res := costs.AggregateResult{
-		IndustrialCapitalID: icID,
-		Period:              period,
-		Items:               items,
-	}
-	for _, c := range items {
-		if c.Nature == costs.NatureValueAdding {
-			res.TotalTransportPence += c.Pence
-		} else {
-			res.TotalFauxFraisPence += c.Pence
-		}
-	}
-	return res, nil
+	return costs.Aggregate(icID, period, items, supplies, storage)
 }
 
 func (m *MySQL) SystemFauxFrais(ctx context.Context, period string) (costs.SystemFauxFraisResult, error) {
