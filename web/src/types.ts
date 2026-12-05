@@ -328,8 +328,8 @@ export interface LabourWorker {
   owns_commodities_to_sell: boolean;
   labour_power: LabourPower;
   labour_power_value_minutes: number; // LabourMinutes; daily reproduction cost
-  // The means of subsistence the value comes from (Ch. 6 §5); empty when
-  // the value was stated without a basket (#526).
+  // The means of subsistence the value comes from (Ch. 6 §5); always at
+  // least one item (#526, R-486fd9).
   subsistence_basket: SubsistenceItem[];
   created_at: string;
   updated_at: string;
@@ -369,8 +369,8 @@ export interface CreateLabourWorkerInput {
   owns_labour_power: boolean;
   owns_commodities_to_sell: boolean;
   capacity_minutes_per_day: number;
-  labour_power_value_minutes?: number; // optional; derived from the basket when one is given
-  subsistence_basket?: SubsistenceItem[];
+  labour_power_value_minutes?: number; // optional; derived from the basket, and refused if it contradicts it
+  subsistence_basket: SubsistenceItem[]; // required, at least one item (#526, R-486fd9)
 }
 
 export interface CreateLabourCapitalistInput {

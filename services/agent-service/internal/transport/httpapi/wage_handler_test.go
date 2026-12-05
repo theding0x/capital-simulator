@@ -125,6 +125,7 @@ func TestCreateWageForm_NecessaryMinutesMismatch(t *testing.T) {
 		LabourAgent:             agent.LabourAgent{ID: "worker-ch6"},
 		LabourPower:             agent.LabourPower{CapacityMinutesPerDay: 720},
 		LabourPowerValueMinutes: 360,
+		SubsistenceBasket:       agent.SubsistenceBasket{{Name: "means of subsistence for the average day", SNLTMinutes: 360, Essential: true}},
 	}
 	if _, err := mem.CreateWorker(t.Context(), w); err != nil {
 		t.Fatalf("seed worker: %v", err)
@@ -158,6 +159,7 @@ func TestCreateWageForm_NecessaryMinutesMatch(t *testing.T) {
 		LabourAgent:             agent.LabourAgent{ID: "worker-ch6-ok"},
 		LabourPower:             agent.LabourPower{CapacityMinutesPerDay: 720},
 		LabourPowerValueMinutes: 360,
+		SubsistenceBasket:       agent.SubsistenceBasket{{Name: "means of subsistence for the average day", SNLTMinutes: 360, Essential: true}},
 	}
 	if _, err := mem.CreateWorker(t.Context(), w); err != nil {
 		t.Fatalf("seed worker: %v", err)

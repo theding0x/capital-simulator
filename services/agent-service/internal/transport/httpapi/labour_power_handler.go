@@ -62,8 +62,8 @@ func (h *Handler) CreateWorker(w http.ResponseWriter, r *http.Request) {
 		LabourPowerValueMinutes: req.LabourPowerValueMinutes,
 		SubsistenceBasket:       req.SubsistenceBasket,
 	}
-	// The value of labour-power comes from the basket when there is one
-	// (Ch. 6 §5); a stated value that contradicts it is refused.
+	// The value of labour-power comes from the basket, which is required
+	// (Ch. 6 §5; #526, R-486fd9); a stated value that contradicts it is refused.
 	worker, err := agent.DeriveLabourPowerValue(worker)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
