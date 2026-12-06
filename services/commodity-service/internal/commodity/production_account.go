@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 // ProductionAccountID is a 96-bit hex ID for ProductionAccount records.
@@ -23,7 +24,9 @@ func NewProductionAccountID() ProductionAccountID {
 }
 
 // SurplusValue is the labour-time produced above the value of labour-power [§1].
-type SurplusValue LabourMinutes
+//
+// Declared once in pkg/value (#526, R-c850e1).
+type SurplusValue = value.SurplusValue
 
 // RateOfSurplusValue is s/v — the degree of exploitation of labour-power [§1].
 type RateOfSurplusValue float64
@@ -44,9 +47,9 @@ var ErrDivisionByZero = errors.New("commodity: variable capital cannot be zero")
 // ProductionAccount records the capital magnitudes for a single production run [§1].
 type ProductionAccount struct {
 	ID        ProductionAccountID `json:"id"`
-	Constant  LabourMinutes       `json:"constant"`  // c: transferred value of means of production
-	Variable  LabourMinutes       `json:"variable"`  // v: value of labour-power (wage)
-	Surplus   SurplusValue        `json:"surplus"`   // s: surplus-value produced
+	Constant  LabourMinutes       `json:"constant"` // c: transferred value of means of production
+	Variable  LabourMinutes       `json:"variable"` // v: value of labour-power (wage)
+	Surplus   SurplusValue        `json:"surplus"`  // s: surplus-value produced
 	CreatedAt time.Time           `json:"created_at"`
 }
 

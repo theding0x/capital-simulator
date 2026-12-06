@@ -1,19 +1,17 @@
 package machinery
 
-// VariableCapital is the portion of capital advanced in wages (labour-power),
-// expressed in pence to match the agent-service money unit.
-type VariableCapital int64
-
-// ConstantCapital is the portion advanced in means of production (instruments,
-// raw materials, auxiliaries), also in pence.
-type ConstantCapital int64
+import "github.com/theding0x/capital-simulator/pkg/money"
 
 // CapitalComposition pairs the variable and constant portions of total
-// capital. §6: mechanisation converts variable into constant; total capital
-// is conserved across the substitution period, only the composition shifts.
+// capital in their money-form: Marx's §6 figures are sums of £ advanced (wages
+// and means of production), held as canonical money.Pence (240 per £). The
+// labour-time magnitudes v and c are value.VariableCapitalFromPence and
+// value.ConstantCapitalFromPence of these fields (#526, R-c850e1).
+// §6: mechanisation converts variable into constant; total capital is
+// conserved across the substitution period, only the composition shifts.
 type CapitalComposition struct {
-	Variable VariableCapital `json:"variable"`
-	Constant ConstantCapital `json:"constant"`
+	Variable money.Pence `json:"variable"`
+	Constant money.Pence `json:"constant"`
 }
 
 // Total returns variable + constant (in pence).
@@ -32,7 +30,7 @@ func (c CapitalComposition) Ratio() float64 {
 // Substitute is the §6 mechanisation move: variable capital is reduced by
 // `wageBillRemoved`, constant capital rises by `machineCost`. In the pure
 // substitution period the two are equal and total capital is unchanged.
-func (c CapitalComposition) Substitute(wageBillRemoved VariableCapital, machineCost ConstantCapital) CapitalComposition {
+func (c CapitalComposition) Substitute(wageBillRemoved, machineCost money.Pence) CapitalComposition {
 	return CapitalComposition{
 		Variable: c.Variable - wageBillRemoved,
 		Constant: c.Constant + machineCost,

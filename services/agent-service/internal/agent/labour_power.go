@@ -8,11 +8,13 @@ import (
 	"io"
 	"time"
 	"unicode/utf8"
+
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
-// LabourMinutes is the canonical value-magnitude unit: socially-necessary labour-time
-// expressed in minutes.
-type LabourMinutes int64
+// LabourMinutes is the canonical value-magnitude unit, declared once in
+// pkg/value for every service (#526, R-c850e1).
+type LabourMinutes = value.LabourMinutes
 
 // AgentID is a 96-bit hex identifier for ch6 Worker and Capitalist agents.
 type AgentID string

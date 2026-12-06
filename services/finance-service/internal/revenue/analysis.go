@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/theding0x/capital-simulator/services/finance-service/internal/value"
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 // AnnualValueCompositionID identifies an annual-value-composition record.

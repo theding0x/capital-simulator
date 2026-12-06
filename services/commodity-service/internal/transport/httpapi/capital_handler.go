@@ -44,9 +44,9 @@ func (h *Handler) DecomposeCapital(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "constant_capitals must not be empty")
 		return
 	}
-	constants := make([]commodity.ConstantCapital, len(req.Constants))
+	constants := make([]commodity.MeansOfProduction, len(req.Constants))
 	for i, c := range req.Constants {
-		constants[i] = commodity.ConstantCapital{
+		constants[i] = commodity.MeansOfProduction{
 			OriginalValue:   c.OriginalValue,
 			Kind:            c.Kind,
 			ServiceLifeDays: c.ServiceLifeDays,
@@ -56,7 +56,7 @@ func (h *Handler) DecomposeCapital(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v := commodity.VariableCapital{
+	v := commodity.LabourPowerAdvance{
 		WageValue:  req.Variable.WageValue,
 		WorkingDay: req.Variable.WorkingDay,
 	}
@@ -221,11 +221,11 @@ func (h *Handler) RateOfSurplusValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rateOfSurplusValueResponse{
-		Rate:               float64(rate),
-		RateBasisPoints:    bp,
-		Surplus:            req.Surplus,
-		Variable:           req.Variable,
-		ValueProduct:       commodity.ComputeValueProduct(req.Variable, req.Surplus),
+		Rate:            float64(rate),
+		RateBasisPoints: bp,
+		Surplus:         req.Surplus,
+		Variable:        req.Variable,
+		ValueProduct:    commodity.ComputeValueProduct(req.Variable, req.Surplus),
 		SurplusProduceFrac: commodity.SurplusProduceRatio(
 			commodity.LabourMinutes(req.Surplus), req.Variable,
 		),

@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
-	"github.com/theding0x/capital-simulator/services/finance-service/internal/value"
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 // basisPoints is the fixed-point scale: 1% = 100 bp, so s′ of 100% = 10000 bp.

@@ -14,16 +14,18 @@ const (
 	KindAuxiliary   ConstantKind = "auxiliary"
 )
 
-// ConstantCapital is a means of production whose value is preserved and
-// transferred to the product — not created anew [§2].
-type ConstantCapital struct {
+// MeansOfProduction is one element of constant capital: a means of production
+// whose value is preserved and transferred to the product, not created anew
+// [§2]. The name ConstantCapital is reserved for the magnitude c in pkg/value
+// (#526, R-c850e1); this is the thing whose value enters c.
+type MeansOfProduction struct {
 	OriginalValue   LabourMinutes `json:"original_value"`
 	Kind            ConstantKind  `json:"kind"`
 	ServiceLifeDays int64         `json:"service_life_days"`
 }
 
 // Validate reports if c is well-formed.
-func (c ConstantCapital) Validate() error {
+func (c MeansOfProduction) Validate() error {
 	if c.OriginalValue < 0 {
 		return errors.New("commodity: constant_capital original_value must be non-negative")
 	}
@@ -42,7 +44,7 @@ type WearFraction float64
 
 // WearFractionFor returns the fraction of c's value transferred in one run.
 // For raw materials and auxiliaries (ServiceLifeDays == 0) the full value transfers.
-func WearFractionFor(c ConstantCapital) WearFraction {
+func WearFractionFor(c MeansOfProduction) WearFraction {
 	if c.ServiceLifeDays <= 0 {
 		return WearFraction(1.0)
 	}
@@ -51,7 +53,7 @@ func WearFractionFor(c ConstantCapital) WearFraction {
 
 // TransferredValue returns the LabourMinutes of c's value transferred to the
 // product in one period, given the wear fraction.
-func TransferredValue(c ConstantCapital, fraction WearFraction) LabourMinutes {
+func TransferredValue(c MeansOfProduction, fraction WearFraction) LabourMinutes {
 	return LabourMinutes(math.Round(float64(c.OriginalValue) * float64(fraction)))
 }
 
@@ -59,14 +61,16 @@ func TransferredValue(c ConstantCapital, fraction WearFraction) LabourMinutes {
 // At uniform skill level = 1 (abstract labour), the reduction is the identity.
 func NewValue(labourTime LabourMinutes) LabourMinutes { return labourTime }
 
-// VariableCapital is the portion of capital representing purchased labour-power.
-type VariableCapital struct {
+// LabourPowerAdvance is the purchase of a day's labour-power: its value
+// (WageValue, which is v) against the working day it buys. The name
+// VariableCapital is reserved for the magnitude v in pkg/value (#526, R-c850e1).
+type LabourPowerAdvance struct {
 	WageValue  LabourMinutes `json:"wage_value"`
 	WorkingDay LabourMinutes `json:"working_day"`
 }
 
 // Validate reports if v is well-formed.
-func (v VariableCapital) Validate() error {
+func (v LabourPowerAdvance) Validate() error {
 	if v.WageValue < 0 {
 		return errors.New("commodity: variable_capital wage_value must be non-negative")
 	}
@@ -80,7 +84,7 @@ func (v VariableCapital) Validate() error {
 }
 
 // SurplusLabourFrom returns the unpaid portion of the working day.
-func (v VariableCapital) SurplusLabourFrom() LabourMinutes { return v.WorkingDay - v.WageValue }
+func (v LabourPowerAdvance) SurplusLabourFrom() LabourMinutes { return v.WorkingDay - v.WageValue }
 
 // ProductValue decomposes the total product value into c + v + s.
 type ProductValue struct {
@@ -96,7 +100,7 @@ func (pv ProductValue) Total() LabourMinutes {
 
 // DecomposeProductValue builds the ProductValue from constant-capital inputs and
 // one variable-capital input.
-func DecomposeProductValue(constants []ConstantCapital, v VariableCapital) ProductValue {
+func DecomposeProductValue(constants []MeansOfProduction, v LabourPowerAdvance) ProductValue {
 	var constantTotal LabourMinutes
 	for _, c := range constants {
 		fraction := WearFractionFor(c)

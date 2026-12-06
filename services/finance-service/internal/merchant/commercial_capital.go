@@ -25,14 +25,37 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
+
+// Pence is the merchant package's money unit: decimal pence, 100 per £, the
+// scale its Marx fixtures are written in (the linen merchant's £3,000 is
+// 300,000). It is not the canonical £sd scale of pkg/money; Canonical converts
+// at the boundary (ADR 0001, #449).
+type Pence int64
+
+// PencePerPound is the merchant package's legacy scale.
+const PencePerPound = 100
+
+// Canonical converts to pkg/money's £sd pence (240 per £), rounded half away
+// from zero.
+func (p Pence) Canonical() money.Pence { return money.Rescale(int64(p), PencePerPound) }
+
+// LabourMinutes is the labour-time p stands for at the MELT. It goes straight
+// from decimal pence (one is 24 labour-minutes), so it is exact and never
+// rounds through canonical pence; the parts of a form add up to its total.
+func (p Pence) LabourMinutes() value.LabourMinutes {
+	return value.LabourMinutes(int64(p) * (money.LabourMinutesPerPound / PencePerPound))
+}
 
 // Sentinel errors for invariant violations in Ch. 16.
 var (
-	ErrNonPositiveMoney     = errors.New("merchant: money_advanced must be positive")
-	ErrNoProfit             = errors.New("merchant: money_returned must exceed money_advanced")
-	ErrNonIndustrialSource  = errors.New("merchant: source_capital must be industrial")
-	ErrNegativeMagnitude    = errors.New("merchant: negative magnitude")
+	ErrNonPositiveMoney    = errors.New("merchant: money_advanced must be positive")
+	ErrNoProfit            = errors.New("merchant: money_returned must exceed money_advanced")
+	ErrNonIndustrialSource = errors.New("merchant: source_capital must be industrial")
+	ErrNegativeMagnitude   = errors.New("merchant: negative magnitude")
 )
 
 // CommercialCapitalFunction enumerates the four functions of commercial capital
@@ -77,9 +100,9 @@ func (id CommercialCapitalID) IsZero() bool { return id == "" }
 // industrial circuit — it does not produce any itself.
 type CommercialCapital struct {
 	ID                   CommercialCapitalID       `json:"id"`
-	MoneyAdvanced        int64                     `json:"money_advanced"`        // pence; >0
-	CommodityDescription string                    `json:"commodity_description"` // textual description of the commodity handled
-	Function             CommercialCapitalFunction `json:"function"`              // realisation/storage/transport/distribution
+	MoneyAdvanced        int64                     `json:"money_advanced"`         // pence; >0
+	CommodityDescription string                    `json:"commodity_description"`  // textual description of the commodity handled
+	Function             CommercialCapitalFunction `json:"function"`               // realisation/storage/transport/distribution
 	SurplusValueProduced int64                     `json:"surplus_value_produced"` // always 0 — invariant of commercial capital
 	CreatedAt            time.Time                 `json:"created_at"`
 }
@@ -107,9 +130,9 @@ func NewCommercialCapital(moneyAdvanced int64, commodityDescription string, fn C
 // a profit from the realisation of surplus-value already produced in the
 // industrial circuit. Computed on demand, not persisted.
 type MerchantCircuit struct {
-	MoneyAdvanced   int64 `json:"money_advanced"`   // pence; >0
-	CommodityValue  int64 `json:"commodity_value"`  // pence; value of the commodity
-	MoneyReturned   int64 `json:"money_returned"`   // pence; price realised on sale
+	MoneyAdvanced  int64 `json:"money_advanced"`  // pence; >0
+	CommodityValue int64 `json:"commodity_value"` // pence; value of the commodity
+	MoneyReturned  int64 `json:"money_returned"`  // pence; price realised on sale
 }
 
 // Profit is the merchant's gain: MoneyReturned − MoneyAdvanced. A positive
@@ -148,15 +171,27 @@ func NewMerchantCircuit(moneyAdvanced, commodityValue, moneyReturned int64) (Mer
 // triple decomposition (c+v+s) of the commodity-capital's value, and requires
 // that SourceCapital == "industrial" — commercial capital can only handle what
 // industrial capital has already produced. Computed on demand, not persisted.
+//
+// c, v and s here are the money-form of the commodity-capital's value, in the
+// merchant package's decimal Pence (100 per £). Value returns them as the
+// labour-time magnitudes of pkg/value (#526, R-c850e1).
 type CommodityCapitalForm struct {
-	ConstantCapital  int64  `json:"constant_capital"`  // pence; ≥0
-	VariableCapital  int64  `json:"variable_capital"`  // pence; ≥0
-	SurplusValue     int64  `json:"surplus_value"`     // pence; ≥0
-	SourceCapital    string `json:"source_capital"`    // always "industrial"
+	ConstantCapital Pence  `json:"constant_capital"` // decimal pence; ≥0
+	VariableCapital Pence  `json:"variable_capital"` // decimal pence; ≥0
+	SurplusValue    Pence  `json:"surplus_value"`    // decimal pence; ≥0
+	SourceCapital   string `json:"source_capital"`   // always "industrial"
+}
+
+// Value returns c, v and s as labour-time at the MELT: the money-form brought
+// back to the substance it expresses.
+func (f CommodityCapitalForm) Value() (value.ConstantCapital, value.VariableCapital, value.SurplusValue) {
+	return value.ConstantCapital(f.ConstantCapital.LabourMinutes()),
+		value.VariableCapital(f.VariableCapital.LabourMinutes()),
+		value.SurplusValue(f.SurplusValue.LabourMinutes())
 }
 
 // TotalValue is the sum c+v+s: the total value of the commodity-capital form.
-func (f CommodityCapitalForm) TotalValue() int64 {
+func (f CommodityCapitalForm) TotalValue() Pence {
 	return f.ConstantCapital + f.VariableCapital + f.SurplusValue
 }
 
@@ -174,7 +209,7 @@ func (f CommodityCapitalForm) Validate() error {
 
 // NewCommodityCapitalForm builds and validates a CommodityCapitalForm,
 // automatically setting SourceCapital = "industrial".
-func NewCommodityCapitalForm(c, v, s int64) (CommodityCapitalForm, error) {
+func NewCommodityCapitalForm(c, v, s Pence) (CommodityCapitalForm, error) {
 	f := CommodityCapitalForm{
 		ConstantCapital: c,
 		VariableCapital: v,
@@ -191,10 +226,10 @@ func NewCommodityCapitalForm(c, v, s int64) (CommodityCapitalForm, error) {
 // merchant who buys 30,000 yards at 10p/yard = 300,000 pence. This exemplar
 // is used as the canonical test fixture for this chapter; it is not persisted.
 type LinenMerchantExample struct {
-	MoneyAdvanced      int64  `json:"money_advanced"`        // 300000 pence (£3,000)
-	YardsBought        int64  `json:"yards_bought"`          // 30,000 yards
-	PricePerYardPence  int64  `json:"price_per_yard_pence"`  // 10 pence/yard
-	Description        string `json:"description"`
+	MoneyAdvanced     int64  `json:"money_advanced"`       // 300000 pence (£3,000)
+	YardsBought       int64  `json:"yards_bought"`         // 30,000 yards
+	PricePerYardPence int64  `json:"price_per_yard_pence"` // 10 pence/yard
+	Description       string `json:"description"`
 }
 
 // LinenMerchant returns the Marx §1 linen-merchant fixture.

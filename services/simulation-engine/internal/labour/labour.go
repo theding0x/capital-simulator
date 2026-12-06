@@ -11,10 +11,13 @@
 // hour) so the working-day arithmetic of Ch. 10 lands on integers.
 package labour
 
+import "github.com/theding0x/capital-simulator/pkg/value"
+
 // LabourMinutes is the canonical value-magnitude unit. All chapters that
 // reason about value, wear-and-tear, working-day length, surplus, or
-// productivity should use this type rather than redefining their own.
-type LabourMinutes int64
+// productivity should use this type rather than redefining their own. It is
+// declared once in pkg/value for every service (#526, R-c850e1).
+type LabourMinutes = value.LabourMinutes
 
 // ProductivityFactor is a multiplicative scalar on socially-necessary
 // labour-time: value ∝ 1 / productivity (Ch. 12 §1). A factor of 2.0

@@ -25,6 +25,7 @@ import (
 	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 	"github.com/theding0x/capital-simulator/pkg/turnover"
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 // --- Sentinel errors ---------------------------------------------------------
@@ -130,6 +131,13 @@ type VariableCapitalAdvance struct {
 	Pence                       Pence                    `json:"pence"`
 	TurnoverPeriodMinutes       int64                    `json:"turnover_period_minutes"`
 	TurnoversPerYearBasisPoints int64                    `json:"turnovers_per_year_basis_points"`
+}
+
+// Value is v as labour-time: the money advanced for wages at the MELT, the
+// unit Vol. III's VariableCapital is reckoned in (#526, R-c850e1). It is
+// exact, because a penny is a whole number of labour-minutes.
+func (a VariableCapitalAdvance) Value() value.VariableCapital {
+	return value.VariableCapitalFromPence(a.Pence)
 }
 
 // Validate checks that the advance has a positive monetary amount and a

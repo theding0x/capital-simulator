@@ -3,6 +3,8 @@ package machinery_test
 import (
 	"testing"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/pkg/value"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/machinery"
 )
 
@@ -22,8 +24,13 @@ func TestCapitalComposition_Para6_MechanisationConservesTotal(t *testing.T) {
 	const pencePerPound = 240
 	const annualWagePence = 30 * pencePerPound // £30 = 7,200 pence
 	before := machinery.CapitalComposition{
-		Variable: machinery.VariableCapital(100 * annualWagePence),
-		Constant: machinery.ConstantCapital(3_000 * pencePerPound), // £3,000 raw material
+		Variable: money.Pence(100 * annualWagePence),
+		Constant: money.Pence(3_000 * pencePerPound), // £3,000 raw material
+	}
+	// The composition is the money-form of c and v (#526, R-c850e1); at the
+	// MELT £1 is 2,400 labour-minutes, so v of £3,000 is 7,200,000 minutes.
+	if got := value.VariableCapitalFromPence(before.Variable); got != 7_200_000 {
+		t.Fatalf("v as labour-time = %d, want 7200000", got)
 	}
 	totalBefore := before.Total()
 	if totalBefore != 6_000*pencePerPound {
@@ -38,13 +45,13 @@ func TestCapitalComposition_Para6_MechanisationConservesTotal(t *testing.T) {
 
 	const machineCostPence = 1_500 * pencePerPound // £1,500
 	const workersDisplaced = 50
-	after := before.Substitute(machinery.VariableCapital(workersDisplaced*annualWagePence),
-		machinery.ConstantCapital(machineCostPence))
+	after := before.Substitute(money.Pence(workersDisplaced*annualWagePence),
+		money.Pence(machineCostPence))
 
-	if after.Variable != machinery.VariableCapital(1_500*pencePerPound) {
+	if after.Variable != money.Pence(1_500*pencePerPound) {
 		t.Fatalf("Variable after = %d, want £1,500 = %d", after.Variable, 1_500*pencePerPound)
 	}
-	if after.Constant != machinery.ConstantCapital(4_500*pencePerPound) {
+	if after.Constant != money.Pence(4_500*pencePerPound) {
 		t.Fatalf("Constant after = %d, want £4,500 (£3,000 raw material + £1,500 machinery) = %d",
 			after.Constant, 4_500*pencePerPound)
 	}
@@ -59,12 +66,12 @@ func TestCapitalComposition_Para6_MechanisationConservesTotal(t *testing.T) {
 	}
 }
 
-// Invariant: VariableCapital + ConstantCapital == TotalCapital (§6).
+// Invariant: v + c == total capital (§6).
 func TestCapitalComposition_TotalIsSum(t *testing.T) {
 	t.Parallel()
 	c := machinery.CapitalComposition{
-		Variable: machinery.VariableCapital(1500),
-		Constant: machinery.ConstantCapital(4500),
+		Variable: money.Pence(1500),
+		Constant: money.Pence(4500),
 	}
 	if c.Total() != 6000 {
 		t.Fatalf("Total = %d, want 6000", c.Total())

@@ -9,7 +9,7 @@ import (
 
 func TestWearFractionFor_Instrument(t *testing.T) {
 	t.Parallel()
-	c := commodity.ConstantCapital{
+	c := commodity.MeansOfProduction{
 		OriginalValue:   600,
 		Kind:            commodity.KindInstrument,
 		ServiceLifeDays: 6,
@@ -23,7 +23,7 @@ func TestWearFractionFor_Instrument(t *testing.T) {
 
 func TestWearFractionFor_RawMaterial(t *testing.T) {
 	t.Parallel()
-	c := commodity.ConstantCapital{
+	c := commodity.MeansOfProduction{
 		OriginalValue:   120,
 		Kind:            commodity.KindRawMaterial,
 		ServiceLifeDays: 0,
@@ -36,7 +36,7 @@ func TestWearFractionFor_RawMaterial(t *testing.T) {
 
 func TestTransferredValue_Machine(t *testing.T) {
 	t.Parallel()
-	machine := commodity.ConstantCapital{
+	machine := commodity.MeansOfProduction{
 		OriginalValue:   100_000,
 		Kind:            commodity.KindInstrument,
 		ServiceLifeDays: 1000,
@@ -51,7 +51,7 @@ func TestTransferredValue_Machine(t *testing.T) {
 
 func TestTransferredValue_NeverExceedsOriginal(t *testing.T) {
 	t.Parallel()
-	c := commodity.ConstantCapital{
+	c := commodity.MeansOfProduction{
 		OriginalValue:   360,
 		Kind:            commodity.KindRawMaterial,
 		ServiceLifeDays: 0,
@@ -74,11 +74,11 @@ func TestNewValue_Identity(t *testing.T) {
 
 func TestDecomposeProductValue_CottonSpinning(t *testing.T) {
 	t.Parallel()
-	constants := []commodity.ConstantCapital{
+	constants := []commodity.MeansOfProduction{
 		{OriginalValue: 1200, Kind: commodity.KindRawMaterial, ServiceLifeDays: 0},
 		{OriginalValue: 240, Kind: commodity.KindInstrument, ServiceLifeDays: 1},
 	}
-	v := commodity.VariableCapital{WageValue: 360, WorkingDay: 720}
+	v := commodity.LabourPowerAdvance{WageValue: 360, WorkingDay: 720}
 	pv := commodity.DecomposeProductValue(constants, v)
 	if pv.Constant != 1440 {
 		t.Errorf("Constant: want 1440, got %d", pv.Constant)
@@ -123,7 +123,7 @@ func TestCapitalComposition_RatioZeroVariable(t *testing.T) {
 
 func TestVariableCapital_Validate_WageExceedsDay(t *testing.T) {
 	t.Parallel()
-	v := commodity.VariableCapital{WageValue: 720, WorkingDay: 360}
+	v := commodity.LabourPowerAdvance{WageValue: 720, WorkingDay: 360}
 	if err := v.Validate(); err == nil {
 		t.Error("expected error when wage_value > working_day")
 	}
