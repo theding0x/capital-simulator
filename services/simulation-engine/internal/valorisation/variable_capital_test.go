@@ -541,10 +541,10 @@ func TestComputeVariableCapitalReproduction_SpinningMill_MarxWeekly(t *testing.T
 
 // Locomotive works, derived from Ch. 12 (the spinner's week laid out for twelve): £600
 // at 156% turned over 50/12 times. The exact year is £2,500 and £3,900, but n = 41,667
-// bp is 41,666.67 rounded and the reproduction truncates, so the totals read 600,004p
-// and 936,006p. Those 4p and 6p are n's rounding, inside half a basis point of n on the
-// 144,000p advance: 7.2p for wages and, times 1.56, 11.2p for surplus. If reproduction
-// later rounds half up (#449) the pinned pair changes deliberately.
+// bp is 41,666.67 rounded, and the reproduction rounds half-up since #526 (R-0ff316,
+// closing the #449 note), so the totals read 600,005p (600,004.8) and 936,008p
+// (936,007.8). Those 5p and 8p are n's rounding, inside half a basis point of n on the
+// 144,000p advance: 7.2p for wages and, times 1.56, 11.2p for surplus.
 func TestComputeVariableCapitalReproduction_LocomotiveWorks_WithinRounding(t *testing.T) {
 	t.Parallel()
 	v, s := 12*money.FromLSD(50, 0, 0), 12*money.FromLSD(78, 0, 0)
@@ -555,8 +555,8 @@ func TestComputeVariableCapitalReproduction_LocomotiveWorks_WithinRounding(t *te
 	}
 	adv := valorisation.VariableCapitalAdvance{ID: id, Pence: v, TurnoverPeriodMinutes: 12 * weekMinutes, TurnoversPerYearBasisPoints: turnoversBP(12 * weekMinutes)}
 	repro := valorisation.ComputeVariableCapitalReproduction(adv, rate.BasisPoints, marxYearMinutes)
-	if repro.TotalVariablePaidAnnualPence != 600_004 || repro.TotalSurplusAnnualPence != 936_006 {
-		t.Errorf("reproduces v=%d s=%d, want 600,004 and 936,006", repro.TotalVariablePaidAnnualPence, repro.TotalSurplusAnnualPence)
+	if repro.TotalVariablePaidAnnualPence != 600_005 || repro.TotalSurplusAnnualPence != 936_008 {
+		t.Errorf("reproduces v=%d s=%d, want 600,005 and 936,008", repro.TotalVariablePaidAnnualPence, repro.TotalSurplusAnnualPence)
 	}
 }
 

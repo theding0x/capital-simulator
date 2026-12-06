@@ -1567,8 +1567,10 @@ export const turnoverTimeApi = {
       body: JSON.stringify({ buying_phase_id }),
     }),
 
-  getActiveFraction: (id: string) =>
-    http<ActiveFractionResponse>(`/v1/turnover-time/${id}/active-fraction`),
+  getActiveFraction: (id: string, year_minutes?: 504000 | 525600) =>
+    http<ActiveFractionResponse>(
+      `/v1/turnover-time/${id}/active-fraction${year_minutes ? `?year_minutes=${year_minutes}` : ""}`
+    ),
 
   setPerishability: (commodity_id: string, window_nanos: number) =>
     http<Perishability>("/v1/perishability", {
@@ -2249,7 +2251,12 @@ export const financeApi = {
   getTurnoverAnalysis: (id: string) =>
     http<import("./types").TurnoverAnalysisResponse>(`/v1/profit/turnover-analysis/${id}`),
 
-  createTurnoverAnalysis: (input: { c: number; v: number; s_rate: number; n_tenths: number }) =>
+  // n comes as n_tenths, or from Vol. II as n_basis_points, or as
+  // turnover_time_minutes with a named year_minutes (#526, R-0ff316).
+  createTurnoverAnalysis: (input: {
+    c: number; v: number; s_rate: number; n_tenths?: number;
+    n_basis_points?: number; turnover_time_minutes?: number; year_minutes?: 504000 | 525600;
+  }) =>
     http<import("./types").TurnoverAnalysisResponse>("/v1/profit/turnover-analysis", {
       method: "POST",
       body: JSON.stringify(input),

@@ -57,13 +57,14 @@ func TestValidateLens_UnknownRejected(t *testing.T) {
 // "If we designate the year as the unit of measure of the turnover time by T,
 // the time of turnover of a given capital by t, and the number of its turnovers
 // by n, then n = T/t."
-// BasisPoints invariant: BasisPoints == 10000 * YearReferenceMinutes / t
+// BasisPoints invariant: BasisPoints == 10000 * YearReferenceMinutes / t,
+// rounded half-up (#526, R-0ff316).
 func TestComputeTurnoverNumber_FormulaIdentity(t *testing.T) {
 	t.Parallel()
 	cases := []int64{10080, 129600, 777600, 2102400}
 	for _, tt := range cases {
 		tn := turnover.ComputeTurnoverNumber("id-test", tt)
-		want := 10_000 * turnover.YearReferenceMinutes / tt
+		want := (10_000*turnover.YearReferenceMinutes + tt/2) / tt
 		if tn.BasisPoints != want {
 			t.Errorf("t=%d: BasisPoints=%d, want %d", tt, tn.BasisPoints, want)
 		}
@@ -77,12 +78,13 @@ func TestComputeTurnoverNumber_FormulaIdentity(t *testing.T) {
 }
 
 // SpinningMill: weekly turnover ≈ 52 times/year.
-// t = 7 × 24 × 60 = 10080 minutes. BasisPoints ≈ 521428 (52.14 × 10000).
+// t = 7 × 24 × 60 = 10080 minutes. 52.1428571… turnovers rounds half-up to
+// 521429 bp (it was truncated to 521428 before #526, R-0ff316).
 func TestComputeTurnoverNumber_SpinningMill_Weekly(t *testing.T) {
 	t.Parallel()
 	const weekMinutes int64 = 7 * 24 * 60 // 10080
 	tn := turnover.ComputeTurnoverNumber("spinning-mill", weekMinutes)
-	want := int64(10_000 * 525_600 / 10_080) // 521428
+	const want int64 = 521_429
 	if tn.BasisPoints != want {
 		t.Errorf("SpinningMill BasisPoints = %d, want %d (≈52.14 turnovers/yr)", tn.BasisPoints, want)
 	}

@@ -177,3 +177,46 @@ func TestCreateTurnoverAnalysis_OverflowRefused(t *testing.T) {
 		}
 	}
 }
+
+// n can come from Vol. II (#526, R-0ff316): Manchester's 8½ as a Vol. II
+// n in basis points, or Capital A's two turnovers as a 25-week turnover in
+// Ch. 16's 50-week year. A disagreeing pair of sources, or a time without a
+// named year, is refused.
+func TestCreateTurnoverAnalysis_NFromVolumeTwo(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	post := func(body string) (*http.Response, profit.TurnoverAnalysis) {
+		t.Helper()
+		res, err := http.Post(ts.URL+"/v1/profit/turnover-analysis", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		defer res.Body.Close()
+		var a profit.TurnoverAnalysis
+		_ = json.NewDecoder(res.Body).Decode(&a)
+		return res, a
+	}
+	res, a := post(`{"c":100,"v":20,"s_rate":10000,"n_basis_points":85000}`)
+	if res.StatusCode != http.StatusCreated || a.NTenths != 85 {
+		t.Errorf("from bp: status %d, n %d; want 201, 85", res.StatusCode, a.NTenths)
+	}
+	res, a = post(`{"c":100,"v":20,"s_rate":10000,"turnover_time_minutes":252000,"year_minutes":504000}`)
+	if res.StatusCode != http.StatusCreated || a.NTenths != 20 || a.AnnualProfitRate.BasisPoints != 4000 {
+		t.Errorf("from time: status %d, n %d, p' %d; want 201, 20, 4000", res.StatusCode, a.NTenths, a.AnnualProfitRate.BasisPoints)
+	}
+	for name, body := range map[string]string{
+		"disagree":      `{"c":100,"v":20,"s_rate":10000,"n_tenths":20,"n_basis_points":85000}`,
+		"no year":       `{"c":100,"v":20,"s_rate":10000,"turnover_time_minutes":252000}`,
+		"unnamed year":  `{"c":100,"v":20,"s_rate":10000,"turnover_time_minutes":252000,"year_minutes":500000}`,
+		"negative bp":   `{"c":100,"v":20,"s_rate":10000,"n_basis_points":-1}`,
+		"zero turnover": `{"c":100,"v":20,"s_rate":10000,"turnover_time_minutes":0,"year_minutes":504000}`,
+	} {
+		if res, _ := post(body); res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status %d, want 422", name, res.StatusCode)
+		}
+	}
+	// Agreeing sources are accepted.
+	if res, a := post(`{"c":100,"v":20,"s_rate":10000,"n_tenths":20,"n_basis_points":20000}`); res.StatusCode != http.StatusCreated || a.NTenths != 20 {
+		t.Errorf("agreeing sources: status %d, n %d", res.StatusCode, a.NTenths)
+	}
+}

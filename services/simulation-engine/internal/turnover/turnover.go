@@ -14,13 +14,15 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 )
 
 // YearReferenceMinutes is the natural unit of measure for turnover time.
 // "Just as the working day is the natural unit for measuring the function of
 // labour-power, so the year is the natural unit for measuring the turnovers
-// of functioning capital." 365 × 24 × 60 = 525,600 minutes.
-const YearReferenceMinutes int64 = 525_600
+// of functioning capital." 365 × 24 × 60 = 525,600 minutes, Ch. 7's calendar
+// year as pkg/turnover names it (Ch. 16 uses Marx's 50-week year instead).
+const YearReferenceMinutes = int64(pkgturnover.CalendarYear)
 
 // Sentinel errors.
 var (
@@ -170,9 +172,9 @@ func (c TurnoverCycle) Validate() error {
 // the time of turnover of a given capital by t, and the number of its turnovers
 // by n, then n = T/t." — Marx.
 //
-// BasisPoints = 10000 × T / t (integer division). This avoids float64 while
-// preserving the exact ratio; numerator and denominator are both kept for exact
-// reconstruction and human display.
+// BasisPoints = 10000 × T / t, rounded half-up by pkg/turnover.NumberBP, the
+// one derivation of n every service shares (#526, R-0ff316). Numerator and
+// denominator are both kept for exact reconstruction and human display.
 type TurnoverNumber struct {
 	ID                   TurnoverNumberID `json:"id"`
 	TurnoverID           TurnoverID       `json:"turnover_id"`
@@ -182,11 +184,12 @@ type TurnoverNumber struct {
 }
 
 // ComputeTurnoverNumber builds a TurnoverNumber for the given turnover-time.
-// BasisPoints = 10000 × YearReferenceMinutes / turnoverTimeMinutes (integer division).
+// BasisPoints = 10000 × YearReferenceMinutes / turnoverTimeMinutes, rounded
+// half-up; 0 when the turnover time is not positive or exceeds a century.
 func ComputeTurnoverNumber(turnoverID TurnoverID, turnoverTimeMinutes int64) TurnoverNumber {
-	var bp int64
-	if turnoverTimeMinutes > 0 {
-		bp = 10_000 * YearReferenceMinutes / turnoverTimeMinutes
+	bp, err := pkgturnover.NumberBP(pkgturnover.CalendarYear, turnoverTimeMinutes)
+	if err != nil {
+		bp = 0
 	}
 	return TurnoverNumber{
 		ID:                   NewTurnoverNumberID(),

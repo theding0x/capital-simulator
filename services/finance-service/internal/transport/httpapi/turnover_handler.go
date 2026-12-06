@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/profit"
 )
 
@@ -11,11 +14,59 @@ import (
 // advanced v (the v in C). SRate is the rate of surplus-value s' in basis points
 // (100% = 10000 bp), and NTenths is the number of turnovers of the
 // variable capital per year in tenths (85 = 8½). The annual rate of profit p' = s'·n·(v/C) is derived server-side.
+//
+// n can instead come from Vol. II (#526, R-0ff316): NBasisPoints is a Vol. II
+// n in basis points (simulation-engine's turnover number, market-service's
+// turnover record), or TurnoverTimeMinutes with YearMinutes (504000, Ch. 16's
+// 50-week year, or 525600, Ch. 7's 365-day year) derives it. Give one source;
+// a second one must agree with it.
 type turnoverRequest struct {
-	C       int64 `json:"c"`
-	V       int64 `json:"v"`
-	SRate   int64 `json:"s_rate"`
-	NTenths int64 `json:"n_tenths"`
+	C                   int64  `json:"c"`
+	V                   int64  `json:"v"`
+	SRate               int64  `json:"s_rate"`
+	NTenths             int64  `json:"n_tenths"`
+	NBasisPoints        *int64 `json:"n_basis_points,omitempty"`
+	TurnoverTimeMinutes *int64 `json:"turnover_time_minutes,omitempty"`
+	YearMinutes         *int64 `json:"year_minutes,omitempty"`
+}
+
+// resolveN returns n in tenths from whichever source the request gives,
+// refusing sources that disagree.
+func (req turnoverRequest) resolveN() (profit.TurnoverTenths, error) {
+	var sources []profit.TurnoverTenths
+	if req.NTenths != 0 {
+		sources = append(sources, profit.TurnoverTenths(req.NTenths))
+	}
+	if req.NBasisPoints != nil {
+		n, err := profit.TurnoverTenthsFromBP(*req.NBasisPoints)
+		if err != nil {
+			return 0, err
+		}
+		sources = append(sources, n)
+	}
+	if req.TurnoverTimeMinutes != nil || req.YearMinutes != nil {
+		if req.TurnoverTimeMinutes == nil || req.YearMinutes == nil {
+			return 0, errors.New("turnover_time_minutes and year_minutes go together: name the year n is reckoned against")
+		}
+		year, err := pkgturnover.ParseYear(*req.YearMinutes)
+		if err != nil {
+			return 0, err
+		}
+		n, err := profit.TurnoverTenthsFromTime(year, *req.TurnoverTimeMinutes)
+		if err != nil {
+			return 0, err
+		}
+		sources = append(sources, n)
+	}
+	if len(sources) == 0 {
+		return 0, nil
+	}
+	for _, n := range sources[1:] {
+		if n != sources[0] {
+			return 0, fmt.Errorf("the sources of n disagree: %d and %d tenths", sources[0], n)
+		}
+	}
+	return sources[0], nil
 }
 
 // CreateTurnoverAnalysis handles POST /v1/profit/turnover-analysis — from a
@@ -29,6 +80,12 @@ func (h *Handler) CreateTurnoverAnalysis(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	n, err := req.resolveN()
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	req.NTenths = int64(n)
 	if req.C < 0 || req.V < 0 || req.SRate < 0 || req.NTenths < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "c, v, s_rate and n_tenths must be non-negative")
 		return

@@ -324,8 +324,8 @@ func TestVariableCapital_SpinningMill_EndToEnd_MarxWeekly(t *testing.T) {
 
 // Locomotive works, derived from Ch. 12 (the spinner's week for twelve weeks): £600
 // advance, 156%, n=50/12 (41,667 bp, rounded), annual 65,001 bp (650% plus 1 bp of
-// rounding n). Reproduction truncates (see #449), so it lands 4p and 6p off £2,500 and
-// £3,900: 600,004p and 936,006p, pinned exactly.
+// rounding n). Reproduction rounds half-up since #526 (R-0ff316), so it lands 5p and
+// 8p off £2,500 and £3,900: 600,005p and 936,008p, pinned exactly.
 func TestVariableCapital_LocomotiveWorks_EndToEnd_ChapterTwelve(t *testing.T) {
 	t.Parallel()
 	h := newValHandler()
@@ -338,8 +338,8 @@ func TestVariableCapital_LocomotiveWorks_EndToEnd_ChapterTwelve(t *testing.T) {
 	}
 	repro := valRepro(t, h, id, "")
 	gotV, gotS := valNum(t, repro, "total_variable_paid_annual_pence"), valNum(t, repro, "total_surplus_annual_pence")
-	if gotV != 600004 || gotS != 936006 {
-		t.Errorf("reproduction v=%d s=%d, want 600004 and 936006", gotV, gotS)
+	if gotV != 600005 || gotS != 936008 {
+		t.Errorf("reproduction v=%d s=%d, want 600005 and 936008", gotV, gotS)
 	}
 }
 
@@ -357,5 +357,34 @@ func TestCreateAnnualSurplusRateContrast_MarxAB(t *testing.T) {
 	if valNum(t, got, "capital_a_annual_basis_points") != 100000 || valNum(t, got, "capital_b_annual_basis_points") != 10000 ||
 		valNum(t, got, "ratio_basis_points") != 100000 {
 		t.Errorf("contrast = %v, want A=100000 (1,000%%), B=10000 (100%%), ratio=100000 (10x)", got)
+	}
+}
+
+// n is derived from the period under a named year (#526, R-0ff316): omitted,
+// it is filled in; contradicting the period, it is refused.
+func TestCreateVariableCapitalAdvance_DerivesN(t *testing.T) {
+	t.Parallel()
+	h := newValHandler()
+	// Capital A's five weeks in Marx's 50-week year: n = 10.
+	got := valCall(t, h.CreateVariableCapitalAdvance, http.MethodPost, "/v1/variable-capital-advances", "",
+		`{"industrial_capital_id": "ic-a", "pence": 120000, "turnover_period_minutes": 50400}`, http.StatusCreated)
+	if n := valNum(t, got, "turnovers_per_year_basis_points"); n != 100_000 {
+		t.Errorf("derived n = %d, want 100000", n)
+	}
+	// The same period in the 365-day year, named: 525600/50400 = 10.43 → 104,286 bp.
+	got = valCall(t, h.CreateVariableCapitalAdvance, http.MethodPost, "/v1/variable-capital-advances", "",
+		`{"industrial_capital_id": "ic-a", "pence": 120000, "turnover_period_minutes": 50400, "year_minutes": 525600}`, http.StatusCreated)
+	if n := valNum(t, got, "turnovers_per_year_basis_points"); n != 104_286 {
+		t.Errorf("calendar-year n = %d, want 104286", n)
+	}
+	for name, body := range map[string]string{
+		"n contradicts period": `{"industrial_capital_id": "ic-a", "pence": 120000, "turnover_period_minutes": 50400, "turnovers_per_year_basis_points": 90000}`,
+		"unnamed year":         `{"industrial_capital_id": "ic-a", "pence": 120000, "turnover_period_minutes": 50400, "year_minutes": 500000}`,
+	} {
+		w := httptest.NewRecorder()
+		h.CreateVariableCapitalAdvance(w, httptest.NewRequest(http.MethodPost, "/v1/variable-capital-advances", bytes.NewBufferString(body)))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: want 400, got %d", name, w.Code)
+		}
 	}
 }

@@ -2232,6 +2232,13 @@ export interface ActiveFractionResponse {
   production_time_nanos: number;
   total_nanos: number;
   active_fraction_basis_points: number;
+  /** The record in simulation-engine's whole minutes, and n against the
+   *  named year (#526, R-824d76). */
+  production_minutes: number;
+  circulation_minutes: number;
+  total_minutes: number;
+  year_minutes: number;
+  turnover_number_basis_points: number;
 }
 
 // Vol. II Ch. 4 — The Three Formulas of the Circuit
@@ -3100,7 +3107,11 @@ export interface CreateVariableCapitalAdvanceInput {
   industrial_capital_id: string;
   pence: number;
   turnover_period_minutes: number;
-  turnovers_per_year_basis_points: number;
+  /** Optional: derived from the period when omitted; must agree when given
+   *  (#526, R-0ff316). */
+  turnovers_per_year_basis_points?: number;
+  /** 504000 (Ch. 16's 50-week year, the default) or 525600 (365 days). */
+  year_minutes?: number;
 }
 
 // Vol. II Ch. 17 — The Circulation of Surplus-Value

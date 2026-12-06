@@ -18,9 +18,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
+	"github.com/theding0x/capital-simulator/pkg/turnover"
 )
 
 // --- Sentinel errors ---------------------------------------------------------
@@ -37,6 +39,10 @@ var (
 
 	// ErrZeroAdvancePence is returned when the advance pence is zero or negative.
 	ErrZeroAdvancePence = errors.New("valorisation: advance pence must be positive")
+
+	// ErrTurnoversDisagreeWithPeriod is returned when a supplied n is not the
+	// n that the turnover period gives under the named year (#526, R-0ff316).
+	ErrTurnoversDisagreeWithPeriod = errors.New("valorisation: turnovers_per_year_basis_points disagrees with turnover_period_minutes")
 )
 
 // --- ID generation -----------------------------------------------------------
@@ -107,11 +113,12 @@ func NewWorkingPeriodAdvanceID() WorkingPeriodAdvanceID {
 // TurnoversPerYearBasisPoints encodes n as 10,000 × n (so n=10 → 100,000 bp).
 // This allows fractional turnovers to be represented exactly without float64.
 //
-// n is supplied by the caller: it is neither derived from TurnoverPeriodMinutes nor
-// checked against it, and no year length is stored. Marx's Ch. 16 year is "a year of
-// 50 weeks" (504,000 minutes), so on his figures n = 504,000 / TurnoverPeriodMinutes
-// (A: 5 weeks → n=10; B: 50 weeks → n=1). The project's 365-day year (525,600 minutes,
-// Ch. 7) gives a different n, so callers and seeds must choose their year knowingly.
+// n is derived from TurnoverPeriodMinutes under a named year by ResolveTurnovers
+// (pkg/turnover), which the HTTP layer applies on creation (#526, R-0ff316); no
+// year length is stored. Marx's Ch. 16 year is "a year of 50 weeks" (504,000
+// minutes), so on his figures n = 504,000 / TurnoverPeriodMinutes (A: 5 weeks →
+// n=10; B: 50 weeks → n=1). Ch. 7's 365-day year (525,600 minutes) gives a
+// different n, so a caller who wants it must name it.
 type VariableCapitalAdvance struct {
 	ID                          VariableCapitalAdvanceID `json:"id"`
 	IndustrialCapitalID         string                   `json:"industrial_capital_id"`
@@ -130,6 +137,27 @@ func (a VariableCapitalAdvance) Validate() error {
 		return ErrZeroTurnoverPeriod
 	}
 	return nil
+}
+
+// ResolveTurnovers derives n from the turnover period under the named year
+// with pkg/turnover.NumberBP, the derivation every service shares (#526,
+// R-0ff316). A zero n is filled in; a supplied n must equal the derived one,
+// so a stored advance can no longer carry an n its own period contradicts.
+// Ch. 16 reckons "a year of 50 weeks" (turnover.MarxYear).
+func (a VariableCapitalAdvance) ResolveTurnovers(year turnover.Year) (VariableCapitalAdvance, error) {
+	derived, err := turnover.NumberBP(year, a.TurnoverPeriodMinutes)
+	if err != nil {
+		return a, err
+	}
+	if a.TurnoversPerYearBasisPoints == 0 {
+		a.TurnoversPerYearBasisPoints = derived
+		return a, nil
+	}
+	if a.TurnoversPerYearBasisPoints != derived {
+		return a, fmt.Errorf("%w: got %d bp, a %d-minute period in a %d-minute year gives %d bp",
+			ErrTurnoversDisagreeWithPeriod, a.TurnoversPerYearBasisPoints, a.TurnoverPeriodMinutes, int64(year), derived)
+	}
+	return a, nil
 }
 
 // PerCircuitSurplusRate captures the per-circuit surplus rate s/v as basis
@@ -319,7 +347,7 @@ func ComputeAdjustedAnnualRate(variablePence, baseSurplusPence Pence, nBasisPoin
 
 // ComputeVariableCapitalReproduction derives the annual reproduction magnitudes.
 //
-// TotalVariablePaidAnnualPence = adv.Pence × adv.TurnoversPerYearBasisPoints / 10,000.
+// TotalVariablePaidAnnualPence = adv.Pence × adv.TurnoversPerYearBasisPoints / 10,000, rounded half-up.
 // TotalSurplusAnnualPence = TotalVariablePaid × perCircuitBP / 10,000.
 //
 // yearMinutes is only echoed into YearReferenceMinutes as a label: neither total
@@ -331,8 +359,10 @@ func ComputeVariableCapitalReproduction(
 	perCircuitBP int64,
 	yearMinutes int64,
 ) VariableCapitalReproduction {
-	totalVariable := Pence(int64(adv.Pence) * adv.TurnoversPerYearBasisPoints / 10_000)
-	totalSurplus := Pence(int64(totalVariable) * perCircuitBP / 10_000)
+	// Rounded half-up like the annual rates beside it, never truncated
+	// (#526, R-0ff316).
+	totalVariable := Pence(surplusrate.RoundHalfUpDiv(int64(adv.Pence)*adv.TurnoversPerYearBasisPoints, 10_000))
+	totalSurplus := Pence(surplusrate.RoundHalfUpDiv(int64(totalVariable)*perCircuitBP, 10_000))
 	return VariableCapitalReproduction{
 		VariableCapitalAdvanceID:     adv.ID,
 		YearReferenceMinutes:         yearMinutes,
