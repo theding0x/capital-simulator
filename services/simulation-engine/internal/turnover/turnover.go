@@ -185,7 +185,9 @@ type TurnoverNumber struct {
 
 // ComputeTurnoverNumber builds a TurnoverNumber for the given turnover-time.
 // BasisPoints = 10000 × YearReferenceMinutes / turnoverTimeMinutes, rounded
-// half-up; 0 when the turnover time is not positive or exceeds a century.
+// half-up; 0 when the turnover time is not positive or exceeds a century
+// (pkg/turnover.MaxTurnoverMinutes), the same 0 a zero turnover time always
+// gave. No Ch. 7 fixture comes near the bound (the wine-maturer is 4 years).
 func ComputeTurnoverNumber(turnoverID TurnoverID, turnoverTimeMinutes int64) TurnoverNumber {
 	bp, err := pkgturnover.NumberBP(pkgturnover.CalendarYear, turnoverTimeMinutes)
 	if err != nil {

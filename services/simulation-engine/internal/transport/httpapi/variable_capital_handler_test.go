@@ -388,3 +388,25 @@ func TestCreateVariableCapitalAdvance_DerivesN(t *testing.T) {
 		}
 	}
 }
+
+// The reproduction's year label is the year the advance's n was derived on
+// (#526, R-0ff316): a calendar-year advance reads 525600, and naming the
+// other year is refused.
+func TestGetVariableCapitalReproduction_YearFollowsAdvance(t *testing.T) {
+	t.Parallel()
+	h := newValHandler()
+	created := valCall(t, h.CreateVariableCapitalAdvance, http.MethodPost, "/v1/variable-capital-advances", "",
+		`{"industrial_capital_id": "ic-cal", "pence": 120000, "turnover_period_minutes": 50400, "year_minutes": 525600}`, http.StatusCreated)
+	id, _ := created["id"].(string)
+	valCall(t, h.RecordPerCircuitSurplusRate, http.MethodPost, "/v1/variable-capital-advances/"+id+"/per-circuit-rate", id,
+		`{"surplus_pence": 120000, "variable_pence": 120000}`, http.StatusCreated)
+	if y := valNum(t, valRepro(t, h, id, ""), "year_reference_minutes"); y != 525600 {
+		t.Errorf("label = %d, want 525600", y)
+	}
+	valCall(t, h.GetVariableCapitalReproduction, http.MethodGet,
+		"/v1/variable-capital-reproductions/"+id+"?year_minutes=504000", id, "", http.StatusBadRequest)
+
+	// An advance past the bound is refused.
+	valCall(t, h.CreateVariableCapitalAdvance, http.MethodPost, "/v1/variable-capital-advances", "",
+		`{"industrial_capital_id": "ic-big", "pence": 1000000001, "turnover_period_minutes": 50400}`, http.StatusBadRequest)
+}

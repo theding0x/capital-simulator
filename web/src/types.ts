@@ -3111,7 +3111,7 @@ export interface CreateVariableCapitalAdvanceInput {
    *  (#526, R-0ff316). */
   turnovers_per_year_basis_points?: number;
   /** 504000 (Ch. 16's 50-week year, the default) or 525600 (365 days). */
-  year_minutes?: number;
+  year_minutes?: 504000 | 525600;
 }
 
 // Vol. II Ch. 17 — The Circulation of Surplus-Value

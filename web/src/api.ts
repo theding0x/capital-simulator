@@ -1979,7 +1979,7 @@ export const annualSurplusRateApi = {
       { method: "POST", body: JSON.stringify(input) }
     ),
 
-  getReproduction: (id: string, yearMinutes?: number) => {
+  getReproduction: (id: string, yearMinutes?: 504000 | 525600) => {
     const qs = yearMinutes ? `?year_minutes=${yearMinutes}` : "";
     return http<import("./types").VariableCapitalReproduction>(
       `/v1/variable-capital-reproductions/${id}${qs}`

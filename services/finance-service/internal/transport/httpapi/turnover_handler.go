@@ -19,12 +19,14 @@ import (
 // n in basis points (simulation-engine's turnover number, market-service's
 // turnover record), or TurnoverTimeMinutes with YearMinutes (504000, Ch. 16's
 // 50-week year, or 525600, Ch. 7's 365-day year) derives it. Give one source;
-// a second one must agree with it.
+// any other must agree with it once converted to tenths (so n_tenths 42 agrees
+// with n_basis_points 41667, 4⅙ turnovers). A positive n_basis_points below
+// half a tenth (500) is refused rather than read as no turnover.
 type turnoverRequest struct {
 	C                   int64  `json:"c"`
 	V                   int64  `json:"v"`
 	SRate               int64  `json:"s_rate"`
-	NTenths             int64  `json:"n_tenths"`
+	NTenths             *int64 `json:"n_tenths,omitempty"`
 	NBasisPoints        *int64 `json:"n_basis_points,omitempty"`
 	TurnoverTimeMinutes *int64 `json:"turnover_time_minutes,omitempty"`
 	YearMinutes         *int64 `json:"year_minutes,omitempty"`
@@ -34,10 +36,13 @@ type turnoverRequest struct {
 // refusing sources that disagree.
 func (req turnoverRequest) resolveN() (profit.TurnoverTenths, error) {
 	var sources []profit.TurnoverTenths
-	if req.NTenths != 0 {
-		sources = append(sources, profit.TurnoverTenths(req.NTenths))
+	if req.NTenths != nil {
+		sources = append(sources, profit.TurnoverTenths(*req.NTenths))
 	}
 	if req.NBasisPoints != nil {
+		if bp := *req.NBasisPoints; bp > 0 && bp < 500 {
+			return 0, fmt.Errorf("n_basis_points %d is under half a tenth of a turnover and would read as none", bp)
+		}
 		n, err := profit.TurnoverTenthsFromBP(*req.NBasisPoints)
 		if err != nil {
 			return 0, err
@@ -85,8 +90,7 @@ func (h *Handler) CreateTurnoverAnalysis(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	req.NTenths = int64(n)
-	if req.C < 0 || req.V < 0 || req.SRate < 0 || req.NTenths < 0 {
+	if req.C < 0 || req.V < 0 || req.SRate < 0 || n < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "c, v, s_rate and n_tenths must be non-negative")
 		return
 	}
@@ -97,7 +101,7 @@ func (h *Handler) CreateTurnoverAnalysis(w http.ResponseWriter, r *http.Request)
 	// Every product the analysis forms must fit in int64; refuse rather than
 	// return a wrapped rate (#526).
 	if err := profit.CheckTurnoverInputs(profit.TotalCapital(req.C), profit.VariableCapitalPerTurnover(req.V),
-		profit.RateOfSurplusValue(req.SRate), profit.TurnoverTenths(req.NTenths)); err != nil {
+		profit.RateOfSurplusValue(req.SRate), n); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
@@ -105,7 +109,7 @@ func (h *Handler) CreateTurnoverAnalysis(w http.ResponseWriter, r *http.Request)
 		profit.TotalCapital(req.C),
 		profit.VariableCapitalPerTurnover(req.V),
 		profit.RateOfSurplusValue(req.SRate),
-		profit.TurnoverTenths(req.NTenths),
+		n,
 	)
 	saved, err := h.Store.CreateTurnoverAnalysis(r.Context(), analysis)
 	if err != nil {

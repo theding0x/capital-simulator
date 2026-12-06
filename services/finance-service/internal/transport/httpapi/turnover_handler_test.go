@@ -209,6 +209,8 @@ func TestCreateTurnoverAnalysis_NFromVolumeTwo(t *testing.T) {
 		"no year":       `{"c":100,"v":20,"s_rate":10000,"turnover_time_minutes":252000}`,
 		"unnamed year":  `{"c":100,"v":20,"s_rate":10000,"turnover_time_minutes":252000,"year_minutes":500000}`,
 		"negative bp":   `{"c":100,"v":20,"s_rate":10000,"n_basis_points":-1}`,
+		"explicit zero": `{"c":100,"v":20,"s_rate":10000,"n_tenths":0,"n_basis_points":85000}`,
+		"tiny bp":       `{"c":100,"v":20,"s_rate":10000,"n_basis_points":300}`,
 		"zero turnover": `{"c":100,"v":20,"s_rate":10000,"turnover_time_minutes":0,"year_minutes":504000}`,
 	} {
 		if res, _ := post(body); res.StatusCode != http.StatusUnprocessableEntity {

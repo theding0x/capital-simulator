@@ -19,6 +19,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
@@ -39,6 +41,9 @@ var (
 
 	// ErrZeroAdvancePence is returned when the advance pence is zero or negative.
 	ErrZeroAdvancePence = errors.New("valorisation: advance pence must be positive")
+
+	// ErrAdvanceTooLarge is returned for an advance above MaxAdvancePence.
+	ErrAdvanceTooLarge = errors.New("valorisation: advance pence exceeds 1,000,000,000")
 
 	// ErrTurnoversDisagreeWithPeriod is returned when a supplied n is not the
 	// n that the turnover period gives under the named year (#526, R-0ff316).
@@ -133,10 +138,47 @@ func (a VariableCapitalAdvance) Validate() error {
 	if a.Pence <= 0 {
 		return ErrZeroAdvancePence
 	}
+	if a.Pence > MaxAdvancePence {
+		return ErrAdvanceTooLarge
+	}
 	if a.TurnoverPeriodMinutes <= 0 {
 		return ErrZeroTurnoverPeriod
 	}
 	return nil
+}
+
+// MaxAdvancePence bounds an advance (about £4.2m) so that pence × n, with n
+// at most a one-minute period's 5.256e9 bp, stays within int64.
+const MaxAdvancePence Pence = 1_000_000_000
+
+// mulDivHalfUp returns a×b/den rounded half-up, formed exactly in big.Int,
+// for non-negative a and b and positive den; a result past int64 saturates
+// at math.MaxInt64, and a negative operand (only a row stored before n was
+// checked) gives 0.
+func mulDivHalfUp(a, b, den int64) int64 {
+	if a < 0 || b < 0 || den <= 0 {
+		return 0
+	}
+	num := new(big.Int).Mul(big.NewInt(a), big.NewInt(b))
+	num.Add(num, big.NewInt(den/2))
+	num.Quo(num, big.NewInt(den))
+	if !num.IsInt64() {
+		return math.MaxInt64
+	}
+	return num.Int64()
+}
+
+// ImpliedYear reports which named year the advance's n is reckoned on: the
+// year whose derivation from the period gives exactly n, Marx's 50-week
+// year first. ok is false for an n neither year gives (rows stored before
+// #526 checked n against the period).
+func (a VariableCapitalAdvance) ImpliedYear() (year turnover.Year, ok bool) {
+	for _, y := range []turnover.Year{turnover.MarxYear, turnover.CalendarYear} {
+		if n, err := turnover.NumberBP(y, a.TurnoverPeriodMinutes); err == nil && n == a.TurnoversPerYearBasisPoints {
+			return y, true
+		}
+	}
+	return 0, false
 }
 
 // ResolveTurnovers derives n from the turnover period under the named year
@@ -351,9 +393,11 @@ func ComputeAdjustedAnnualRate(variablePence, baseSurplusPence Pence, nBasisPoin
 // TotalSurplusAnnualPence = TotalVariablePaid × perCircuitBP / 10,000.
 //
 // yearMinutes is only echoed into YearReferenceMinutes as a label: neither total
-// depends on it, both come from adv's n. Both totals truncate (they do not round half
-// up like the rates), so an n that is itself rounded, such as 50/12 weeks, leaves them a
-// few pence short of the exact amount.
+// depends on it, both come from adv's n. Both totals round half-up like the rates
+// (#526, R-0ff316), so an n that is itself rounded, such as 50/12 weeks, leaves them a
+// few pence off the exact amount. The products are formed exactly; a total past the
+// int64 range (possible only for a per-circuit rate in the trillions of percent)
+// saturates at math.MaxInt64 rather than wrapping.
 func ComputeVariableCapitalReproduction(
 	adv VariableCapitalAdvance,
 	perCircuitBP int64,
@@ -361,8 +405,8 @@ func ComputeVariableCapitalReproduction(
 ) VariableCapitalReproduction {
 	// Rounded half-up like the annual rates beside it, never truncated
 	// (#526, R-0ff316).
-	totalVariable := Pence(surplusrate.RoundHalfUpDiv(int64(adv.Pence)*adv.TurnoversPerYearBasisPoints, 10_000))
-	totalSurplus := Pence(surplusrate.RoundHalfUpDiv(int64(totalVariable)*perCircuitBP, 10_000))
+	totalVariable := Pence(mulDivHalfUp(int64(adv.Pence), adv.TurnoversPerYearBasisPoints, 10_000))
+	totalSurplus := Pence(mulDivHalfUp(int64(totalVariable), perCircuitBP, 10_000))
 	return VariableCapitalReproduction{
 		VariableCapitalAdvanceID:     adv.ID,
 		YearReferenceMinutes:         yearMinutes,
