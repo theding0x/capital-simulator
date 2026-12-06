@@ -3,6 +3,8 @@ package profit
 import (
 	"errors"
 	"testing"
+
+	"github.com/theding0x/capital-simulator/pkg/turnover"
 )
 
 // Marx's §main worked capitals. Capital A: 80c + 20v = 100C, n = 2, s' = 100%
@@ -243,5 +245,26 @@ func TestCheckTurnoverInputs(t *testing.T) {
 	}
 	if err := CheckTurnoverInputs(1e17, 1e17, 92, 1); !errors.Is(err, ErrTurnoverOverflow) {
 		t.Errorf("rounding headroom: err = %v, want ErrTurnoverOverflow", err)
+	}
+}
+
+func TestTurnoverTenthsFromVolumeTwo(t *testing.T) {
+	t.Parallel()
+	if n, err := TurnoverTenthsFromBP(85_000); err != nil || n != 85 {
+		t.Errorf("Manchester 8½: %d, %v", n, err)
+	}
+	// Ch. 16's locomotive works, 4⅙ turnovers, rounds half-up to 42 tenths.
+	if n, err := TurnoverTenthsFromBP(41_667); err != nil || n != 42 {
+		t.Errorf("4⅙: %d, %v", n, err)
+	}
+	if _, err := TurnoverTenthsFromBP(-1); err == nil {
+		t.Error("negative bp accepted")
+	}
+	// Capital A: five weeks in Marx's 50-week year, n = 10.
+	if n, err := TurnoverTenthsFromTime(turnover.MarxYear, 5*turnover.MinutesPerWeek); err != nil || n != WholeTurnovers(10) {
+		t.Errorf("Capital A: %d, %v", n, err)
+	}
+	if _, err := TurnoverTenthsFromTime(turnover.Year(1), 10); err == nil {
+		t.Error("unnamed year accepted")
 	}
 }

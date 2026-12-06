@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/pkg/turnover"
 )
 
 // Pence is the canonical money magnitude (1 GBP = 240 pence); an alias of
@@ -137,6 +138,31 @@ func (t TurnoverTime) ActiveFractionBasisPoints() int64 {
 	// reach; compute the ratio in big.Int.
 	num := new(big.Int).Mul(big.NewInt(10000), big.NewInt(t.Production.TotalNanos()))
 	return num.Quo(num, big.NewInt(total)).Int64()
+}
+
+// TurnoverMinutes is a TurnoverTime in the whole minutes simulation-engine's
+// Turnover and TurnoverCycle use (#526, R-824d76). Production and circulation
+// are each rounded to the nearest minute by pkg/turnover.MinutesFromNanos,
+// and Total is their sum, so the partition holds in minutes as it does in
+// nanoseconds (it can differ by a minute from rounding TotalNanos itself).
+type TurnoverMinutes struct {
+	Production  int64 `json:"production_minutes"`
+	Circulation int64 `json:"circulation_minutes"`
+	Total       int64 `json:"total_minutes"`
+}
+
+// Minutes converts the record to whole minutes.
+func (t TurnoverTime) Minutes() TurnoverMinutes {
+	p := turnover.MinutesFromNanos(t.Production.TotalNanos())
+	c := turnover.MinutesFromNanos(t.Circulation.TotalNanos())
+	return TurnoverMinutes{Production: p, Circulation: c, Total: p + c}
+}
+
+// TurnoverNumberBP returns n = year / turnover time in basis points of a
+// turnover, rounded half-up, by the derivation simulation-engine's
+// TurnoverNumber also uses. It fails for a record with no time yet.
+func (t TurnoverTime) TurnoverNumberBP(year turnover.Year) (int64, error) {
+	return turnover.NumberBP(year, t.Minutes().Total)
 }
 
 // Validate checks required fields.

@@ -156,7 +156,7 @@ func TestRecomputeNumber_400_NoCycles(t *testing.T) {
 }
 
 // TestTurnover_RoundTrip_SpinningMill recreates Marx's spinning-mill fixture end-to-end:
-// weekly turnover, t = 10080 min, n ≈ 52/year, BasisPoints = 521428.
+// weekly turnover, t = 10080 min, n ≈ 52/year, BasisPoints = 521429 (52.1428… rounded half-up, #526)
 func TestTurnover_RoundTrip_SpinningMill(t *testing.T) {
 	t.Parallel()
 	h := newTurnoverHandler()
@@ -205,8 +205,8 @@ func TestTurnover_RoundTrip_SpinningMill(t *testing.T) {
 	}
 	var tn tv.TurnoverNumber
 	json.NewDecoder(rr3.Body).Decode(&tn)
-	if tn.BasisPoints != 521428 {
-		t.Fatalf("spinning mill: want BasisPoints 521428, got %d", tn.BasisPoints)
+	if tn.BasisPoints != 521429 {
+		t.Fatalf("spinning mill: want BasisPoints 521429, got %d", tn.BasisPoints)
 	}
 
 	// GetNumber confirms the stored value.
@@ -219,8 +219,8 @@ func TestTurnover_RoundTrip_SpinningMill(t *testing.T) {
 	}
 	var tn2 tv.TurnoverNumber
 	json.NewDecoder(rr4.Body).Decode(&tn2)
-	if tn2.BasisPoints != 521428 {
-		t.Fatalf("get number: want BasisPoints 521428, got %d", tn2.BasisPoints)
+	if tn2.BasisPoints != 521429 {
+		t.Fatalf("get number: want BasisPoints 521429, got %d", tn2.BasisPoints)
 	}
 }
 

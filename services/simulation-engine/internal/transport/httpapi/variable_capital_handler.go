@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
 	val "github.com/theding0x/capital-simulator/services/simulation-engine/internal/valorisation"
 )
@@ -14,10 +15,15 @@ import (
 // --- request types ---
 
 type createVariableCapitalAdvanceRequest struct {
-	IndustrialCapitalID         string `json:"industrial_capital_id"`
-	Pence                       int64  `json:"pence"`
-	TurnoverPeriodMinutes       int64  `json:"turnover_period_minutes"`
-	TurnoversPerYearBasisPoints int64  `json:"turnovers_per_year_basis_points"`
+	IndustrialCapitalID   string `json:"industrial_capital_id"`
+	Pence                 int64  `json:"pence"`
+	TurnoverPeriodMinutes int64  `json:"turnover_period_minutes"`
+	// TurnoversPerYearBasisPoints is optional: omitted, n is derived from the
+	// period; given, it must equal the derived n (#526, R-0ff316).
+	TurnoversPerYearBasisPoints int64 `json:"turnovers_per_year_basis_points"`
+	// YearMinutes names the year n is reckoned against: 504000 (Ch. 16's
+	// "year of 50 weeks", the default) or 525600 (Ch. 7's 365-day year).
+	YearMinutes int64 `json:"year_minutes"`
 }
 
 type recordPerCircuitRateRequest struct {
@@ -134,6 +140,29 @@ func (h *Handler) CreateVariableCapitalAdvance(w http.ResponseWriter, r *http.Re
 		Pence:                       val.Pence(req.Pence),
 		TurnoverPeriodMinutes:       req.TurnoverPeriodMinutes,
 		TurnoversPerYearBasisPoints: req.TurnoversPerYearBasisPoints,
+	}
+	year := pkgturnover.MarxYear
+	if req.YearMinutes != 0 {
+		y, err := pkgturnover.ParseYear(req.YearMinutes)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		year = y
+	}
+	if err := adv.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	adv, err := adv.ResolveTurnovers(year)
+	switch {
+	case errors.Is(err, val.ErrTurnoversDisagreeWithPeriod), errors.Is(err, pkgturnover.ErrNonPositiveTurnoverTime),
+		errors.Is(err, pkgturnover.ErrUnknownYear):
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case err != nil:
+		h.writeServerError(w, err)
+		return
 	}
 	created, err := h.AnnualSurplusRates.CreateAdvance(r.Context(), adv)
 	if err != nil {
@@ -314,16 +343,23 @@ func (h *Handler) CreateAnnualSurplusRateContrast(w http.ResponseWriter, r *http
 // GetVariableCapitalReproduction handles GET /v1/variable-capital-reproductions/{id}.
 func (h *Handler) GetVariableCapitalReproduction(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	// Echoed label only: the totals come from the advance's n, not from this year.
-	// Marx's Ch. 16 year is 50 weeks (504,000 minutes); 525,600 is a 365-day year.
-	yearMinutes := int64(525600)
+	// Echoed label only: the totals come from the advance's n, not from this
+	// year. It is the named year the advance's n was derived on; a request
+	// naming the other is refused. For an older row whose n neither year
+	// gives, it defaults to Ch. 16's "year of 50 weeks" (#526, R-0ff316).
+	yearMinutes := int64(pkgturnover.MarxYear)
+	requestedYear := int64(0)
 	if ym := r.URL.Query().Get("year_minutes"); ym != "" {
 		parsed, err := strconv.ParseInt(ym, 10, 64)
-		if err != nil || parsed <= 0 {
-			writeError(w, http.StatusBadRequest, "year_minutes must be a positive integer")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "year_minutes must be an integer")
 			return
 		}
-		yearMinutes = parsed
+		if _, err := pkgturnover.ParseYear(parsed); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		requestedYear = parsed
 	}
 
 	advanceID := val.VariableCapitalAdvanceID(id)
@@ -344,6 +380,15 @@ func (h *Handler) GetVariableCapitalReproduction(w http.ResponseWriter, r *http.
 		}
 		h.writeServerError(w, err)
 		return
+	}
+	if implied, ok := adv.ImpliedYear(); ok {
+		if requestedYear != 0 && requestedYear != int64(implied) {
+			writeError(w, http.StatusBadRequest, "year_minutes disagrees with the year the advance's n is reckoned on")
+			return
+		}
+		yearMinutes = int64(implied)
+	} else if requestedYear != 0 {
+		yearMinutes = requestedYear
 	}
 	repro := val.ComputeVariableCapitalReproduction(adv, pcRate.BasisPoints, yearMinutes)
 	writeJSON(w, http.StatusOK, variableCapitalReproductionResponse{

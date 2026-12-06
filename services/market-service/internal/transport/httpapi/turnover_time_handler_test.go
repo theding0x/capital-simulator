@@ -226,6 +226,36 @@ func TestGetActiveFraction_ReturnsValidRange(t *testing.T) {
 	if int64(bp) != 10000 {
 		t.Errorf("active_fraction_basis_points = %v, want 10000 (no circulation)", bp)
 	}
+	// The same week in simulation-engine's minutes, and n against the
+	// 365-day year: 525600/10080 = 52.14 → 521,429 bp, the value
+	// simulation-engine's TurnoverNumber gives (#526, R-824d76).
+	for key, want := range map[string]int64{
+		"production_minutes": 10080, "circulation_minutes": 0, "total_minutes": 10080,
+		"year_minutes": 525600, "turnover_number_basis_points": 521429,
+	} {
+		if got, _ := resp[key].(float64); int64(got) != want {
+			t.Errorf("%s = %v, want %d", key, resp[key], want)
+		}
+	}
+
+	// Named as Ch. 16's 50-week year, the week is n = 50.
+	req = httptest.NewRequest(http.MethodGet, "/v1/turnover-time/"+id+"/active-fraction?year_minutes=504000", nil)
+	req.SetPathValue("id", id)
+	w = httptest.NewRecorder()
+	h.GetActiveFraction(w, req)
+	resp = map[string]any{}
+	_ = json.NewDecoder(w.Body).Decode(&resp)
+	if got, _ := resp["turnover_number_basis_points"].(float64); int64(got) != 500000 {
+		t.Errorf("50-week year: n = %v, want 500000", resp["turnover_number_basis_points"])
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/v1/turnover-time/"+id+"/active-fraction?year_minutes=7", nil)
+	req.SetPathValue("id", id)
+	w = httptest.NewRecorder()
+	h.GetActiveFraction(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("unnamed year: status %d, want 400", w.Code)
+	}
 }
 
 func TestGetActiveFraction_NotFound(t *testing.T) {

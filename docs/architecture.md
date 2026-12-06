@@ -131,6 +131,38 @@ helpers or normalising migrations land, per ADR 0001. The web `fmtPounds` and
 scale of the field it formats; wire values are unchanged (#495). Panels with
 their own local money helpers are not covered.
 
+**`pkg/turnover` (turnover time and n, #526, R-824d76, R-0ff316).** One
+definition of the turnover number shared by market-service, simulation-engine
+and finance-service. Turnover time is whole minutes; market-service's
+nanosecond phase spans convert with `MinutesFromNanos` (half-up), and
+`TurnoverTime.Minutes()` / `TurnoverNumberBP(year)` expose the record in
+simulation-engine's units (`GET /v1/turnover-time/{id}/active-fraction` now
+returns `production_minutes`, `circulation_minutes`, `total_minutes`,
+`year_minutes` and `turnover_number_basis_points`). n = year / turnover time
+in basis points of a turnover, rounded half-up (`NumberBP`), against a
+**named** year: `CalendarYear` (525,600, Ch. 7) or `MarxYear` (504,000, Ch.
+16's "year of 50 weeks"); any other year is refused (400, or 422 in
+finance-service, which uses 422 for its domain refusals). The decision was to
+name the year per use rather than impose one year everywhere, so the
+defaults differ by chapter: market-service's active fraction reckons on the
+calendar year, simulation-engine's Ch. 16 advances on Marx's year.
+simulation-engine's `TurnoverNumber` uses `NumberBP` on the calendar year
+(the spinning mill's week is now 521,429 bp, not the truncated 521,428;
+migration `00079` fixes the seed); a turnover time past a century
+(`MaxTurnoverMinutes`) gives 0, as a zero time always did. Ch. 16 advances
+derive n from the period on Marx's year, or check a supplied n against it
+(`year_minutes` names the other); `pence` is bounded at 1,000,000,000.
+Their reproduction totals round half-up (the locomotive works now
+600,005p / 936,008p), formed exactly and saturating rather than wrapping,
+and the reproduction's `year_reference_minutes` label is the year the
+advance's n was derived on (it was a free 525,600 default; a request naming
+the other year, or an unnamed year, is refused). finance-service converts
+Vol. II n to its tenths with `BPToTenths` (half-up), and `POST
+/v1/profit/turnover-analysis` takes n from Vol. II as `n_basis_points` or
+`turnover_time_minutes` + `year_minutes`, sources compared in tenths. The
+v unit difference (LabourMinutes in finance, Pence in valorisation) is
+left to R-c850e1, and Ch. 9's aggregate `MeanTerm` still truncates.
+
 ## Roadmap (chapter-driven)
 
 Each chapter of *Capital* turns into a feature branch and PR. Branches are named `volume-X/chapter-Y` where X ∈ {1, 2, 3}. Approximate mapping per volume:

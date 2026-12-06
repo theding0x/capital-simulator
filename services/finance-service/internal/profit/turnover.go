@@ -8,6 +8,8 @@ import (
 	"math"
 	"math/bits"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/turnover"
 )
 
 // This file carries Ch. 4's argument: turnover corrects the rate of profit.
@@ -33,8 +35,31 @@ import (
 // empirical fixture (#526, R-889995).
 type TurnoverTenths int64
 
-// TenthsPerTurnover is the number of TurnoverTenths in one whole turnover.
-const TenthsPerTurnover = 10
+// TenthsPerTurnover is the number of TurnoverTenths in one whole turnover,
+// as pkg/turnover defines it for every service.
+const TenthsPerTurnover = turnover.TenthsPerTurnover
+
+// TurnoverTenthsFromBP converts a Vol. II n in basis points of a turnover
+// (simulation-engine's TurnoverNumber and annual rates, market-service's
+// turnover record) to tenths, rounded half-up (#526, R-0ff316). Tenths are
+// coarser than basis points, so 4⅙ turnovers (41,667 bp) becomes 42.
+func TurnoverTenthsFromBP(bp int64) (TurnoverTenths, error) {
+	if bp < 0 {
+		return 0, fmt.Errorf("profit: n_basis_points must be non-negative, got %d", bp)
+	}
+	return TurnoverTenths(turnover.BPToTenths(bp)), nil
+}
+
+// TurnoverTenthsFromTime derives n from a turnover time in minutes against a
+// named year, by the derivation every service shares (pkg/turnover.NumberBP),
+// then to tenths: the path from a Vol. II turnover record to Vol. III's n.
+func TurnoverTenthsFromTime(year turnover.Year, turnoverMinutes int64) (TurnoverTenths, error) {
+	bp, err := turnover.NumberBP(year, turnoverMinutes)
+	if err != nil {
+		return 0, err
+	}
+	return TurnoverTenthsFromBP(bp)
+}
 
 // WholeTurnovers returns n whole turnovers as TurnoverTenths.
 func WholeTurnovers(n int64) TurnoverTenths { return TurnoverTenths(n * TenthsPerTurnover) }

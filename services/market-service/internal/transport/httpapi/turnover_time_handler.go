@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 )
@@ -88,6 +90,12 @@ type activeFractionResponse struct {
 	ProductionTimeNanos    int64  `json:"production_time_nanos"`
 	TotalNanos             int64  `json:"total_nanos"`
 	ActiveFractionBasisPts int64  `json:"active_fraction_basis_points"`
+	// The same record in simulation-engine's whole minutes, and n against
+	// the named year (#526, R-824d76). TurnoverNumberBasisPts is 0 while the
+	// record has no time.
+	circulation.TurnoverMinutes
+	YearMinutes            int64 `json:"year_minutes"`
+	TurnoverNumberBasisPts int64 `json:"turnover_number_basis_points"`
 }
 
 // --- handlers ---------------------------------------------------------------
@@ -439,11 +447,28 @@ func (h *Handler) GetActiveFraction(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	// n is reckoned against Ch. 7's 365-day year unless the caller names
+	// Ch. 16's 50-week year.
+	year := pkgturnover.CalendarYear
+	if ym := r.URL.Query().Get("year_minutes"); ym != "" {
+		parsed, perr := strconv.ParseInt(ym, 10, 64)
+		y, yerr := pkgturnover.ParseYear(parsed)
+		if perr != nil || yerr != nil {
+			writeError(w, http.StatusBadRequest, pkgturnover.ErrUnknownYear.Error())
+			return
+		}
+		year = y
+	}
 	resp := activeFractionResponse{
 		TurnoverTimeID:         string(tt.ID),
 		ProductionTimeNanos:    tt.Production.TotalNanos(),
 		TotalNanos:             tt.TotalNanos(),
 		ActiveFractionBasisPts: tt.ActiveFractionBasisPoints(),
+		TurnoverMinutes:        tt.Minutes(),
+		YearMinutes:            int64(year),
+	}
+	if n, err := tt.TurnoverNumberBP(year); err == nil {
+		resp.TurnoverNumberBasisPts = n
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
