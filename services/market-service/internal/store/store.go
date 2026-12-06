@@ -76,7 +76,11 @@ type CirculationTimeV2Store interface {
 	ListDistanceLagRelations(ctx context.Context) ([]circulation.DistanceLagRelation, error)
 
 	// Circulation speed improvements — events that changed lag per km.
-	CreateCirculationSpeedImprovement(ctx context.Context, csi circulation.CirculationSpeedImprovement) (circulation.CirculationSpeedImprovement, error)
+	// Apply records the improvement and, in the same transaction, closes
+	// every open relation of its market and inserts the replacement at the
+	// new rate (#526, R-f03bc3). It returns ErrSpeedImprovementMismatch or
+	// ErrRelationSuperseded (wrapped) when an open relation does not match.
+	ApplyCirculationSpeedImprovement(ctx context.Context, csi circulation.CirculationSpeedImprovement) (circulation.SpeedImprovementApplied, error)
 	ListCirculationSpeedImprovements(ctx context.Context, marketID circulation.MarketID) ([]circulation.CirculationSpeedImprovement, error)
 
 	// Annual surplus penalty — stub, full calculation deferred to Ch. 16.

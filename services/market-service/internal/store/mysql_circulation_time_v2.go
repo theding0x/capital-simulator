@@ -155,7 +155,12 @@ func (m *MySQL) CreateDistanceLagRelation(ctx context.Context, r circulation.Dis
 	if r.ID.IsZero() {
 		r.ID = circulation.NewDistanceLagRelationID()
 	}
-	r.CreatedAt = m.now().UTC()
+	// CreatedAt is the moment the rate comes into force; a caller may date a
+	// historical rate, otherwise it is now.
+	if r.CreatedAt.IsZero() {
+		r.CreatedAt = m.now()
+	}
+	r.CreatedAt = r.CreatedAt.UTC()
 	const q = `
 		INSERT INTO distance_lag_relations
 		    (id, market_id, distance_meters, lag_minutes_per_km, created_at)
@@ -173,23 +178,37 @@ func (m *MySQL) CreateDistanceLagRelation(ctx context.Context, r circulation.Dis
 }
 
 func (m *MySQL) GetDistanceLagRelation(ctx context.Context, id circulation.DistanceLagRelationID) (circulation.DistanceLagRelation, error) {
-	const q = `SELECT id, market_id, distance_meters, lag_minutes_per_km, created_at FROM distance_lag_relations WHERE id = ?`
+	const q = `SELECT id, market_id, distance_meters, lag_minutes_per_km, created_at, superseded_at FROM distance_lag_relations WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
-	var r circulation.DistanceLagRelation
-	var marketID string
-	err := row.Scan((*string)(&r.ID), &marketID, &r.DistanceMeters, &r.LagMinutesPerKm, &r.CreatedAt)
+	r, err := scanDistanceLagRelation(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return circulation.DistanceLagRelation{}, ErrNotFound
 	}
 	if err != nil {
 		return circulation.DistanceLagRelation{}, err
 	}
+	return r, nil
+}
+
+func scanDistanceLagRelation(row rowScanner) (circulation.DistanceLagRelation, error) {
+	var (
+		r          circulation.DistanceLagRelation
+		marketID   string
+		superseded sql.NullTime
+	)
+	if err := row.Scan((*string)(&r.ID), &marketID, &r.DistanceMeters, &r.LagMinutesPerKm, &r.CreatedAt, &superseded); err != nil {
+		return circulation.DistanceLagRelation{}, err
+	}
 	r.MarketID = circulation.MarketID(marketID)
+	if superseded.Valid {
+		t := superseded.Time
+		r.SupersededAt = &t
+	}
 	return r, nil
 }
 
 func (m *MySQL) ListDistanceLagRelations(ctx context.Context) ([]circulation.DistanceLagRelation, error) {
-	const q = `SELECT id, market_id, distance_meters, lag_minutes_per_km, created_at FROM distance_lag_relations ORDER BY created_at`
+	const q = `SELECT id, market_id, distance_meters, lag_minutes_per_km, created_at, superseded_at FROM distance_lag_relations ORDER BY created_at`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -197,12 +216,10 @@ func (m *MySQL) ListDistanceLagRelations(ctx context.Context) ([]circulation.Dis
 	defer rows.Close()
 	out := []circulation.DistanceLagRelation{}
 	for rows.Next() {
-		var r circulation.DistanceLagRelation
-		var marketID string
-		if err := rows.Scan((*string)(&r.ID), &marketID, &r.DistanceMeters, &r.LagMinutesPerKm, &r.CreatedAt); err != nil {
+		r, err := scanDistanceLagRelation(rows)
+		if err != nil {
 			return nil, err
 		}
-		r.MarketID = circulation.MarketID(marketID)
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -210,27 +227,98 @@ func (m *MySQL) ListDistanceLagRelations(ctx context.Context) ([]circulation.Dis
 
 // --- CirculationSpeedImprovement --------------------------------------------
 
-func (m *MySQL) CreateCirculationSpeedImprovement(ctx context.Context, csi circulation.CirculationSpeedImprovement) (circulation.CirculationSpeedImprovement, error) {
+// ApplyCirculationSpeedImprovement records the improvement and carries its
+// new rate into the market's open relations in one transaction. Every
+// relation of the market, closed ones included, is read FOR UPDATE: a
+// concurrent improvement on the same market waits, and if its locking read
+// then misses the replacement row the first one inserted, it still sees the
+// closed row and is refused (ApplyToRelations) rather than recorded alone.
+func (m *MySQL) ApplyCirculationSpeedImprovement(ctx context.Context, csi circulation.CirculationSpeedImprovement) (out circulation.SpeedImprovementApplied, err error) {
 	if csi.ID.IsZero() {
 		csi.ID = circulation.NewCirculationSpeedImprovementID()
 	}
 	csi.CreatedAt = m.now().UTC()
-	const q = `
+	csi.EffectiveAt = csi.EffectiveAt.UTC()
+	if err := csi.Validate(); err != nil {
+		return circulation.SpeedImprovementApplied{}, err
+	}
+
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return circulation.SpeedImprovementApplied{}, err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	const sel = `
+		SELECT id, market_id, distance_meters, lag_minutes_per_km, created_at, superseded_at
+		FROM distance_lag_relations
+		WHERE market_id = ?
+		ORDER BY created_at
+		FOR UPDATE`
+	rows, err := tx.QueryContext(ctx, sel, string(csi.MarketID))
+	if err != nil {
+		return circulation.SpeedImprovementApplied{}, err
+	}
+	rels := []circulation.DistanceLagRelation{}
+	for rows.Next() {
+		r, scanErr := scanDistanceLagRelation(rows)
+		if scanErr != nil {
+			rows.Close()
+			return circulation.SpeedImprovementApplied{}, scanErr
+		}
+		rels = append(rels, r)
+	}
+	if err = rows.Close(); err != nil {
+		return circulation.SpeedImprovementApplied{}, err
+	}
+	if err = rows.Err(); err != nil {
+		return circulation.SpeedImprovementApplied{}, err
+	}
+
+	out, err = csi.ApplyToRelations(rels)
+	if err != nil {
+		return circulation.SpeedImprovementApplied{}, err
+	}
+
+	const ins = `
 		INSERT INTO circulation_speed_improvements
 		    (id, market_id, old_lag_minutes_per_km, new_lag_minutes_per_km, reason, effective_at, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q,
+	if _, err = tx.ExecContext(ctx, ins,
 		string(csi.ID), string(csi.MarketID),
 		csi.OldLagMinutesPerKm, csi.NewLagMinutesPerKm,
 		string(csi.Reason), csi.EffectiveAt, csi.CreatedAt,
-	)
-	if err != nil {
+	); err != nil {
 		if isDuplicate(err) {
-			return circulation.CirculationSpeedImprovement{}, ErrAlreadyExists
+			err = ErrAlreadyExists
 		}
-		return circulation.CirculationSpeedImprovement{}, err
+		return circulation.SpeedImprovementApplied{}, err
 	}
-	return csi, nil
+	const closeRel = `UPDATE distance_lag_relations SET superseded_at = ? WHERE id = ? AND superseded_at IS NULL`
+	for _, r := range out.Superseded {
+		if _, err = tx.ExecContext(ctx, closeRel, *r.SupersededAt, string(r.ID)); err != nil {
+			return circulation.SpeedImprovementApplied{}, err
+		}
+	}
+	const insRel = `
+		INSERT INTO distance_lag_relations
+		    (id, market_id, distance_meters, lag_minutes_per_km, created_at)
+		VALUES (?, ?, ?, ?, ?)`
+	for _, r := range out.Created {
+		if _, err = tx.ExecContext(ctx, insRel,
+			string(r.ID), string(r.MarketID), r.DistanceMeters, r.LagMinutesPerKm, r.CreatedAt,
+		); err != nil {
+			return circulation.SpeedImprovementApplied{}, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return circulation.SpeedImprovementApplied{}, err
+	}
+	return out, nil
 }
 
 func (m *MySQL) ListCirculationSpeedImprovements(ctx context.Context, marketID circulation.MarketID) ([]circulation.CirculationSpeedImprovement, error) {

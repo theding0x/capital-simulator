@@ -275,7 +275,11 @@ type DistanceLagRelation struct {
 	MarketID        MarketID              `json:"market_id"`
 	DistanceMeters  int64                 `json:"distance_meters"`
 	LagMinutesPerKm int64                 `json:"lag_minutes_per_km"`
-	CreatedAt       time.Time             `json:"created_at"`
+	// CreatedAt is also the moment the rate comes into force.
+	CreatedAt time.Time `json:"created_at"`
+	// SupersededAt is set when a CirculationSpeedImprovement replaced this
+	// rate; the row is kept for backward queries (#526, R-f03bc3).
+	SupersededAt *time.Time `json:"superseded_at,omitempty"`
 }
 
 // MaxLagMinutes returns LagMinutesPerKm × (DistanceMeters / 1000).
@@ -322,8 +326,10 @@ type CirculationSpeedImprovement struct {
 	CreatedAt          time.Time                     `json:"created_at"`
 }
 
-// LagReduction returns OldLagMinutesPerKm - NewLagMinutesPerKm.
-// A positive result means circulation time decreased (capital set free).
+// LagReduction returns OldLagMinutesPerKm - NewLagMinutesPerKm. A positive
+// result means circulation time decreased; MoneyCapitalEffect prices it as
+// money-capital set free, and Apply carries the new rate into the market's
+// distance-lag relations.
 func (c CirculationSpeedImprovement) LagReduction() int64 {
 	return c.OldLagMinutesPerKm - c.NewLagMinutesPerKm
 }

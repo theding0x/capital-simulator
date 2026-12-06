@@ -1856,10 +1856,22 @@ export const circulationTimeV2Api = {
     return http<{ items: import("./types").CirculationSpeedImprovement[] }>(`/v1/circulation-speed-improvements${qs}`);
   },
   createSpeedImprovement: (input: import("./types").CreateCirculationSpeedImprovementInput) =>
-    http<import("./types").CirculationSpeedImprovement>("/v1/circulation-speed-improvements", {
+    http<import("./types").SpeedImprovementApplied>("/v1/circulation-speed-improvements", {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  moneyCapitalAdvance: (input: import("./types").MoneyCapitalAdvanceInput) => {
+    const qs = new URLSearchParams(
+      Object.entries(input).map(([k, v]) => [k, String(v)])
+    ).toString();
+    return http<import("./types").MoneyCapitalAdvanceResult>(`/v1/money-capital-advance?${qs}`);
+  },
+  circulationSpeedEffect: (input: import("./types").CirculationSpeedEffectInput) => {
+    const qs = new URLSearchParams(
+      Object.entries(input).map(([k, v]) => [k, String(v)])
+    ).toString();
+    return http<import("./types").MoneyCapitalChange>(`/v1/circulation-speed-effect?${qs}`);
+  },
   upgradeSellingPhase: (turnoverID: string, phaseID: string, input: import("./types").CreateSellingPhaseDetailedInput) =>
     http<import("./types").SellingPhaseDetailed>(
       `/v1/turnover-time/${turnoverID}/selling-phase/${phaseID}/detail`,

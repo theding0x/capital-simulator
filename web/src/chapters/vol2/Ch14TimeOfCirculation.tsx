@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type {
   CirculationSpeedImprovement,
   DistanceLagRelation,
+  MoneyCapitalAdvanceResult,
+  MoneyCapitalChange,
 } from "../../types";
 import { circulationTimeV2Api } from "../../api";
 import "./Ch14TimeOfCirculation.css";
@@ -18,7 +20,8 @@ import "./Ch14TimeOfCirculation.css";
 // Seed fixtures (00008, corrected by 00018):
 //   1850: 120-day selling phase, all transit; 120-day buying phase (money's return), all transit
 //   1870: 30-day selling phase, illustrative telegraph split (not Marx's figures)
-//   DistanceLagRelations / SpeedImprovements: illustrative, not from the text
+//   DistanceLagRelations / SpeedImprovements: illustrative, not from the text;
+//   00025 closes the rates the seeded improvements replaced (#526, R-f03bc3)
 
 function fmtMin(m: number): string {
   const days = m / 1440;
@@ -166,6 +169,129 @@ function PenaltyCalculator() {
   );
 }
 
+// ---- MoneyCapitalWidget ----------------------------------------------------
+//
+// Ch. 14: "What must also be considered, and primarily so, is the amount of
+// that part of the advanced capital which is always to be available in the
+// form of money" (#526, R-87a02c). The daily outlays and intervals below are
+// illustrative; the India return of eight months is Marx's.
+
+const PENCE_PER_POUND = 240;
+
+function fmtPounds(pence: number): string {
+  return `£${Math.round(pence / PENCE_PER_POUND).toLocaleString()}`;
+}
+
+function NumberField({ label, value, onChange, min = 0, max }: {
+  label: string; value: number; onChange: (v: number) => void; min?: number; max?: number;
+}) {
+  return (
+    <label className="ch14-field">
+      <span>{label}</span>
+      <input type="number" min={min} max={max} value={value}
+        onChange={(e) => onChange(Math.max(min, Math.floor(Number(e.target.value) || 0)))} />
+    </label>
+  );
+}
+
+function MoneyCapitalWidget() {
+  const [wages, setWages] = useState(20);
+  const [materials, setMaterials] = useState(100);
+  const [wageInterval, setWageInterval] = useState(7);
+  const [renewal, setRenewal] = useState(30);
+  const [returnDays, setReturnDays] = useState(240);
+  const [result, setResult] = useState<MoneyCapitalAdvanceResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    circulationTimeV2Api.moneyCapitalAdvance({
+      wages_pence_per_day: wages * PENCE_PER_POUND,
+      materials_pence_per_day: materials * PENCE_PER_POUND,
+      wage_interval_days: wageInterval,
+      supply_renewal_days: renewal,
+      return_days: returnDays,
+    })
+      .then((r) => { setResult(r); setError(null); })
+      .catch((e: Error) => { setResult(null); setError(e.message); });
+  }, [wages, materials, wageInterval, renewal, returnDays]);
+
+  return (
+    <div>
+      <div className="ch14-fields">
+        <NumberField label="Wages (v), £ a day" value={wages} onChange={setWages} />
+        <NumberField label="Raw material (c), £ a day" value={materials} onChange={setMaterials} />
+        <NumberField label="Wages paid every (days)" value={wageInterval} onChange={setWageInterval} min={1} />
+        <NumberField label="Supply renewed every (days)" value={renewal} onChange={setRenewal} min={1} />
+        <NumberField label="Money returns after (days)" value={returnDays} onChange={setReturnDays} />
+      </div>
+      {error && <div className="ch14-error">{error}</div>}
+      {result && (
+        <table className="ch14-table">
+          <tbody>
+            <tr><td>Wage fund (v, "continually expended again at short intervals")</td><td>{fmtPounds(result.wage_fund_pence)}</td></tr>
+            <tr><td>Raw-material reserve (c, "accumulated for rather long periods")</td><td>{fmtPounds(result.material_reserve_pence)}</td></tr>
+            <tr><td><strong>Money-capital always held</strong></td><td><strong>{fmtPounds(result.money_capital_held_pence)}</strong></td></tr>
+            <tr><td>Advanced until the money returns</td><td>{fmtPounds(result.advance_against_return_pence)}</td></tr>
+            <tr><td><strong>Total advance</strong></td><td><strong>{fmtPounds(result.total_advance_pence)}</strong></td></tr>
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+// ---- SpeedEffectWidget -----------------------------------------------------
+//
+// A faster route sets money-capital free, a slower one ties it up (#526,
+// R-f03bc3). The change counts both legs, out and back, as in Marx's India
+// case. All figures are illustrative.
+
+function SpeedEffectWidget() {
+  const [oldLag, setOldLag] = useState(20);
+  const [newLag, setNewLag] = useState(12);
+  const [km, setKm] = useState(9000);
+  const [outlay, setOutlay] = useState(100);
+  const [result, setResult] = useState<MoneyCapitalChange | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    circulationTimeV2Api.circulationSpeedEffect({
+      old_lag_minutes_per_km: oldLag,
+      new_lag_minutes_per_km: newLag,
+      distance_meters: km * 1000,
+      outlay_pence_per_day: outlay * PENCE_PER_POUND,
+    })
+      .then((r) => { setResult(r); setError(null); })
+      .catch((e: Error) => { setResult(null); setError(e.message); });
+  }, [oldLag, newLag, km, outlay]);
+
+  const label = result?.kind === "set_free" ? "set free" : result?.kind === "tied_up" ? "tied up" : "unchanged";
+  return (
+    <div>
+      <div className="ch14-fields">
+        <NumberField label="Old lag (min/km)" value={oldLag} onChange={setOldLag} />
+        <NumberField label="New lag (min/km)" value={newLag} onChange={setNewLag} />
+        <NumberField label="Route (km)" value={km} onChange={setKm} />
+        <NumberField label="Outlay, £ a day" value={outlay} onChange={setOutlay} />
+      </div>
+      {error && <div className="ch14-error">{error}</div>}
+      {result && (
+        <div className="ch14-effect">
+          {result.kind === "unchanged" ? (
+            <>Circulation time unchanged: no money-capital set free or tied up.</>
+          ) : (
+            <>
+              Circulation time {result.circulation_minutes_change < 0 ? "shortened" : "lengthened"} by{" "}
+              {fmtMin(Math.abs(result.circulation_minutes_change))} over both legs: money-capital{" "}
+              <strong>{label}</strong> of <strong>{fmtPounds(result.amount_pence)}</strong>.
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---- DistanceLagTable ------------------------------------------------------
 
 function DistanceLagTable({ rows }: { rows: DistanceLagRelation[] }) {
@@ -175,7 +301,7 @@ function DistanceLagTable({ rows }: { rows: DistanceLagRelation[] }) {
   return (
     <table className="ch14-table">
       <thead>
-        <tr><th>Market</th><th>Distance (km)</th><th>Lag (min/km)</th><th>Max lag</th></tr>
+        <tr><th>Market</th><th>Distance (km)</th><th>Lag (min/km)</th><th>Max lag</th><th>In force</th></tr>
       </thead>
       <tbody>
         {rows.map((r) => (
@@ -184,6 +310,9 @@ function DistanceLagTable({ rows }: { rows: DistanceLagRelation[] }) {
             <td>{(r.distance_meters / 1000).toLocaleString()}</td>
             <td>{r.lag_minutes_per_km}</td>
             <td>{fmtMin((r.lag_minutes_per_km * r.distance_meters) / 1000)}</td>
+            <td>
+              {r.created_at.slice(0, 4)}–{r.superseded_at ? r.superseded_at.slice(0, 4) : "now"}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -241,6 +370,29 @@ export default function Ch14TimeOfCirculation() {
           relative to the zero-CT ideal.
         </p>
         <PenaltyCalculator />
+      </div>
+
+      <div className="ch14-section">
+        <h3>§5 — The money-capital held for M—C</h3>
+        <p style={{ fontSize: "0.8rem", color: "#475569", marginBottom: "0.75rem" }}>
+          <em>"Of the total capital advanced in a certain business, n times £100 must be available
+          in the form of money-capital."</em> The wage money "is just as continually expended again
+          at short intervals"; the money for raw material "must be accumulated for rather long
+          periods, as a reserve fund for either buying or paying". The daily outlays are
+          illustrative; the eight-month India return is Marx's. Adding the money held to the
+          outlay advanced over the return time is this simulation's construction, not a formula
+          Marx gives.
+        </p>
+        <MoneyCapitalWidget />
+      </div>
+
+      <div className="ch14-section">
+        <h3>§6 — Money-capital set free or tied up by a change in speed</h3>
+        <p style={{ fontSize: "0.8rem", color: "#475569", marginBottom: "0.75rem" }}>
+          A recorded speed improvement now replaces the market's lag rate from its date; the old
+          rate is kept for earlier phases. Illustrative figures.
+        </p>
+        <SpeedEffectWidget />
       </div>
 
       <div className="ch14-section">
