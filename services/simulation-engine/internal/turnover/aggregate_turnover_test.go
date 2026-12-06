@@ -65,9 +65,10 @@ func TestMeanTerm_ScropeThreeComponentExample(t *testing.T) {
 		AnnualTurnedOverPence: 3_375_000, // $33,750
 	}
 
-	// MeanTerm = 5000000 × 525600 / 3375000 = 778666... (integer division)
+	// MeanTerm = 5000000 × 525600 / 3375000 = 778,666.67, rounded half-up
+	// like every scaled magnitude (pkg/surplusrate), not truncated (#526, R-c850e1).
 	got := at.MeanTerm()
-	want := int64(5_000_000) * turnover.YearReferenceMinutes / 3_375_000
+	want := int64(778_667)
 	if got != want {
 		t.Errorf("MeanTerm: want %d, got %d", want, got)
 	}
@@ -97,6 +98,10 @@ func TestMeanTermWithProfit_ShorterThanWithout(t *testing.T) {
 	withoutProfit := at.MeanTerm()
 	withProfit := at.MeanTermWithProfit(surplusValue)
 
+	// 5000000 × 525600 / 3875000 = 678,193.55 → 678,194.
+	if withProfit != 678_194 {
+		t.Errorf("MeanTermWithProfit = %d, want 678194 (half-up)", withProfit)
+	}
 	if withProfit >= withoutProfit {
 		t.Errorf("profit-inclusive mean term (%d) should be shorter than profit-discounted (%d)", withProfit, withoutProfit)
 	}

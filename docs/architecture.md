@@ -86,6 +86,7 @@ Two value units flow through the simulator:
   | `market-service/internal/circulation` | 240 | alias of `pkg/money.Pence` (#499) |
   | `market-service/internal/costs` | 240 ASSUMED, unverified by any fixture | local type, deliberately not aliased (#499) |
   | `market-service/internal/market` (hoard) | 100, INFERRED | local type + `Canonical()` (#497) |
+  | `finance-service/internal/merchant` | 100 | local type + `Canonical()` (#526, R-c850e1) |
   | `agent-service` | MIXED: balances and circuits at 100 (seed 00003); wages and `LabourPowerDailyPence` at 240 (seed 00015) | no bridge, tracked on #449 |
 
   Some pence fields are plain `int64`, outside any `Pence` type, at mixed
@@ -161,7 +162,27 @@ Vol. II n to its tenths with `BPToTenths` (half-up), and `POST
 /v1/profit/turnover-analysis` takes n from Vol. II as `n_basis_points` or
 `turnover_time_minutes` + `year_minutes`, sources compared in tenths. The
 v unit difference (LabourMinutes in finance, Pence in valorisation) is
-left to R-c850e1, and Ch. 9's aggregate `MeanTerm` still truncates.
+settled by `pkg/value` below, and Ch. 9's aggregate `MeanTerm` (and
+`MeanTermWithProfit`) now round half-up (Scrope's $50,000 is 778,667 min).
+
+**`pkg/value` (one value vocabulary, #526, R-c850e1).** `LabourMinutes` and
+the three parts of value, `ConstantCapital` (c), `VariableCapital` (v) and
+`SurplusValue` (s), are declared once, in `pkg/value`, and always mean
+labour-time. agent-service, commodity-service, simulation-engine (`labour`,
+`machinery`, `production`) and finance-service alias them; finance's own
+`internal/value` is gone. A **money-form** c or v is a field typed in a Pence
+type, never a type under these names, and reaches labour-time only at the
+MELT: `value.VariableCapitalFromPence` (exact) and `.Pence()` (half away from
+zero). So the v that Vol. II advances (`VariableCapitalAdvance.Value()`,
+Capital A's £500 = 1,200,000 min) is the v Vol. III reckons. Renames, Go only
+(the wire is unchanged): commodity-service's per-item structs are
+`MeansOfProduction` and `LabourPowerAdvance`; machinery's
+`CapitalComposition` holds `money.Pence`; the merchant's
+`CommodityCapitalForm` holds merchant `Pence` (100/£) with `Canonical()` and
+`Value()`. `pkg/value/decl_test.go` fails `go test` (and CI) on any new same-named
+declaration under `services/` or `pkg/`. Left out: Ch. 11's `surplus.VariableCapital`/`ConstantCapital`
+(scale-free, the wage→v seam R-60a603) and the mixed-scale `simulation`
+package's `CapitalStock`/`GeneralLawScenario` fields (typed `Pence`, #449).
 
 ## Roadmap (chapter-driven)
 

@@ -5,6 +5,7 @@ import (
 
 	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
+	"github.com/theding0x/capital-simulator/pkg/value"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/valorisation"
 )
 
@@ -37,6 +38,21 @@ func TestVariableCapitalAdvance_Validate_Happy(t *testing.T) {
 	}
 	if err := adv.Validate(); err != nil {
 		t.Fatalf("expected valid advance, got: %v", err)
+	}
+}
+
+// The v that Vol. II advances in money is the v that Vol. III reckons in
+// labour-time (#526, R-c850e1): Capital A's £500 at the MELT (£1 = 2,400
+// labour-minutes) is 1,200,000 minutes, the unit of finance's VariableCapital.
+func TestVariableCapitalAdvance_Value_CapitalA(t *testing.T) {
+	t.Parallel()
+	adv := valorisation.VariableCapitalAdvance{Pence: money.FromLSD(500, 0, 0)}
+	var v value.VariableCapital = adv.Value()
+	if v != 1_200_000 {
+		t.Errorf("Value() = %d min, want 1200000", v)
+	}
+	if v.Pence() != adv.Pence {
+		t.Errorf("round trip = %d pence, want %d", v.Pence(), adv.Pence)
 	}
 }
 
@@ -176,7 +192,7 @@ func TestComputeAnnualSurplusRate_Quadrupling(t *testing.T) {
 	t.Parallel()
 	// Invariant: doubling both n and s/v quadruples the annual rate.
 	id := valorisation.NewVariableCapitalAdvanceID()
-	base := valorisation.ComputeAnnualSurplusRate(id, 10000, 10000, "test")  // n=1, s/v=100% → 10000
+	base := valorisation.ComputeAnnualSurplusRate(id, 10000, 10000, "test")   // n=1, s/v=100% → 10000
 	double := valorisation.ComputeAnnualSurplusRate(id, 20000, 20000, "test") // n=2, s/v=200% → 40000
 	if double.AnnualBasisPoints != 4*base.AnnualBasisPoints {
 		t.Errorf("expected quadrupling: base=%d, doubled=%d", base.AnnualBasisPoints, double.AnnualBasisPoints)
@@ -272,7 +288,7 @@ func TestComputeVariableCapitalReproduction_SameAnnualSurplusRegardlessOfN(t *te
 	// that lays out the same £100 a week with a one-week turnover (n=50) does too (D).
 	advA := valorisation.VariableCapitalAdvance{
 		ID:                          valorisation.NewVariableCapitalAdvanceID(),
-		Pence:                       120000,  // £500
+		Pence:                       120000, // £500
 		TurnoverPeriodMinutes:       50400,
 		TurnoversPerYearBasisPoints: 100000, // n=10
 	}

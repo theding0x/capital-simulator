@@ -2,36 +2,22 @@ package commodity
 
 import (
 	"errors"
-	"fmt"
 	"strings"
+
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 // LabourMinutes measures labour-time in whole minutes. It is the canonical
 // unit for value-magnitude in this simulation: every Commodity records
 // SNLTPerUnit as LabourMinutes, and Value is always expressed in
-// LabourMinutes regardless of whose concrete labour produced it.
+// LabourMinutes regardless of whose concrete labour produced it. The type is
+// declared once in pkg/value for every service (#526, R-c850e1); Hours and
+// String come with it.
 //
 // Marx, Ch. 1 §1: "The quantity of labour, however, is measured by its
 // duration, and labour-time in its turn finds its standard in weeks, days
 // and hours." We choose minutes as the simulation's atomic unit.
-type LabourMinutes int64
-
-// Hours expresses the labour-time as fractional hours. Useful in summaries
-// where minutes are too granular to read.
-func (lm LabourMinutes) Hours() float64 { return float64(lm) / 60.0 }
-
-// String renders the labour-time as "Xh Ym" or "Ym" for sub-hour values.
-func (lm LabourMinutes) String() string {
-	if lm < 60 {
-		return fmt.Sprintf("%dm", lm)
-	}
-	h := lm / 60
-	m := lm % 60
-	if m == 0 {
-		return fmt.Sprintf("%dh", h)
-	}
-	return fmt.Sprintf("%dh %dm", h, m)
-}
+type LabourMinutes = value.LabourMinutes
 
 // ConcreteLabour describes a particular kind of useful labour - "tailoring,
 // weaving, spinning, etc." (Capital I, Ch. 1, §2). Concrete labour produces

@@ -7,13 +7,14 @@ import (
 	"math"
 
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
+	"github.com/theding0x/capital-simulator/pkg/value"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/labour"
 )
 
 // LabourMinutes and ProductivityFactor live in the labour package so every
 // chapter implemented in simulation-engine speaks the same value-magnitude
 // vocabulary. The aliases here keep call-sites compiling.
-type LabourMinutes = labour.LabourMinutes
+type LabourMinutes = value.LabourMinutes
 type ProductivityFactor = labour.ProductivityFactor
 
 // Named LabourMinutes types for distinct domain roles (Ch. 12, §1).

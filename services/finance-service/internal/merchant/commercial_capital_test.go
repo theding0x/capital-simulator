@@ -176,10 +176,10 @@ func TestNewMerchantCircuit_NoProfit(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name          string
-		advanced      int64
-		commodityVal  int64
-		returned      int64
+		name         string
+		advanced     int64
+		commodityVal int64
+		returned     int64
 	}{
 		{"equal (no gain)", 300000, 300000, 300000},
 		{"loss (returned < advanced)", 300000, 300000, 299999},
@@ -241,6 +241,40 @@ func TestNewCommodityCapitalForm_IndustrialHandoff(t *testing.T) {
 	}
 }
 
+// TestCommodityCapitalForm_ValueAtMELT covers the path from the merchant's
+// decimal pence to labour-time (#526, R-c850e1): £400 c + £100 v + £100 s at
+// 100 per £ is 96,000 + 24,000 + 24,000 canonical pence, and at the MELT
+// (£1 = 2,400 labour-minutes) 960,000 + 240,000 + 240,000 minutes.
+func TestCommodityCapitalForm_ValueAtMELT(t *testing.T) {
+	t.Parallel()
+
+	f, err := NewCommodityCapitalForm(40000, 10000, 10000)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm: %v", err)
+	}
+	if got := f.ConstantCapital.Canonical(); got != 96_000 {
+		t.Errorf("c canonical = %d pence, want 96000", got)
+	}
+	c, v, s := f.Value()
+	if c != 960_000 || v != 240_000 || s != 240_000 {
+		t.Errorf("Value() = %d, %d, %d; want 960000, 240000, 240000", c, v, s)
+	}
+
+	// An odd decimal penny is 24 labour-minutes exactly, and the parts add up
+	// to the labour-time of the total.
+	odd, err := NewCommodityCapitalForm(1, 3, 5)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm: %v", err)
+	}
+	oc, ov, os := odd.Value()
+	if oc != 24 || ov != 72 || os != 120 {
+		t.Errorf("Value() = %d, %d, %d; want 24, 72, 120", oc, ov, os)
+	}
+	if sum := int64(oc) + int64(ov) + int64(os); sum != int64(odd.TotalValue().LabourMinutes()) {
+		t.Errorf("parts %d != total %d", sum, odd.TotalValue().LabourMinutes())
+	}
+}
+
 // TestNewCommodityCapitalForm_ZeroFields verifies that all-zero fields are valid
 // (commercial capital may handle commodity-capital where surplus has been
 // temporarily zero in an accounting period).
@@ -265,8 +299,8 @@ func TestNewCommodityCapitalForm_NegativeMagnitude(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name string
-		c, v, s int64
+		name    string
+		c, v, s Pence
 	}{
 		{"negative c", -1, 10000, 10000},
 		{"negative v", 40000, -1, 10000},

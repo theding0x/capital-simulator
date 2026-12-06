@@ -1,12 +1,12 @@
-package value_test
+package revenue_test
 
 import (
 	"testing"
 
+	"github.com/theding0x/capital-simulator/pkg/value"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/profit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/revenue"
-	"github.com/theding0x/capital-simulator/services/finance-service/internal/value"
 )
 
 // Compile-time guards: profit and avgprofit alias the shared types, so a

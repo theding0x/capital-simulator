@@ -13,6 +13,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 	comp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/composition"
 )
 
@@ -117,11 +118,14 @@ type AggregateTurnover struct {
 //	MeanTerm = AdvancedTotalPence × YearReferenceMinutes / AnnualTurnedOverPence
 //
 // Marx's §5 example: $50,000 advanced / $33,750 annual × 525,600 min ≈ 778,667 min ≈ 18 months.
+// The quotient rounds half-up, like n and every other scaled magnitude
+// (pkg/surplusrate), rather than truncating (#526, R-c850e1). A non-positive
+// annual turnover has no mean term and gives 0.
 func (a AggregateTurnover) MeanTerm() int64 {
-	if a.AnnualTurnedOverPence == 0 {
+	if a.AnnualTurnedOverPence <= 0 {
 		return 0
 	}
-	return int64(a.AdvancedTotalPence) * YearReferenceMinutes / int64(a.AnnualTurnedOverPence)
+	return surplusrate.RoundHalfUpDiv(int64(a.AdvancedTotalPence)*YearReferenceMinutes, int64(a.AnnualTurnedOverPence))
 }
 
 // MeanTermWithProfit returns the Scrope-style profit-inclusive mean term in minutes
@@ -130,10 +134,10 @@ func (a AggregateTurnover) MeanTerm() int64 {
 // surplusValuePence is the annual surplus-value produced by the capital.
 func (a AggregateTurnover) MeanTermWithProfit(surplusValuePence Pence) int64 {
 	denom := int64(a.AnnualTurnedOverPence) + int64(surplusValuePence)
-	if denom == 0 {
+	if denom <= 0 { // no mean term; rounds half-up like MeanTerm
 		return 0
 	}
-	return int64(a.AdvancedTotalPence) * YearReferenceMinutes / denom
+	return surplusrate.RoundHalfUpDiv(int64(a.AdvancedTotalPence)*YearReferenceMinutes, denom)
 }
 
 // Validate checks the money-form homogeneity invariant and basic field sanity.

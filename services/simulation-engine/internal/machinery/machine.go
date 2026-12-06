@@ -15,14 +15,14 @@ import (
 	"io"
 	"time"
 
-	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/labour"
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 // LabourMinutes is the canonical value-magnitude unit. The canonical
-// definition lives in the labour package; this alias keeps existing
+// definition lives in pkg/value (#526, R-c850e1); this alias keeps existing
 // machinery call-sites compiling while letting Ch. 15 values be passed
 // to Ch. 12 production / Ch. 11 surplus functions without explicit casts.
-type LabourMinutes = labour.LabourMinutes
+type LabourMinutes = value.LabourMinutes
 
 // MachineValue is the total labour crystallised in the machine at the moment
 // it leaves its place of production. Expressed in LabourMinutes.
@@ -79,18 +79,18 @@ func NewMachineID() MachineID {
 // determine the rate at which the machine surrenders its own value to
 // product, and the daily volume of use-values produced.
 type Machine struct {
-	ID                     MachineID       `json:"id"`
-	Name                   string          `json:"name"`
-	MotorMechanism         string          `json:"motor_mechanism"`
-	TransmittingMechanism  string          `json:"transmitting_mechanism"`
-	WorkingTool            string          `json:"working_tool"`
-	MachineValue           MachineValue    `json:"machine_value"`
-	LifespanDays           LifespanDays    `json:"lifespan_days"`
-	ProductivePower        ProductivePower `json:"productive_power"`
-	HandLabourPerUnit      LabourMinutes   `json:"hand_labour_per_unit"`
-	AccumulatedWear        MaterialWear    `json:"accumulated_wear"`
+	ID                      MachineID         `json:"id"`
+	Name                    string            `json:"name"`
+	MotorMechanism          string            `json:"motor_mechanism"`
+	TransmittingMechanism   string            `json:"transmitting_mechanism"`
+	WorkingTool             string            `json:"working_tool"`
+	MachineValue            MachineValue      `json:"machine_value"`
+	LifespanDays            LifespanDays      `json:"lifespan_days"`
+	ProductivePower         ProductivePower   `json:"productive_power"`
+	HandLabourPerUnit       LabourMinutes     `json:"hand_labour_per_unit"`
+	AccumulatedWear         MaterialWear      `json:"accumulated_wear"`
 	AccumulatedDepreciation MoralDepreciation `json:"accumulated_depreciation"`
-	CreatedAt              time.Time       `json:"created_at"`
+	CreatedAt               time.Time         `json:"created_at"`
 }
 
 // MaterialWear is the labour-value lost to physical degradation in use.

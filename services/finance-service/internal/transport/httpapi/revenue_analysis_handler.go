@@ -4,9 +4,9 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/theding0x/capital-simulator/pkg/value"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/revenue"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/store"
-	"github.com/theding0x/capital-simulator/services/finance-service/internal/value"
 )
 
 // createAnnualCompositionRequest is the body for POST /v1/revenue/annual-compositions.
