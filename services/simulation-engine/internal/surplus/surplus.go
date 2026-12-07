@@ -46,6 +46,12 @@ func (r SurplusValueRate) Rate() float64 {
 // VariableCapital is the total money-value advanced for labour-power across all
 // simultaneously employed workers [§1]. Expressed in the same integer unit as
 // SurplusValueMass so that S = rate × V holds exactly.
+//
+// Ch. 11's laws are ratios, so this calculator is unit-free: Marx states them
+// in shillings, and the caller's unit comes back out. It is not the circuit's
+// v, which is sourced from agent-service's purchase of labour-power into the
+// money circuit's labour leg (#526, R-60a603); the name is allow-listed in
+// pkg/value/decl_test.go for that reason.
 type VariableCapital int64
 
 // LabourPowerValue is the daily cost of reproducing a single worker [§1].

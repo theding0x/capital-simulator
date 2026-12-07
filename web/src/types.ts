@@ -2079,6 +2079,10 @@ export interface MoneyAdvance {
 export interface LabourLeg {
   amount: number;           // Pence
   labour_power_hours: number;
+  // Set when the leg was sourced from agent-service's purchase of
+  // labour-power: its id and the v it advanced, in labour-minutes (#526).
+  labour_power_purchase_id?: string;
+  variable_minutes?: number;
 }
 
 export interface MeansLeg {

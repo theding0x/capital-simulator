@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/labourpower"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
 )
 
@@ -18,8 +20,10 @@ type moneyAdvanceResponse struct {
 }
 
 type labourLegResponse struct {
-	Amount           int64 `json:"amount"`
-	LabourPowerHours int64 `json:"labour_power_hours"`
+	Amount                int64  `json:"amount"`
+	LabourPowerHours      int64  `json:"labour_power_hours"`
+	LabourPowerPurchaseID string `json:"labour_power_purchase_id,omitempty"`
+	VariableMinutes       int64  `json:"variable_minutes,omitempty"`
 }
 
 type meansLegResponse struct {
@@ -83,9 +87,14 @@ func toMoneyCircuitResponse(mc circulation.MoneyCircuit) moneyCircuitResponse {
 		p := mc.Purchase
 		resp.Purchase = &purchasePhaseResponse{
 			MoneyCircuitID: string(p.MoneyCircuitID),
-			LabourLeg:      labourLegResponse{Amount: int64(p.LabourLeg.Amount), LabourPowerHours: p.LabourLeg.LabourPowerHours},
-			MeansLeg:       meansLegResponse{Amount: int64(p.MeansLeg.Amount), MeansCapacityHours: p.MeansLeg.MeansCapacityHours},
-			Total:          int64(p.Total()),
+			LabourLeg: labourLegResponse{
+				Amount:                int64(p.LabourLeg.Amount),
+				LabourPowerHours:      p.LabourLeg.LabourPowerHours,
+				LabourPowerPurchaseID: p.LabourLeg.LabourPowerPurchaseID,
+				VariableMinutes:       int64(p.LabourLeg.VariableMinutes),
+			},
+			MeansLeg: meansLegResponse{Amount: int64(p.MeansLeg.Amount), MeansCapacityHours: p.MeansLeg.MeansCapacityHours},
+			Total:    int64(p.Total()),
 		}
 	}
 	if mc.Productive != nil {
@@ -192,27 +201,47 @@ func (h *Handler) ListMoneyCircuits(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RecordMoneyPurchase(w http.ResponseWriter, r *http.Request) {
 	id := circulation.MoneyCircuitID(r.PathValue("id"))
 	var req struct {
-		LabourAmount       int64 `json:"labour_amount"`
-		LabourPowerHours   int64 `json:"labour_power_hours"`
-		MeansAmount        int64 `json:"means_amount"`
-		MeansCapacityHours int64 `json:"means_capacity_hours"`
+		LabourAmount          int64  `json:"labour_amount"`
+		LabourPowerHours      int64  `json:"labour_power_hours"`
+		MeansAmount           int64  `json:"means_amount"`
+		MeansCapacityHours    int64  `json:"means_capacity_hours"`
+		LabourPowerPurchaseID string `json:"labour_power_purchase_id,omitempty"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.LabourAmount <= 0 || req.MeansAmount <= 0 {
+	labourLeg := circulation.LabourLeg{Amount: circulation.Pence(req.LabourAmount), LabourPowerHours: req.LabourPowerHours}
+	// The labour leg sourced from agent-service: M—L spends the v the
+	// purchase of labour-power advanced (#526, R-60a603).
+	if req.LabourPowerPurchaseID != "" {
+		leg, status, err := h.labourLegFromPurchase(r, req.LabourPowerPurchaseID, req.LabourPowerHours)
+		if err != nil {
+			writeError(w, status, err.Error())
+			return
+		}
+		if req.LabourAmount != 0 && circulation.Pence(req.LabourAmount) != leg.Amount {
+			writeError(w, http.StatusBadRequest, circulation.ErrLabourLegNotWageBill.Error())
+			return
+		}
+		labourLeg = leg
+	}
+	if labourLeg.Amount <= 0 || req.MeansAmount <= 0 {
 		writeError(w, http.StatusBadRequest, "labour_amount and means_amount must be positive")
 		return
 	}
 	p := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: circulation.Pence(req.LabourAmount), LabourPowerHours: req.LabourPowerHours},
+		LabourLeg: labourLeg,
 		MeansLeg:  circulation.MeansLeg{Amount: circulation.Pence(req.MeansAmount), MeansCapacityHours: req.MeansCapacityHours},
 	}
 	mc, err := h.MoneyCircuits.RecordPurchase(r.Context(), id, p)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "money circuit not found")
+			return
+		}
+		if errors.Is(err, circulation.ErrLabourPowerPurchaseUsed) {
+			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
 		if isMoneyCircuitValidationError(err) {
@@ -354,4 +383,42 @@ func isMoneyCircuitValidationError(err error) bool {
 		errors.Is(err, circulation.ErrPurchaseNotEquivalent) ||
 		errors.Is(err, circulation.ErrCompositionNotPreserved) ||
 		isValidationError(err)
+}
+
+// LabourPowerPurchaseSource reads agent-service's purchases of labour-power
+// (labourpower.Client in production, a fake in tests).
+type LabourPowerPurchaseSource interface {
+	GetPurchase(ctx context.Context, id string) (labourpower.Purchase, error)
+}
+
+// labourLegFromPurchase fetches the purchase and builds the labour leg from
+// the v it advanced, with the HTTP status for each failure.
+//
+// Not checked: that the purchase's buyer is the circuit's agent_id (the
+// circuit's agent is the Ch. 4 circulation agent, a separate record from
+// agent-service's Ch. 6 capitalist who bought the labour-power), and
+// labour_power_hours, which stays the caller's figure: the purchase records
+// a daily wage and days, not the hours of labour-power bought.
+func (h *Handler) labourLegFromPurchase(r *http.Request, purchaseID string, hours int64) (circulation.LabourLeg, int, error) {
+	if h.LabourPowerPurchases == nil {
+		return circulation.LabourLeg{}, http.StatusServiceUnavailable, errors.New("labour_power_purchase_id needs agent-service, which is not configured")
+	}
+	pur, err := h.LabourPowerPurchases.GetPurchase(r.Context(), purchaseID)
+	switch {
+	case errors.Is(err, labourpower.ErrPurchaseNotFound), errors.Is(err, labourpower.ErrInvalidPurchaseID):
+		return circulation.LabourLeg{}, http.StatusBadRequest, err
+	case err != nil:
+		h.Logger.Error("fetch labour-power purchase", "err", err)
+		return circulation.LabourLeg{}, http.StatusBadGateway, errors.New("could not read the labour-power purchase from agent-service")
+	}
+	v, err := pur.VariableCapital()
+	if err != nil {
+		return circulation.LabourLeg{}, http.StatusBadRequest, err
+	}
+	leg := circulation.LabourLegFromPurchase(purchaseID, v, hours)
+	if leg.Amount <= 0 {
+		// A zero wage, or a wage bill under half a penny, advances no v.
+		return circulation.LabourLeg{}, http.StatusBadRequest, labourpower.ErrInvalidPurchase
+	}
+	return leg, 0, nil
 }

@@ -17,6 +17,7 @@ import (
 	applog "github.com/theding0x/capital-simulator/pkg/log"
 	pmysql "github.com/theding0x/capital-simulator/pkg/mysql"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/engine"
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/labourpower"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/observatory"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/piecewage"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/productivity"
@@ -141,6 +142,7 @@ func main() {
 		ProductiveCircuits:    st,
 		CommodityCircuits:     st,
 		MoneyCircuits:         st,
+		LabourPowerPurchases:  labourpower.New(agentURL),
 		IndustrialCapitals:    st,
 		AbodeStates:           st,
 		Turnovers:             st,

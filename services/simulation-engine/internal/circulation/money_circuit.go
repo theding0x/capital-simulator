@@ -5,6 +5,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 // Vol. II Ch. 1 — The Circuit of Money-Capital.
@@ -33,6 +37,15 @@ var (
 	// magnitude: buying at value creates no surplus-value, so ΔM at this
 	// node must be zero.
 	ErrPurchaseNotEquivalent = errors.New("circulation: purchase legs must equal the money advanced (labour_amount + means_amount == advance.amount)")
+
+	// ErrLabourPowerPurchaseUsed is returned when a purchase of labour-power
+	// already opened the labour leg of another circuit: one purchase is one
+	// advance of v (#526, R-60a603).
+	ErrLabourPowerPurchaseUsed = errors.New("circulation: labour_power_purchase_id already opened another circuit's labour leg")
+
+	// ErrLabourLegNotWageBill is returned when a stated labour_amount differs
+	// from the wage bill of the named purchase of labour-power.
+	ErrLabourLegNotWageBill = errors.New("circulation: labour_amount must equal the named purchase's wage bill at the MELT (or be omitted)")
 
 	// ErrCompositionNotPreserved is returned when P's split into constant and
 	// variable capital differs from the M—C legs that bought it. The capital
@@ -63,7 +76,7 @@ type CircuitMoment string
 const (
 	MomentM       CircuitMoment = "M"         // opening money-capital
 	MomentMC      CircuitMoment = "M-C"       // purchase phase
-	MomentP       CircuitMoment = "P"          // productive state
+	MomentP       CircuitMoment = "P"         // productive state
 	MomentCPrime  CircuitMoment = "C-prime"   // commodity-capital
 	MomentCMPrime CircuitMoment = "C-M-prime" // realisation phase
 	MomentMPrime  CircuitMoment = "M-prime"   // closed, M′ returned
@@ -87,9 +100,33 @@ type MoneyAdvance struct {
 }
 
 // LabourLeg is the M—L component of the purchase phase.
+//
+// When the leg is sourced from agent-service's purchase of labour-power
+// (#526, R-60a603), LabourPowerPurchaseID names that purchase and
+// VariableMinutes is the v it advanced, in labour-time; Amount is then the
+// money-form of v at the MELT. A leg stated by the caller leaves both empty.
 type LabourLeg struct {
-	Amount           Pence `json:"amount"`
-	LabourPowerHours int64 `json:"labour_power_hours"`
+	Amount                Pence                 `json:"amount"`
+	LabourPowerHours      int64                 `json:"labour_power_hours"`
+	LabourPowerPurchaseID string                `json:"labour_power_purchase_id,omitempty"`
+	VariableMinutes       value.VariableCapital `json:"variable_minutes,omitempty"`
+}
+
+// labourMinutesPerPenny is the MELT at this package's 100 pence to the £:
+// £1 = 2,400 labour-minutes (pkg/money), so one penny here is 24 minutes.
+const labourMinutesPerPenny = money.LabourMinutesPerPound / legacyPencePerPound
+
+// LabourLegFromPurchase builds the labour leg from the v that a purchase of
+// labour-power advanced: the wage bill in labour-time, expressed in this
+// package's pence at the MELT, rounded half-up. Marx's shilling figures are
+// exact (1s. = 120 min = 5 pence); VariableMinutes keeps v exact either way.
+func LabourLegFromPurchase(purchaseID string, v value.VariableCapital, labourPowerHours int64) LabourLeg {
+	return LabourLeg{
+		Amount:                Pence(surplusrate.RoundHalfUpDiv(int64(v), labourMinutesPerPenny)),
+		LabourPowerHours:      labourPowerHours,
+		LabourPowerPurchaseID: purchaseID,
+		VariableMinutes:       v,
+	}
 }
 
 // MeansLeg is the M—MP component of the purchase phase.

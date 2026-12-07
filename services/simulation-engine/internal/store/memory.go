@@ -1207,6 +1207,13 @@ func (m *Memory) RecordPurchase(_ context.Context, id circulation.MoneyCircuitID
 	if err := mc.CheckPurchase(p); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
+	if pid := p.LabourLeg.LabourPowerPurchaseID; pid != "" {
+		for _, other := range m.moneyCircuits {
+			if other.Purchase != nil && other.Purchase.LabourLeg.LabourPowerPurchaseID == pid {
+				return circulation.MoneyCircuit{}, circulation.ErrLabourPowerPurchaseUsed
+			}
+		}
+	}
 	p.MoneyCircuitID = id
 	mc.Purchase = &p
 	mc.Moment = circulation.MomentMC
