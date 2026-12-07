@@ -4,15 +4,18 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math/big"
 	"time"
 )
 
 // Vol. II Ch. 3 — The Circuit of Commodity-Capital.
 
 var (
-	ErrNotCommodityCapital        = errors.New("circulation: opening extreme must carry surplus-value (C′ not C)")
-	ErrInsufficientMaterialBase   = errors.New("circulation: capitalised surplus has no material elements in MP sources")
-	ErrUnsourcedMeansOfProduction = errors.New("circulation: means of production must trace to a producer, merchant, or import")
+	ErrNotCommodityCapital         = errors.New("circulation: opening extreme must carry surplus-value (C′ not C)")
+	ErrInsufficientMaterialBase    = errors.New("circulation: capitalised surplus has no material elements in MP sources")
+	ErrUnsourcedMeansOfProduction  = errors.New("circulation: means of production must trace to a producer, merchant, or import")
+	ErrIndivisibleCommodityCapital = errors.New("circulation: C′ has no pounds_total, so it cannot be sold in aliquot parts")
+	ErrSaleExceedsCommodityCapital = errors.New("circulation: partial sales cannot realise more of C′ than pounds_total")
 )
 
 // CommodityCircuitID is a 96-bit hex identifier.
@@ -84,8 +87,10 @@ func (a CommodityAugmented) IsExtended(openingTotal Pence) bool {
 	return a.Total() > openingTotal
 }
 
-// ValueComposition holds the proportional c / v / s decomposition of a partial sale.
-// ConstantShare + VariableShare + SurplusShare == the sale's RealisedPence.
+// ValueComposition holds the proportional c / v / s decomposition of the value
+// contained in an aliquot part of C′. It is fixed in production, not in the sale:
+// ConstantShare + VariableShare + SurplusShare == the value of the quantity sold,
+// whatever price that quantity happens to fetch.
 type ValueComposition struct {
 	ConstantShare Pence `json:"constant_share"`
 	VariableShare Pence `json:"variable_share"`
@@ -106,6 +111,18 @@ type SuccessivePartialSale struct {
 	RealisedPence      Pence              `json:"realised_pence"`
 	Decomposition      ValueComposition   `json:"decomposition"`
 	SoldAt             time.Time          `json:"sold_at"`
+}
+
+// PriceValueDivergence returns RealisedPence − Decomposition.Total(): the
+// amount by which the sale's price departs from the value it realises.
+//
+// The divergence is not surplus-value. Circulation transfers value; it does not
+// create it (Vol. II Ch. 3, law L-CM2). A positive divergence is value the buyer
+// loses and the seller gains; a negative one runs the other way. In the social
+// aggregate such transfers cancel, which is why they never enter the s-share:
+// that share is the surplus-value produced in P.
+func (s SuccessivePartialSale) PriceValueDivergence() Pence {
+	return s.RealisedPence - s.Decomposition.Total()
 }
 
 // MeansOfProductionSource records the external dependency for M—C(L+MP).
@@ -161,20 +178,71 @@ func (c CommodityCircuit) EnsureMaterialAdequacy(capitalisedAmount Pence) error 
 	return nil
 }
 
-// ComputeDecomposition derives the proportional c/v/s breakdown of a partial sale
-// from the circuit's opening ratios. SurplusShare absorbs integer rounding so the
-// three components sum exactly to realisedPence.
-func (c CommodityCircuit) ComputeDecomposition(quantity int64, realisedPence Pence) ValueComposition {
+// ValueOf returns the value contained in quantity pounds of C′, the aliquot
+// share Initial.Total() × quantity / PoundsTotal, truncated to whole pence.
+func (c CommodityCircuit) ValueOf(quantity int64) Pence {
+	if c.Initial.PoundsTotal <= 0 || quantity <= 0 {
+		return 0
+	}
+	return aliquot(c.Initial.Total(), quantity, c.Initial.PoundsTotal)
+}
+
+// aliquot returns whole × part / of, truncated toward zero. The product is taken
+// in arbitrary precision so large pence amounts and quantities cannot overflow;
+// with 0 ≤ part ≤ of the result never exceeds whole.
+func aliquot(whole Pence, part, of int64) Pence {
+	n := new(big.Int).Mul(big.NewInt(int64(whole)), big.NewInt(part))
+	return Pence(n.Quo(n, big.NewInt(of)).Int64())
+}
+
+// SoldQuantity returns the pounds of C′ already realised by PartialSales.
+func (c CommodityCircuit) SoldQuantity() int64 {
+	var sold int64
+	for _, s := range c.PartialSales {
+		sold += s.Quantity
+	}
+	return sold
+}
+
+// ComputeDecomposition derives the c/v/s breakdown of the value contained in
+// the next quantity pounds of C′ to be sold, from the circuit's opening ratios.
+//
+// The decomposition takes no price. "These proportions have nothing to do with
+// the sale as such" (Vol. II Ch. 3): every aliquot part of C′ carries c, v and s
+// in the ratio fixed in P, so the shares sum to the value of the quantity sold.
+// Whatever the sale realises above or below that value is a transfer between
+// buyer and seller (SuccessivePartialSale.PriceValueDivergence), never
+// surplus-value arising in C′—M′.
+//
+// Shares are allocated cumulatively over the sales already recorded: each
+// component's share is its truncated aliquot of everything sold so far, less
+// its truncated aliquot of everything sold before. Rounding therefore never
+// accumulates, and once the whole C′ is sold the shares sum exactly to the
+// opening c, v and s. The s-share is the cumulative value less the cumulative
+// c and v, so it is surplus-value produced in P and nothing else.
+func (c CommodityCircuit) ComputeDecomposition(quantity int64) (ValueComposition, error) {
 	total := c.Initial.PoundsTotal
-	if total == 0 {
-		return ValueComposition{SurplusShare: realisedPence}
+	if total <= 0 {
+		return ValueComposition{}, ErrIndivisibleCommodityCapital
 	}
-	cShare := Pence(int64(c.Initial.ConstantPence) * quantity / total)
-	vShare := Pence(int64(c.Initial.VariablePence) * quantity / total)
-	sShare := realisedPence - cShare - vShare
+	before := c.SoldQuantity()
+	after := before + quantity
+	if quantity <= 0 || after > total {
+		return ValueComposition{}, ErrSaleExceedsCommodityCapital
+	}
+	cumulative := func(q int64) ValueComposition {
+		cShare := aliquot(c.Initial.ConstantPence, q, total)
+		vShare := aliquot(c.Initial.VariablePence, q, total)
+		return ValueComposition{
+			ConstantShare: cShare,
+			VariableShare: vShare,
+			SurplusShare:  c.ValueOf(q) - cShare - vShare,
+		}
+	}
+	upTo, prior := cumulative(after), cumulative(before)
 	return ValueComposition{
-		ConstantShare: cShare,
-		VariableShare: vShare,
-		SurplusShare:  sShare,
-	}
+		ConstantShare: upTo.ConstantShare - prior.ConstantShare,
+		VariableShare: upTo.VariableShare - prior.VariableShare,
+		SurplusShare:  upTo.SurplusShare - prior.SurplusShare,
+	}, nil
 }
