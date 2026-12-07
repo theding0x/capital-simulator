@@ -348,10 +348,21 @@ func (m *Memory) CreatePurchase(_ context.Context, p agent.LabourPowerPurchase) 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	buyer, ok := m.labourCapitalists[p.BuyerID]
+	if !ok {
+		return agent.LabourPowerPurchase{}, ErrNotFound
+	}
+	buyer, err := buyer.AdvanceVariableCapital(p)
+	if err != nil {
+		return agent.LabourPowerPurchase{}, err
+	}
 	if p.ID.IsZero() {
 		p.ID = agent.NewPurchaseID()
 	}
-	p.CreatedAt = m.now()
+	now := m.now()
+	p.CreatedAt = now
+	buyer.UpdatedAt = now
+	m.labourCapitalists[buyer.ID] = buyer
 	m.purchases[p.ID] = p
 	return p, nil
 }
@@ -631,6 +642,17 @@ func (m *Memory) GetWageForm(_ context.Context, agentID agent.AgentID) (agent.Wa
 		return agent.WageForm{}, ErrNotFound
 	}
 	return wf, nil
+}
+
+func (m *Memory) GetWageFormByID(_ context.Context, id agent.WageFormID) (agent.WageForm, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, wf := range m.wageForms {
+		if wf.ID == id {
+			return wf, nil
+		}
+	}
+	return agent.WageForm{}, ErrNotFound
 }
 
 func (m *Memory) ListWageForms(_ context.Context) ([]agent.WageForm, error) {

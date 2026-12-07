@@ -362,6 +362,8 @@ export interface LabourPowerPurchase {
   seller_value_minutes: number;
   exchange: "at_value" | "below_value" | "above_value" | "value_unknown";
   contract_days: number;
+  // The seller's Ch. 19 wage-form, when the purchase names one (#526).
+  wage_form_id?: string;
   created_at: string;
 }
 
@@ -389,6 +391,10 @@ export interface CreateLabourPowerPurchaseInput {
   buyer_id: string;
   wage_minutes: number;
   contract_days: number;
+  // Optional: the seller's wage-form; its daily pence must equal
+  // wage_minutes at the MELT (1d. = 10 min). The purchase also spends
+  // wage_minutes × contract_days of the buyer's money_capital (#526).
+  wage_form_id?: string;
 }
 
 // --- agent-service types (Ch. 7: The Labour-Process and Valorization) --------

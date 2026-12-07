@@ -43,6 +43,7 @@ type createPurchaseRequest struct {
 	BuyerID      agent.AgentID       `json:"buyer_id"`
 	WageMinutes  agent.LabourMinutes `json:"wage_minutes"`
 	ContractDays int64               `json:"contract_days"`
+	WageFormID   agent.WageFormID    `json:"wage_form_id,omitempty"`
 }
 
 // maxCreateWorkerBody bounds POST /v1/workers now that it carries a basket.
@@ -197,6 +198,7 @@ func (h *Handler) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 		BuyerID:      req.BuyerID,
 		WageMinutes:  req.WageMinutes,
 		ContractDays: req.ContractDays,
+		WageFormID:   req.WageFormID,
 	}
 	if err := purchase.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -206,6 +208,23 @@ func (h *Handler) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writePartyError(w, err)
 		return
+	}
+	// Ch. 19: the daily wage the purchase pays is the wage-form's daily
+	// pence at the MELT (#526, R-a9ca47).
+	if !purchase.WageFormID.IsZero() {
+		wf, err := h.WageFormStore.GetWageFormByID(r.Context(), purchase.WageFormID)
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, "agent: wage_form_id names no wage-form")
+			return
+		}
+		if err != nil {
+			writeAppError(w, err)
+			return
+		}
+		if err := purchase.CheckWageForm(wf); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	// Record the seller's value of labour-power at the moment of sale.
 	purchase.SellerValueMinutes = seller.LabourPowerValueMinutes

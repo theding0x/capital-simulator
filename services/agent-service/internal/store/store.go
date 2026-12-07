@@ -80,6 +80,10 @@ type LabourPowerStore interface {
 	ListCapitalists(ctx context.Context) ([]agent.Capitalist, error)
 	CreateOffering(ctx context.Context, o agent.LabourPowerOffering) (agent.LabourPowerOffering, error)
 	ListOfferings(ctx context.Context) ([]agent.LabourPowerOffering, error)
+	// CreatePurchase records the purchase and, in the same step, advances its
+	// wages out of the buyer's money capital (#526, R-a9ca47): ErrNotFound
+	// for an unknown buyer, agent.ErrInsufficientMoneyCapital when it is
+	// short; a refused purchase changes nothing.
 	CreatePurchase(ctx context.Context, p agent.LabourPowerPurchase) (agent.LabourPowerPurchase, error)
 	GetPurchase(ctx context.Context, id agent.PurchaseID) (agent.LabourPowerPurchase, error)
 	ListPurchases(ctx context.Context) ([]agent.LabourPowerPurchase, error)
@@ -120,6 +124,7 @@ type ManufactureStore interface {
 type WageFormStore interface {
 	CreateWageForm(ctx context.Context, wf agent.WageForm) (agent.WageForm, error)
 	GetWageForm(ctx context.Context, agentID agent.AgentID) (agent.WageForm, error)
+	GetWageFormByID(ctx context.Context, id agent.WageFormID) (agent.WageForm, error)
 	ListWageForms(ctx context.Context) ([]agent.WageForm, error)
 }
 

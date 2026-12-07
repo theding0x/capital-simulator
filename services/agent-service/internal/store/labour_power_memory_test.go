@@ -138,9 +138,14 @@ func TestMemory_CreateGetPurchase(t *testing.T) {
 	t.Parallel()
 	m := store.NewMemory()
 	ctx := context.Background()
+	// The buyer must exist and hold the advance (#526, R-a9ca47).
+	buyer, err := m.CreateCapitalist(ctx, agent.Capitalist{MoneyCapital: 1200})
+	if err != nil {
+		t.Fatalf("CreateCapitalist: %v", err)
+	}
 	p := agent.LabourPowerPurchase{
 		SellerID:     agent.NewAgentID(),
-		BuyerID:      agent.NewAgentID(),
+		BuyerID:      buyer.ID,
 		WageMinutes:  240,
 		ContractDays: 5,
 	}
@@ -173,8 +178,12 @@ func TestMemory_ListPurchases(t *testing.T) {
 	t.Parallel()
 	m := store.NewMemory()
 	ctx := context.Background()
+	buyer, err := m.CreateCapitalist(ctx, agent.Capitalist{MoneyCapital: 240})
+	if err != nil {
+		t.Fatalf("CreateCapitalist: %v", err)
+	}
 	p := agent.LabourPowerPurchase{
-		SellerID: agent.NewAgentID(), BuyerID: agent.NewAgentID(),
+		SellerID: agent.NewAgentID(), BuyerID: buyer.ID,
 		WageMinutes: 240, ContractDays: 1,
 	}
 	if _, err := m.CreatePurchase(ctx, p); err != nil {

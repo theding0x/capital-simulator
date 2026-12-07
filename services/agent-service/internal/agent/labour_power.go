@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"time"
 	"unicode/utf8"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
@@ -289,7 +291,10 @@ type LabourPowerPurchase struct {
 	WageMinutes        LabourMinutes `json:"wage_minutes"`
 	SellerValueMinutes LabourMinutes `json:"seller_value_minutes"`
 	ContractDays       int64         `json:"contract_days"`
-	CreatedAt          time.Time     `json:"created_at"`
+	// WageFormID optionally names the seller's Ch. 19 wage-form; when set,
+	// the daily wage must be the wage-form's daily pence at the MELT.
+	WageFormID WageFormID `json:"wage_form_id,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 // LabourPowerExchange says how a purchase's daily wage stands to the value of
@@ -338,5 +343,60 @@ func (p LabourPowerPurchase) Validate() error {
 	if p.ContractDays <= 0 {
 		return ErrInvalidContract
 	}
+	if _, err := p.AdvanceMinutes(); err != nil {
+		return err
+	}
 	return nil
+}
+
+// Errors for the money side of the purchase (#526, R-a9ca47).
+var (
+	// ErrInsufficientMoneyCapital: the buyer cannot advance the wages.
+	ErrInsufficientMoneyCapital = errors.New("agent: buyer's money_capital is less than wage_minutes × contract_days")
+	// ErrAdvanceTooLarge: wage_minutes × contract_days does not fit.
+	ErrAdvanceTooLarge = errors.New("agent: wage_minutes × contract_days is too large")
+	// ErrWageFormMismatch: the purchase's daily wage is not the wage-form's.
+	ErrWageFormMismatch = errors.New("agent: wage_minutes must equal the wage-form's daily_pence at the MELT (1d. = 10 min)")
+	// ErrWageFormNotSellers: the wage-form belongs to someone else.
+	ErrWageFormNotSellers = errors.New("agent: wage_form_id must name the seller's wage-form")
+)
+
+// AdvanceMinutes is the variable capital the purchase advances: the daily
+// wage over the contract, in labour-minutes.
+func (p LabourPowerPurchase) AdvanceMinutes() (LabourMinutes, error) {
+	if p.WageMinutes < 0 || p.ContractDays <= 0 {
+		return 0, nil
+	}
+	if p.WageMinutes > 0 && p.ContractDays > math.MaxInt64/int64(p.WageMinutes) {
+		return 0, ErrAdvanceTooLarge
+	}
+	return p.WageMinutes * LabourMinutes(p.ContractDays), nil
+}
+
+// CheckWageForm ties the purchase to the seller's wage-form: Ch. 19's daily
+// wage in pence is the money-form of the daily wage the purchase pays in
+// labour-time, so the two must agree at the MELT (pkg/money).
+func (p LabourPowerPurchase) CheckWageForm(wf WageForm) error {
+	if wf.AgentID != p.SellerID {
+		return ErrWageFormNotSellers
+	}
+	if value.LabourMinutesFromPence(money.Pence(wf.Wage.DailyPence)) != p.WageMinutes {
+		return ErrWageFormMismatch
+	}
+	return nil
+}
+
+// AdvanceVariableCapital returns the capitalist after advancing the purchase's
+// wages out of money capital. The money capital the Ch. 6 capitalist holds is
+// what M—L spends; a buyer who cannot advance the wages cannot buy.
+func (c Capitalist) AdvanceVariableCapital(p LabourPowerPurchase) (Capitalist, error) {
+	adv, err := p.AdvanceMinutes()
+	if err != nil {
+		return c, err
+	}
+	if adv > c.MoneyCapital {
+		return c, ErrInsufficientMoneyCapital
+	}
+	c.MoneyCapital -= adv
+	return c, nil
 }

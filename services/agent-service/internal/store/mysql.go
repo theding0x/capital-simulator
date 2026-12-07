@@ -511,27 +511,59 @@ func (m *MySQL) CreatePurchase(ctx context.Context, p agent.LabourPowerPurchase)
 		p.ID = agent.NewPurchaseID()
 	}
 	p.CreatedAt = m.now().UTC()
-	const q = `INSERT INTO labour_power_purchases
-		(id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q,
-		string(p.ID), string(p.SellerID), string(p.BuyerID),
-		int64(p.WageMinutes), int64(p.SellerValueMinutes), p.ContractDays, p.CreatedAt,
-	)
+	// Read-then-write on the buyer's money capital: lock the row, advance
+	// the wages, record the purchase, all in one transaction.
+	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
+		return agent.LabourPowerPurchase{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var mc int64
+	err = tx.QueryRowContext(ctx,
+		`SELECT money_capital FROM labour_capitalists WHERE id = ? FOR UPDATE`, string(p.BuyerID)).Scan(&mc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return agent.LabourPowerPurchase{}, ErrNotFound
+	}
+	if err != nil {
+		return agent.LabourPowerPurchase{}, err
+	}
+	buyer, err := agent.Capitalist{MoneyCapital: agent.LabourMinutes(mc)}.AdvanceVariableCapital(p)
+	if err != nil {
+		return agent.LabourPowerPurchase{}, err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE labour_capitalists SET money_capital = ?, updated_at = ? WHERE id = ?`,
+		int64(buyer.MoneyCapital), p.CreatedAt, string(p.BuyerID)); err != nil {
+		return agent.LabourPowerPurchase{}, err
+	}
+	const q = `INSERT INTO labour_power_purchases
+		(id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, wage_form_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	if _, err := tx.ExecContext(ctx, q,
+		string(p.ID), string(p.SellerID), string(p.BuyerID),
+		int64(p.WageMinutes), int64(p.SellerValueMinutes), p.ContractDays,
+		nullString(string(p.WageFormID)), p.CreatedAt,
+	); err != nil {
+		return agent.LabourPowerPurchase{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return agent.LabourPowerPurchase{}, err
 	}
 	return p, nil
 }
 
+// nullString stores an empty optional id as NULL.
+func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
+
 func (m *MySQL) GetPurchase(ctx context.Context, id agent.PurchaseID) (agent.LabourPowerPurchase, error) {
-	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, created_at
+	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, wage_form_id, created_at
 		FROM labour_power_purchases WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	var p agent.LabourPowerPurchase
 	var pid, sellerID, buyerID string
 	var wage, sellerValue int64
-	err := row.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &p.CreatedAt)
+	var wfID sql.NullString
+	err := row.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &wfID, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.LabourPowerPurchase{}, ErrNotFound
 	}
@@ -543,11 +575,12 @@ func (m *MySQL) GetPurchase(ctx context.Context, id agent.PurchaseID) (agent.Lab
 	p.BuyerID = agent.AgentID(buyerID)
 	p.WageMinutes = agent.LabourMinutes(wage)
 	p.SellerValueMinutes = agent.LabourMinutes(sellerValue)
+	p.WageFormID = agent.WageFormID(wfID.String)
 	return p, nil
 }
 
 func (m *MySQL) ListPurchases(ctx context.Context) ([]agent.LabourPowerPurchase, error) {
-	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, created_at
+	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, wage_form_id, created_at
 		FROM labour_power_purchases ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -559,7 +592,8 @@ func (m *MySQL) ListPurchases(ctx context.Context) ([]agent.LabourPowerPurchase,
 		var p agent.LabourPowerPurchase
 		var pid, sellerID, buyerID string
 		var wage, sellerValue int64
-		if err := rows.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &p.CreatedAt); err != nil {
+		var wfID sql.NullString
+		if err := rows.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &wfID, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		p.ID = agent.PurchaseID(pid)
@@ -567,6 +601,7 @@ func (m *MySQL) ListPurchases(ctx context.Context) ([]agent.LabourPowerPurchase,
 		p.BuyerID = agent.AgentID(buyerID)
 		p.WageMinutes = agent.LabourMinutes(wage)
 		p.SellerValueMinutes = agent.LabourMinutes(sellerValue)
+		p.WageFormID = agent.WageFormID(wfID.String)
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -1115,6 +1150,30 @@ func (m *MySQL) GetWageForm(ctx context.Context, agentID agent.AgentID) (agent.W
 	const q = `SELECT id, agent_id, daily_pence, working_day_minutes, lpv_daily_pence, necessary_minutes, created_at
 		FROM wage_forms WHERE agent_id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(agentID))
+	var wf agent.WageForm
+	var id, aid string
+	var dp, wdh, lpvDp, nm int64
+	err := row.Scan(&id, &aid, &dp, &wdh, &lpvDp, &nm, &wf.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return agent.WageForm{}, ErrNotFound
+	}
+	if err != nil {
+		return agent.WageForm{}, err
+	}
+	wf.ID = agent.WageFormID(id)
+	wf.AgentID = agent.AgentID(aid)
+	wf.Wage = agent.Wage{DailyPence: agent.Pence(dp), WorkingDayMinutes: agent.LabourMinutes(wdh)}
+	wf.LabourPowerValue = agent.WageLabourValue{
+		DailyPence:       agent.Pence(lpvDp),
+		NecessaryMinutes: agent.LabourMinutes(nm),
+	}
+	return wf, nil
+}
+
+func (m *MySQL) GetWageFormByID(ctx context.Context, wfID agent.WageFormID) (agent.WageForm, error) {
+	const q = `SELECT id, agent_id, daily_pence, working_day_minutes, lpv_daily_pence, necessary_minutes, created_at
+		FROM wage_forms WHERE id = ?`
+	row := m.db.QueryRowContext(ctx, q, string(wfID))
 	var wf agent.WageForm
 	var id, aid string
 	var dp, wdh, lpvDp, nm int64

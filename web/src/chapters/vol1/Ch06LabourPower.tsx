@@ -247,7 +247,9 @@ function RegisterWorkerPanel({ onCreated }: { onCreated: () => void }) {
 }
 
 function RegisterCapitalistPanel({ onCreated }: { onCreated: () => void }) {
-  const [moneyCapital, setMoneyCapital] = useState(480);
+  // Ch. 7's 27s. advance (3,240 labour-min at 1d. = 10 min), enough for a
+  // day's labour-power at 360 and the cotton and spindle besides.
+  const [moneyCapital, setMoneyCapital] = useState(3240);
   const [err, setErr] = useState<string | null>(null);
 
   async function submit(e: FormEvent) {
@@ -506,8 +508,11 @@ function PurchasePanel({
   const [sellerID, setSellerID] = useState("");
   const [buyerID, setBuyerID] = useState("");
   const [wageMinutes, setWageMinutes] = useState(360);
-  const [contractDays, setContractDays] = useState(5);
+  const [contractDays, setContractDays] = useState(1);
   const [err, setErr] = useState<string | null>(null);
+  // The purchase advances v out of the buyer's money capital (#526).
+  const advance = wageMinutes * contractDays;
+  const buyer = capitalists.find((c) => c.id === buyerID);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -571,6 +576,11 @@ function PurchasePanel({
             min={1}
           />
         </label>
+        <p className="item-meta span2">
+          Advances {minutesToHours(advance)} of variable capital
+          {buyer ? ` out of the buyer's ${minutesToHours(buyer.money_capital)} money capital` : ""}
+          {buyer && advance > buyer.money_capital ? " (not enough: the purchase will be refused)" : ""}
+        </p>
         <div className="form-actions span2">
           <button type="submit" className="primary">Purchase</button>
           {err && <span className="error">{err}</span>}
