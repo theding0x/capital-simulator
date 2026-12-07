@@ -204,6 +204,90 @@ func TestRecordPartialSale_DecompositionCorrect(t *testing.T) {
 	}
 }
 
+// recordSale posts a partial sale against circuit id and returns the recorder.
+func recordSale(t *testing.T, h *httpapi.Handler, id, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits/"+id+"/partial-sales", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.RecordCommodityPartialSale(w, req)
+	return w
+}
+
+// TestRecordPartialSale_AboveValueIsNotSurplusValue sells Marx's second tranche
+// (1,000 lbs, value £50) for £100. The s-share must stay the 780p produced in P;
+// the 5000p excess is reported as price_value_divergence, not booked as
+// surplus-value arising in C′—M′ (issue #557, L-CM2).
+func TestRecordPartialSale_AboveValueIsNotSurplusValue(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	id := createSpinningMill1871(t, h)
+	if w := recordSale(t, h, id, `{"quantity":7440,"realised_pence":37200}`); w.Code != http.StatusCreated {
+		t.Fatalf("first tranche: status = %d; body: %s", w.Code, w.Body.String())
+	}
+
+	w := recordSale(t, h, id, `{"quantity":1000,"realised_pence":10000}`)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body: %s", w.Code, w.Body.String())
+	}
+	var sale struct {
+		RealisedPence int64 `json:"realised_pence"`
+		Decomposition struct {
+			ConstantShare int64 `json:"constant_share"`
+			VariableShare int64 `json:"variable_share"`
+			SurplusShare  int64 `json:"surplus_share"`
+			Total         int64 `json:"total"`
+		} `json:"decomposition"`
+		PriceValueDivergence int64 `json:"price_value_divergence"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&sale); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	d := sale.Decomposition
+	if d.ConstantShare != 3720 || d.VariableShare != 500 || d.SurplusShare != 780 || d.Total != 5000 {
+		t.Errorf("decomposition = %+v, want c=3720 v=500 s=780 total=5000", d)
+	}
+	if sale.PriceValueDivergence != 5000 {
+		t.Errorf("price_value_divergence = %d, want 5000", sale.PriceValueDivergence)
+	}
+}
+
+// TestRecordPartialSale_ExceedsCommodityCapital returns 400 when a sale would
+// realise more pounds than the C′ contains.
+func TestRecordPartialSale_ExceedsCommodityCapital(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	id := createSpinningMill1871(t, h)
+	if w := recordSale(t, h, id, `{"quantity":10001,"realised_pence":50005}`); w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestRecordPartialSale_IndivisibleCommodityCapital returns 400 when the C′ has
+// no pounds_total to divide into aliquot parts.
+func TestRecordPartialSale_IndivisibleCommodityCapital(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"pounds_total":0,"mode":"simple"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.CreateCommodityCircuit(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: status = %d; body: %s", w.Code, w.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&created); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if w := recordSale(t, h, created.ID, `{"quantity":100,"realised_pence":500}`); w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+}
+
 // TestRecordPartialSale_NotFound returns 404 for a missing circuit.
 func TestRecordPartialSale_NotFound(t *testing.T) {
 	t.Parallel()

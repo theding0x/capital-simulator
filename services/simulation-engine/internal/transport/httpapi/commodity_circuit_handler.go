@@ -40,11 +40,31 @@ type valueCompositionResponse struct {
 }
 
 type successivePartialSaleResponse struct {
-	CommodityCircuitID string                   `json:"commodity_circuit_id"`
-	Quantity           int64                    `json:"quantity"`
-	RealisedPence      int64                    `json:"realised_pence"`
-	Decomposition      valueCompositionResponse `json:"decomposition"`
-	SoldAt             string                   `json:"sold_at"`
+	CommodityCircuitID   string                   `json:"commodity_circuit_id"`
+	Quantity             int64                    `json:"quantity"`
+	RealisedPence        int64                    `json:"realised_pence"`
+	Decomposition        valueCompositionResponse `json:"decomposition"`
+	PriceValueDivergence int64                    `json:"price_value_divergence"`
+	SoldAt               string                   `json:"sold_at"`
+}
+
+// toSuccessivePartialSaleResponse renders a sale. Decomposition.Total is the
+// value the tranche contains; PriceValueDivergence is what its price departs
+// from that value, a transfer between buyer and seller, not surplus-value.
+func toSuccessivePartialSaleResponse(s circulation.SuccessivePartialSale) successivePartialSaleResponse {
+	return successivePartialSaleResponse{
+		CommodityCircuitID: string(s.CommodityCircuitID),
+		Quantity:           s.Quantity,
+		RealisedPence:      int64(s.RealisedPence),
+		Decomposition: valueCompositionResponse{
+			ConstantShare: int64(s.Decomposition.ConstantShare),
+			VariableShare: int64(s.Decomposition.VariableShare),
+			SurplusShare:  int64(s.Decomposition.SurplusShare),
+			Total:         int64(s.Decomposition.Total()),
+		},
+		PriceValueDivergence: int64(s.PriceValueDivergence()),
+		SoldAt:               s.SoldAt.UTC().Format(time.RFC3339),
+	}
 }
 
 type meansOfProductionSourceResponse struct {
@@ -69,18 +89,7 @@ type commodityCircuitResponse struct {
 func toCommodityCircuitResponse(cc circulation.CommodityCircuit) commodityCircuitResponse {
 	sales := make([]successivePartialSaleResponse, len(cc.PartialSales))
 	for i, s := range cc.PartialSales {
-		sales[i] = successivePartialSaleResponse{
-			CommodityCircuitID: string(s.CommodityCircuitID),
-			Quantity:           s.Quantity,
-			RealisedPence:      int64(s.RealisedPence),
-			Decomposition: valueCompositionResponse{
-				ConstantShare: int64(s.Decomposition.ConstantShare),
-				VariableShare: int64(s.Decomposition.VariableShare),
-				SurplusShare:  int64(s.Decomposition.SurplusShare),
-				Total:         int64(s.Decomposition.Total()),
-			},
-			SoldAt: s.SoldAt.UTC().Format(time.RFC3339),
-		}
+		sales[i] = toSuccessivePartialSaleResponse(s)
 	}
 
 	sources := make([]meansOfProductionSourceResponse, len(cc.MPSources))
@@ -210,7 +219,10 @@ func (h *Handler) ListCommodityCircuits(w http.ResponseWriter, r *http.Request) 
 }
 
 // RecordCommodityPartialSale handles POST /v1/commodity-circuits/{id}/partial-sales.
-// Decomposition is computed server-side from the circuit's per-pound ratios.
+// Decomposition is computed server-side from the circuit's per-pound ratios and
+// is the value of the quantity sold, independent of realised_pence. A price off
+// value is accepted and reported as price_value_divergence, never booked as
+// surplus-value (Vol. II Ch. 3, L-CM2).
 func (h *Handler) RecordCommodityPartialSale(w http.ResponseWriter, r *http.Request) {
 	id := circulation.CommodityCircuitID(r.PathValue("id"))
 	var req struct {
@@ -241,7 +253,11 @@ func (h *Handler) RecordCommodityPartialSale(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	decomp := cc.ComputeDecomposition(req.Quantity, circulation.Pence(req.RealisedPence))
+	decomp, err := cc.ComputeDecomposition(req.Quantity)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	sale := circulation.SuccessivePartialSale{
 		Quantity:      req.Quantity,
 		RealisedPence: circulation.Pence(req.RealisedPence),
@@ -265,18 +281,7 @@ func (h *Handler) RecordCommodityPartialSale(w http.ResponseWriter, r *http.Requ
 		h.writeServerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, successivePartialSaleResponse{
-		CommodityCircuitID: string(recorded.CommodityCircuitID),
-		Quantity:           recorded.Quantity,
-		RealisedPence:      int64(recorded.RealisedPence),
-		Decomposition: valueCompositionResponse{
-			ConstantShare: int64(recorded.Decomposition.ConstantShare),
-			VariableShare: int64(recorded.Decomposition.VariableShare),
-			SurplusShare:  int64(recorded.Decomposition.SurplusShare),
-			Total:         int64(recorded.Decomposition.Total()),
-		},
-		SoldAt: recorded.SoldAt.UTC().Format(time.RFC3339),
-	})
+	writeJSON(w, http.StatusCreated, toSuccessivePartialSaleResponse(recorded))
 }
 
 // LinkCommodityMPSource handles POST /v1/commodity-circuits/{id}/mp-source.

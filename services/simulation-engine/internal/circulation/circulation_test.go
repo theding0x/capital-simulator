@@ -95,15 +95,10 @@ func TestVol2Ch03_CommodityAugmented_ExtendedReproduction(t *testing.T) {
 	}
 }
 
-// TestVol2Ch03_AliquotDecomposition verifies three successive partial sales of
-// the Spinning Mill 1871 C′. Each sale's components must sum to its own
-// realised_pence. The grand total of all components must equal the grand total
-// of all realisations (50000 pence = £500). Individual component grand totals
-// are allowed to differ from the opening ratios by integer truncation; surplus
-// absorbs the remainder within each sale, not across all sales.
-func TestVol2Ch03_AliquotDecomposition(t *testing.T) {
-	t.Parallel()
-	cc := CommodityCircuit{
+// spinningMill1871 is Marx's C′ of Vol. II Ch. 3: 10,000 lbs of yarn worth
+// £500, of which c = £372, v = £50, s = £78.
+func spinningMill1871() CommodityCircuit {
+	return CommodityCircuit{
 		Initial: OpeningCommodityCapital{
 			ConstantPence: 37200,
 			VariablePence: 5000,
@@ -112,31 +107,197 @@ func TestVol2Ch03_AliquotDecomposition(t *testing.T) {
 		},
 		Mode: ReproductionSimple,
 	}
+}
 
+// sellAt decomposes quantity of cc, records the sale at realised, and returns it.
+func sellAt(t *testing.T, cc *CommodityCircuit, quantity int64, realised Pence) SuccessivePartialSale {
+	t.Helper()
+	d, err := cc.ComputeDecomposition(quantity)
+	if err != nil {
+		t.Fatalf("ComputeDecomposition(%d): %v", quantity, err)
+	}
+	sale := SuccessivePartialSale{Quantity: quantity, RealisedPence: realised, Decomposition: d}
+	cc.PartialSales = append(cc.PartialSales, sale)
+	return sale
+}
+
+// TestVol2Ch03_AliquotDecomposition sells the Spinning Mill 1871 C′ at value in
+// Marx's three tranches (7,440 / 1,000 / 1,560 lbs). Each tranche carries c, v
+// and s in the ratio fixed in P, its shares sum to the value it contains, and
+// the three tranches sum exactly to the opening c, v and s: the surplus-value
+// realised is the surplus-value produced, not a penny more (L-CM2).
+func TestVol2Ch03_AliquotDecomposition(t *testing.T) {
+	t.Parallel()
+	cc := spinningMill1871()
+
+	tranches := []struct {
+		qty      int64
+		realised Pence
+		want     ValueComposition
+	}{
+		{7440, 37200, ValueComposition{ConstantShare: 27676, VariableShare: 3720, SurplusShare: 5804}},
+		{1000, 5000, ValueComposition{ConstantShare: 3720, VariableShare: 500, SurplusShare: 780}},
+		{1560, 7800, ValueComposition{ConstantShare: 5804, VariableShare: 780, SurplusShare: 1216}},
+	}
+
+	var sum ValueComposition
+	var realised Pence
+	for _, tr := range tranches {
+		sale := sellAt(t, &cc, tr.qty, tr.realised)
+		if sale.Decomposition != tr.want {
+			t.Errorf("tranche %d lbs: decomposition = %+v, want %+v", tr.qty, sale.Decomposition, tr.want)
+		}
+		if got := sale.PriceValueDivergence(); got != 0 {
+			t.Errorf("tranche %d lbs sold at value: divergence = %d, want 0", tr.qty, got)
+		}
+		sum.ConstantShare += sale.Decomposition.ConstantShare
+		sum.VariableShare += sale.Decomposition.VariableShare
+		sum.SurplusShare += sale.Decomposition.SurplusShare
+		realised += sale.RealisedPence
+	}
+
+	want := ValueComposition{ConstantShare: 37200, VariableShare: 5000, SurplusShare: 7800}
+	if sum != want {
+		t.Errorf("Σ shares = %+v, want the opening C′ %+v", sum, want)
+	}
+	if sum.SurplusShare != cc.Initial.SurplusPence {
+		t.Errorf("Σ s-share = %d, want s produced in P = %d", sum.SurplusShare, cc.Initial.SurplusPence)
+	}
+	if realised != cc.Initial.Total() {
+		t.Errorf("Σ realised = %d, want W(C′) = %d", realised, cc.Initial.Total())
+	}
+}
+
+// TestVol2Ch03_SaleOffValueCreatesNoSurplusValue sells Marx's second tranche
+// (1,000 lbs, value £50) above and below its value. "These proportions have
+// nothing to do with the sale as such": the s-share stays the £7 16s (780p)
+// produced in P, and the gap between price and value is reported as a
+// divergence, a transfer between buyer and seller, never as surplus-value
+// arising in C′—M′ (L-CM2, issue #557).
+func TestVol2Ch03_SaleOffValueCreatesNoSurplusValue(t *testing.T) {
+	t.Parallel()
+	want := ValueComposition{ConstantShare: 3720, VariableShare: 500, SurplusShare: 780}
+
+	tests := []struct {
+		name           string
+		realised       Pence
+		wantDivergence Pence
+	}{
+		{"at value", 5000, 0},
+		{"twice value", 10000, 5000},
+		{"half value", 2500, -2500},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cc := spinningMill1871()
+			sellAt(t, &cc, 7440, 37200)
+			sale := sellAt(t, &cc, 1000, tt.realised)
+
+			if sale.Decomposition != want {
+				t.Errorf("decomposition = %+v, want %+v whatever the price", sale.Decomposition, want)
+			}
+			if got := sale.Decomposition.Total(); got != cc.ValueOf(1000) {
+				t.Errorf("decomposition total = %d, want the value of 1,000 lbs = %d", got, cc.ValueOf(1000))
+			}
+			if got := sale.PriceValueDivergence(); got != tt.wantDivergence {
+				t.Errorf("divergence = %d, want %d", got, tt.wantDivergence)
+			}
+			if got := sale.Decomposition.Total() + sale.PriceValueDivergence(); got != sale.RealisedPence {
+				t.Errorf("value + divergence = %d, want realised %d", got, sale.RealisedPence)
+			}
+		})
+	}
+}
+
+// TestVol2Ch03_TranchesSumToOpeningWhateverThePrices sells the whole C′ in
+// uneven tranches, one of them far above value and one below. Rounding is
+// exercised by 3,333 / 3,333 / 3,334 lbs, which divide none of c, v or s evenly.
+// However the prices fall, the s-shares sum to the s produced in P and the
+// divergences sum to Σ realised − W(C′).
+func TestVol2Ch03_TranchesSumToOpeningWhateverThePrices(t *testing.T) {
+	t.Parallel()
+	cc := spinningMill1871()
 	sales := []struct {
 		qty      int64
 		realised Pence
 	}{
-		{7440, 37200},
-		{1000, 5000},
-		{1560, 7800},
+		{3333, 16665},
+		{3333, 40000},
+		{3334, 9000},
 	}
 
-	var grandTotal, grandRealised Pence
+	var sum ValueComposition
+	var realised, divergence Pence
 	for _, s := range sales {
-		d := cc.ComputeDecomposition(s.qty, s.realised)
-		if d.Total() != s.realised {
-			t.Errorf("sale qty=%d: decomposition total %d != realised %d", s.qty, d.Total(), s.realised)
-		}
-		grandTotal += d.Total()
-		grandRealised += s.realised
+		sale := sellAt(t, &cc, s.qty, s.realised)
+		sum.ConstantShare += sale.Decomposition.ConstantShare
+		sum.VariableShare += sale.Decomposition.VariableShare
+		sum.SurplusShare += sale.Decomposition.SurplusShare
+		realised += sale.RealisedPence
+		divergence += sale.PriceValueDivergence()
 	}
 
-	if grandTotal != grandRealised {
-		t.Errorf("grand decomposition total %d != grand realised %d", grandTotal, grandRealised)
+	want := ValueComposition{ConstantShare: 37200, VariableShare: 5000, SurplusShare: 7800}
+	if sum != want {
+		t.Errorf("Σ shares = %+v, want the opening C′ %+v", sum, want)
 	}
-	if grandRealised != 50000 {
-		t.Errorf("grand realised = %d pence, want 50000 (£500 = full C′)", grandRealised)
+	if divergence != realised-cc.Initial.Total() {
+		t.Errorf("Σ divergence = %d, want Σ realised − W(C′) = %d", divergence, realised-cc.Initial.Total())
+	}
+}
+
+// TestVol2Ch03_ValueOfLargeMagnitudes checks the aliquot arithmetic does not
+// overflow when Total() × quantity exceeds the range of int64.
+func TestVol2Ch03_ValueOfLargeMagnitudes(t *testing.T) {
+	t.Parallel()
+	cc := CommodityCircuit{Initial: OpeningCommodityCapital{
+		ConstantPence: 3_000_000_000_000,
+		VariablePence: 1_000_000_000_000,
+		SurplusPence:  1_000_000_000_000,
+		PoundsTotal:   10_000_000,
+	}}
+	if got, want := cc.ValueOf(5_000_000), Pence(2_500_000_000_000); got != want {
+		t.Errorf("ValueOf(half) = %d, want %d", got, want)
+	}
+	d, err := cc.ComputeDecomposition(10_000_000)
+	if err != nil {
+		t.Fatalf("ComputeDecomposition: %v", err)
+	}
+	if d.Total() != cc.Initial.Total() || d.SurplusShare != cc.Initial.SurplusPence {
+		t.Errorf("decomposition of the whole C′ = %+v, want the opening c, v, s", d)
+	}
+	if got := cc.ValueOf(-1); got != 0 {
+		t.Errorf("ValueOf(-1) = %d, want 0", got)
+	}
+}
+
+// TestVol2Ch03_ComputeDecompositionGuards rejects sales that are not aliquot
+// parts of C′: a C′ with no pounds to divide, a non-positive quantity, and
+// sales that would realise more of C′ than exists.
+func TestVol2Ch03_ComputeDecompositionGuards(t *testing.T) {
+	t.Parallel()
+
+	indivisible := spinningMill1871()
+	indivisible.Initial.PoundsTotal = 0
+	if _, err := indivisible.ComputeDecomposition(100); !errors.Is(err, ErrIndivisibleCommodityCapital) {
+		t.Errorf("pounds_total 0: err = %v, want ErrIndivisibleCommodityCapital", err)
+	}
+
+	cc := spinningMill1871()
+	if _, err := cc.ComputeDecomposition(0); !errors.Is(err, ErrSaleExceedsCommodityCapital) {
+		t.Errorf("quantity 0: err = %v, want ErrSaleExceedsCommodityCapital", err)
+	}
+	if _, err := cc.ComputeDecomposition(10001); !errors.Is(err, ErrSaleExceedsCommodityCapital) {
+		t.Errorf("quantity 10001 of 10000: err = %v, want ErrSaleExceedsCommodityCapital", err)
+	}
+
+	sellAt(t, &cc, 9000, 45000)
+	if _, err := cc.ComputeDecomposition(1001); !errors.Is(err, ErrSaleExceedsCommodityCapital) {
+		t.Errorf("1001 lbs after 9000 of 10000 sold: err = %v, want ErrSaleExceedsCommodityCapital", err)
+	}
+	if _, err := cc.ComputeDecomposition(1000); err != nil {
+		t.Errorf("last 1000 lbs: err = %v, want nil", err)
 	}
 }
 

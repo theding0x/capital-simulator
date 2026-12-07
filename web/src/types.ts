@@ -2025,7 +2025,10 @@ export interface SuccessivePartialSale {
   commodity_circuit_id: string;
   quantity: number;
   realised_pence: number;
+  /** c/v/s of the value the tranche contains, fixed in P; total is that value. */
   decomposition: ValueComposition;
+  /** realised_pence − decomposition.total: a transfer between buyer and seller, not surplus-value. */
+  price_value_divergence: number;
   sold_at: string;
 }
 

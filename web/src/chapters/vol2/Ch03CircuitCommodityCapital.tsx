@@ -279,6 +279,9 @@ export function Ch03CircuitCommodityCapital() {
                       <th>c-share</th>
                       <th>v-share</th>
                       <th>s-share</th>
+                      <th title="Price less value: a transfer between buyer and seller, not surplus-value">
+                        Price − value
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -289,6 +292,7 @@ export function Ch03CircuitCommodityCapital() {
                         <td>{fmt(s.decomposition.constant_share)}</td>
                         <td>{fmt(s.decomposition.variable_share)}</td>
                         <td>{fmt(s.decomposition.surplus_share)}</td>
+                        <td>{fmt(s.price_value_divergence)}</td>
                       </tr>
                     ))}
                   </tbody>
