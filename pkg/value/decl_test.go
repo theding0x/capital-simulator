@@ -23,9 +23,11 @@ var valueTypeNames = map[string]bool{
 
 // allowed lists the declarations left to another item, with the reason.
 var allowed = map[string]string{
-	// Ch. 11's c and v are the wage→v seam (R-60a603, ADR-0001 / #369).
-	"services/simulation-engine/internal/surplus/surplus.go:VariableCapital":   "R-60a603",
-	"services/simulation-engine/internal/surplus/third_law.go:ConstantCapital": "R-60a603",
+	// Ch. 11's laws are unit-free calculators on caller magnitudes (Marx's
+	// shillings); the circuit's v is sourced from the labour-power purchase
+	// instead (R-60a603).
+	"services/simulation-engine/internal/surplus/surplus.go:VariableCapital":   "Ch. 11 unit-free",
+	"services/simulation-engine/internal/surplus/third_law.go:ConstantCapital": "Ch. 11 unit-free",
 	// A Ch. 16 record of the absolute/relative split, not a magnitude type.
 	"services/simulation-engine/internal/surplus/absolute_relative.go:SurplusValue": "record",
 }

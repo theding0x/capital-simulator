@@ -39,6 +39,7 @@ type Handler struct {
 	ProductiveCircuits    store.ProductiveCircuitStore
 	CommodityCircuits     store.CommodityCircuitStore
 	MoneyCircuits         store.MoneyCircuitStore
+	LabourPowerPurchases  LabourPowerPurchaseSource
 	IndustrialCapitals    store.IndustrialCapitalStore
 	AbodeStates           store.AbodeStateStore
 	Turnovers             store.TurnoverStore
@@ -83,6 +84,7 @@ type Deps struct {
 	ProductiveCircuits    store.ProductiveCircuitStore
 	CommodityCircuits     store.CommodityCircuitStore
 	MoneyCircuits         store.MoneyCircuitStore
+	LabourPowerPurchases  LabourPowerPurchaseSource
 	IndustrialCapitals    store.IndustrialCapitalStore
 	AbodeStates           store.AbodeStateStore
 	Turnovers             store.TurnoverStore
@@ -127,6 +129,7 @@ func New(logger *slog.Logger, d Deps) *Handler {
 		ProductiveCircuits:    d.ProductiveCircuits,
 		CommodityCircuits:     d.CommodityCircuits,
 		MoneyCircuits:         d.MoneyCircuits,
+		LabourPowerPurchases:  d.LabourPowerPurchases,
 		IndustrialCapitals:    d.IndustrialCapitals,
 		AbodeStates:           d.AbodeStates,
 		Turnovers:             d.Turnovers,

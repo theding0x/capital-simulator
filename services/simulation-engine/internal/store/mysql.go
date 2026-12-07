@@ -12,6 +12,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 
 	pkgmysql "github.com/theding0x/capital-simulator/pkg/mysql"
+	"github.com/theding0x/capital-simulator/pkg/value"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/engine"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/machinery"
@@ -2223,6 +2224,7 @@ func (m *MySQL) GetMoneyCircuit(ctx context.Context, id circulation.MoneyCircuit
 	const q = `
 		SELECT id, agent_id, advance_amount, advanced_at, moment,
 		       labour_amount, labour_power_hours,
+		       labour_power_purchase_id, labour_variable_minutes,
 		       means_amount, means_capacity_hours,
 		       productive_constant, productive_variable, productive_entered_at,
 		       commodity_id, value_original, value_surplus,
@@ -2244,6 +2246,7 @@ func (m *MySQL) ListMoneyCircuits(ctx context.Context, agentID string, moment ci
 	q := `
 		SELECT id, agent_id, advance_amount, advanced_at, moment,
 		       labour_amount, labour_power_hours,
+		       labour_power_purchase_id, labour_variable_minutes,
 		       means_amount, means_capacity_hours,
 		       productive_constant, productive_variable, productive_entered_at,
 		       commodity_id, value_original, value_surplus,
@@ -2288,14 +2291,25 @@ func (m *MySQL) RecordPurchase(ctx context.Context, id circulation.MoneyCircuitI
 	const q = `
 		UPDATE money_circuits
 		SET labour_amount=?, labour_power_hours=?,
+		    labour_power_purchase_id=?, labour_variable_minutes=?,
 		    means_amount=?, means_capacity_hours=?,
 		    moment=?
 		WHERE id=? AND moment=? AND advance_amount=?`
+	var purchaseID sql.NullString
+	if pid := p.LabourLeg.LabourPowerPurchaseID; pid != "" {
+		purchaseID = sql.NullString{String: pid, Valid: true}
+	}
 	res, err := m.db.ExecContext(ctx, q,
 		int64(p.LabourLeg.Amount), p.LabourLeg.LabourPowerHours,
+		purchaseID, int64(p.LabourLeg.VariableMinutes),
 		int64(p.MeansLeg.Amount), p.MeansLeg.MeansCapacityHours,
 		string(circulation.MomentMC),
 		string(id), string(circulation.MomentM), int64(p.Total()))
+	if isDuplicateKey(err) {
+		// The unique index on labour_power_purchase_id: one purchase of
+		// labour-power is one advance of v (#526, R-60a603).
+		return circulation.MoneyCircuit{}, circulation.ErrLabourPowerPurchaseUsed
+	}
 	if err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
@@ -2417,6 +2431,8 @@ func scanMoneyCircuit(scan func(...any) error) (circulation.MoneyCircuit, error)
 		moment              string
 		labourAmount        sql.NullInt64
 		labourPowerHours    sql.NullInt64
+		labourPurchaseID    sql.NullString
+		labourVariableMin   sql.NullInt64
 		meansAmount         sql.NullInt64
 		meansCapacityHours  sql.NullInt64
 		productiveConstant  sql.NullInt64
@@ -2432,6 +2448,7 @@ func scanMoneyCircuit(scan func(...any) error) (circulation.MoneyCircuit, error)
 	if err := scan(
 		&rawID, &agentID, &advanceAmount, &advancedAt, &moment,
 		&labourAmount, &labourPowerHours,
+		&labourPurchaseID, &labourVariableMin,
 		&meansAmount, &meansCapacityHours,
 		&productiveConstant, &productiveVariable, &productiveEnteredAt,
 		&commodityID, &valueOriginal, &valueSurplus,
@@ -2453,8 +2470,10 @@ func scanMoneyCircuit(scan func(...any) error) (circulation.MoneyCircuit, error)
 		mc.Purchase = &circulation.PurchasePhase{
 			MoneyCircuitID: mc.ID,
 			LabourLeg: circulation.LabourLeg{
-				Amount:           circulation.Pence(labourAmount.Int64),
-				LabourPowerHours: labourPowerHours.Int64,
+				Amount:                circulation.Pence(labourAmount.Int64),
+				LabourPowerHours:      labourPowerHours.Int64,
+				LabourPowerPurchaseID: labourPurchaseID.String,
+				VariableMinutes:       value.VariableCapital(labourVariableMin.Int64),
 			},
 			MeansLeg: circulation.MeansLeg{
 				Amount:             circulation.Pence(meansAmount.Int64),
