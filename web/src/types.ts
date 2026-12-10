@@ -2048,7 +2048,21 @@ export interface CommodityCircuit {
   partial_sales: SuccessivePartialSale[];
   mp_sources: MeansOfProductionSource[];
   terminal?: CommodityAugmented;
+  realisation: CommodityRealisation;
   created_at: string;
+}
+
+// C′—M′ account derived server-side from the recorded partial sales (L-CM1).
+// realised_money_pence == value_realised_pence + price_value_divergence_pence;
+// the circuit can close only when wholly_realised.
+export interface CommodityRealisation {
+  commodity_value_pence: number;
+  value_realised_pence: number;
+  realised_money_pence: number;
+  price_value_divergence_pence: number;
+  quantity_sold: number;
+  wholly_realised: boolean;
+  equivalent_exchange: boolean;
 }
 
 export interface CreateCommodityCircuitInput {

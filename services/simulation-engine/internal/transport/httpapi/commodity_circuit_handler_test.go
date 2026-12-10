@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -342,19 +343,50 @@ func TestLinkMPSource_InvalidKind(t *testing.T) {
 	}
 }
 
-// TestCloseCommodityCircuit_SimpleReproduction closes the Spinning Mill 1871
-// circuit with the same opening value — IsExtended must be false.
-func TestCloseCommodityCircuit_SimpleReproduction(t *testing.T) {
-	t.Parallel()
-	h := newCCHandler(t)
-	id := createSpinningMill1871(t, h)
+// sellTranche POSTs one partial sale and fails the test unless it is accepted.
+func sellTranche(t *testing.T, h *httpapi.Handler, id string, quantity, realised int64) {
+	t.Helper()
+	body := fmt.Sprintf(`{"quantity":%d,"realised_pence":%d}`, quantity, realised)
+	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits/"+id+"/partial-sales", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.RecordCommodityPartialSale(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("partial sale %d lbs: status = %d, want 201; body: %s", quantity, w.Code, w.Body.String())
+	}
+}
 
-	closeBody := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":0,"pounds_total":10000}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits/"+id+"/close", strings.NewReader(closeBody))
+// sellMarxTranches sells the Spinning Mill 1871 C′ in Marx's three tranches.
+func sellMarxTranches(t *testing.T, h *httpapi.Handler, id string, prices [3]int64) {
+	t.Helper()
+	for i, qty := range []int64{7440, 1000, 1560} {
+		sellTranche(t, h, id, qty, prices[i])
+	}
+}
+
+func postClose(t *testing.T, h *httpapi.Handler, id, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits/"+id+"/close", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", id)
 	w := httptest.NewRecorder()
 	h.CloseCommodityCircuit(w, req)
+	return w
+}
+
+const simpleTerminalBody = `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":0,"pounds_total":10000}`
+
+// TestCloseCommodityCircuit_SimpleReproduction sells the Spinning Mill 1871
+// C′ at value in Marx's three tranches, then closes it with the same C′:
+// IsExtended is false and the realised money, summed from the sales, is W(C′).
+func TestCloseCommodityCircuit_SimpleReproduction(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	id := createSpinningMill1871(t, h)
+	sellMarxTranches(t, h, id, [3]int64{37200, 5000, 7800})
+
+	w := postClose(t, h, id, simpleTerminalBody)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
 	}
@@ -366,6 +398,126 @@ func TestCloseCommodityCircuit_SimpleReproduction(t *testing.T) {
 	}
 	if terminal["is_extended"] != false {
 		t.Errorf("terminal.is_extended = %v, want false (simple reproduction)", terminal["is_extended"])
+	}
+	r, _ := resp["realisation"].(map[string]any)
+	if r == nil {
+		t.Fatal("response missing realisation")
+	}
+	if r["realised_money_pence"] != float64(50000) || r["commodity_value_pence"] != float64(50000) {
+		t.Errorf("realised money = %v, W(C′) = %v; want both 50000", r["realised_money_pence"], r["commodity_value_pence"])
+	}
+	if r["wholly_realised"] != true || r["equivalent_exchange"] != true {
+		t.Errorf("wholly_realised = %v, equivalent_exchange = %v; want true, true", r["wholly_realised"], r["equivalent_exchange"])
+	}
+	if w := postClose(t, h, id, simpleTerminalBody); w.Code != http.StatusConflict {
+		t.Errorf("second close: status = %d, want 409; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestCloseCommodityCircuit_Unrealised refuses with 409 to close a circuit
+// whose C′ is unsold or only partly sold (L-CM1).
+func TestCloseCommodityCircuit_Unrealised(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	id := createSpinningMill1871(t, h)
+
+	if w := postClose(t, h, id, simpleTerminalBody); w.Code != http.StatusConflict {
+		t.Fatalf("unsold: status = %d, want 409; body: %s", w.Code, w.Body.String())
+	}
+	sellTranche(t, h, id, 7440, 37200)
+	sellTranche(t, h, id, 1000, 5000)
+	if w := postClose(t, h, id, simpleTerminalBody); w.Code != http.StatusConflict {
+		t.Fatalf("two of three tranches: status = %d, want 409; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestCloseCommodityCircuit_SimpleModeMismatch refuses with 400 a simple
+// circuit that tries to close on an enlarged C″.
+func TestCloseCommodityCircuit_SimpleModeMismatch(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	id := createSpinningMill1871(t, h)
+	sellMarxTranches(t, h, id, [3]int64{37200, 5000, 7800})
+
+	body := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7800,"pounds_total":11560}`
+	if w := postClose(t, h, id, body); w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestCloseCommodityCircuit_ExtendedReproduction closes the extended Spinning
+// Mill on C″ = £578 with the whole £78 of surplus capitalised (seed 030b), and
+// refuses a terminal no larger than C′ or capitalising more than s.
+func TestCloseCommodityCircuit_ExtendedReproduction(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"pounds_total":10000,"mode":"extended"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.CreateCommodityCircuit(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201; body: %s", w.Code, w.Body.String())
+	}
+	var created map[string]any
+	_ = json.NewDecoder(w.Body).Decode(&created)
+	id, _ := created["id"].(string)
+	sellMarxTranches(t, h, id, [3]int64{37200, 5000, 7800})
+
+	if w := postClose(t, h, id, simpleTerminalBody); w.Code != http.StatusBadRequest {
+		t.Errorf("not enlarged: status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+	over := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7801,"pounds_total":11560}`
+	if w := postClose(t, h, id, over); w.Code != http.StatusBadRequest {
+		t.Errorf("capitalised > s: status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+	enlarged := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7800,"pounds_total":11560}`
+	w = postClose(t, h, id, enlarged)
+	if w.Code != http.StatusOK {
+		t.Fatalf("C″: status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	_ = json.NewDecoder(w.Body).Decode(&resp)
+	terminal, _ := resp["terminal"].(map[string]any)
+	if terminal == nil || terminal["is_extended"] != true {
+		t.Errorf("terminal = %v, want is_extended true", terminal)
+	}
+}
+
+// TestCloseCommodityCircuit_PriceDivergence closes a circuit whose tranches
+// sold off value. The value realised is W(C′), so the close is allowed; the
+// realised money differs from it by the reported divergence, a transfer
+// between buyer and seller (L-CM2), not new value.
+func TestCloseCommodityCircuit_PriceDivergence(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	id := createSpinningMill1871(t, h)
+	sellMarxTranches(t, h, id, [3]int64{38000, 5000, 7500})
+
+	w := postClose(t, h, id, simpleTerminalBody)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	_ = json.NewDecoder(w.Body).Decode(&resp)
+	r, _ := resp["realisation"].(map[string]any)
+	if r["value_realised_pence"] != float64(50000) {
+		t.Errorf("value realised = %v, want 50000", r["value_realised_pence"])
+	}
+	if r["realised_money_pence"] != float64(50500) || r["price_value_divergence_pence"] != float64(500) {
+		t.Errorf("realised money = %v, divergence = %v; want 50500, 500", r["realised_money_pence"], r["price_value_divergence_pence"])
+	}
+	if r["equivalent_exchange"] != false {
+		t.Errorf("equivalent_exchange = %v, want false", r["equivalent_exchange"])
+	}
+}
+
+// TestCloseCommodityCircuit_NotFound maps store.ErrNotFound to 404.
+func TestCloseCommodityCircuit_NotFound(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	if w := postClose(t, h, "missing", simpleTerminalBody); w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404; body: %s", w.Code, w.Body.String())
 	}
 }
 

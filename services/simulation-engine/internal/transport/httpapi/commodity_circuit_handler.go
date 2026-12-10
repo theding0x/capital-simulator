@@ -83,7 +83,32 @@ type commodityCircuitResponse struct {
 	PartialSales      []successivePartialSaleResponse   `json:"partial_sales"`
 	MPSources         []meansOfProductionSourceResponse `json:"mp_sources"`
 	Terminal          *commodityAugmentedResponse       `json:"terminal,omitempty"`
+	Realisation       commodityRealisationResponse      `json:"realisation"`
 	CreatedAt         string                            `json:"created_at"`
+}
+
+// commodityRealisationResponse is the C′—M′ account derived from the recorded
+// sales: value realised against W(C′), and the money the sales fetched.
+type commodityRealisationResponse struct {
+	CommodityValuePence       int64 `json:"commodity_value_pence"`
+	ValueRealisedPence        int64 `json:"value_realised_pence"`
+	RealisedMoneyPence        int64 `json:"realised_money_pence"`
+	PriceValueDivergencePence int64 `json:"price_value_divergence_pence"`
+	QuantitySold              int64 `json:"quantity_sold"`
+	WhollyRealised            bool  `json:"wholly_realised"`
+	EquivalentExchange        bool  `json:"equivalent_exchange"`
+}
+
+func toCommodityRealisationResponse(r circulation.CommodityRealisation) commodityRealisationResponse {
+	return commodityRealisationResponse{
+		CommodityValuePence:       int64(r.CommodityValuePence),
+		ValueRealisedPence:        int64(r.ValueRealisedPence),
+		RealisedMoneyPence:        int64(r.RealisedMoneyPence),
+		PriceValueDivergencePence: int64(r.PriceValueDivergencePence),
+		QuantitySold:              r.QuantitySold,
+		WhollyRealised:            r.WhollyRealised,
+		EquivalentExchange:        r.IsEquivalentExchange(),
+	}
 }
 
 func toCommodityCircuitResponse(cc circulation.CommodityCircuit) commodityCircuitResponse {
@@ -117,6 +142,7 @@ func toCommodityCircuitResponse(cc circulation.CommodityCircuit) commodityCircui
 		SocialCapitalLens: bool(cc.SocialCapitalLens),
 		PartialSales:      sales,
 		MPSources:         sources,
+		Realisation:       toCommodityRealisationResponse(cc.Realisation()),
 		CreatedAt:         cc.CreatedAt.UTC().Format(time.RFC3339),
 	}
 
@@ -218,6 +244,9 @@ func (h *Handler) ListCommodityCircuits(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, out)
 }
 
+// maxRealisedPence is 2^53 − 1, the largest integer a JSON number holds exactly.
+const maxRealisedPence = 1<<53 - 1
+
 // RecordCommodityPartialSale handles POST /v1/commodity-circuits/{id}/partial-sales.
 // Decomposition is computed server-side from the circuit's per-pound ratios and
 // is the value of the quantity sold, independent of realised_pence. A price off
@@ -242,6 +271,12 @@ func (h *Handler) RecordCommodityPartialSale(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "realised_pence must be positive")
 		return
 	}
+	// Bounded to the integers a JSON number carries exactly, so that summing
+	// the tranches of a C′ into realised money cannot overflow int64.
+	if req.RealisedPence > maxRealisedPence {
+		writeError(w, http.StatusBadRequest, "realised_pence is too large")
+		return
+	}
 
 	cc, err := h.CommodityCircuits.GetCommodityCircuit(r.Context(), id)
 	if err != nil {
@@ -253,6 +288,8 @@ func (h *Handler) RecordCommodityPartialSale(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// An early 400 for the common case; the store recomputes the decomposition
+	// under its lock, and that recomputation is the one recorded.
 	decomp, err := cc.ComputeDecomposition(req.Quantity)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -276,6 +313,12 @@ func (h *Handler) RecordCommodityPartialSale(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "commodity circuit not found")
+			return
+		}
+		// A concurrent tranche may have sold the remainder of C′ between the
+		// read above and the store's locked write.
+		if errors.Is(err, circulation.ErrSaleExceedsCommodityCapital) || errors.Is(err, circulation.ErrIndivisibleCommodityCapital) {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		h.writeServerError(w, err)
@@ -321,6 +364,10 @@ func (h *Handler) LinkCommodityMPSource(w http.ResponseWriter, r *http.Request) 
 }
 
 // CloseCommodityCircuit handles POST /v1/commodity-circuits/{id}/close.
+// The store refuses the close (409) until C′ is wholly realised, Σ partial-sale
+// value == W(C′), and (400) when the terminal C′ contradicts the reproduction
+// mode (Vol. II Ch. 3, L-CM1). A second close is refused (409): the terminal
+// C′ of a closed circuit is not rewritten.
 func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) {
 	id := circulation.CommodityCircuitID(r.PathValue("id"))
 	var req struct {
@@ -360,6 +407,14 @@ func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "commodity circuit not found")
+			return
+		}
+		if errors.Is(err, circulation.ErrCommodityCapitalUnrealised) || errors.Is(err, circulation.ErrCommodityCircuitClosed) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if errors.Is(err, circulation.ErrTerminalModeMismatch) || errors.Is(err, circulation.ErrCapitalisedExceedsSurplus) || errors.Is(err, circulation.ErrTerminalOverflow) {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		h.writeServerError(w, err)

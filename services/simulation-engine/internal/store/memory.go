@@ -1104,6 +1104,14 @@ func (m *Memory) RecordPartialSale(_ context.Context, id circulation.CommodityCi
 	if !ok {
 		return circulation.SuccessivePartialSale{}, ErrNotFound
 	}
+	// The decomposition is recomputed under the lock from the sales already
+	// recorded, so concurrent tranches cannot both claim the same aliquot part
+	// of C′ nor, together, sell more than pounds_total (L-CM1).
+	decomp, err := cc.ComputeDecomposition(sale.Quantity)
+	if err != nil {
+		return circulation.SuccessivePartialSale{}, err
+	}
+	sale.Decomposition = decomp
 	sale.CommodityCircuitID = id
 	if sale.SoldAt.IsZero() {
 		sale.SoldAt = m.now().UTC()
@@ -1136,13 +1144,15 @@ func (m *Memory) CloseCommodityCircuit(_ context.Context, id circulation.Commodi
 	if !ok {
 		return circulation.CommodityCircuit{}, ErrNotFound
 	}
-	aug.CommodityCircuitID = id
 	if aug.ClosedAt.IsZero() {
 		aug.ClosedAt = m.now().UTC()
 	}
-	cc.Terminal = &aug
-	m.commodityCircuits[id] = cc
-	return cc, nil
+	closed, err := cc.Close(aug)
+	if err != nil {
+		return circulation.CommodityCircuit{}, err
+	}
+	m.commodityCircuits[id] = closed
+	return closed, nil
 }
 
 // --- Vol. II Ch. 1 — MoneyCircuitStore ---

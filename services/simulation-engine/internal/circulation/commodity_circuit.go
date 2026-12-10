@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"math/big"
 	"time"
 )
@@ -16,6 +17,11 @@ var (
 	ErrUnsourcedMeansOfProduction  = errors.New("circulation: means of production must trace to a producer, merchant, or import")
 	ErrIndivisibleCommodityCapital = errors.New("circulation: C′ has no pounds_total, so it cannot be sold in aliquot parts")
 	ErrSaleExceedsCommodityCapital = errors.New("circulation: partial sales cannot realise more of C′ than pounds_total")
+	ErrCommodityCapitalUnrealised  = errors.New("circulation: C′ must be wholly realised (Σ partial-sale value == W(C′)) before the circuit closes")
+	ErrTerminalModeMismatch        = errors.New("circulation: terminal C′ contradicts the reproduction mode")
+	ErrCapitalisedExceedsSurplus   = errors.New("circulation: capitalised pence cannot exceed the surplus-value realised in C′—M′")
+	ErrCommodityCircuitClosed      = errors.New("circulation: the circuit is already closed; its terminal C′ cannot be rewritten")
+	ErrTerminalOverflow            = errors.New("circulation: terminal c + v + s overflows")
 )
 
 // CommodityCircuitID is a 96-bit hex identifier.
@@ -245,4 +251,118 @@ func (c CommodityCircuit) ComputeDecomposition(quantity int64) (ValueComposition
 		VariableShare: upTo.VariableShare - prior.VariableShare,
 		SurplusShare:  upTo.SurplusShare - prior.SurplusShare,
 	}, nil
+}
+
+// CommodityRealisation is the account of C′—M′ drawn from the recorded partial sales.
+//
+// Two magnitudes meet in it and must not be confused (Vol. II Ch. 3, L-CM1 and
+// L-CM2). ValueRealisedPence is the value of the commodities sold, fixed in P;
+// once C′ is wholly sold it equals W(C′). RealisedMoneyPence is the money the
+// sales actually fetched. Under equivalent exchange the two coincide, which is
+// L-CM1: realised money ≙ W(C′). Where prices depart from values the
+// difference, PriceValueDivergencePence, is value transferred between buyer
+// and seller, not value created in circulation, so the identity
+//
+//	RealisedMoneyPence == ValueRealisedPence + PriceValueDivergencePence
+//
+// always holds, and WhollyRealised reports whether ValueRealisedPence has
+// reached W(C′).
+type CommodityRealisation struct {
+	CommodityValuePence       Pence `json:"commodity_value_pence"`
+	ValueRealisedPence        Pence `json:"value_realised_pence"`
+	RealisedMoneyPence        Pence `json:"realised_money_pence"`
+	PriceValueDivergencePence Pence `json:"price_value_divergence_pence"`
+	QuantitySold              int64 `json:"quantity_sold"`
+	WhollyRealised            bool  `json:"wholly_realised"`
+}
+
+// IsEquivalentExchange reports whether the money realised equals the value
+// realised, the case in which L-CM1 states M′ == W(C′).
+func (r CommodityRealisation) IsEquivalentExchange() bool {
+	return r.PriceValueDivergencePence == 0
+}
+
+// Realisation derives the C′—M′ account from PartialSales. Nothing in it is
+// taken on trust from the caller: value and money are both summed from the
+// recorded tranches and compared to W(C′) = Initial.Total().
+func (c CommodityCircuit) Realisation() CommodityRealisation {
+	r := CommodityRealisation{CommodityValuePence: c.Initial.Total()}
+	for _, s := range c.PartialSales {
+		r.ValueRealisedPence += s.Decomposition.Total()
+		r.RealisedMoneyPence += s.RealisedPence
+		r.QuantitySold += s.Quantity
+	}
+	r.PriceValueDivergencePence = r.RealisedMoneyPence - r.ValueRealisedPence
+	r.WhollyRealised = c.Initial.PoundsTotal > 0 &&
+		r.QuantitySold == c.Initial.PoundsTotal &&
+		r.ValueRealisedPence == r.CommodityValuePence
+	return r
+}
+
+// EnsureRealised returns ErrCommodityCapitalUnrealised unless the whole of C′
+// has passed through C′—M′: every pound sold and the value of the sales equal
+// to W(C′). "Not until its transformation into money has been accomplished"
+// can the circuit run on to M—C…P…C′, so a circuit cannot close before it.
+func (c CommodityCircuit) EnsureRealised() error {
+	if !c.Realisation().WhollyRealised {
+		return ErrCommodityCapitalUnrealised
+	}
+	return nil
+}
+
+// ValidateTerminal checks the closing C′ against the reproduction mode.
+//
+//   - simple:   terminal Total == W(C′) and nothing is capitalised;
+//   - extended: terminal Total > W(C′) and CapitalisedPence > 0 (C″);
+//   - mixed:    terminal Total ≥ W(C′).
+//
+// In every mode the capitalised portion is drawn from the realised
+// surplus-value, so 0 ≤ CapitalisedPence ≤ Initial.SurplusPence.
+func (c CommodityCircuit) ValidateTerminal(aug CommodityAugmented) error {
+	if aug.ConstantPence < 0 || aug.VariablePence < 0 || aug.SurplusPence < 0 {
+		return ErrTerminalModeMismatch
+	}
+	if aug.ConstantPence > math.MaxInt64-aug.VariablePence ||
+		aug.ConstantPence+aug.VariablePence > math.MaxInt64-aug.SurplusPence {
+		return ErrTerminalOverflow
+	}
+	if aug.CapitalisedPence < 0 || aug.CapitalisedPence > c.Initial.SurplusPence {
+		return ErrCapitalisedExceedsSurplus
+	}
+	opening := c.Initial.Total()
+	switch c.Mode {
+	case ReproductionSimple:
+		if aug.Total() != opening || aug.CapitalisedPence != 0 {
+			return ErrTerminalModeMismatch
+		}
+	case ReproductionExtended:
+		if aug.Total() <= opening || aug.CapitalisedPence <= 0 {
+			return ErrTerminalModeMismatch
+		}
+	case ReproductionMixed:
+		if aug.Total() < opening {
+			return ErrTerminalModeMismatch
+		}
+	default:
+		return ErrTerminalModeMismatch
+	}
+	return nil
+}
+
+// Close checks that C′ has been wholly realised and that the terminal C′
+// agrees with the reproduction mode, then returns the circuit with Terminal
+// set. It is the single gate both stores apply inside their write.
+func (c CommodityCircuit) Close(aug CommodityAugmented) (CommodityCircuit, error) {
+	if c.Terminal != nil {
+		return CommodityCircuit{}, ErrCommodityCircuitClosed
+	}
+	if err := c.EnsureRealised(); err != nil {
+		return CommodityCircuit{}, err
+	}
+	if err := c.ValidateTerminal(aug); err != nil {
+		return CommodityCircuit{}, err
+	}
+	aug.CommodityCircuitID = c.ID
+	c.Terminal = &aug
+	return c, nil
 }

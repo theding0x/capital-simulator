@@ -1991,9 +1991,25 @@ func (m *MySQL) ListCommodityCircuits(ctx context.Context, agentID string) ([]ci
 }
 
 func (m *MySQL) RecordPartialSale(ctx context.Context, id circulation.CommodityCircuitID, sale circulation.SuccessivePartialSale) (circulation.SuccessivePartialSale, error) {
-	if _, err := m.GetCommodityCircuit(ctx, id); err != nil {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
 		return circulation.SuccessivePartialSale{}, err
 	}
+	defer func() { _ = tx.Rollback() }()
+
+	// FOR UPDATE serialises concurrent tranches of the same C′: the
+	// decomposition is recomputed against the sales already recorded, so two
+	// requests cannot claim the same aliquot part nor, together, sell more
+	// than pounds_total (L-CM1).
+	cc, err := lockCommodityCircuit(ctx, tx, id)
+	if err != nil {
+		return circulation.SuccessivePartialSale{}, err
+	}
+	decomp, err := cc.ComputeDecomposition(sale.Quantity)
+	if err != nil {
+		return circulation.SuccessivePartialSale{}, err
+	}
+	sale.Decomposition = decomp
 	sale.CommodityCircuitID = id
 	if sale.SoldAt.IsZero() {
 		sale.SoldAt = m.now().UTC()
@@ -2001,15 +2017,41 @@ func (m *MySQL) RecordPartialSale(ctx context.Context, id circulation.CommodityC
 	const q = `INSERT INTO successive_partial_sales
 		(commodity_circuit_id, quantity, realised_pence, constant_share, variable_share, surplus_share, sold_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q,
+	if _, err := tx.ExecContext(ctx, q,
 		string(id), sale.Quantity, int64(sale.RealisedPence),
 		int64(sale.Decomposition.ConstantShare), int64(sale.Decomposition.VariableShare),
 		int64(sale.Decomposition.SurplusShare), sale.SoldAt,
-	)
-	if err != nil {
+	); err != nil {
+		return circulation.SuccessivePartialSale{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return circulation.SuccessivePartialSale{}, err
 	}
 	return sale, nil
+}
+
+// lockCommodityCircuit reads the circuit row under SELECT ... FOR UPDATE and
+// its partial sales inside tx, so a realisation check and the write it guards
+// see the same C′—M′ account.
+func lockCommodityCircuit(ctx context.Context, tx *sql.Tx, id circulation.CommodityCircuitID) (circulation.CommodityCircuit, error) {
+	const q = `SELECT id, agent_id, constant_pence, variable_pence, surplus_pence, pounds_total,
+		mode, is_first_investment, social_capital_lens,
+		terminal_constant, terminal_variable, terminal_surplus, terminal_capitalised,
+		terminal_pounds, terminal_closed_at, created_at
+		FROM commodity_circuits WHERE id = ? FOR UPDATE`
+	cc, err := scanCommodityCircuit(tx.QueryRowContext(ctx, q, string(id)).Scan)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return circulation.CommodityCircuit{}, ErrNotFound
+		}
+		return circulation.CommodityCircuit{}, err
+	}
+	sales, err := queryPartialSales(ctx, tx, id)
+	if err != nil {
+		return circulation.CommodityCircuit{}, err
+	}
+	cc.PartialSales = sales
+	return cc, nil
 }
 
 func (m *MySQL) LinkMPSource(ctx context.Context, id circulation.CommodityCircuitID, source circulation.MeansOfProductionSource) (circulation.MeansOfProductionSource, error) {
@@ -2031,37 +2073,57 @@ func (m *MySQL) LinkMPSource(ctx context.Context, id circulation.CommodityCircui
 }
 
 func (m *MySQL) CloseCommodityCircuit(ctx context.Context, id circulation.CommodityCircuitID, aug circulation.CommodityAugmented) (circulation.CommodityCircuit, error) {
-	aug.CommodityCircuitID = id
 	if aug.ClosedAt.IsZero() {
 		aug.ClosedAt = m.now().UTC()
 	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return circulation.CommodityCircuit{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	cc, err := lockCommodityCircuit(ctx, tx, id)
+	if err != nil {
+		return circulation.CommodityCircuit{}, err
+	}
+	// L-CM1: the circuit closes only once C′ is wholly realised and the
+	// terminal C′ agrees with the reproduction mode.
+	closed, err := cc.Close(aug)
+	if err != nil {
+		return circulation.CommodityCircuit{}, err
+	}
+	t := closed.Terminal
 	const q = `UPDATE commodity_circuits
 		SET terminal_constant = ?, terminal_variable = ?, terminal_surplus = ?,
 		    terminal_capitalised = ?, terminal_pounds = ?, terminal_closed_at = ?
 		WHERE id = ?`
-	res, err := m.db.ExecContext(ctx, q,
-		int64(aug.ConstantPence), int64(aug.VariablePence), int64(aug.SurplusPence),
-		int64(aug.CapitalisedPence), aug.PoundsTotal, aug.ClosedAt,
+	if _, err := tx.ExecContext(ctx, q,
+		int64(t.ConstantPence), int64(t.VariablePence), int64(t.SurplusPence),
+		int64(t.CapitalisedPence), t.PoundsTotal, t.ClosedAt,
 		string(id),
-	)
-	if err != nil {
+	); err != nil {
 		return circulation.CommodityCircuit{}, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
+	if err := tx.Commit(); err != nil {
 		return circulation.CommodityCircuit{}, err
-	}
-	if n == 0 {
-		return circulation.CommodityCircuit{}, ErrNotFound
 	}
 	return m.GetCommodityCircuit(ctx, id)
 }
 
 func (m *MySQL) listPartialSales(ctx context.Context, id circulation.CommodityCircuitID) ([]circulation.SuccessivePartialSale, error) {
+	return queryPartialSales(ctx, m.db, id)
+}
+
+// rowsQuerier is the QueryContext surface shared by *sql.DB and *sql.Tx.
+type rowsQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func queryPartialSales(ctx context.Context, db rowsQuerier, id circulation.CommodityCircuitID) ([]circulation.SuccessivePartialSale, error) {
 	const q = `SELECT commodity_circuit_id, quantity, realised_pence,
 		constant_share, variable_share, surplus_share, sold_at
 		FROM successive_partial_sales WHERE commodity_circuit_id = ? ORDER BY sold_at ASC`
-	rows, err := m.db.QueryContext(ctx, q, string(id))
+	rows, err := db.QueryContext(ctx, q, string(id))
 	if err != nil {
 		return []circulation.SuccessivePartialSale{}, err
 	}
