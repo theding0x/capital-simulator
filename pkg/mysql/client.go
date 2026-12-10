@@ -21,6 +21,10 @@ import (
 // refused (issue #558). Override with MYSQL_CONNECT_TIMEOUT (a Go duration).
 const DefaultConnectTimeout = 60 * time.Second
 
+// MaxConnectTimeout caps MYSQL_CONNECT_TIMEOUT so a mistyped value cannot
+// turn a missing database into a service that hangs instead of exiting.
+const MaxConnectTimeout = 10 * time.Minute
+
 const (
 	pingBackoffInitial = 250 * time.Millisecond
 	pingBackoffMax     = 5 * time.Second
@@ -41,7 +45,7 @@ func ConfigFromEnv(service string) Config {
 	timeout := DefaultConnectTimeout
 	if v := os.Getenv("MYSQL_CONNECT_TIMEOUT"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			timeout = d
+			timeout = min(d, MaxConnectTimeout)
 		}
 	}
 	return Config{
@@ -97,9 +101,9 @@ func Connect(ctx context.Context, cfg Config) (*DB, error) {
 }
 
 // pingWithRetry calls ping until it succeeds, the server rejects the client
-// outright, or ctx is done. The wait doubles from initial up to max. On
+// outright, or ctx is done. The wait doubles from initial up to maxWait. On
 // expiry the returned error wraps both ctx.Err() and the last ping error.
-func pingWithRetry(ctx context.Context, ping func(context.Context) error, initial, max time.Duration) error {
+func pingWithRetry(ctx context.Context, ping func(context.Context) error, initial, maxWait time.Duration) error {
 	wait := initial
 	for {
 		if err := ctx.Err(); err != nil {
@@ -117,10 +121,13 @@ func pingWithRetry(ctx context.Context, ping func(context.Context) error, initia
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+			if errors.Is(err, ctx.Err()) {
+				return err
+			}
 			return fmt.Errorf("%w (last error: %w)", ctx.Err(), err)
 		case <-timer.C:
 		}
-		wait = min(wait*2, max)
+		wait = min(wait*2, maxWait)
 	}
 }
 

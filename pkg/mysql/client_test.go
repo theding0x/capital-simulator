@@ -112,6 +112,10 @@ func TestConfigFromEnv_ConnectTimeout(t *testing.T) {
 	if got := ConfigFromEnv("commodity").ConnectTimeout; got != 5*time.Second {
 		t.Fatalf("ConnectTimeout = %v, want 5s from MYSQL_CONNECT_TIMEOUT", got)
 	}
+	t.Setenv("MYSQL_CONNECT_TIMEOUT", "100000h")
+	if got := ConfigFromEnv("commodity").ConnectTimeout; got != MaxConnectTimeout {
+		t.Fatalf("ConnectTimeout = %v, want it clamped to %v", got, MaxConnectTimeout)
+	}
 	t.Setenv("MYSQL_CONNECT_TIMEOUT", "not-a-duration")
 	if got := ConfigFromEnv("commodity").ConnectTimeout; got != DefaultConnectTimeout {
 		t.Fatalf("ConnectTimeout = %v, want default on an unparsable value", got)
