@@ -14,11 +14,15 @@ services:
       - mysql_data:/var/lib/mysql
       - ./deploy/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - ./deploy/mysql/seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+    # Ping over TCP, not the unix socket: on an empty volume the image's
+    # first-init server answers on the socket with networking off, so a
+    # socket ping reports healthy before any service can dial 3306 (#558).
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pcapital"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--protocol=tcp", "-u", "root", "-pcapital"]
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 60s
 
   redis:
     image: redis:7-alpine

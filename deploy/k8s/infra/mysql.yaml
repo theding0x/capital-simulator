@@ -42,14 +42,16 @@ spec:
               mountPath: /var/lib/mysql
             - name: initdb
               mountPath: /docker-entrypoint-initdb.d
+          # TCP, not the unix socket: the first-init server runs with
+          # networking off and would pass a socket ping (#558).
           readinessProbe:
             exec:
-              command: ["mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pcapital"]
+              command: ["mysqladmin", "ping", "-h", "127.0.0.1", "--protocol=tcp", "-u", "root", "-pcapital"]
             initialDelaySeconds: 20
             periodSeconds: 10
           livenessProbe:
             exec:
-              command: ["mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pcapital"]
+              command: ["mysqladmin", "ping", "-h", "127.0.0.1", "--protocol=tcp", "-u", "root", "-pcapital"]
             initialDelaySeconds: 30
             periodSeconds: 30
       volumes:
