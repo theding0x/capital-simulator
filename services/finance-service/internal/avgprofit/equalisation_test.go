@@ -87,108 +87,6 @@ func TestComputeCapitalFlow_RatePriorityOverPrice(t *testing.T) {
 	}
 }
 
-// TestComputeEqualisation_CottonConverging verifies the spec fixture:
-// ComputeEqualisation("cotton", 3000, 2200): IsConverging true, Direction KindInflow,
-// InitialRate 3000, TargetRate 2200.
-func TestComputeEqualisation_CottonConverging(t *testing.T) {
-	t.Parallel()
-	eq := ComputeEqualisation("cotton", 3000, 2200)
-
-	if !eq.IsConverging {
-		t.Error("IsConverging = false, want true (3000 != 2200)")
-	}
-	if eq.Direction != KindInflow {
-		t.Errorf("Direction = %q, want %q (3000 > 2200)", eq.Direction, KindInflow)
-	}
-	if eq.InitialRate != 3000 {
-		t.Errorf("InitialRate = %d, want 3000", eq.InitialRate)
-	}
-	if eq.TargetRate != 2200 {
-		t.Errorf("TargetRate = %d, want 2200", eq.TargetRate)
-	}
-	if eq.SphereName != "cotton" {
-		t.Errorf("SphereName = %q, want %q", eq.SphereName, "cotton")
-	}
-}
-
-// TestComputeEqualisation_EqualRatesBoundary verifies the boundary:
-// equal rates ⇒ IsConverging false + KindStable.
-func TestComputeEqualisation_EqualRatesBoundary(t *testing.T) {
-	t.Parallel()
-	eq := ComputeEqualisation("linen", 2200, 2200)
-
-	if eq.IsConverging {
-		t.Error("IsConverging = true, want false (equal rates)")
-	}
-	if eq.Direction != KindStable {
-		t.Errorf("Direction = %q, want %q (equal rates)", eq.Direction, KindStable)
-	}
-}
-
-// TestComputeEqualisation_BelowAverageOutflow verifies that a sphere with rate below
-// general rate is converging outflow.
-func TestComputeEqualisation_BelowAverageOutflow(t *testing.T) {
-	t.Parallel()
-	eq := ComputeEqualisation("iron", 1500, 2200)
-
-	if !eq.IsConverging {
-		t.Error("IsConverging = false, want true (1500 != 2200)")
-	}
-	if eq.Direction != KindOutflow {
-		t.Errorf("Direction = %q, want %q (1500 < 2200)", eq.Direction, KindOutflow)
-	}
-}
-
-// TestComputeEqualisation_FlowFieldPopulated verifies the embedded Flow matches
-// the ComputeCapitalFlow result for the rate-only path.
-func TestComputeEqualisation_FlowFieldPopulated(t *testing.T) {
-	t.Parallel()
-	eq := ComputeEqualisation("cotton", 3000, 2200)
-
-	if eq.Flow.Direction != KindInflow {
-		t.Errorf("Flow.Direction = %q, want %q", eq.Flow.Direction, KindInflow)
-	}
-	if eq.Flow.CurrentSphereRate != 3000 {
-		t.Errorf("Flow.CurrentSphereRate = %d, want 3000", eq.Flow.CurrentSphereRate)
-	}
-	if eq.Flow.GeneralRate != 2200 {
-		t.Errorf("Flow.GeneralRate = %d, want 2200", eq.Flow.GeneralRate)
-	}
-}
-
-// TestEqualisation_Validate_NegativeRates verifies that negative InitialRate or
-// TargetRate returns ErrNegativeMagnitude.
-func TestEqualisation_Validate_NegativeRates(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name        string
-		initialRate SphereProfitRate
-		targetRate  SphereProfitRate
-	}{
-		{"negative initial rate", -1, 2200},
-		{"negative target rate", 3000, -1},
-	}
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			eq := Equalisation{InitialRate: tc.initialRate, TargetRate: tc.targetRate}
-			if err := eq.Validate(); !errors.Is(err, ErrNegativeMagnitude) {
-				t.Errorf("Validate() = %v, want ErrNegativeMagnitude", err)
-			}
-		})
-	}
-}
-
-// TestEqualisation_Validate_Valid verifies a correctly constructed record passes.
-func TestEqualisation_Validate_Valid(t *testing.T) {
-	t.Parallel()
-	eq := ComputeEqualisation("cotton", 3000, 2200)
-	if err := eq.Validate(); err != nil {
-		t.Errorf("Validate() = %v, want nil", err)
-	}
-}
-
 // TestNewEqualisationID_Format verifies that NewEqualisationID returns a 24-character
 // hex string (96-bit = 12 bytes).
 func TestNewEqualisationID_Format(t *testing.T) {
@@ -199,5 +97,29 @@ func TestNewEqualisationID_Format(t *testing.T) {
 	}
 	if len(string(id)) != 24 {
 		t.Errorf("id length = %d, want 24 hex chars", len(string(id)))
+	}
+}
+
+// TestSimulateEqualisation_FlowFieldPopulated verifies the embedded Flow is the
+// rate-path CapitalFlow for the spec's cotton fixture.
+func TestSimulateEqualisation_FlowFieldPopulated(t *testing.T) {
+	t.Parallel()
+	eq := mustSimulate(t, cottonInflow)
+	if eq.Flow.Direction != KindInflow || eq.Flow.CurrentSphereRate != 3000 || eq.Flow.GeneralRate != 2200 {
+		t.Errorf("Flow = %+v, want inflow 3000 → 2200", eq.Flow)
+	}
+}
+
+// TestEqualisation_Validate mirrors SimulateEqualisation's refusals on a
+// stored record.
+func TestEqualisation_Validate(t *testing.T) {
+	t.Parallel()
+	eq := mustSimulate(t, cottonInflow)
+	if err := eq.Validate(); err != nil {
+		t.Errorf("Validate(cotton) = %v", err)
+	}
+	eq.InitialRate = -1
+	if err := eq.Validate(); !errors.Is(err, ErrNegativeMagnitude) {
+		t.Errorf("Validate(negative) = %v, want ErrNegativeMagnitude", err)
 	}
 }

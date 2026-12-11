@@ -10,12 +10,17 @@ import (
 type marketValueRequest struct {
 	SphereName          string `json:"sphere_name"`
 	BulkConditionValue  int64  `json:"bulk_condition_value"`
+	BulkQty             int64  `json:"bulk_qty"`
 	BestConditionValue  int64  `json:"best_condition_value"`
+	BestQty             int64  `json:"best_qty"`
 	WorstConditionValue int64  `json:"worst_condition_value"`
+	WorstQty            int64  `json:"worst_qty"`
 }
 
 // CreateMarketValue handles POST /v1/avgprofit/market-value.
-// Returns 400 on bad JSON, 422 on negative magnitude, 201 + Location on success.
+// The market-value is derived from the three lots' masses (Ch. 10's three
+// cases). Returns 400 on bad JSON, 422 on a negative magnitude, lots out of
+// order (best ≤ average ≤ worst), an empty mass or overflow, 201 + Location on success.
 func (h *Handler) CreateMarketValue(w http.ResponseWriter, r *http.Request) {
 	var req marketValueRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -23,13 +28,13 @@ func (h *Handler) CreateMarketValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mv := avgprofit.ComputeMarketValue(
+	mv, err := avgprofit.ComputeMarketValue(
 		req.SphereName,
-		avgprofit.CommodityValue(req.BulkConditionValue),
-		avgprofit.CommodityValue(req.BestConditionValue),
-		avgprofit.CommodityValue(req.WorstConditionValue),
+		avgprofit.MarketLot{UnitValue: avgprofit.CommodityValue(req.BulkConditionValue), Qty: req.BulkQty},
+		avgprofit.MarketLot{UnitValue: avgprofit.CommodityValue(req.BestConditionValue), Qty: req.BestQty},
+		avgprofit.MarketLot{UnitValue: avgprofit.CommodityValue(req.WorstConditionValue), Qty: req.WorstQty},
 	)
-	if err := mv.Validate(); err != nil {
+	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}

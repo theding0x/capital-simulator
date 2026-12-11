@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -782,6 +783,7 @@ func (m *Memory) CreateEqualisation(_ context.Context, e avgprofit.Equalisation)
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = m.now().UTC()
 	}
+	e.Path = slices.Clone(e.Path)
 	m.equalisations[e.ID] = e
 	return e, nil
 }
@@ -795,6 +797,7 @@ func (m *Memory) GetEqualisation(_ context.Context, id avgprofit.EqualisationID)
 	if !ok {
 		return avgprofit.Equalisation{}, ErrNotFound
 	}
+	e.Path = slices.Clone(e.Path)
 	return e, nil
 }
 

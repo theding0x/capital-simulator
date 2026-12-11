@@ -22,9 +22,29 @@ function directionArrow(dir: string): string {
 }
 
 // Pre-seed inputs matching Marx's fixtures.
-const COTTON_FLOW = { sphere_name: "cotton", current_sphere_rate: 3000, general_rate: 2200, market_price: 0, market_value: 0 };
+const COTTON_FLOW = {
+  sphere_name: "cotton", current_sphere_rate: 3000, general_rate: 2200, market_price: 0, market_value: 0,
+  sphere_capital: 100000, unit_cost_price: 100, flow_share_bp: 5000,
+};
 const FIRM_SURPLUS = { firm_name: "High-productivity firm", individual_value: 60, market_value: 100, output_qty: 1000, general_rate: 2200 };
-const COTTON_MV = { sphere_name: "cotton", bulk_condition_value: 100, best_condition_value: 80, worst_condition_value: 130 };
+// Marx gives the three cases without figures; these masses balance the
+// extremes (case I). Raise the worst lot's mass for case II, the best's for III.
+const COTTON_MV = {
+  sphere_name: "cotton",
+  bulk_condition_value: 100, bulk_qty: 1000,
+  best_condition_value: 80, best_qty: 300,
+  worst_condition_value: 130, worst_qty: 200,
+};
+
+const CASE_LABEL: Record<MarketValueResponse["case"], string> = {
+  average: "case I: extremes balance, the average lot regulates",
+  worse: "case II: the worse lot is weighty and pulls market-value up",
+  better: "case III: the better lot dominates and pulls market-value down",
+};
+
+function minutes(n: number): string {
+  return `${n.toLocaleString("en-GB")} min`;
+}
 
 export function Ch10Equalisation() {
   const [equalisation, setEqualisation] = useState<EqualisationResponse | null>(null);
@@ -92,8 +112,9 @@ export function Ch10Equalisation() {
           Capital flows <strong>into</strong> branches whose rate is above the
           general rate and <strong>out of</strong> those below it; supply shifts
           move market prices until each branch's rate converges. Within a
-          branch, the <strong>market value</strong> is set by the conditions
-          under which the <em>bulk</em> of the output is produced. A firm
+          branch, the <strong>market value</strong> is the average value of
+          the whole mass, weighted by how much is produced under average,
+          better and worse conditions (Marx's three cases). A firm
           producing below the market value (higher individual productivity)
           sells at the market value and pockets the difference as{" "}
           <strong>surplus-profit</strong>.
@@ -131,6 +152,21 @@ export function Ch10Equalisation() {
             <input type="number" min={0} value={flowInput.market_value}
               onChange={(e) => setFlowInput({ ...flowInput, market_value: Number(e.target.value) })} />
           </label>
+          <label>
+            Sphere capital
+            <input type="number" min={1} value={flowInput.sphere_capital}
+              onChange={(e) => setFlowInput({ ...flowInput, sphere_capital: Number(e.target.value) })} />
+          </label>
+          <label>
+            Unit cost-price
+            <input type="number" min={1} value={flowInput.unit_cost_price}
+              onChange={(e) => setFlowInput({ ...flowInput, unit_cost_price: Number(e.target.value) })} />
+          </label>
+          <label>
+            Share of gap moved per round (bp)
+            <input type="number" min={1} max={10000} value={flowInput.flow_share_bp}
+              onChange={(e) => setFlowInput({ ...flowInput, flow_share_bp: Number(e.target.value) })} />
+          </label>
           <button type="button" className="v3-ch10-btn" onClick={computeFlow}>
             Compute flow
           </button>
@@ -144,10 +180,39 @@ export function Ch10Equalisation() {
               {equalisation.sphere_name}: {pct(equalisation.initial_rate)} vs general{" "}
               {pct(equalisation.target_rate)}
               {equalisation.is_converging
-                ? " — converging"
+                ? equalisation.equalised
+                  ? ` — equalised at ${pct(equalisation.final_rate)}`
+                  : ` — converging, ${pct(equalisation.final_rate)} after ${equalisation.path.length - 1} rounds`
                 : " — already at general rate (stable)"}
             </span>
           </div>
+        )}
+
+        {equalisation && equalisation.path.length > 0 && (
+          <table className="v3-ch10-path" aria-label="Equalisation path">
+            <thead>
+              <tr>
+                <th>Round</th>
+                <th>Capital</th>
+                <th>Supply</th>
+                <th>Market price</th>
+                <th>Rate</th>
+                <th>Capital moved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {equalisation.path.map((s) => (
+                <tr key={s.step}>
+                  <td>{s.step}</td>
+                  <td>{s.sphere_capital.toLocaleString("en-GB")}</td>
+                  <td>{s.supply.toLocaleString("en-GB")}</td>
+                  <td>{s.market_price.toLocaleString("en-GB")}</td>
+                  <td>{pct(s.rate)}</td>
+                  <td>{s.capital_moved > 0 ? "+" : ""}{s.capital_moved.toLocaleString("en-GB")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
 
@@ -201,7 +266,7 @@ export function Ch10Equalisation() {
 
       {/* Market-value panel */}
       <section className="v3-ch10-section" aria-label="Market-value panel">
-        <h4>Market value (bulk-condition rule)</h4>
+        <h4>Market value (three cases)</h4>
         <div className="v3-ch10-form">
           <label>
             Sphere / commodity
@@ -209,19 +274,34 @@ export function Ch10Equalisation() {
               onChange={(e) => setMvInput({ ...mvInput, sphere_name: e.target.value })} />
           </label>
           <label>
-            Bulk condition value
+            Average-conditions unit value
             <input type="number" min={0} value={mvInput.bulk_condition_value}
               onChange={(e) => setMvInput({ ...mvInput, bulk_condition_value: Number(e.target.value) })} />
           </label>
           <label>
-            Best condition value
+            Average-conditions mass
+            <input type="number" min={0} value={mvInput.bulk_qty}
+              onChange={(e) => setMvInput({ ...mvInput, bulk_qty: Number(e.target.value) })} />
+          </label>
+          <label>
+            Best-conditions unit value
             <input type="number" min={0} value={mvInput.best_condition_value}
               onChange={(e) => setMvInput({ ...mvInput, best_condition_value: Number(e.target.value) })} />
           </label>
           <label>
-            Worst condition value
+            Best-conditions mass
+            <input type="number" min={0} value={mvInput.best_qty}
+              onChange={(e) => setMvInput({ ...mvInput, best_qty: Number(e.target.value) })} />
+          </label>
+          <label>
+            Worst-conditions unit value
             <input type="number" min={0} value={mvInput.worst_condition_value}
               onChange={(e) => setMvInput({ ...mvInput, worst_condition_value: Number(e.target.value) })} />
+          </label>
+          <label>
+            Worst-conditions mass
+            <input type="number" min={0} value={mvInput.worst_qty}
+              onChange={(e) => setMvInput({ ...mvInput, worst_qty: Number(e.target.value) })} />
           </label>
           <button type="button" className="v3-ch10-btn" onClick={computeMarketVal}>
             Set market value
@@ -232,12 +312,13 @@ export function Ch10Equalisation() {
           <div className="v3-ch10-mv-result">
             <span className="v3-ch10-mv-label">{marketValue.sphere_name}</span>
             <span className="v3-ch10-mv-value">
-              Market value = {money(marketValue.value)} (bulk condition)
+              Market value = {minutes(marketValue.value)} per unit ({CASE_LABEL[marketValue.case]})
             </span>
             <span className="v3-ch10-mv-range">
-              best {money(marketValue.best_condition_value)} — bulk{" "}
-              {money(marketValue.bulk_condition_value)} — worst{" "}
-              {money(marketValue.worst_condition_value)}
+              best {marketValue.best_qty.toLocaleString("en-GB")} × {minutes(marketValue.best_condition_value)} + average{" "}
+              {marketValue.bulk_qty.toLocaleString("en-GB")} × {minutes(marketValue.bulk_condition_value)} + worst{" "}
+              {marketValue.worst_qty.toLocaleString("en-GB")} × {minutes(marketValue.worst_condition_value)} ={" "}
+              {minutes(marketValue.total_value)} for {marketValue.total_qty.toLocaleString("en-GB")} units
             </span>
           </div>
         )}

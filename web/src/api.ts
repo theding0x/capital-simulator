@@ -2386,7 +2386,7 @@ export const financeApi = {
     }),
 
   // Vol. III Ch. 10 — Equalisation of the General Rate of Profit Through Competition
-  createMarketValue: (input: { sphere_name: string; bulk_condition_value: number; best_condition_value: number; worst_condition_value: number }) =>
+  createMarketValue: (input: { sphere_name: string; bulk_condition_value: number; bulk_qty: number; best_condition_value: number; best_qty: number; worst_condition_value: number; worst_qty: number }) =>
     http<import("./types").MarketValueResponse>("/v1/avgprofit/market-value", { method: "POST", body: JSON.stringify(input) }),
   getMarketValue: (id: string) =>
     http<import("./types").MarketValueResponse>(`/v1/avgprofit/market-value/${id}`),
@@ -2394,7 +2394,7 @@ export const financeApi = {
     http<import("./types").SurplusProfitResponse>("/v1/avgprofit/surplus-profit", { method: "POST", body: JSON.stringify(input) }),
   getSurplusProfit: (id: string) =>
     http<import("./types").SurplusProfitResponse>(`/v1/avgprofit/surplus-profit/${id}`),
-  createCapitalFlow: (input: { sphere_name: string; current_sphere_rate: number; general_rate: number; market_price: number; market_value: number }) =>
+  createCapitalFlow: (input: { sphere_name: string; current_sphere_rate: number; general_rate: number; market_price: number; market_value: number; sphere_capital: number; unit_cost_price: number; flow_share_bp: number }) =>
     http<import("./types").EqualisationResponse>("/v1/avgprofit/capital-flow", { method: "POST", body: JSON.stringify(input) }),
   getEqualisation: (id: string) =>
     http<import("./types").EqualisationResponse>(`/v1/avgprofit/equalisation/${id}`),

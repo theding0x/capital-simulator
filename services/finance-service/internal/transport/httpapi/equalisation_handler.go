@@ -7,20 +7,25 @@ import (
 )
 
 // capitalFlowRequest is the body for POST /v1/avgprofit/capital-flow.
-// The handler builds a fuller CapitalFlow (with market price/value) then
-// wraps it in an Equalisation computed from initialRate and targetRate.
+// sphere_capital, unit_cost_price and flow_share_bp describe the sphere the
+// simulated equalisation runs on; market_price and market_value feed the
+// CapitalFlow signal only.
 type capitalFlowRequest struct {
 	SphereName        string `json:"sphere_name"`
 	CurrentSphereRate int64  `json:"current_sphere_rate"`
 	GeneralRate       int64  `json:"general_rate"`
 	MarketPrice       int64  `json:"market_price"`
 	MarketValue       int64  `json:"market_value"`
+	SphereCapital     int64  `json:"sphere_capital"`
+	UnitCostPrice     int64  `json:"unit_cost_price"`
+	FlowShareBP       int64  `json:"flow_share_bp"`
 }
 
 // CreateCapitalFlow handles POST /v1/avgprofit/capital-flow.
-// It computes a CapitalFlow (using all supplied inputs), builds an
-// Equalisation via ComputeEqualisation, attaches the fuller Flow, persists
-// the Equalisation, and returns 201 + Location.
+// It simulates the sphere's capital moving toward the general rate
+// (SimulateEqualisation), attaches the fuller CapitalFlow (with market
+// price/value), persists the Equalisation, and returns 201 + Location.
+// Returns 400 on bad JSON and 422 on inputs the simulation refuses.
 func (h *Handler) CreateCapitalFlow(w http.ResponseWriter, r *http.Request) {
 	var req capitalFlowRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -28,31 +33,29 @@ func (h *Handler) CreateCapitalFlow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Build the rich CapitalFlow first (carries market price/value).
-	flow := avgprofit.ComputeCapitalFlow(
+	eq, err := avgprofit.SimulateEqualisation(avgprofit.EqualisationInput{
+		SphereName:    req.SphereName,
+		InitialRate:   avgprofit.SphereProfitRate(req.CurrentSphereRate),
+		TargetRate:    avgprofit.SphereProfitRate(req.GeneralRate),
+		SphereCapital: avgprofit.TotalCapital(req.SphereCapital),
+		UnitCostPrice: avgprofit.CostPrice(req.UnitCostPrice),
+		FlowShareBP:   req.FlowShareBP,
+	})
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+
+	// The richer CapitalFlow carries market price/value. When general_rate is
+	// 0 its direction comes from the market-price-vs-value signal; Direction
+	// stays the simulation's, the way capital actually moves along Path.
+	eq.Flow = avgprofit.ComputeCapitalFlow(
 		req.SphereName,
 		avgprofit.SphereProfitRate(req.CurrentSphereRate),
 		avgprofit.SphereProfitRate(req.GeneralRate),
 		avgprofit.MarketPriceAmount(req.MarketPrice),
 		avgprofit.CommodityValue(req.MarketValue),
 	)
-
-	// Build Equalisation from rate inputs, then override Flow with the richer one.
-	eq := avgprofit.ComputeEqualisation(
-		req.SphereName,
-		avgprofit.SphereProfitRate(req.CurrentSphereRate),
-		avgprofit.SphereProfitRate(req.GeneralRate),
-	)
-	eq.Flow = flow
-	// Keep the persisted Direction consistent with the richer Flow: when
-	// general_rate is 0 the flow uses the market-price-vs-value path, which the
-	// rate-only ComputeEqualisation would otherwise miss.
-	eq.Direction = flow.Direction
-
-	if err := eq.Validate(); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
 
 	saved, err := h.Store.CreateEqualisation(r.Context(), eq)
 	if err != nil {

@@ -5,54 +5,6 @@ import (
 	"testing"
 )
 
-// TestComputeMarketValue_CottonBulk verifies the spec fixture:
-// ComputeMarketValue("cotton", 100, 80, 130).Value == 100 (bulk = regulating value).
-func TestComputeMarketValue_CottonBulk(t *testing.T) {
-	t.Parallel()
-	mv := ComputeMarketValue("cotton", 100, 80, 130)
-
-	if mv.Value != 100 {
-		t.Errorf("Value = %d, want 100 (bulk condition)", mv.Value)
-	}
-	if mv.BulkConditionValue != 100 {
-		t.Errorf("BulkConditionValue = %d, want 100", mv.BulkConditionValue)
-	}
-	if mv.BestConditionValue != 80 {
-		t.Errorf("BestConditionValue = %d, want 80", mv.BestConditionValue)
-	}
-	if mv.WorstConditionValue != 130 {
-		t.Errorf("WorstConditionValue = %d, want 130", mv.WorstConditionValue)
-	}
-	if mv.SphereName != "cotton" {
-		t.Errorf("SphereName = %q, want %q", mv.SphereName, "cotton")
-	}
-}
-
-// TestComputeMarketValue_ValueEqualsBulk verifies the invariant Value == BulkConditionValue
-// for arbitrary inputs.
-func TestComputeMarketValue_ValueEqualsBulk(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		bulk  CommodityValue
-		best  CommodityValue
-		worst CommodityValue
-	}{
-		{50, 40, 60},
-		{0, 0, 0},
-		{200, 150, 250},
-	}
-	for _, tc := range cases {
-		tc := tc
-		t.Run("", func(t *testing.T) {
-			t.Parallel()
-			mv := ComputeMarketValue("sphere", tc.bulk, tc.best, tc.worst)
-			if mv.Value != tc.bulk {
-				t.Errorf("Value = %d, want %d (== BulkConditionValue)", mv.Value, tc.bulk)
-			}
-		})
-	}
-}
-
 // TestComputeMarketPrice_Deviation verifies Deviation = amount − market value.
 // With amount=95 and marketValue=100: Deviation = -5.
 func TestComputeMarketPrice_Deviation(t *testing.T) {
@@ -144,41 +96,6 @@ func TestComputeSurplusProfit_AmountInvariant(t *testing.T) {
 				t.Errorf("Amount = %d, want %d", sp.Amount, tc.wantAmount)
 			}
 		})
-	}
-}
-
-// TestMarketValue_Validate_NegativeMagnitude verifies that any negative condition value
-// returns ErrNegativeMagnitude.
-func TestMarketValue_Validate_NegativeMagnitude(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name  string
-		bulk  CommodityValue
-		best  CommodityValue
-		worst CommodityValue
-	}{
-		{"negative bulk", -1, 80, 130},
-		{"negative best", 100, -1, 130},
-		{"negative worst", 100, 80, -1},
-	}
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			mv := ComputeMarketValue("cotton", tc.bulk, tc.best, tc.worst)
-			if err := mv.Validate(); !errors.Is(err, ErrNegativeMagnitude) {
-				t.Errorf("Validate() = %v, want ErrNegativeMagnitude", err)
-			}
-		})
-	}
-}
-
-// TestMarketValue_Validate_Valid verifies a correctly constructed record passes validation.
-func TestMarketValue_Validate_Valid(t *testing.T) {
-	t.Parallel()
-	mv := ComputeMarketValue("cotton", 100, 80, 130)
-	if err := mv.Validate(); err != nil {
-		t.Errorf("Validate() = %v, want nil", err)
 	}
 }
 
