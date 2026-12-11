@@ -121,3 +121,23 @@ func TestConfigFromEnv_ConnectTimeout(t *testing.T) {
 		t.Fatalf("ConnectTimeout = %v, want default on an unparsable value", got)
 	}
 }
+
+// When the backoff timer and the context end together, select may pick the
+// timer; the next loop must still report the last ping error, not a bare
+// context error (CI flake on #566). Cancelling inside ping with a zero
+// backoff makes both select cases ready, so each run picks one at random.
+func TestPingWithRetry_KeepsLastErrorWhenTimerWinsTheRace(t *testing.T) {
+	t.Parallel()
+	for i := 0; i < 200; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		ping := func(context.Context) error {
+			cancel()
+			return refused
+		}
+		err := pingWithRetry(ctx, ping, 0, 0)
+		cancel()
+		if !errors.Is(err, refused) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("run %d: err = %v, want it to wrap both context.Canceled and the last ping error", i, err)
+		}
+	}
+}
