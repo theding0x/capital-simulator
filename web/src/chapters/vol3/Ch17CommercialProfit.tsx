@@ -94,7 +94,7 @@ export function Ch17CommercialProfit() {
   // Client-side preview of both rates (mirrors the Go round-half-up idiom).
   function previewRate(sv: number, denom: number): number {
     if (denom <= 0) return 0;
-    return Math.round((sv * 10000 + denom / 2) / denom);
+    return Math.floor((sv * 10000 + denom / 2) / denom);
   }
   const previewUnadj = previewRate(surplusValue, productiveCapital);
   const previewAdj = previewRate(surplusValue, productiveCapital + commercialCapital);
