@@ -8,13 +8,13 @@ import (
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/merchant"
 )
 
-// 00117 (#559, R-3c4789) replaces the Ch. 16 seed's invented 400c+100v+100s
+// 00119 (#559, R-3c4789) replaces the Ch. 16 seed's invented 400c+100v+100s
 // handoff, stored ten times too large, with Ch. 17's £100 of merchant's
 // capital. The stored advance must be the one whose average profit (18%) is the
 // merchant's margin in the 1,062 → 1,080 circuit.
-func TestMigration00117_Ch16HandoffFromText(t *testing.T) {
+func TestMigration00119_Ch16HandoffFromText(t *testing.T) {
 	t.Parallel()
-	raw, err := migrationsFS.ReadFile("migrations/00117_v3_ch16_seed_fidelity.sql")
+	raw, err := migrationsFS.ReadFile("migrations/00119_v3_ch16_seed_fidelity.sql")
 	if err != nil {
 		t.Fatalf("read migration: %v", err)
 	}
@@ -45,16 +45,16 @@ func TestMigration00117_Ch16HandoffFromText(t *testing.T) {
 	}
 	if !strings.Contains(down, "SET money_advanced = 600000") ||
 		!strings.Contains(down, "WHERE id = '5eed000000000000001602'\n      AND money_advanced = 10000") {
-		t.Error("Down must restore row 1602, guarded on the 00117 value")
+		t.Error("Down must restore row 1602, guarded on the 00119 value")
 	}
 }
 
-// 00118 (#559, R-3d5999) restarts the Ch. 17 seeds from Marx's 900 of
+// 00120 (#559, R-3d5999) restarts the Ch. 17 seeds from Marx's 900 of
 // industrial capital, s = 180, with 100 and then 150 of merchant's capital.
 // Each stored rate is the one the domain computes from the stored inputs.
-func TestMigration00118_Ch17MarxFigures(t *testing.T) {
+func TestMigration00120_Ch17MarxFigures(t *testing.T) {
 	t.Parallel()
-	raw, err := migrationsFS.ReadFile("migrations/00118_v3_ch17_seed_fidelity.sql")
+	raw, err := migrationsFS.ReadFile("migrations/00120_v3_ch17_seed_fidelity.sql")
 	if err != nil {
 		t.Fatalf("read migration: %v", err)
 	}
@@ -92,12 +92,12 @@ func TestMigration00118_Ch17MarxFigures(t *testing.T) {
 	}
 }
 
-// 00119 (#559, R-0a27f6) puts the Ch. 18 seeds on Marx's £100 at 15%: sugar at
+// 00121 (#559, R-0a27f6) puts the Ch. 18 seeds on Marx's £100 at 15%: sugar at
 // £1 turned once and five times, and sugar at 1s. Each stored derived column
 // is the one the domain computes from the stored inputs.
-func TestMigration00119_Ch18MarxFigures(t *testing.T) {
+func TestMigration00121_Ch18MarxFigures(t *testing.T) {
 	t.Parallel()
-	raw, err := migrationsFS.ReadFile("migrations/00119_v3_ch18_seed_fidelity.sql")
+	raw, err := migrationsFS.ReadFile("migrations/00121_v3_ch18_seed_fidelity.sql")
 	if err != nil {
 		t.Fatalf("read migration: %v", err)
 	}
