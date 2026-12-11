@@ -291,10 +291,16 @@ type Price struct {
 	UpdatedAt        time.Time   `json:"updated_at"`
 }
 
-// ComputePrice computes the price of one unit of a commodity expressed in
-// money-commodity units:
+// ComputePrice computes the price of unit_qty units of a commodity expressed
+// in money-commodity units:
 //
-//	amount = (commodity_snlt * unit_qty) / money_snlt
+//	amount = round_half_up((commodity_snlt * unit_qty) / money_snlt)
+//
+// Money counts in whole units, so the spec invariant
+// amount * money_snlt == commodity_snlt * unit_qty holds exactly only when the
+// division is exact; otherwise the price is the nearest whole unit and misses
+// the value it expresses by at most half a money-unit's labour-time. It never
+// truncates: truncation would silently understate the value (R-8c8dfc).
 //
 // This encodes the Petty law (Capital I, Ch. 2, fn. 12): "if a man can procure
 // two ounces of silver as easily as he formerly did one, the corn will be as
@@ -311,5 +317,13 @@ func ComputePrice(commoditySNLT, moneySNLT, unitQty int64) (PriceAmount, error) 
 	if unitQty <= 0 {
 		return 0, errors.New("market: unit_qty must be positive")
 	}
-	return PriceAmount((commoditySNLT * unitQty) / moneySNLT), nil
+	if commoditySNLT > 0 && unitQty > math.MaxInt64/commoditySNLT {
+		return 0, errors.New("market: commodity_snlt * unit_qty overflows")
+	}
+	value := commoditySNLT * unitQty
+	q, r := value/moneySNLT, value%moneySNLT
+	if r >= moneySNLT-r { // r/moneySNLT >= ½, without overflowing 2r
+		q++
+	}
+	return PriceAmount(q), nil
 }
