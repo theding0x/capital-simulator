@@ -317,6 +317,20 @@ func (h *Handler) SetUniversalEquivalent(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "commodity_id is required")
 		return
 	}
+	// Once money has crystallised in the equivalent, the equivalent cannot
+	// be moved out from under it (R-a12d0c, reviewer follow-up).
+	var money *market.MoneyCommodity
+	switch got, err := h.Store.GetMoneyCommodity(r.Context()); {
+	case err == nil:
+		money = &got
+	case !errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := market.CheckReelection(money, req.CommodityID); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	ue, err := h.Store.SetUniversalEquivalent(r.Context(), market.UniversalEquivalent{CommodityID: req.CommodityID})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

@@ -325,6 +325,9 @@ func (m *MySQL) SetMoneyCommodity(ctx context.Context, mc market.MoneyCommodity)
 	if err == nil && existing.CommodityID == mc.CommodityID {
 		return existing, nil
 	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return market.MoneyCommodity{}, err
+	}
 	if mc.CreatedAt.IsZero() {
 		mc.CreatedAt = m.now().UTC()
 	}

@@ -37,7 +37,11 @@ type Client struct {
 func New(baseURL string) *Client {
 	return &Client{
 		CommodityBaseURL: strings.TrimRight(baseURL, "/"),
-		HTTP:             &http.Client{Timeout: 5 * time.Second},
+		HTTP: &http.Client{
+			Timeout: 5 * time.Second,
+			// Never follow a redirect: any non-200 is a failed valuation.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 }
 
@@ -53,7 +57,7 @@ type valueResponse struct {
 // id, as commodity-service computes it from the commodity's SNLT
 // (commodity.Value: round(SNLT per unit × qty)).
 func (c *Client) ValueOf(ctx context.Context, id market.CommodityID, qty float64) (market.RealisedValue, error) {
-	if id.IsZero() {
+	if id.IsZero() || id == "." || id == ".." {
 		return 0, errors.New("valuation: commodity id is required")
 	}
 	if !(qty > 0) {
@@ -69,7 +73,11 @@ func (c *Client) ValueOf(ctx context.Context, id market.CommodityID, qty float64
 		return 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
+	client := c.HTTP
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("valuation: commodity-service: %w", err)
 	}

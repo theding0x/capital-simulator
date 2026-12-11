@@ -100,3 +100,33 @@ func TestClient_ValueOf_RejectsNonPositiveQuantity(t *testing.T) {
 		t.Fatal("expected an error for zero quantity")
 	}
 }
+
+// A redirect from commodity-service is a failed valuation, never followed.
+func TestClient_ValueOf_DoesNotFollowRedirects(t *testing.T) {
+	t.Parallel()
+	followed := false
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		followed = true
+		_, _ = w.Write([]byte(`{"value":600}`))
+	}))
+	t.Cleanup(target.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+	if _, err := valuation.New(srv.URL).ValueOf(t.Context(), "linen", 20); err == nil {
+		t.Fatal("expected an error on redirect")
+	}
+	if followed {
+		t.Fatal("redirect was followed")
+	}
+}
+
+func TestClient_ValueOf_RejectsDotIDs(t *testing.T) {
+	t.Parallel()
+	for _, id := range []market.CommodityID{".", ".."} {
+		if _, err := valuation.New("http://127.0.0.1:1").ValueOf(t.Context(), id, 1); err == nil {
+			t.Fatalf("expected an error for id %q", id)
+		}
+	}
+}

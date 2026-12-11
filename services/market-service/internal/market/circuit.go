@@ -95,7 +95,7 @@ func (c Circuit) Validate() error {
 	// The money the sale yields is the money the purchase lays out: one sum
 	// mediates both legs, so both are priced or neither is, and alike.
 	if (c.SaleLeg.Price == 0) != (c.PurchaseLeg.Price == 0) {
-		return errors.New("market: circuit legs must both carry price_pence or neither")
+		return fmt.Errorf("%w: legs must both carry price_pence or neither", ErrCircuitNotEquivalent)
 	}
 	if c.SaleLeg.Price != c.PurchaseLeg.Price {
 		return fmt.Errorf("%w: sale price %d pence, purchase price %d pence",

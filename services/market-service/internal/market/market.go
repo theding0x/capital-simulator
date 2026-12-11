@@ -301,6 +301,20 @@ var ErrNoUniversalEquivalent = errors.New("market: no universal equivalent has b
 // other than the one the social act set apart.
 var ErrNotUniversalEquivalent = errors.New("market: the money-commodity must be the universal equivalent")
 
+// ErrMoneyAlreadyCrystallised is returned when the universal equivalent would
+// be moved to another commodity after money has crystallised in it: that would
+// leave money standing in a commodity no longer set apart as the equivalent.
+var ErrMoneyAlreadyCrystallised = errors.New("market: money has already crystallised in another commodity; the universal equivalent cannot move")
+
+// CheckReelection reports whether the universal equivalent may be set to
+// commodityID given the current money-commodity mc (nil if none).
+func CheckReelection(mc *MoneyCommodity, commodityID CommodityID) error {
+	if mc != nil && mc.CommodityID != commodityID {
+		return fmt.Errorf("%w: money is %q, not %q", ErrMoneyAlreadyCrystallised, mc.CommodityID, commodityID)
+	}
+	return nil
+}
+
 // CrystalliseMoney turns the universal equivalent ue into the money-commodity.
 // Money is not declared: it is the equivalent that the social act of all other
 // commodities has already set apart, crystallised by repeated exchange. So ue

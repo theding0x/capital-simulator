@@ -102,3 +102,21 @@ func TestSetMoneyCommodity_FromUniversalEquivalent(t *testing.T) {
 		t.Fatalf("money-commodity = %+v, want gold with non-zero created_at", mc)
 	}
 }
+
+// Once money has crystallised in gold, silver cannot be elected universal
+// equivalent: money would stand in a commodity no longer set apart. Re-electing
+// gold stays idempotent.
+func TestSetUniversalEquivalent_AfterMoney_Conflict(t *testing.T) {
+	t.Parallel()
+	h := httpapi.New(store.NewMemory(), nil)
+	postCommodityID(t, h.SetUniversalEquivalent, "/v1/universal-equivalent", "gold")
+	if rr := postCommodityID(t, h.SetMoneyCommodity, "/v1/money-commodity", "gold"); rr.Code != http.StatusOK {
+		t.Fatalf("set money: %d", rr.Code)
+	}
+	if rr := postCommodityID(t, h.SetUniversalEquivalent, "/v1/universal-equivalent", "silver"); rr.Code != http.StatusConflict {
+		t.Fatalf("silver: status = %d, want 409; body: %s", rr.Code, rr.Body.String())
+	}
+	if rr := postCommodityID(t, h.SetUniversalEquivalent, "/v1/universal-equivalent", "gold"); rr.Code != http.StatusOK {
+		t.Fatalf("gold again: status = %d, want 200", rr.Code)
+	}
+}

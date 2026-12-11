@@ -58,7 +58,7 @@ func TestCircuitValidate_PriceOnOneLegOnly(t *testing.T) {
 	t.Parallel()
 	c := weaverCircuit()
 	c.PurchaseLeg.Price = 0
-	if err := c.Validate(); err == nil {
+	if err := c.Validate(); !errors.Is(err, ErrCircuitNotEquivalent) {
 		t.Fatal("expected an error when only one leg is priced")
 	}
 }
