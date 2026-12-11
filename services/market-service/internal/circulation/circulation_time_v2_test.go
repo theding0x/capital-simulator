@@ -291,27 +291,25 @@ func TestCirculationSpeedImprovement_LagReduction(t *testing.T) {
 func TestAnnualSurplusPenalty_ComputePenalty(t *testing.T) {
 	t.Parallel()
 
-	t.Run("England-India 1850: ideal 10000 bp, actual 5000 bp -> penalty 5000 bp", func(t *testing.T) {
+	// Ch. 14 gives only the India circulation time: "four months" out and
+	// "another four months" for the return of the money. It gives no annual
+	// rates. The magnitudes below are illustrative: if the production period
+	// is also eight months, circulation doubles the turnover time, so the
+	// turnover number, and with it the annual rate, halves (Vol. II Ch. 16).
+	t.Run("illustrative, not from the text: 8-month India circulation on an 8-month production period halves the annual rate", func(t *testing.T) {
 		t.Parallel()
+		const productionMonths, circulationMonths = 8, 4 + 4
+		ideal := int64(10000)
+		actual := ideal * productionMonths / (productionMonths + circulationMonths)
 		asp := AnnualSurplusPenalty{
-			IdealAnnualRateBasisPoints:  10000,
-			ActualAnnualRateBasisPoints: 5000,
+			IdealAnnualRateBasisPoints:  ideal,
+			ActualAnnualRateBasisPoints: actual,
 		}
-		got := asp.ComputePenalty()
-		want := int64(5000)
-		if got != want {
+		if err := asp.Validate(); err != nil {
+			t.Fatalf("Validate: %v", err)
+		}
+		if got, want := asp.ComputePenalty(), int64(5000); got != want {
 			t.Fatalf("ComputePenalty = %d, want %d", got, want)
-		}
-	})
-
-	t.Run("penalty is zero when actual >= ideal", func(t *testing.T) {
-		t.Parallel()
-		asp := AnnualSurplusPenalty{
-			IdealAnnualRateBasisPoints:  5000,
-			ActualAnnualRateBasisPoints: 7000,
-		}
-		if asp.ComputePenalty() != 0 {
-			t.Fatal("expected 0 when actual >= ideal")
 		}
 	})
 
@@ -321,10 +319,40 @@ func TestAnnualSurplusPenalty_ComputePenalty(t *testing.T) {
 			IdealAnnualRateBasisPoints:  10000,
 			ActualAnnualRateBasisPoints: 10000,
 		}
+		if err := asp.Validate(); err != nil {
+			t.Fatalf("Validate: %v", err)
+		}
 		if asp.ComputePenalty() != 0 {
 			t.Fatal("expected 0 for equal rates")
 		}
 	})
+}
+
+// Ch. 5, cited by the Ch. 14 spec: circulation time "limits ... its time of
+// production and hence its process of generating surplus-value". A record in
+// which time spent in circulation raises the annual rate contradicts that law
+// and is refused, not clamped to a zero penalty.
+func TestAnnualSurplusPenalty_Validate_RefusesCirculationRaisingRate(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		ideal, actual int64
+	}{
+		{"actual above ideal", 5000, 7000},
+		{"negative ideal", -1, -1},
+		{"negative actual", 5000, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			asp := AnnualSurplusPenalty{
+				IdealAnnualRateBasisPoints:  tc.ideal,
+				ActualAnnualRateBasisPoints: tc.actual,
+			}
+			if err := asp.Validate(); !errors.Is(err, ErrInvalidAnnualSurplusPenalty) {
+				t.Fatalf("Validate = %v, want ErrInvalidAnnualSurplusPenalty", err)
+			}
+		})
+	}
 }
 
 func TestNewIDs(t *testing.T) {

@@ -125,10 +125,11 @@ export interface CreateExchangeInput {
   giver_qty: number;
   receiver_commodity_id: string;
   receiver_qty: number;
-  // Labour-minute value of each side's quantity. The service requires both
-  // and rejects the exchange unless they are equal (#521).
-  giver_value: number;
-  receiver_value: number;
+  // Optional. The service derives each side's labour-minute value from
+  // commodity-service (SNLT × qty) and rejects non-equivalents (#521); a
+  // supplied value must agree with the derived one (#559 R-9ae730).
+  giver_value?: number;
+  receiver_value?: number;
   // Optional; defaults to the common value of both sides.
   realised_value?: number;
 }
@@ -164,7 +165,11 @@ export interface CircuitLeg {
   commodity_id: string;
   money_id: string;
   owner_id: string;
+  // Labour-minutes the leg moves (W of the commodity).
   value: number;
+  // Money the leg is realised at, canonical pre-decimal pence (240 to the £).
+  // Omitted or 0 = unpriced. Never a value magnitude (#559 R-7ef4db).
+  price_pence?: number;
 }
 
 export interface Circuit {
@@ -2190,6 +2195,8 @@ export interface SellingPhase {
   industrial_capital_id: string;
   commodity_circuit_id: string;
   commodity_id: string;
+  // Canonical pence, 240 per £1. simulation-engine's C′ totals are 100 per £1;
+  // convert before sending (#559, R-c0d264).
   commodity_value_pence: number;
   opened_at: string;      // RFC3339
   closed_at?: string;     // RFC3339
@@ -4012,11 +4019,23 @@ export interface CommercialCapitalResponse {
   created_at: string;
 }
 
+// CommodityCapitalFormResponse mirrors merchant.CommodityCapitalForm: the
+// c+v+s of the commodity-capital the merchant takes over (decimal pence).
+export interface CommodityCapitalFormResponse {
+  constant_capital: number;
+  variable_capital: number;
+  surplus_value: number;
+  source_capital: "industrial";
+}
+
 // MerchantCircuitResponse mirrors merchant.MerchantCircuit (value object).
+// c+v <= money_advanced < money_returned <= commodity_value (Vol. III Ch. 17):
+// the merchant buys below value and sells at most at value.
 export interface MerchantCircuitResponse {
-  money_advanced: number; // pence
-  commodity_value: number; // pence
-  money_returned: number; // pence; must exceed money_advanced
+  commodity: CommodityCapitalFormResponse;
+  money_advanced: number; // decimal pence; price paid to the industrial capitalist
+  commodity_value: number; // decimal pence; = c+v+s
+  money_returned: number; // decimal pence; > money_advanced, <= commodity_value
 }
 
 // ── Vol. III Ch. 17 — Commercial Profit ─────────────────────────────────────
@@ -4033,6 +4052,28 @@ export interface CommercialProfitResponse {
   created_at: string;
 }
 
+// SurplusValueDeductionResponse mirrors merchant.SurplusValueDeduction: s
+// split pro rata between industrial and merchant's capital (decimal pence).
+export interface SurplusValueDeductionResponse {
+  total_surplus_value: number;
+  productive_capitalist_share: number;
+  merchant_share: number; // productive_capitalist_share + merchant_share == total_surplus_value
+}
+
+// CommercialPriceFormationResponse mirrors merchant.CommercialPriceFormation,
+// returned by POST /v1/merchant/price-formation (Vol. III Ch. 17): industrial
+// capital sells below value at c+v + its share; the merchant sells at value.
+export interface CommercialPriceFormationResponse {
+  commodity: CommodityCapitalFormResponse;
+  merchant_capital: number; // decimal pence; > 0
+  rates: AdjustedGeneralRateResponse;
+  deduction: SurplusValueDeductionResponse;
+  industrial_price: number; // decimal pence; < value
+  merchant_price: number;   // decimal pence; == c+v+s
+  circuit: MerchantCircuitResponse;
+  new_value_created: number; // always 0
+}
+
 // AdjustedGeneralRateResponse mirrors merchant.AdjustedGeneralRate (value object).
 export interface AdjustedGeneralRateResponse {
   productive_capital: number;
@@ -4040,21 +4081,6 @@ export interface AdjustedGeneralRateResponse {
   surplus_value: number;
   unadjusted_rate_bp: number;
   adjusted_rate_bp: number;
-}
-
-// CommercialWorkerResponse mirrors merchant.CommercialWorker (value object).
-export interface CommercialWorkerResponse {
-  necessary_labour_minutes: number; // LabourMinutes; >0
-  workday_minutes: number;          // LabourMinutes; >=necessary
-  unpaid_labour_minutes: number;    // = workday - necessary
-  new_value_created: number;        // always 0
-}
-
-// WholesaleRetailSpreadResponse mirrors merchant.WholesaleRetailSpread (value object).
-export interface WholesaleRetailSpreadResponse {
-  wholesale_price: number; // pence; >0
-  retail_price: number;    // pence; >wholesale
-  spread_pence: number;    // = retail - wholesale
 }
 
 // MerchantTurnoverResponse mirrors merchant.MerchantTurnover (Vol. III Ch. 18).
@@ -4066,7 +4092,15 @@ export interface MerchantTurnoverResponse {
   units_per_turnover: number;      // count; >0
   annual_merchant_profit: number;  // pence; derived = roundHalfUp(money_advanced*general_rate_bp, 10000)
   markup_per_unit: number;         // pence; derived (integer div) — inversely proportional to turnover
+  markup_rate_per_turnover_bp: number; // general rate / turnover_count, half-up (15% over 5 → 3%)
+  markup_per_unit_exact: FractionResponse; // exact markup per unit in decimal pence, reduced
   created_at: string;
+}
+
+// FractionResponse mirrors merchant.Fraction: an exact num/den in lowest terms.
+export interface FractionResponse {
+  num: number;
+  den: number;
 }
 
 // TurnoverPointResponse mirrors merchant.TurnoverPoint (value object).
@@ -4074,6 +4108,8 @@ export interface TurnoverPointResponse {
   turnover_count: number;  // count
   total_units: number;     // = turnover_count * units_per_turnover
   markup_per_unit: number; // pence; annual_merchant_profit / total_units (integer div)
+  markup_rate_bp: number; // general rate / turnover_count, half-up
+  markup_per_unit_exact: FractionResponse;
 }
 
 // TurnoverEffectAnalysisResponse mirrors merchant.TurnoverEffectAnalysis (value object, not persisted).
@@ -4082,13 +4118,6 @@ export interface TurnoverEffectAnalysisResponse {
   general_rate_bp: number;
   annual_merchant_profit: number;
   points: TurnoverPointResponse[];
-}
-
-// MerchantPriceOfProductionResponse mirrors merchant.MerchantPriceOfProduction (value object).
-export interface MerchantPriceOfProductionResponse {
-  cost_price: number;          // pence; >=0
-  average_profit: number;      // pence; >=0
-  price_of_production: number; // pence; = cost_price + average_profit
 }
 
 // MoneyOperationKind mirrors merchant.MoneyOperationKind (Vol. III Ch. 19).

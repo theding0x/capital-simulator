@@ -55,10 +55,22 @@ func ConfigFromEnv(service string) Config {
 	}
 }
 
-// Validate ensures the config has the minimum required values.
+// Validate ensures the config has the minimum required values and a DSN
+// the driver can parse with a known network.
 func (c Config) Validate() error {
 	if c.DSN == "" {
 		return errors.New("mysql: DSN is required")
+	}
+	// Reject a DSN whose network is not one we dial: without this, a DSN
+	// missing its '@' reaches the dialer, whose error ("unknown network
+	// user:pass") carries the credentials into the logs (issue #563).
+	// Neither error below quotes the DSN.
+	parsed, err := driver.ParseDSN(c.DSN)
+	if err != nil {
+		return fmt.Errorf("mysql: invalid DSN: %w", err)
+	}
+	if !knownNetworks[parsed.Net] {
+		return errors.New("mysql: invalid DSN: network must be tcp, tcp4, tcp6 or unix (is the '@' after the credentials missing?)")
 	}
 	return nil
 }
@@ -105,9 +117,13 @@ func Connect(ctx context.Context, cfg Config) (*DB, error) {
 // expiry the returned error wraps both ctx.Err() and the last ping error.
 func pingWithRetry(ctx context.Context, ping func(context.Context) error, initial, maxWait time.Duration) error {
 	wait := initial
+	var lastErr error
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			// The backoff timer can win the select against ctx.Done, so the
+			// deadline may first be seen here; still report the last ping
+			// error.
+			return withLastError(ctx.Err(), lastErr)
 		}
 		err := ping(ctx)
 		if err == nil {
@@ -117,18 +133,25 @@ func pingWithRetry(ctx context.Context, ping func(context.Context) error, initia
 		if errors.As(err, &serverErr) {
 			return err
 		}
+		lastErr = err
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			if errors.Is(err, ctx.Err()) {
-				return err
-			}
-			return fmt.Errorf("%w (last error: %w)", ctx.Err(), err)
+			return withLastError(ctx.Err(), err)
 		case <-timer.C:
 		}
 		wait = min(wait*2, maxWait)
 	}
+}
+
+// withLastError wraps ctxErr with the last ping error, unless there is none
+// or the ping error already is the context error.
+func withLastError(ctxErr, lastErr error) error {
+	if lastErr == nil || errors.Is(lastErr, ctxErr) {
+		return ctxErr
+	}
+	return fmt.Errorf("%w (last error: %w)", ctxErr, lastErr)
 }
 
 // Close closes the underlying *sql.DB. Safe to call on nil.

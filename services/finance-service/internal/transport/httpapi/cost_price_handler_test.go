@@ -99,6 +99,7 @@ func newFinanceTestServer(t *testing.T) (*httptest.Server, *store.Memory) {
 	mux.HandleFunc("POST /v1/merchant/commercial-profit", h.CreateCommercialProfit)
 	mux.HandleFunc("GET /v1/merchant/commercial-profit", h.ListCommercialProfits)
 	mux.HandleFunc("GET /v1/merchant/commercial-profit/{id}", h.GetCommercialProfit)
+	mux.HandleFunc("POST /v1/merchant/price-formation", h.ComputeCommercialPriceFormation)
 	// Vol. III Ch. 18 — Merchant Turnover
 	mux.HandleFunc("POST /v1/merchant/turnover", h.CreateMerchantTurnover)
 	mux.HandleFunc("GET /v1/merchant/turnover", h.ListMerchantTurnovers)

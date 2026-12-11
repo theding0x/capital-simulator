@@ -72,7 +72,7 @@ func openStore(ctx context.Context, logger *slog.Logger) (agentStore, *pmysql.DB
 		_ = cli.Close()
 		return nil, nil, err
 	}
-	logger.Info("mysql store ready", "dsn_prefix", cfg.DSN[:min(len(cfg.DSN), 30)])
+	logger.Info("mysql store ready", "dsn", cfg.RedactedDSN())
 	return mstore, cli, nil
 }
 

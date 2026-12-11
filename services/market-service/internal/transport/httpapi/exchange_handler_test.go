@@ -39,9 +39,7 @@ func postExchange(t *testing.T, h *httpapi.Handler) *httptest.ResponseRecorder {
 		"giver_qty":             20.0,
 		"receiver_commodity_id": "money",
 		"receiver_qty":          1.0,
-		"giver_value":           1200,
-		"receiver_value":        1200,
-		"realised_value":        1200,
+		"realised_value":        600,
 	}
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/v1/exchanges", bytes.NewReader(b))
@@ -55,7 +53,7 @@ func postExchange(t *testing.T, h *httpapi.Handler) *httptest.ResponseRecorder {
 // exchange (id assigned) — this closes the counterparty's circuit leg (#216).
 func TestCreateExchange_NotifiesAgent(t *testing.T) {
 	t.Parallel()
-	h := httpapi.New(store.NewMemory(), nil)
+	h := newExchangeHandler(store.NewMemory())
 	stub := &stubNotifier{}
 	h.Notifier = stub
 
@@ -77,7 +75,7 @@ func TestCreateExchange_NotifiesAgent(t *testing.T) {
 // A notifier failure is best-effort: the exchange is still recorded (201).
 func TestCreateExchange_NotifyFailureDoesNotFailExchange(t *testing.T) {
 	t.Parallel()
-	h := httpapi.New(store.NewMemory(), nil)
+	h := newExchangeHandler(store.NewMemory())
 	h.Notifier = &stubNotifier{failErr: errors.New("agent down")}
 
 	rr := postExchange(t, h)

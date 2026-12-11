@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 )
 
@@ -232,13 +233,13 @@ func (m *MySQL) CreateCircuit(ctx context.Context, c market.Circuit) (market.Cir
 		c.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO circuits
-		(id, sale_kind, sale_commodity_id, sale_money_id, sale_owner_id, sale_value,
-		 purchase_kind, purchase_commodity_id, purchase_money_id, purchase_owner_id, purchase_value, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, sale_kind, sale_commodity_id, sale_money_id, sale_owner_id, sale_value, sale_price_pence,
+		 purchase_kind, purchase_commodity_id, purchase_money_id, purchase_owner_id, purchase_value, purchase_price_pence, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if _, err := m.db.ExecContext(ctx, q,
 		string(c.ID),
-		string(c.SaleLeg.Kind), string(c.SaleLeg.CommodityID), string(c.SaleLeg.MoneyID), string(c.SaleLeg.OwnerID), int64(c.SaleLeg.Value),
-		string(c.PurchaseLeg.Kind), string(c.PurchaseLeg.CommodityID), string(c.PurchaseLeg.MoneyID), string(c.PurchaseLeg.OwnerID), int64(c.PurchaseLeg.Value),
+		string(c.SaleLeg.Kind), string(c.SaleLeg.CommodityID), string(c.SaleLeg.MoneyID), string(c.SaleLeg.OwnerID), int64(c.SaleLeg.Value), int64(c.SaleLeg.Price),
+		string(c.PurchaseLeg.Kind), string(c.PurchaseLeg.CommodityID), string(c.PurchaseLeg.MoneyID), string(c.PurchaseLeg.OwnerID), int64(c.PurchaseLeg.Value), int64(c.PurchaseLeg.Price),
 		c.CreatedAt,
 	); err != nil {
 		if isDuplicate(err) {
@@ -250,8 +251,8 @@ func (m *MySQL) CreateCircuit(ctx context.Context, c market.Circuit) (market.Cir
 }
 
 func (m *MySQL) ListCircuits(ctx context.Context) ([]market.Circuit, error) {
-	const q = `SELECT id, sale_kind, sale_commodity_id, sale_money_id, sale_owner_id, sale_value,
-		purchase_kind, purchase_commodity_id, purchase_money_id, purchase_owner_id, purchase_value, created_at
+	const q = `SELECT id, sale_kind, sale_commodity_id, sale_money_id, sale_owner_id, sale_value, sale_price_pence,
+		purchase_kind, purchase_commodity_id, purchase_money_id, purchase_owner_id, purchase_value, purchase_price_pence, created_at
 		FROM circuits ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -273,12 +274,12 @@ func scanCircuit(r rowScanner) (market.Circuit, error) {
 	var c market.Circuit
 	var idStr string
 	var saleKind, saleCommodity, saleMoney, saleOwner string
-	var saleValue int64
+	var saleValue, salePrice int64
 	var purchaseKind, purchaseCommodity, purchaseMoney, purchaseOwner string
-	var purchaseValue int64
+	var purchaseValue, purchasePrice int64
 	if err := r.Scan(&idStr,
-		&saleKind, &saleCommodity, &saleMoney, &saleOwner, &saleValue,
-		&purchaseKind, &purchaseCommodity, &purchaseMoney, &purchaseOwner, &purchaseValue,
+		&saleKind, &saleCommodity, &saleMoney, &saleOwner, &saleValue, &salePrice,
+		&purchaseKind, &purchaseCommodity, &purchaseMoney, &purchaseOwner, &purchaseValue, &purchasePrice,
 		&c.CreatedAt,
 	); err != nil {
 		return market.Circuit{}, err
@@ -290,6 +291,7 @@ func scanCircuit(r rowScanner) (market.Circuit, error) {
 		MoneyID:     market.CommodityID(saleMoney),
 		OwnerID:     market.OwnerID(saleOwner),
 		Value:       market.RealisedValue(saleValue),
+		Price:       money.Pence(salePrice),
 	}
 	c.PurchaseLeg = market.CircuitLeg{
 		Kind:        market.LegKind(purchaseKind),
@@ -297,6 +299,7 @@ func scanCircuit(r rowScanner) (market.Circuit, error) {
 		MoneyID:     market.CommodityID(purchaseMoney),
 		OwnerID:     market.OwnerID(purchaseOwner),
 		Value:       market.RealisedValue(purchaseValue),
+		Price:       money.Pence(purchasePrice),
 	}
 	return c, nil
 }

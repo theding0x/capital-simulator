@@ -138,3 +138,89 @@ func TestNewOwnerID_Unique(t *testing.T) {
 		t.Fatal("NewOwnerID returned zero ID")
 	}
 }
+
+// TestComputePrice_PettyShillings reproduces Petty's own figures (Ch. 2,
+// fn. 12): corn priced at five shillings the bushel is priced at ten once the
+// labour-time of the money-commodity is halved.
+func TestComputePrice_PettyShillings(t *testing.T) {
+	t.Parallel()
+	const bushelSNLT = int64(600) // labour-minutes in a bushel of corn
+	before, err := market.ComputePrice(bushelSNLT, 120, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := market.ComputePrice(bushelSNLT, 60, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != 5 || after != 10 {
+		t.Fatalf("Petty: want 5 then 10 shillings, got %d then %d", before, after)
+	}
+}
+
+// TestComputePrice_RoundsHalfUp exercises non-divisible magnitudes (R-8c8dfc).
+// The price is the nearest whole money-unit, never a truncation: integer
+// division would price corn 300 in silver 200 at 1 instead of 1½ → 2.
+func TestComputePrice_RoundsHalfUp(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name                        string
+		commodity, money, qty, want int64
+	}{
+		{"exact half rounds up", 300, 200, 1, 2},
+		{"three quarters rounds up", 300, 400, 1, 1},
+		{"one third rounds down", 100, 300, 1, 0},
+		{"two thirds rounds up", 200, 300, 1, 1},
+		{"quantity scales before rounding", 300, 200, 3, 5}, // 4.5 → 5
+		{"divisible is exact", 300, 150, 1, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := market.ComputePrice(tc.commodity, tc.money, tc.qty)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if int64(got) != tc.want {
+				t.Fatalf("ComputePrice(%d, %d, %d) = %d, want %d", tc.commodity, tc.money, tc.qty, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestComputePrice_InvariantWithinHalfUnit checks the spec invariant
+// p * moneySNLT == commoditySNLT * unitQty in the only form integer money can
+// satisfy it: the price misses the value it expresses by at most half a
+// money-unit's worth of labour-time, and hits it exactly when divisible.
+func TestComputePrice_InvariantWithinHalfUnit(t *testing.T) {
+	t.Parallel()
+	for c := int64(0); c <= 50; c++ {
+		for m := int64(1); m <= 20; m++ {
+			for q := int64(1); q <= 4; q++ {
+				p, err := market.ComputePrice(c, m, q)
+				if err != nil {
+					t.Fatal(err)
+				}
+				diff := int64(p)*m - c*q
+				if diff < 0 {
+					diff = -diff
+				}
+				if 2*diff > m {
+					t.Fatalf("ComputePrice(%d, %d, %d) = %d misses value by %d min (> half of %d)", c, m, q, p, diff, m)
+				}
+				if (c*q)%m == 0 && diff != 0 {
+					t.Fatalf("ComputePrice(%d, %d, %d) = %d is not exact for divisible inputs", c, m, q, p)
+				}
+			}
+		}
+	}
+}
+
+// TestComputePrice_OverflowRejected refuses magnitudes whose product would
+// overflow int64 rather than wrapping silently.
+func TestComputePrice_OverflowRejected(t *testing.T) {
+	t.Parallel()
+	if _, err := market.ComputePrice(1<<40, 1, 1<<30); err == nil {
+		t.Fatal("expected an overflow error")
+	}
+}

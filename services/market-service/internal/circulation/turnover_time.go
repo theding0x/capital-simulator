@@ -87,6 +87,16 @@ func (p ProductionTime) TotalNanos() int64 {
 	return p.LabourTimeNanos + p.LabourInterruptionNanos + p.LatentNanos + p.NaturalProcessNanos
 }
 
+// ValueCreatingNanos returns the part of production time that creates value:
+// labour-time proper. Interruptions, latent capital and natural-process spans
+// are production time but form no value.
+// §: "in none of these cases do the means of production function as
+// absorbers of labour. And if they do not absorb labour, they do not absorb
+// surplus-labour, either."
+func (p ProductionTime) ValueCreatingNanos() int64 {
+	return p.LabourTimeNanos
+}
+
 // --- CirculationTime --------------------------------------------------------
 
 // CirculationTime decomposes the circulation sphere into selling-time (C—M)
@@ -125,18 +135,33 @@ func (t TurnoverTime) TotalNanos() int64 {
 	return t.Production.TotalNanos() + t.Circulation.TotalNanos()
 }
 
+// ValueCreatingFractionBasisPoints returns 10000 × ValueCreatingNanos /
+// TotalNanos: the share of the whole turnover in which value is formed. Every
+// other span, in production or in circulation, lengthens the turnover without
+// adding to it. Returns 0 when TotalNanos() == 0.
+// §: circulation time "limits ... its process of generating surplus-value".
+func (t TurnoverTime) ValueCreatingFractionBasisPoints() int64 {
+	return fractionBP(t.Production.ValueCreatingNanos(), t.TotalNanos())
+}
+
 // ActiveFractionBasisPoints returns 10000 × ProductionTime / TotalNanos.
 // Returns 0 when TotalNanos() == 0 to avoid division by zero.
 // §: "circulation time limits production time and hence surplus-value production."
 func (t TurnoverTime) ActiveFractionBasisPoints() int64 {
-	total := t.TotalNanos()
-	if total == 0 {
+	return fractionBP(t.Production.TotalNanos(), t.TotalNanos())
+}
+
+// fractionBP returns 10000 × part / total, truncated, or 0 when total == 0.
+// 10000 × part overflows int64 past ~10.7 days of nanoseconds, which
+// Marx-scale spans (weeks of latency, months of ripening) reach, so the
+// ratio is computed in big.Int.
+// A non-positive total or a part outside [0, total] has no meaningful share
+// and returns 0 rather than an undefined Int64 conversion.
+func fractionBP(part, total int64) int64 {
+	if total <= 0 || part < 0 || part > total {
 		return 0
 	}
-	// 10000 × production overflows int64 past ~10.7 days of production
-	// time, which Marx-scale spans (weeks of latency, months of ripening)
-	// reach; compute the ratio in big.Int.
-	num := new(big.Int).Mul(big.NewInt(10000), big.NewInt(t.Production.TotalNanos()))
+	num := new(big.Int).Mul(big.NewInt(10000), big.NewInt(part))
 	return num.Quo(num, big.NewInt(total)).Int64()
 }
 

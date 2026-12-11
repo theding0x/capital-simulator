@@ -12,16 +12,38 @@ function bp(n: number): string {
   return `${(n / 100).toFixed(2)}%`;
 }
 
-// Marx Ch. 18 fixture: capital=£1,000 (100000p), general rate=15% (1500 bp).
-// annual profit = roundHalfUp(100000*1500, 10000) = £150 (15000p).
-// turnover=1: markup = 15000 / 300 = 50p per unit.
-// turnover=5: markup = 15000 / 1500 = 10p per unit.
+// An exact markup in decimal pence, always shown in £sd (240d. per £) as
+// Marx writes it: 15 decimal pence is 3s., 3/4 of one is 1 4/5d.
+function exactMarkup(f: { num: number; den: number }): string {
+  const num = f.num * 240; // old pence, scaled by den
+  const den = f.den * 100;
+  const shillings = Math.floor(num / (den * 12));
+  const rem = num - shillings * 12 * den;
+  const whole = Math.floor(rem / den);
+  const frac = rem - whole * den;
+  const parts: string[] = [];
+  if (shillings > 0) parts.push(`${shillings}s.`);
+  if (whole > 0 || frac > 0) {
+    const g = gcd(frac, den);
+    const fr = frac > 0 ? `${frac / g}/${den / g}` : "";
+    parts.push(`${whole > 0 ? whole : ""}${whole > 0 && fr ? " " : ""}${fr}d.`);
+  }
+  return parts.length ? parts.join(" ") : "0d.";
+}
+
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
+}
+
+// Marx Ch. 18: £100 at 15%, sugar at £1 a lb, 100 lbs a turnover (decimal pence).
+// Once a year: sells at 115, 3s. (15) a lb. Five times: 100 → 103 each time,
+// 3 a lb, and still £15 a year.
 const FIXTURE = {
-  money_advanced: 100000,
+  money_advanced: 10000,
   general_rate_bp: 1500,
-  annual_profit: 15000,
-  turnover_1_markup: 50,
-  turnover_5_markup: 10,
+  annual_profit: 1500,
+  turnover_1_markup: 15,
+  turnover_5_markup: 3,
 };
 
 export function Ch18MerchantTurnover() {
@@ -29,16 +51,16 @@ export function Ch18MerchantTurnover() {
   const [listError, setListError] = useState<string | null>(null);
 
   // Create-form state.
-  const [moneyAdvanced, setMoneyAdvanced] = useState(100000);
+  const [moneyAdvanced, setMoneyAdvanced] = useState(10000);
   const [generalRateBP, setGeneralRateBP] = useState(1500);
   const [turnoverCount, setTurnoverCount] = useState(1);
-  const [unitsPerTurnover, setUnitsPerTurnover] = useState(300);
+  const [unitsPerTurnover, setUnitsPerTurnover] = useState(100);
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Turnover-effect compare panel state.
-  const [effectMoney, setEffectMoney] = useState(100000);
+  const [effectMoney, setEffectMoney] = useState(10000);
   const [effectRate, setEffectRate] = useState(1500);
-  const [effectUnits, setEffectUnits] = useState(300);
+  const [effectUnits, setEffectUnits] = useState(100);
   const [effectCountsStr, setEffectCountsStr] = useState("1,2,3,4,5");
   const [effectResult, setEffectResult] = useState<TurnoverEffectAnalysisResponse | null>(null);
   const [effectError, setEffectError] = useState<string | null>(null);
@@ -116,15 +138,15 @@ export function Ch18MerchantTurnover() {
         <h4>Marx Ch. 18 fixture</h4>
         <p className="v3-ch18-subintro">
           Capital {pence(FIXTURE.money_advanced)} · General rate {bp(FIXTURE.general_rate_bp)} ·
-          Annual profit {pence(FIXTURE.annual_profit)} · Units per turnover 300
+          Annual profit {pence(FIXTURE.annual_profit)} · 100 lbs of sugar at £1 per turnover
         </p>
         <div className="v3-ch18-fixture-grid">
           <div className="v3-ch18-fixture-cell">
-            <span className="v3-ch18-fixture-label">Turnover ×1</span>
+            <span className="v3-ch18-fixture-label">Turnover ×1 (sells at 115)</span>
             <span className="v3-ch18-fixture-value">{pence(FIXTURE.turnover_1_markup)} / unit</span>
           </div>
           <div className="v3-ch18-fixture-cell v3-ch18-fixture-cell--fast">
-            <span className="v3-ch18-fixture-label">Turnover ×5</span>
+            <span className="v3-ch18-fixture-label">Turnover ×5 (100 → 103, five times)</span>
             <span className="v3-ch18-fixture-value">{pence(FIXTURE.turnover_5_markup)} / unit</span>
           </div>
           <div className="v3-ch18-fixture-cell v3-ch18-fixture-cell--profit">
@@ -189,6 +211,7 @@ export function Ch18MerchantTurnover() {
                   <th>Turnover ×</th>
                   <th>Total units</th>
                   <th>Markup / unit</th>
+                  <th>Markup per turnover</th>
                 </tr>
               </thead>
               <tbody>
@@ -196,7 +219,8 @@ export function Ch18MerchantTurnover() {
                   <tr key={pt.turnover_count}>
                     <td className="v3-ch18-num">{pt.turnover_count}</td>
                     <td className="v3-ch18-num">{pt.total_units.toLocaleString("en-GB")}</td>
-                    <td className="v3-ch18-money">{pence(pt.markup_per_unit)}</td>
+                    <td className="v3-ch18-money">{exactMarkup(pt.markup_per_unit_exact)}</td>
+                    <td className="v3-ch18-num">{bp(pt.markup_rate_bp)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -286,7 +310,7 @@ export function Ch18MerchantTurnover() {
                   <td className="v3-ch18-num">{mt.turnover_count}</td>
                   <td className="v3-ch18-num">{mt.units_per_turnover.toLocaleString("en-GB")}</td>
                   <td className="v3-ch18-money v3-ch18-profit">{pence(mt.annual_merchant_profit)}</td>
-                  <td className="v3-ch18-money">{pence(mt.markup_per_unit)}</td>
+                  <td className="v3-ch18-money">{exactMarkup(mt.markup_per_unit_exact)}</td>
                 </tr>
               ))}
             </tbody>
