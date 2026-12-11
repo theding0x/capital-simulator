@@ -2190,6 +2190,8 @@ export interface SellingPhase {
   industrial_capital_id: string;
   commodity_circuit_id: string;
   commodity_id: string;
+  // Canonical pence, 240 per £1. simulation-engine's C′ totals are 100 per £1;
+  // convert before sending (#559, R-c0d264).
   commodity_value_pence: number;
   opened_at: string;      // RFC3339
   closed_at?: string;     // RFC3339

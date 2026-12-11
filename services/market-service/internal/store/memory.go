@@ -1004,6 +1004,9 @@ func (m *Memory) ListCirculationSpeedImprovements(_ context.Context, marketID ci
 }
 
 func (m *Memory) CreateAnnualSurplusPenalty(_ context.Context, asp circulation.AnnualSurplusPenalty) (circulation.AnnualSurplusPenalty, error) {
+	if err := asp.Validate(); err != nil {
+		return circulation.AnnualSurplusPenalty{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if asp.ID.IsZero() {

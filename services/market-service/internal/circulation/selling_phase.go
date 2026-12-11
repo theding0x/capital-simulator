@@ -30,8 +30,12 @@ type SellingPhase struct {
 	// CommodityID names the commodity in circulation; it keys the
 	// Perishability window that bounds this phase (#524).
 	CommodityID CommodityID `json:"commodity_id"`
-	// CommodityValuePence is CommodityCapital.Total() — the whole value of
-	// C′ placed in circulation, and so the whole value lost if it spoils.
+	// CommodityValuePence is the whole value of C′ placed in circulation, and
+	// so the whole value lost if it spoils. It is canonical money.Pence, 240
+	// per £1, like every Pence in this package. simulation-engine's
+	// CommodityCapital.Total() and ExitCommodityCapital are legacy decimal
+	// pence (100 per £1), so a caller handing C′ across from there sends
+	// Total().Canonical(), never the raw total (#370; #559, R-c0d264).
 	CommodityValuePence Pence          `json:"commodity_value_pence"`
 	OpenedAt            time.Time      `json:"opened_at"`
 	ClosedAt            *time.Time     `json:"closed_at,omitempty"`
