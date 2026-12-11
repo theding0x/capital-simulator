@@ -249,13 +249,17 @@ MySQL is wired up via `pkg/mysql`; the `commodities` table has a unique case-ins
 - **Money-commodity.** `MoneyCommodity` — the crystallised universal equivalent. "Money is a crystal formed of necessity in the course of the exchanges." Endpoint: `POST/GET /v1/money-commodity`.
 - **Prices.** `Price`, `PriceAmount`, `ComputePrice` — value expressed as a quantity of the money-commodity. Encodes the Petty law (fn. 12): halving money SNLT doubles the price. Endpoints: `POST /v1/prices`, `GET /v1/prices`, `GET /v1/prices/{commodityID}`.
 
+- **Exchange values derived, not attested (#559, R-9ae730).** `POST /v1/exchanges` asks commodity-service (`internal/valuation`, `POST /v1/commodities/{id}/value`, keyed off `COMMODITY_SERVICE_URL`) for the value of each side's quantity and checks the equivalence on those, so `RealisedValue == commodity.Value(qty)` on both sides. `giver_value` / `receiver_value` are optional and must agree with the derived values (422). Unknown commodity 422, commodity-service failing 502, no valuer configured 503.
+- **Money only from the universal equivalent (#559, R-a12d0c).** `CrystalliseMoney` refuses money before an equivalent is set apart (409 `ErrNoUniversalEquivalent`) or in any other commodity (409 `ErrNotUniversalEquivalent`); `SetMoneyCommodity` is idempotent like `SetUniversalEquivalent`.
+- **Prices round half-up (#559, R-8c8dfc).** `ComputePrice` returns the nearest whole money-unit (never a truncation); `p × moneySNLT == commoditySNLT × qty` holds exactly when divisible and within half a unit otherwise.
+
 The api-gateway reverse-proxies all market routes to market-service. The React UI adds a "Ch. 02 — Exchange" section with owner registration, offer board, exchange recorder, universal-equivalent election, money crystallisation, and price computation.
 
 ### Ch. 3 — what was built
 
 `market-service` extends Ch. 2 to model the three functions of money from Capital Vol. I, Ch. 3:
 
-- **Circuits C—M—C.** `Circuit`, `CircuitLeg` — commodity sold for money, money spent on a different commodity; value realised and spent.
+- **Circuits C—M—C.** `Circuit`, `CircuitLeg` — commodity sold for money, money spent on a different commodity; value realised and spent. Each leg carries `value` (labour-minutes) and, separately, `price_pence` (canonical pre-decimal pence, optional); both legs must agree on each (#559, R-7ef4db). The seed weaver circuit is £2 = 480d at 4,800 labour-minutes (the project MELT); migrations `00026`/`00027`.
 - **Hoarding.** `Hoard` — the miser's withdrawal of money from circulation; tracks the gold quantity withheld.
 - **Means of payment / credit.** `PaymentObligation` — a deferred payment (creditor, debtor, due date); settled via `POST /v1/payment-obligations/{id}/settle`.
 - **World money.** `WorldMoneyTransfer` — cross-border gold movement; records sender, receiver, and gold milligrams.

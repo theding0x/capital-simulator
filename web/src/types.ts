@@ -125,10 +125,11 @@ export interface CreateExchangeInput {
   giver_qty: number;
   receiver_commodity_id: string;
   receiver_qty: number;
-  // Labour-minute value of each side's quantity. The service requires both
-  // and rejects the exchange unless they are equal (#521).
-  giver_value: number;
-  receiver_value: number;
+  // Optional. The service derives each side's labour-minute value from
+  // commodity-service (SNLT × qty) and rejects non-equivalents (#521); a
+  // supplied value must agree with the derived one (#559 R-9ae730).
+  giver_value?: number;
+  receiver_value?: number;
   // Optional; defaults to the common value of both sides.
   realised_value?: number;
 }

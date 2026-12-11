@@ -43,6 +43,8 @@ spec:
               value: "root:capital@tcp(mysql:3306)/market?parseTime=true&loc=UTC"
             - name: REDIS_ADDR
               value: redis:6379
+            - name: COMMODITY_SERVICE_URL
+              value: http://commodity-service:8081
           readinessProbe:
             httpGet:
               path: /readyz
