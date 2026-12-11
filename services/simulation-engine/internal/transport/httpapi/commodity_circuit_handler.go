@@ -357,7 +357,8 @@ func (h *Handler) LinkCommodityMPSource(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusNotFound, "commodity circuit not found")
 			return
 		}
-		if errors.Is(err, circulation.ErrUnsourcedMeansOfProduction) || errors.Is(err, circulation.ErrMaterialExceedsSurplusProduct) {
+		if errors.Is(err, circulation.ErrUnsourcedMeansOfProduction) || errors.Is(err, circulation.ErrMaterialExceedsSurplusProduct) ||
+			errors.Is(err, circulation.ErrNegativeAdditionalMeans) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

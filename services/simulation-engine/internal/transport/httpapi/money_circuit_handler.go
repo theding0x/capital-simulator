@@ -385,6 +385,7 @@ func isMoneyCircuitValidationError(err error) bool {
 		errors.Is(err, circulation.ErrCapitalValueNotCarried) ||
 		errors.Is(err, circulation.ErrRealisationExceedsValue) ||
 		errors.Is(err, circulation.ErrNoCommodityCapital) ||
+		errors.Is(err, circulation.ErrNothingRealised) ||
 		isValidationError(err)
 }
 

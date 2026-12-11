@@ -45,4 +45,11 @@ UPDATE mp_sources
  WHERE commodity_circuit_id = '5eed000000000000030a'
    AND source_kind = 'producer_circuit'
    AND source_commodity_circuit_id = '5eed000000000000030c';
-DELETE FROM commodity_circuits WHERE id = '5eed000000000000030c';
+-- The colliery goes only if nothing else still refers to it.
+DELETE FROM commodity_circuits
+ WHERE id = '5eed000000000000030c'
+   AND NOT EXISTS (SELECT 1 FROM mp_sources
+                    WHERE commodity_circuit_id = '5eed000000000000030c'
+                       OR source_commodity_circuit_id = '5eed000000000000030c')
+   AND NOT EXISTS (SELECT 1 FROM successive_partial_sales
+                    WHERE commodity_circuit_id = '5eed000000000000030c');

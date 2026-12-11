@@ -101,6 +101,15 @@ export function Ch02CircuitProductiveCapital() {
 
   const selected = circuits.find((c) => c.id === selectedId) ?? null;
 
+  // C′ carries the selected circuit's own c + v as its capital-value (#559):
+  // prefill it whenever the selection or its productive capital changes.
+  const selectedAdvance = selected ? selected.constant_pence + selected.variable_pence : null;
+  useEffect(() => {
+    if (selectedAdvance !== null) {
+      setExitForm((f) => ({ ...f, value_original: selectedAdvance }));
+    }
+  }, [selectedId, selectedAdvance]);
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     setCreateError("");

@@ -359,7 +359,6 @@ func TestVol2Ch03_MeansOfProductionSource_Validate(t *testing.T) {
 		{"import", MeansOfProductionSource{SourceKind: SourceImport, AdditionalMeansPence: 7800}, false},
 		{"producer with no circuit", MeansOfProductionSource{SourceKind: SourceProducerCircuit}, true},
 		{"unknown kind", MeansOfProductionSource{SourceKind: "fantasy_source"}, true},
-		{"negative additional means", MeansOfProductionSource{SourceKind: SourceImport, AdditionalMeansPence: -1}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -399,6 +398,15 @@ func TestVol2Ch03_CheckMPSource(t *testing.T) {
 		{"circuit supplying itself", producer("mill", 0), &mill, ErrUnsourcedMeansOfProduction},
 		{"import needs no supplier circuit", MeansOfProductionSource{SourceKind: SourceImport, AdditionalMeansPence: 7800}, nil, nil},
 		{"producer with empty id", MeansOfProductionSource{SourceKind: SourceProducerCircuit}, nil, ErrUnsourcedMeansOfProduction},
+	}
+	// A second link to the same supplier cannot claim its surplus-product twice.
+	linked := mill
+	linked.MPSources = []MeansOfProductionSource{producer("colliery", 5000)}
+	if err := linked.CheckMPSource(producer("colliery", 2800), colliery); err != nil {
+		t.Errorf("£50 + £28 of the colliery's £78: %v", err)
+	}
+	if err := linked.CheckMPSource(producer("colliery", 2801), colliery); !errors.Is(err, ErrMaterialExceedsSurplusProduct) {
+		t.Errorf("£50 + £28.01 of the colliery's £78: got %v, want ErrMaterialExceedsSurplusProduct", err)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -15,6 +15,7 @@ var (
 	ErrNotCommodityCapital           = errors.New("circulation: opening extreme must carry surplus-value (C′ not C)")
 	ErrInsufficientMaterialBase      = errors.New("circulation: capitalised surplus exceeds the additional means of production its MP sources furnish")
 	ErrUnsourcedMeansOfProduction    = errors.New("circulation: means of production must trace to a producer circuit other than this one, a merchant, or an import")
+	ErrNegativeAdditionalMeans       = errors.New("circulation: additional_means_pence must not be negative")
 	ErrMaterialExceedsSurplusProduct = errors.New("circulation: additional means of production cannot exceed the supplying circuit's surplus-product")
 	ErrIndivisibleCommodityCapital   = errors.New("circulation: C′ has no pounds_total, so it cannot be sold in aliquot parts")
 	ErrSaleExceedsCommodityCapital   = errors.New("circulation: partial sales cannot realise more of C′ than pounds_total")
@@ -164,7 +165,7 @@ func (s MeansOfProductionSource) Validate() error {
 		return ErrUnsourcedMeansOfProduction
 	}
 	if s.AdditionalMeansPence < 0 {
-		return ErrUnsourcedMeansOfProduction
+		return ErrNegativeAdditionalMeans
 	}
 	return nil
 }
@@ -173,7 +174,8 @@ func (s MeansOfProductionSource) Validate() error {
 // is the circuit SourceCommodityCircuitID names, or nil when no such circuit
 // exists. A producer source must name an existing circuit other than this
 // one — "C is presupposed twice outside the circuit" — and the additional
-// means it furnishes cannot exceed that circuit's surplus-product
+// means it furnishes, together with those already linked from the same
+// supplier, cannot exceed that circuit's surplus-product
 // (ErrMaterialExceedsSurplusProduct). Merchant and import sources stand
 // outside the simulated circuits and are taken at their stated magnitude.
 func (c CommodityCircuit) CheckMPSource(src MeansOfProductionSource, supplier *CommodityCircuit) error {
@@ -186,7 +188,18 @@ func (c CommodityCircuit) CheckMPSource(src MeansOfProductionSource, supplier *C
 	if supplier == nil || string(supplier.ID) != src.SourceCommodityCircuitID || supplier.ID == c.ID {
 		return ErrUnsourcedMeansOfProduction
 	}
-	if src.AdditionalMeansPence > supplier.Initial.SurplusPence {
+	// The supplier's surplus-product bounds everything it furnishes this
+	// circuit, across all links, not each link on its own.
+	committed := src.AdditionalMeansPence
+	for _, s := range c.MPSources {
+		if s.SourceKind == SourceProducerCircuit && s.SourceCommodityCircuitID == src.SourceCommodityCircuitID && s.AdditionalMeansPence > 0 {
+			if committed > supplier.Initial.SurplusPence-s.AdditionalMeansPence {
+				return ErrMaterialExceedsSurplusProduct
+			}
+			committed += s.AdditionalMeansPence
+		}
+	}
+	if committed > supplier.Initial.SurplusPence {
 		return ErrMaterialExceedsSurplusProduct
 	}
 	return nil
