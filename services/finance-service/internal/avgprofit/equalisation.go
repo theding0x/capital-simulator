@@ -99,7 +99,13 @@ const MaxEqualisationSteps = 64
 var (
 	ErrNonPositiveSphereCapital = errors.New("avgprofit: sphere capital and unit cost-price must be positive")
 	ErrFlowShareOutOfRange      = errors.New("avgprofit: flow share must be between 1 and 10000 basis points")
+	ErrRateOutOfRange           = errors.New("avgprofit: rate of profit must not exceed MaxEqualisationRateBP")
+	ErrEqualisationOverflow     = errors.New("avgprofit: equalisation magnitude overflows int64")
 )
+
+// MaxEqualisationRateBP bounds the rates an equalisation accepts (10000%), so
+// 1 + p′ cannot overflow.
+const MaxEqualisationRateBP = 1_000_000
 
 // EqualisationInput describes one sphere at the moment competition finds its
 // rate of profit out of line with the general rate.
@@ -186,6 +192,9 @@ func (in EqualisationInput) validate() error {
 	if in.InitialRate < 0 || in.TargetRate < 0 {
 		return ErrNegativeMagnitude
 	}
+	if in.InitialRate > MaxEqualisationRateBP || in.TargetRate > MaxEqualisationRateBP {
+		return ErrRateOutOfRange
+	}
 	if in.SphereCapital <= 0 || in.UnitCostPrice <= 0 {
 		return ErrNonPositiveSphereCapital
 	}
@@ -205,11 +214,11 @@ func SimulateEqualisation(in EqualisationInput) (Equalisation, error) {
 	k0, unit := int64(in.SphereCapital), int64(in.UnitCostPrice)
 	demand, ok := mulDivHalfUp(k0, basisPoints+int64(in.InitialRate), basisPoints)
 	if !ok {
-		return Equalisation{}, ErrMarketValueOverflow
+		return Equalisation{}, ErrEqualisationOverflow
 	}
 	equilibrium, ok := mulDivHalfUp(demand, basisPoints, basisPoints+int64(in.TargetRate))
 	if !ok || equilibrium <= 0 {
-		return Equalisation{}, ErrMarketValueOverflow
+		return Equalisation{}, ErrEqualisationOverflow
 	}
 
 	state := func(step int, capital int64) (EqualisationStep, error) {
@@ -218,7 +227,7 @@ func SimulateEqualisation(in EqualisationInput) (Equalisation, error) {
 		price, ok1 := mulDivHalfUp(demand, unit, capital)
 		rate, ok2 := mulDivHalfUp(demand-capital, basisPoints, capital)
 		if !ok1 || !ok2 {
-			return EqualisationStep{}, ErrMarketValueOverflow
+			return EqualisationStep{}, ErrEqualisationOverflow
 		}
 		return EqualisationStep{
 			Step:          step,

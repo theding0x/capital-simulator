@@ -174,11 +174,11 @@ func TestCreateCapitalFlow_InflowForCurrentAboveGeneral(t *testing.T) {
 	}
 }
 
-// TestCreateCapitalFlow_PricePathDirectionConsistent guards a review finding:
-// when general_rate is 0 the direction comes from the market-price-vs-value path,
-// and the persisted Equalisation.Direction must equal Flow.Direction and survive a
-// round-trip through GET (price 95 < value 100 ⇒ outflow).
-func TestCreateCapitalFlow_PricePathDirectionConsistent(t *testing.T) {
+// TestCreateCapitalFlow_PricePathSignalKeptOnFlow: when general_rate is 0 the
+// CapitalFlow signal comes from market price vs value (95 < 100 ⇒ outflow),
+// while Direction is the way capital actually moves along the simulated path
+// (0% against 0% ⇒ stable). Both survive a GET.
+func TestCreateCapitalFlow_PricePathSignalKeptOnFlow(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
@@ -191,16 +191,9 @@ func TestCreateCapitalFlow_PricePathDirectionConsistent(t *testing.T) {
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, want 201", res.StatusCode)
 	}
-
 	var eq avgprofit.Equalisation
 	if err := json.NewDecoder(res.Body).Decode(&eq); err != nil {
 		t.Fatalf("decode: %v", err)
-	}
-	if eq.Direction != avgprofit.KindOutflow {
-		t.Errorf("Direction = %q, want %q (price 95 < value 100)", eq.Direction, avgprofit.KindOutflow)
-	}
-	if eq.Flow.Direction != eq.Direction {
-		t.Errorf("Flow.Direction %q != Direction %q — must be consistent", eq.Flow.Direction, eq.Direction)
 	}
 
 	got, err := http.Get(ts.URL + "/v1/avgprofit/equalisation/" + string(eq.ID))
@@ -212,8 +205,13 @@ func TestCreateCapitalFlow_PricePathDirectionConsistent(t *testing.T) {
 	if err := json.NewDecoder(got.Body).Decode(&fetched); err != nil {
 		t.Fatalf("decode get: %v", err)
 	}
-	if fetched.Direction != avgprofit.KindOutflow || fetched.Flow.Direction != avgprofit.KindOutflow {
-		t.Errorf("after GET: Direction=%q Flow.Direction=%q, want both outflow", fetched.Direction, fetched.Flow.Direction)
+	for name, e := range map[string]avgprofit.Equalisation{"created": eq, "fetched": fetched} {
+		if e.Direction != avgprofit.KindStable || e.Flow.Direction != avgprofit.KindOutflow {
+			t.Errorf("%s: Direction=%q Flow.Direction=%q, want stable/outflow", name, e.Direction, e.Flow.Direction)
+		}
+		if len(e.Path) != 1 || e.Path[0].CapitalMoved != 0 {
+			t.Errorf("%s: path %+v, want one unmoved step", name, e.Path)
+		}
 	}
 }
 

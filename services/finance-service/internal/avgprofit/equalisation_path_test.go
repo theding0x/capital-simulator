@@ -197,7 +197,9 @@ func TestSimulateEqualisation_Refusals(t *testing.T) {
 		{"zero unit cost", func(in *EqualisationInput) { in.UnitCostPrice = 0 }, ErrNonPositiveSphereCapital},
 		{"zero flow share", func(in *EqualisationInput) { in.FlowShareBP = 0 }, ErrFlowShareOutOfRange},
 		{"flow share above 100%", func(in *EqualisationInput) { in.FlowShareBP = 10001 }, ErrFlowShareOutOfRange},
-		{"overflowing capital", func(in *EqualisationInput) { in.SphereCapital = math.MaxInt64 }, ErrMarketValueOverflow},
+		{"overflowing capital", func(in *EqualisationInput) { in.SphereCapital = math.MaxInt64 }, ErrEqualisationOverflow},
+		{"rate beyond bound", func(in *EqualisationInput) { in.InitialRate = math.MaxInt64 }, ErrRateOutOfRange},
+		{"target beyond bound", func(in *EqualisationInput) { in.TargetRate = MaxEqualisationRateBP + 1 }, ErrRateOutOfRange},
 	}
 	for _, tc := range cases {
 		in := cottonInflow

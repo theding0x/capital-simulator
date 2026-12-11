@@ -47,8 +47,8 @@ func (h *Handler) CreateCapitalFlow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The richer CapitalFlow carries market price/value. When general_rate is
-	// 0 its direction comes from the market-price-vs-value path, which the
-	// rate-only simulation would otherwise miss; keep Direction consistent.
+	// 0 its direction comes from the market-price-vs-value signal; Direction
+	// stays the simulation's, the way capital actually moves along Path.
 	eq.Flow = avgprofit.ComputeCapitalFlow(
 		req.SphereName,
 		avgprofit.SphereProfitRate(req.CurrentSphereRate),
@@ -56,7 +56,6 @@ func (h *Handler) CreateCapitalFlow(w http.ResponseWriter, r *http.Request) {
 		avgprofit.MarketPriceAmount(req.MarketPrice),
 		avgprofit.CommodityValue(req.MarketValue),
 	)
-	eq.Direction = eq.Flow.Direction
 
 	saved, err := h.Store.CreateEqualisation(r.Context(), eq)
 	if err != nil {

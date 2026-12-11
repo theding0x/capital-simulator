@@ -72,6 +72,7 @@ var (
 	ErrEmptyMarketMass     = errors.New("avgprofit: market-value needs a mass of at least one commodity")
 	ErrMarketValueOverflow = errors.New("avgprofit: magnitude overflows int64")
 	ErrMarketValueMismatch = errors.New("avgprofit: market-value disagrees with the masses that determine it")
+	ErrLotsOutOfOrder      = errors.New("avgprofit: lot values must run best ≤ average ≤ worst")
 )
 
 // MarketValue is the market-value of one sphere's whole mass of commodities,
@@ -88,7 +89,11 @@ var (
 //	Value      = TotalValue / TotalQty          (rounded half-up)
 //
 // and Case records whether the extremes balance (I), the worse lot regulates
-// (II), or the better lot regulates (III). Market prices that deviate from
+// (II), or the better lot regulates (III). Marx describes II and III by which
+// extreme is "weighty" and says the market-value approaches that extreme
+// "depending on the relative place" it occupies; Case is therefore read from
+// the direction in which the mass-weighted average leaves the average lot's
+// value, and the magnitude of Value carries how far. Market prices that deviate from
 // market-value (MarketPrice) are a separate question.
 type MarketValue struct {
 	ID                  MarketValueID   `json:"id"`
@@ -151,6 +156,9 @@ func ComputeMarketValue(name string, bulk, best, worst MarketLot) (MarketValue, 
 	}
 	if totalQty == 0 {
 		return MarketValue{}, ErrEmptyMarketMass
+	}
+	if best.UnitValue > bulk.UnitValue || bulk.UnitValue > worst.UnitValue {
+		return MarketValue{}, ErrLotsOutOfOrder
 	}
 	atAverage, ok := mulNonNeg(int64(bulk.UnitValue), totalQty)
 	if !ok {

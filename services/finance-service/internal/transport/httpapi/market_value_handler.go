@@ -19,8 +19,8 @@ type marketValueRequest struct {
 
 // CreateMarketValue handles POST /v1/avgprofit/market-value.
 // The market-value is derived from the three lots' masses (Ch. 10's three
-// cases). Returns 400 on bad JSON, 422 on a negative magnitude, an empty mass
-// or overflow, 201 + Location on success.
+// cases). Returns 400 on bad JSON, 422 on a negative magnitude, lots out of
+// order (best ≤ average ≤ worst), an empty mass or overflow, 201 + Location on success.
 func (h *Handler) CreateMarketValue(w http.ResponseWriter, r *http.Request) {
 	var req marketValueRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -69,9 +69,7 @@ type surplusProfitRequest struct {
 }
 
 // CreateSurplusProfit handles POST /v1/avgprofit/surplus-profit.
-// The market-value is derived from the three lots' masses (Ch. 10's three
-// cases). Returns 400 on bad JSON, 422 on a negative magnitude, an empty mass
-// or overflow, 201 + Location on success.
+// Returns 400 on bad JSON, 422 on negative magnitude, 201 + Location on success.
 func (h *Handler) CreateSurplusProfit(w http.ResponseWriter, r *http.Request) {
 	var req surplusProfitRequest
 	if err := decodeJSON(r, &req); err != nil {

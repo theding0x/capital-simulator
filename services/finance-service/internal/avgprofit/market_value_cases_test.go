@@ -148,8 +148,10 @@ func TestComputeMarketValue_Refusals(t *testing.T) {
 		{"negative best value", MarketLot{100, 1}, MarketLot{-1, 1}, MarketLot{130, 1}, ErrNegativeMagnitude},
 		{"negative worst value", MarketLot{100, 1}, MarketLot{80, 1}, MarketLot{-1, 1}, ErrNegativeMagnitude},
 		{"negative qty", MarketLot{100, -1}, MarketLot{80, 1}, MarketLot{130, 1}, ErrNegativeMagnitude},
+		{"best above average", MarketLot{100, 1}, MarketLot{101, 1}, MarketLot{130, 1}, ErrLotsOutOfOrder},
+		{"average above worst", MarketLot{131, 1}, MarketLot{80, 1}, MarketLot{130, 1}, ErrLotsOutOfOrder},
 		{"empty mass", MarketLot{100, 0}, MarketLot{80, 0}, MarketLot{130, 0}, ErrEmptyMarketMass},
-		{"overflowing product", MarketLot{math.MaxInt64 / 2, 3}, MarketLot{80, 0}, MarketLot{130, 0}, ErrMarketValueOverflow},
+		{"overflowing product", MarketLot{math.MaxInt64 / 2, 3}, MarketLot{80, 0}, MarketLot{math.MaxInt64 / 2, 0}, ErrMarketValueOverflow},
 		{"overflowing sum", MarketLot{math.MaxInt64 / 2, 1}, MarketLot{math.MaxInt64 / 2, 1}, MarketLot{math.MaxInt64 / 2, 1}, ErrMarketValueOverflow},
 		{"overflowing qty", MarketLot{0, math.MaxInt64}, MarketLot{0, 1}, MarketLot{0, 0}, ErrMarketValueOverflow},
 	}

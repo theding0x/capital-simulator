@@ -1108,7 +1108,7 @@ func (m *MySQL) CreateEqualisation(ctx context.Context, e avgprofit.Equalisation
 // GetEqualisation returns the equalisation record with id, or ErrNotFound.
 func (m *MySQL) GetEqualisation(ctx context.Context, id avgprofit.EqualisationID) (avgprofit.Equalisation, error) {
 	const q = `SELECT id, sphere_name, initial_rate, target_rate, sphere_capital, unit_cost_price, flow_share_bp,
-		direction, market_price, market_value, created_at
+		market_price, market_value, created_at
 		FROM equalisations WHERE id = ?`
 	return scanEqualisation(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -1173,14 +1173,14 @@ func scanSurplusProfit(s rowScanner) (avgprofit.SurplusProfit, error) {
 
 func scanEqualisation(s rowScanner) (avgprofit.Equalisation, error) {
 	var (
-		id, sphereName, direction            string
+		id, sphereName                       string
 		initialRate, targetRate              int64
 		sphereCapital, unitCost, flowShareBP int64
 		marketPrice, marketValue             int64
 		createdAt                            time.Time
 	)
 	err := s.Scan(&id, &sphereName, &initialRate, &targetRate, &sphereCapital, &unitCost, &flowShareBP,
-		&direction, &marketPrice, &marketValue, &createdAt)
+		&marketPrice, &marketValue, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return avgprofit.Equalisation{}, ErrNotFound
@@ -1199,7 +1199,6 @@ func scanEqualisation(s rowScanner) (avgprofit.Equalisation, error) {
 		return avgprofit.Equalisation{}, fmt.Errorf("equalisation %s: %w", id, err)
 	}
 	eq.ID = avgprofit.EqualisationID(id)
-	eq.Direction = avgprofit.CapitalFlowDirection(direction)
 	eq.Flow = avgprofit.ComputeCapitalFlow(
 		sphereName,
 		avgprofit.SphereProfitRate(initialRate),
