@@ -45,6 +45,8 @@ spec:
               value: redis:6379
             - name: AGENT_SERVICE_URL
               value: http://agent-service:8082
+            - name: MARKET_SERVICE_URL
+              value: http://market-service:8083
           readinessProbe:
             httpGet:
               path: /readyz

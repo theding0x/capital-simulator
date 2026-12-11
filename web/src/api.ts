@@ -1543,7 +1543,9 @@ export const turnoverTimeApi = {
     industrial_capital_id: string,
     commodity_circuit_id: string,
     commodity_id = "",
-    commodity_value_pence = 0,
+    // Omit to take W(C′) from simulation-engine; a stated value must equal it,
+    // in canonical pence (#564).
+    commodity_value_pence?: number,
   ) =>
     http<SellingPhase>(`/v1/turnover-time/${id}/selling-phase`, {
       method: "POST",
@@ -1551,7 +1553,7 @@ export const turnoverTimeApi = {
         industrial_capital_id,
         commodity_circuit_id,
         commodity_id,
-        commodity_value_pence,
+        ...(commodity_value_pence === undefined ? {} : { commodity_value_pence }),
         opened_at: new Date().toISOString(),
       }),
     }),

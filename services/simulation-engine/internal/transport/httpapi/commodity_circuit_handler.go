@@ -315,6 +315,9 @@ func (h *Handler) RecordCommodityPartialSale(w http.ResponseWriter, r *http.Requ
 		sale.SoldAt = t
 	}
 
+	if h.refuseSpoiledCPrime(w, r, func(ic circulation.IndustrialCapital) bool { return ic.CommodityCircuitID == id }) {
+		return
+	}
 	recorded, err := h.CommodityCircuits.RecordPartialSale(r.Context(), id, sale)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -409,6 +412,9 @@ func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) 
 		aug.ClosedAt = t
 	}
 
+	if h.refuseSpoiledCPrime(w, r, func(ic circulation.IndustrialCapital) bool { return ic.CommodityCircuitID == id }) {
+		return
+	}
 	closed, err := h.CommodityCircuits.CloseCommodityCircuit(r.Context(), id, aug)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

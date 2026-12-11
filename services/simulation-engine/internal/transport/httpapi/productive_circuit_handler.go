@@ -492,6 +492,9 @@ func (h *Handler) RecordExitRealisation(w http.ResponseWriter, r *http.Request) 
 		}
 		soldAt = t
 	}
+	if h.refuseSpoiledCPrime(w, r, func(ic circulation.IndustrialCapital) bool { return ic.ProductiveCircuitID == id }) {
+		return
+	}
 	recorded, err := h.ProductiveCircuits.RecordExitRealisation(r.Context(), id, circulation.Pence(req.RealisedPence), soldAt)
 	if err != nil {
 		h.writeExitError(w, err)

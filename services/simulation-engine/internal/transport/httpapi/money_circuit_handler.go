@@ -359,6 +359,9 @@ func (h *Handler) RecordMoneyRealise(w http.ResponseWriter, r *http.Request) {
 		}
 		rl.SoldAt = t
 	}
+	if h.refuseSpoiledCPrime(w, r, func(ic circulation.IndustrialCapital) bool { return ic.MoneyCircuitID == id }) {
+		return
+	}
 	mc, err := h.MoneyCircuits.RecordRealisation(r.Context(), id, rl)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

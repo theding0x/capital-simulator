@@ -102,14 +102,30 @@ Two value units flow through the simulator:
 
 **The C′ hand-off (C′—M′).** The commodity-capital that leaves
 `simulation-engine/internal/circulation` (`CommodityCapital.Total()`,
-`ExitCommodityCapital`, 100/£) enters `market-service/internal/circulation` as
-`SellingPhase.CommodityValuePence` (240/£). The selling-phase endpoint takes
-the canonical scale; a caller converts with `Pence.Canonical()` before sending
-(#559, R-c0d264). `commodity_circuit_id` is an opaque label: market-service
-does not look the circuit up, so a spoiled selling phase does not yet stop
-simulation-engine recording an exit realisation for the same C′. That
-cross-service reconciliation waits for the first endpoint that drives both
-sides of the hand-off (#564).
+`ExitCommodityCapital`, `CommodityCircuit` W(C′), 100/£) enters
+`market-service/internal/circulation` as `SellingPhase.CommodityValuePence`
+(240/£). C′ is one thing seen from two sides, and since #564 each side asks the
+other rather than trusting the caller:
+
+- *Opening a selling phase* (market-service → simulation-engine,
+  `internal/circuits`, `SIMULATION_ENGINE_URL`). The phase belongs to its
+  turnover's industrial capital; that capital must name `commodity_circuit_id`
+  (`GET /v1/industrial-capitals/{id}`), and the circuit's W(C′)
+  (`GET /v1/commodity-circuits/{id}`, `realisation.commodity_value_pence`) is
+  converted at the boundary with `money.Rescale(…, 100)`. Omitted,
+  `commodity_value_pence` is that value; stated, it must equal it (422).
+  Without simulation-engine the phase is refused (503).
+- *Realising C′* (simulation-engine → market-service, `internal/spoilage`,
+  `MARKET_SERVICE_URL`). Before a money-circuit realise, a productive-circuit
+  exit realisation, a commodity-circuit partial sale or close, simulation-engine
+  finds the industrial capitals that contain the circuit and asks
+  `GET /v1/value-losses?commodity_circuit_id=` for each one's commodity circuit.
+  A spoiled C′ is refused (409, `ErrCommodityCapitalSpoiled`): its value is lost
+  and C′—M′ never happened (Vol. II Ch. 5). A circuit in no industrial capital
+  has no C′ in market-service and is not checked. market-service is the
+  authority for spoilage; simulation-engine reads it rather than copying it, so
+  the two cannot disagree, but the check and the write are not atomic across
+  services.
 
 **Rule:** a `Pence` magnitude is meaningful only within its own package and,
 for the mixed packages above, only within its chapter or field. Never compare

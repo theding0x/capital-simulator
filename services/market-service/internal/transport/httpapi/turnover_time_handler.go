@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"time"
 
 	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/circuits"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 )
@@ -55,7 +57,10 @@ type sellingPhaseRequest struct {
 	IndustrialCapitalID string `json:"industrial_capital_id"`
 	CommodityCircuitID  string `json:"commodity_circuit_id"`
 	CommodityID         string `json:"commodity_id"`
-	CommodityValuePence int64  `json:"commodity_value_pence"`
+	// CommodityValuePence is optional: omitted, it is W(C′) of the named
+	// circuit as simulation-engine reports it, in canonical pence; stated,
+	// it must equal that value (#564).
+	CommodityValuePence *int64 `json:"commodity_value_pence"`
 	OpenedAt            string `json:"opened_at"`
 	// Close fields.
 	SellingPhaseID string `json:"selling_phase_id"`
@@ -308,30 +313,119 @@ func (h *Handler) RecordSellingPhase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid opened_at: "+err.Error())
 		return
 	}
-	sp := circulation.SellingPhase{
-		TurnoverTimeID:      id,
-		IndustrialCapitalID: circulation.IndustrialCapitalID(req.IndustrialCapitalID),
-		CommodityCircuitID:  circulation.CommodityCircuitID(req.CommodityCircuitID),
-		CommodityID:         circulation.CommodityID(req.CommodityID),
-		CommodityValuePence: circulation.Pence(req.CommodityValuePence),
-		OpenedAt:            openedAt,
-	}
 	// A future opened_at makes elapsed selling time negative, which would let
 	// the phase slip under any perishability window (#524).
 	if openedAt.After(time.Now()) {
 		writeError(w, http.StatusBadRequest, "opened_at must not be in the future")
 		return
 	}
-	if sp.CommodityValuePence < 0 {
+	if req.CommodityValuePence != nil && *req.CommodityValuePence < 0 {
 		writeError(w, http.StatusBadRequest, "commodity_value_pence must be >= 0")
 		return
 	}
+	if req.CommodityCircuitID == "" {
+		writeError(w, http.StatusBadRequest, "commodity_circuit_id is required: a selling phase sells the C′ of a commodity circuit")
+		return
+	}
+	tt, err := h.Store.GetTurnoverTime(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	sp := circulation.SellingPhase{
+		TurnoverTimeID:      id,
+		IndustrialCapitalID: circulation.IndustrialCapitalID(req.IndustrialCapitalID),
+		CommodityCircuitID:  circulation.CommodityCircuitID(req.CommodityCircuitID),
+		CommodityID:         circulation.CommodityID(req.CommodityID),
+		OpenedAt:            openedAt,
+	}
+	if sp.IndustrialCapitalID.IsZero() {
+		sp.IndustrialCapitalID = tt.IndustrialCapitalID
+	}
+	value, ok := h.resolveCommodityCapital(w, r, tt, sp)
+	if !ok {
+		return
+	}
+	if req.CommodityValuePence != nil && circulation.Pence(*req.CommodityValuePence) != value {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+			"commodity_value_pence %d is not W(C′) of commodity circuit %s, which is %d canonical pence (240 per £1)",
+			*req.CommodityValuePence, sp.CommodityCircuitID, value))
+		return
+	}
+	sp.CommodityValuePence = value
 	created, err := h.Store.OpenSellingPhase(r.Context(), sp)
 	if err != nil {
 		writeCirculationError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// resolveCommodityCapital checks that the selling phase sells the C′ of its
+// own capital and returns W(C′) from simulation-engine in canonical pence
+// (#564). The phase belongs to the turnover's industrial capital; that capital
+// names one commodity circuit, "present simultaneously in all three circuits"
+// (Vol. II Ch. 4), and the phase must sell that circuit's C′, at the value
+// simulation-engine gives it. On failure it writes the response and returns
+// false.
+func (h *Handler) resolveCommodityCapital(w http.ResponseWriter, r *http.Request, tt circulation.TurnoverTime, sp circulation.SellingPhase) (circulation.Pence, bool) {
+	if sp.IndustrialCapitalID != tt.IndustrialCapitalID {
+		writeError(w, http.StatusUnprocessableEntity, "industrial_capital_id must be the turnover's own industrial capital")
+		return 0, false
+	}
+	if h.Circuits == nil {
+		writeError(w, http.StatusServiceUnavailable, "simulation-engine is unavailable; the C′ a selling phase sells cannot be checked")
+		return 0, false
+	}
+	named, err := h.Circuits.CommodityCircuitOf(r.Context(), sp.IndustrialCapitalID)
+	if err != nil {
+		h.writeCircuitError(w, err)
+		return 0, false
+	}
+	if named != sp.CommodityCircuitID {
+		writeError(w, http.StatusUnprocessableEntity, "commodity_circuit_id is not the commodity circuit of this industrial capital")
+		return 0, false
+	}
+	value, err := h.Circuits.CommodityCapitalValue(r.Context(), sp.CommodityCircuitID)
+	if err != nil {
+		h.writeCircuitError(w, err)
+		return 0, false
+	}
+	return value, true
+}
+
+// writeCircuitError maps a simulation-engine lookup failure: a missing record
+// is the caller's error (422); anything else is the upstream's (502).
+func (h *Handler) writeCircuitError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, circuits.ErrUnknownCommodityCircuit),
+		errors.Is(err, circuits.ErrUnknownIndustrialCapital):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	default:
+		h.Logger.Warn("simulation-engine circuit lookup failed", "err", err)
+		writeError(w, http.StatusBadGateway, "simulation-engine circuit lookup failed")
+	}
+}
+
+// ListValueLossesByCircuit handles GET /v1/value-losses?commodity_circuit_id=:
+// the C′ of that circuit destroyed by spoilage before C—M completed. It is
+// what simulation-engine asks before it records a realisation of that C′
+// (#564). The list is [] when nothing spoiled.
+func (h *Handler) ListValueLossesByCircuit(w http.ResponseWriter, r *http.Request) {
+	cc := circulation.CommodityCircuitID(r.URL.Query().Get("commodity_circuit_id"))
+	if cc == "" {
+		writeError(w, http.StatusBadRequest, "commodity_circuit_id is required")
+		return
+	}
+	losses, err := h.Store.ListValueLossesByCommodityCircuit(r.Context(), cc)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if losses == nil {
+		losses = []circulation.ValueLoss{}
+	}
+	writeJSON(w, http.StatusOK, losses)
 }
 
 // ListValueLosses handles GET /v1/turnover-time/{id}/value-losses: the

@@ -804,6 +804,39 @@ func (m *MySQL) ListValueLosses(ctx context.Context, id circulation.TurnoverTime
 	return out, rows.Err()
 }
 
+// ListValueLossesByCommodityCircuit returns the value-losses of every selling
+// phase that sold the C′ of commodity circuit cc (#564).
+func (m *MySQL) ListValueLossesByCommodityCircuit(ctx context.Context, cc circulation.CommodityCircuitID) ([]circulation.ValueLoss, error) {
+	const q = `SELECT vl.id, vl.selling_phase_id, vl.turnover_time_id, vl.industrial_capital_id, vl.commodity_id,
+		vl.value_lost_pence, vl.surplus_realised_pence, vl.elapsed_nanos, vl.window_nanos, vl.forced, vl.recorded_at
+		FROM value_losses vl JOIN selling_phases sp ON sp.id = vl.selling_phase_id
+		WHERE sp.commodity_circuit_id = ? ORDER BY vl.recorded_at, vl.id`
+	rows, err := m.db.QueryContext(ctx, q, string(cc))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]circulation.ValueLoss, 0)
+	for rows.Next() {
+		var l circulation.ValueLoss
+		var lid, spid, ttid, capID, cid string
+		var lost, surplus int64
+		if err := rows.Scan(&lid, &spid, &ttid, &capID, &cid, &lost, &surplus,
+			&l.ElapsedNanos, &l.WindowNanos, &l.Forced, &l.RecordedAt); err != nil {
+			return nil, err
+		}
+		l.ID = circulation.ValueLossID(lid)
+		l.SellingPhaseID = circulation.SellingPhaseID(spid)
+		l.TurnoverTimeID = circulation.TurnoverTimeID(ttid)
+		l.IndustrialCapitalID = circulation.IndustrialCapitalID(capID)
+		l.CommodityID = circulation.CommodityID(cid)
+		l.ValueLostPence = circulation.Pence(lost)
+		l.SurplusRealisedPence = circulation.Pence(surplus)
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
 func (m *MySQL) OpenBuyingPhase(ctx context.Context, bp circulation.BuyingPhase) (circulation.BuyingPhase, error) {
 	if bp.ID.IsZero() {
 		bp.ID = circulation.NewBuyingPhaseID()

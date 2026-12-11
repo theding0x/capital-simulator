@@ -13,6 +13,7 @@ import (
 	"github.com/theding0x/capital-simulator/pkg/httpx"
 	applog "github.com/theding0x/capital-simulator/pkg/log"
 	pmysql "github.com/theding0x/capital-simulator/pkg/mysql"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/circuits"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/notify"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/transport/httpapi"
@@ -45,6 +46,7 @@ func main() {
 	h := httpapi.New(st, logger)
 	h.Notifier = notify.New(getenv("AGENT_SERVICE_URL", "http://agent-service:8082"))
 	h.Valuer = valuation.New(getenv("COMMODITY_SERVICE_URL", "http://commodity-service:8081"))
+	h.Circuits = circuits.New(getenv("SIMULATION_ENGINE_URL", "http://simulation-engine:8084"))
 	httpapi.Register(srv, h)
 	srv.MarkReady(true)
 

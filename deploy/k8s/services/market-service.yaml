@@ -45,6 +45,8 @@ spec:
               value: redis:6379
             - name: COMMODITY_SERVICE_URL
               value: http://commodity-service:8081
+            - name: SIMULATION_ENGINE_URL
+              value: http://simulation-engine:8084
           readinessProbe:
             httpGet:
               path: /readyz
