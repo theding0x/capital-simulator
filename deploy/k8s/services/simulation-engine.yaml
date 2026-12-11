@@ -51,6 +51,15 @@ spec:
               port: http
             initialDelaySeconds: 3
             periodSeconds: 5
+          # The service opens MySQL (retrying for up to MYSQL_CONNECT_TIMEOUT,
+          # 60s) before it serves /healthz; hold liveness off until then so a
+          # cold MySQL first-init does not get the pod killed mid-retry (#558).
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 18
           livenessProbe:
             httpGet:
               path: /healthz
