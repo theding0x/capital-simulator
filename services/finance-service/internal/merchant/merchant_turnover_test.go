@@ -311,3 +311,36 @@ func TestNewMerchantPriceOfProduction_NegativeInputs(t *testing.T) {
 		})
 	}
 }
+
+// TestNewFraction_Guards covers a zero or negative denominator, signs, an
+// out-of-range stored row, zero turnovers and too many points.
+func TestNewFraction_Guards(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		num, den int64
+		want     Fraction
+	}{
+		{3, 0, Fraction{0, 1}},
+		{3, -4, Fraction{0, 1}},
+		{0, 5, Fraction{0, 1}},
+		{-4, 6, Fraction{-2, 3}},
+		{1500, 2000, Fraction{3, 4}},
+	} {
+		if got := NewFraction(tc.num, tc.den); got != tc.want {
+			t.Errorf("NewFraction(%d, %d) = %+v, want %+v", tc.num, tc.den, got, tc.want)
+		}
+	}
+	var huge MerchantTurnover
+	huge.TurnoverCount, huge.UnitsPerTurnover, huge.AnnualMerchantProfit = 1<<32, 1<<32, 1500
+	huge.Derive()
+	if huge.MarkupPerUnitExact != (Fraction{}) {
+		t.Errorf("Derive on out-of-range stored row = %+v, want untouched", huge.MarkupPerUnitExact)
+	}
+	if got := (MerchantTurnover{MoneyAdvanced: 10000}).SalePerTurnover(); got != 10000 {
+		t.Errorf("SalePerTurnover on zero turnovers = %d, want 10000", got)
+	}
+	if _, err := NewTurnoverEffectAnalysis(10000, 1500, 100, make([]int64, MaxTurnoverPoints+1)); !errors.Is(err, ErrTurnoverTooLarge) {
+		t.Errorf("too many points: err = %v, want ErrTurnoverTooLarge", err)
+	}
+}

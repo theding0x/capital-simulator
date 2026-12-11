@@ -12,16 +12,23 @@ function bp(n: number): string {
   return `${(n / 100).toFixed(2)}%`;
 }
 
-// An exact markup in decimal pence, shown as £sd old pence (240 per £) when
-// it is not a whole decimal penny: Marx's 3/4 decimal penny is 1 4/5d.
+// An exact markup in decimal pence, always shown in £sd (240d. per £) as
+// Marx writes it: 15 decimal pence is 3s., 3/4 of one is 1 4/5d.
 function exactMarkup(f: { num: number; den: number }): string {
-  if (f.den === 1) return pence(f.num);
-  const num = f.num * 240;
+  const num = f.num * 240; // old pence, scaled by den
   const den = f.den * 100;
-  const whole = Math.floor(num / den);
-  const rem = num % den;
-  const g = gcd(rem, den);
-  return rem === 0 ? `${whole}d.` : `${whole > 0 ? `${whole} ` : ""}${rem / g}/${den / g}d.`;
+  const shillings = Math.floor(num / (den * 12));
+  const rem = num - shillings * 12 * den;
+  const whole = Math.floor(rem / den);
+  const frac = rem - whole * den;
+  const parts: string[] = [];
+  if (shillings > 0) parts.push(`${shillings}s.`);
+  if (whole > 0 || frac > 0) {
+    const g = gcd(frac, den);
+    const fr = frac > 0 ? `${frac / g}/${den / g}` : "";
+    parts.push(`${whole > 0 ? whole : ""}${whole > 0 && fr ? " " : ""}${fr}d.`);
+  }
+  return parts.length ? parts.join(" ") : "0d.";
 }
 
 function gcd(a: number, b: number): number {

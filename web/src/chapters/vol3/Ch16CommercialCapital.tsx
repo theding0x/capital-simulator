@@ -179,7 +179,7 @@ export function Ch16CommercialCapital() {
           Profit = M′ − M. The excess is a deduction from the industrial
           surplus-value, not new value created by the merchant. The merchant buys
           below value and sells at most at value (Ch. 17: 1,062 → 1,080): the linen
-          bought for £3,000 is worth £3,300.
+          bought for £3,000 must be worth at least £3,300 (Ch. 17&apos;s logic; Ch. 16 gives only the 10%).
         </p>
         <div className="v3-ch16-form">
           <label>

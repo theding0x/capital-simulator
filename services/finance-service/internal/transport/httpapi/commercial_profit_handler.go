@@ -90,6 +90,7 @@ type priceFormationRequest struct {
 // capital, the industrial price (below value) and the merchant's price (at
 // value). 400 on bad JSON, 422 on a refused magnitude, 200 otherwise.
 func (h *Handler) ComputeCommercialPriceFormation(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req priceFormationRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

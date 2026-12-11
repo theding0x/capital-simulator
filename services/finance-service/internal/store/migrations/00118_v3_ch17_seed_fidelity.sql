@@ -10,6 +10,8 @@
 --
 --   1701: 90000 + 10000, s 18000 → 2000 bp, 1800 bp (18%).
 --   1702: 90000 + 15000, s 18000 → 2000 bp, 1714 bp (17 1/7%, half-up).
+--         Of Marx's 150, 50 is capital advanced for circulation costs; this
+--         row records only the rate, not his 1,130 selling price.
 --
 -- 1703 (800 + 100, s 160) has no counterpart in the text and is removed.
 -- Each statement is guarded on the 00034 values, so an edited row is left alone.

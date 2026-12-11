@@ -46,6 +46,9 @@ var (
 // and n × units stay inside int64.
 const MaxTurnoverMagnitude int64 = 1_000_000_000
 
+// MaxTurnoverPoints bounds the turnover counts one analysis evaluates.
+const MaxTurnoverPoints = 1000
+
 // ── MerchantTurnoverID ───────────────────────────────────────────────────────
 
 // MerchantTurnoverID identifies a persisted merchant-turnover record.
@@ -95,18 +98,23 @@ type Fraction struct {
 	Den int64 `json:"den"`
 }
 
-// NewFraction returns num/den in lowest terms. den must be > 0.
+// NewFraction returns num/den in lowest terms with a positive denominator.
+// A non-positive den yields 0/1: there is no such fraction.
 func NewFraction(num, den int64) Fraction {
-	g := gcd(num, den)
-	if g == 0 {
+	if den <= 0 {
 		return Fraction{Num: 0, Den: 1}
 	}
+	g := gcd(num, den)
 	return Fraction{Num: num / g, Den: den / g}
 }
 
+// gcd returns the non-negative greatest common divisor; gcd(0, d) = |d|.
 func gcd(a, b int64) int64 {
 	if a < 0 {
 		a = -a
+	}
+	if b < 0 {
+		b = -b
 	}
 	for b != 0 {
 		a, b = b, a%b
@@ -117,7 +125,9 @@ func gcd(a, b int64) int64 {
 // Derive fills the fields computed from the stored columns: the markup rate
 // per turnover and the exact per-unit markup. Stores call it on read.
 func (mt *MerchantTurnover) Derive() {
-	if mt.TurnoverCount < 1 || mt.UnitsPerTurnover <= 0 {
+	if mt.TurnoverCount < 1 || mt.UnitsPerTurnover <= 0 ||
+		mt.TurnoverCount > MaxTurnoverMagnitude || mt.UnitsPerTurnover > MaxTurnoverMagnitude ||
+		mt.AnnualMerchantProfit < 0 {
 		return
 	}
 	mt.MarkupRatePerTurnoverBP = roundHalfUp(mt.GeneralRateBP, mt.TurnoverCount)
@@ -128,6 +138,9 @@ func (mt *MerchantTurnover) Derive() {
 // the advance plus 1/n of the annual profit, half-up (Ch. 18: 100 → 103 at
 // 15% and five turnovers).
 func (mt MerchantTurnover) SalePerTurnover() int64 {
+	if mt.TurnoverCount < 1 {
+		return mt.MoneyAdvanced
+	}
 	return mt.MoneyAdvanced + roundHalfUp(mt.AnnualMerchantProfit, mt.TurnoverCount)
 }
 
@@ -216,6 +229,9 @@ func NewTurnoverEffectAnalysis(moneyAdvanced, generalRateBP, unitsPerTurnover in
 		return TurnoverEffectAnalysis{}, ErrInvalidTurnoverCount
 	}
 	if moneyAdvanced > MaxTurnoverMagnitude || generalRateBP > MaxTurnoverMagnitude || unitsPerTurnover > MaxTurnoverMagnitude {
+		return TurnoverEffectAnalysis{}, ErrTurnoverTooLarge
+	}
+	if len(turnoverCounts) > MaxTurnoverPoints {
 		return TurnoverEffectAnalysis{}, ErrTurnoverTooLarge
 	}
 	for _, c := range turnoverCounts {
