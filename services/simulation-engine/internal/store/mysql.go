@@ -2060,6 +2060,12 @@ func lockCommodityCircuit(ctx context.Context, tx *sql.Tx, id circulation.Commod
 		return circulation.CommodityCircuit{}, err
 	}
 	cc.PartialSales = sales
+	// Close needs the MP sources for EnsureMaterialAdequacy (#559, R-39f5a6).
+	sources, err := queryMPSources(ctx, tx, id)
+	if err != nil {
+		return circulation.CommodityCircuit{}, err
+	}
+	cc.MPSources = sources
 	return cc, nil
 }
 
@@ -2067,15 +2073,45 @@ func (m *MySQL) LinkMPSource(ctx context.Context, id circulation.CommodityCircui
 	if err := source.Validate(); err != nil {
 		return circulation.MeansOfProductionSource{}, err
 	}
-	if _, err := m.GetCommodityCircuit(ctx, id); err != nil {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return circulation.MeansOfProductionSource{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The circuit is locked so a link cannot interleave with its close; the
+	// supplier's opening C′ is immutable, so a plain read suffices for it.
+	cc, err := lockCommodityCircuit(ctx, tx, id)
+	if err != nil {
+		return circulation.MeansOfProductionSource{}, err
+	}
+	var supplier *circulation.CommodityCircuit
+	if source.SourceKind == circulation.SourceProducerCircuit {
+		const sel = `SELECT id, surplus_pence FROM commodity_circuits WHERE id = ?`
+		var rawID string
+		var surplus int64
+		switch err := tx.QueryRowContext(ctx, sel, source.SourceCommodityCircuitID).Scan(&rawID, &surplus); {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return circulation.MeansOfProductionSource{}, err
+		default:
+			supplier = &circulation.CommodityCircuit{
+				ID:      circulation.CommodityCircuitID(rawID),
+				Initial: circulation.OpeningCommodityCapital{SurplusPence: circulation.Pence(surplus)},
+			}
+		}
+	}
+	if err := cc.CheckMPSource(source, supplier); err != nil {
 		return circulation.MeansOfProductionSource{}, err
 	}
 	source.CommodityCircuitID = id
 	const q = `INSERT INTO mp_sources
-		(commodity_circuit_id, source_commodity_circuit_id, source_kind)
-		VALUES (?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q, string(id), source.SourceCommodityCircuitID, string(source.SourceKind))
-	if err != nil {
+		(commodity_circuit_id, source_commodity_circuit_id, source_kind, additional_means_pence)
+		VALUES (?, ?, ?, ?)`
+	if _, err := tx.ExecContext(ctx, q, string(id), source.SourceCommodityCircuitID, string(source.SourceKind), int64(source.AdditionalMeansPence)); err != nil {
+		return circulation.MeansOfProductionSource{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return circulation.MeansOfProductionSource{}, err
 	}
 	return source, nil
@@ -2162,9 +2198,13 @@ func queryPartialSales(ctx context.Context, db rowsQuerier, id circulation.Commo
 }
 
 func (m *MySQL) listMPSources(ctx context.Context, id circulation.CommodityCircuitID) ([]circulation.MeansOfProductionSource, error) {
-	const q = `SELECT commodity_circuit_id, source_commodity_circuit_id, source_kind
+	return queryMPSources(ctx, m.db, id)
+}
+
+func queryMPSources(ctx context.Context, db rowsQuerier, id circulation.CommodityCircuitID) ([]circulation.MeansOfProductionSource, error) {
+	const q = `SELECT commodity_circuit_id, source_commodity_circuit_id, source_kind, additional_means_pence
 		FROM mp_sources WHERE commodity_circuit_id = ? ORDER BY id ASC`
-	rows, err := m.db.QueryContext(ctx, q, string(id))
+	rows, err := db.QueryContext(ctx, q, string(id))
 	if err != nil {
 		return []circulation.MeansOfProductionSource{}, err
 	}
@@ -2173,12 +2213,14 @@ func (m *MySQL) listMPSources(ctx context.Context, id circulation.CommodityCircu
 	for rows.Next() {
 		var src circulation.MeansOfProductionSource
 		var rawID, sourceID, kind string
-		if err := rows.Scan(&rawID, &sourceID, &kind); err != nil {
+		var additional int64
+		if err := rows.Scan(&rawID, &sourceID, &kind, &additional); err != nil {
 			return nil, err
 		}
 		src.CommodityCircuitID = circulation.CommodityCircuitID(rawID)
 		src.SourceCommodityCircuitID = sourceID
 		src.SourceKind = circulation.MeansOfProductionSourceKind(kind)
+		src.AdditionalMeansPence = circulation.Pence(additional)
 		out = append(out, src)
 	}
 	if out == nil {

@@ -71,6 +71,16 @@ type meansOfProductionSourceResponse struct {
 	CommodityCircuitID       string `json:"commodity_circuit_id"`
 	SourceCommodityCircuitID string `json:"source_commodity_circuit_id,omitempty"`
 	SourceKind               string `json:"source_kind"`
+	AdditionalMeansPence     int64  `json:"additional_means_pence"`
+}
+
+func toMeansOfProductionSourceResponse(src circulation.MeansOfProductionSource) meansOfProductionSourceResponse {
+	return meansOfProductionSourceResponse{
+		CommodityCircuitID:       string(src.CommodityCircuitID),
+		SourceCommodityCircuitID: src.SourceCommodityCircuitID,
+		SourceKind:               string(src.SourceKind),
+		AdditionalMeansPence:     int64(src.AdditionalMeansPence),
+	}
 }
 
 type commodityCircuitResponse struct {
@@ -119,11 +129,7 @@ func toCommodityCircuitResponse(cc circulation.CommodityCircuit) commodityCircui
 
 	sources := make([]meansOfProductionSourceResponse, len(cc.MPSources))
 	for i, src := range cc.MPSources {
-		sources[i] = meansOfProductionSourceResponse{
-			CommodityCircuitID:       string(src.CommodityCircuitID),
-			SourceCommodityCircuitID: src.SourceCommodityCircuitID,
-			SourceKind:               string(src.SourceKind),
-		}
+		sources[i] = toMeansOfProductionSourceResponse(src)
 	}
 
 	resp := commodityCircuitResponse{
@@ -333,6 +339,7 @@ func (h *Handler) LinkCommodityMPSource(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		SourceCommodityCircuitID string `json:"source_commodity_circuit_id,omitempty"`
 		SourceKind               string `json:"source_kind"`
+		AdditionalMeansPence     int64  `json:"additional_means_pence"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -342,6 +349,7 @@ func (h *Handler) LinkCommodityMPSource(w http.ResponseWriter, r *http.Request) 
 	source := circulation.MeansOfProductionSource{
 		SourceCommodityCircuitID: req.SourceCommodityCircuitID,
 		SourceKind:               circulation.MeansOfProductionSourceKind(req.SourceKind),
+		AdditionalMeansPence:     circulation.Pence(req.AdditionalMeansPence),
 	}
 	linked, err := h.CommodityCircuits.LinkMPSource(r.Context(), id, source)
 	if err != nil {
@@ -349,25 +357,22 @@ func (h *Handler) LinkCommodityMPSource(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusNotFound, "commodity circuit not found")
 			return
 		}
-		if errors.Is(err, circulation.ErrUnsourcedMeansOfProduction) {
+		if errors.Is(err, circulation.ErrUnsourcedMeansOfProduction) || errors.Is(err, circulation.ErrMaterialExceedsSurplusProduct) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		h.writeServerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, meansOfProductionSourceResponse{
-		CommodityCircuitID:       string(linked.CommodityCircuitID),
-		SourceCommodityCircuitID: linked.SourceCommodityCircuitID,
-		SourceKind:               string(linked.SourceKind),
-	})
+	writeJSON(w, http.StatusCreated, toMeansOfProductionSourceResponse(linked))
 }
 
 // CloseCommodityCircuit handles POST /v1/commodity-circuits/{id}/close.
 // The store refuses the close (409) until C′ is wholly realised, Σ partial-sale
 // value == W(C′), and (400) when the terminal C′ contradicts the reproduction
 // mode (Vol. II Ch. 3, L-CM1). A second close is refused (409): the terminal
-// C′ of a closed circuit is not rewritten.
+// C′ of a closed circuit is not rewritten. Capitalised surplus whose material
+// elements the MP sources do not furnish is refused (409, #559 R-39f5a6).
 func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) {
 	id := circulation.CommodityCircuitID(r.PathValue("id"))
 	var req struct {
@@ -409,7 +414,8 @@ func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusNotFound, "commodity circuit not found")
 			return
 		}
-		if errors.Is(err, circulation.ErrCommodityCapitalUnrealised) || errors.Is(err, circulation.ErrCommodityCircuitClosed) {
+		if errors.Is(err, circulation.ErrCommodityCapitalUnrealised) || errors.Is(err, circulation.ErrCommodityCircuitClosed) ||
+			errors.Is(err, circulation.ErrInsufficientMaterialBase) {
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}

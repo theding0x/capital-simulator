@@ -326,6 +326,70 @@ func TestLinkMPSource_Created(t *testing.T) {
 	}
 }
 
+// postMPSource POSTs body to /v1/commodity-circuits/{id}/mp-source.
+func postMPSource(h *httpapi.Handler, id, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits/"+id+"/mp-source", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.LinkCommodityMPSource(w, req)
+	return w
+}
+
+// createColliery opens the mine-owner's circuit whose coal is the Spinning
+// Mill's means of production ("coal, machinery, etc., represent the
+// commodity-capital of the mine-owner"). Marx gives no figures for it; these
+// are illustrative, with s = £78.
+func createColliery(t *testing.T, h *httpapi.Handler) string {
+	t.Helper()
+	body := `{"constant_pence":10000,"variable_pence":5000,"surplus_pence":7800,"pounds_total":1000,"mode":"simple"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.CreateCommodityCircuit(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create colliery status = %d; body: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	_ = json.NewDecoder(w.Body).Decode(&resp)
+	id, _ := resp["id"].(string)
+	return id
+}
+
+// TestLinkMPSource_ProducerCircuit (#559, R-39f5a6): a producer source names
+// an existing circuit other than this one, and furnishes additional means
+// only out of that circuit's surplus-product.
+func TestLinkMPSource_ProducerCircuit(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	mill := createSpinningMill1871(t, h)
+	colliery := createColliery(t, h)
+
+	tests := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"names the colliery", `{"source_kind":"producer_circuit","source_commodity_circuit_id":"` + colliery + `","additional_means_pence":7800}`, http.StatusCreated},
+		{"no circuit named", `{"source_kind":"producer_circuit"}`, http.StatusBadRequest},
+		{"dangling circuit", `{"source_kind":"producer_circuit","source_commodity_circuit_id":"5eed00000000000000ffffff"}`, http.StatusBadRequest},
+		{"supplies itself", `{"source_kind":"producer_circuit","source_commodity_circuit_id":"` + mill + `"}`, http.StatusBadRequest},
+		{"beyond the colliery's s", `{"source_kind":"producer_circuit","source_commodity_circuit_id":"` + colliery + `","additional_means_pence":7801}`, http.StatusBadRequest},
+		{"negative additional means", `{"source_kind":"import","additional_means_pence":-1}`, http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		w := postMPSource(h, mill, tt.body)
+		if w.Code != tt.want {
+			t.Errorf("%s: status = %d, want %d; body: %s", tt.name, w.Code, tt.want, w.Body.String())
+		}
+	}
+	var got map[string]any
+	_ = json.NewDecoder(postMPSource(h, mill, `{"source_kind":"import","additional_means_pence":2800}`).Body).Decode(&got)
+	if got["additional_means_pence"] != float64(2800) {
+		t.Errorf("additional_means_pence = %v, want 2800", got["additional_means_pence"])
+	}
+}
+
 // TestLinkMPSource_InvalidKind returns 400 for an unrecognised source_kind.
 func TestLinkMPSource_InvalidKind(t *testing.T) {
 	t.Parallel()
@@ -467,11 +531,19 @@ func TestCloseCommodityCircuit_ExtendedReproduction(t *testing.T) {
 	if w := postClose(t, h, id, simpleTerminalBody); w.Code != http.StatusBadRequest {
 		t.Errorf("not enlarged: status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
+	enlarged := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7800,"pounds_total":11560}`
+	// #559 R-39f5a6: the £78 has no material elements yet (409).
+	if w := postClose(t, h, id, enlarged); w.Code != http.StatusConflict {
+		t.Errorf("no additional means: status = %d, want 409; body: %s", w.Code, w.Body.String())
+	}
+	colliery := createColliery(t, h)
+	if w := postMPSource(h, id, `{"source_kind":"producer_circuit","source_commodity_circuit_id":"`+colliery+`","additional_means_pence":7800}`); w.Code != http.StatusCreated {
+		t.Fatalf("link colliery: status = %d; body: %s", w.Code, w.Body.String())
+	}
 	over := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7801,"pounds_total":11560}`
 	if w := postClose(t, h, id, over); w.Code != http.StatusBadRequest {
 		t.Errorf("capitalised > s: status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
-	enlarged := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7800,"pounds_total":11560}`
 	w = postClose(t, h, id, enlarged)
 	if w.Code != http.StatusOK {
 		t.Fatalf("C″: status = %d, want 200; body: %s", w.Code, w.Body.String())

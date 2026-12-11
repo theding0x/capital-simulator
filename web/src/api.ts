@@ -1404,12 +1404,18 @@ export const commodityCircuitApi = {
       body: JSON.stringify({ quantity, realised_pence: realisedPence }),
     }),
 
-  linkMPSource: (id: string, sourceKind: MeansOfProductionSource["source_kind"], sourceCommodityCircuitId?: string) =>
+  linkMPSource: (
+    id: string,
+    sourceKind: MeansOfProductionSource["source_kind"],
+    sourceCommodityCircuitId?: string,
+    additionalMeansPence = 0,
+  ) =>
     http<MeansOfProductionSource>(`/v1/commodity-circuits/${id}/mp-source`, {
       method: "POST",
       body: JSON.stringify({
         source_kind: sourceKind,
         ...(sourceCommodityCircuitId ? { source_commodity_circuit_id: sourceCommodityCircuitId } : {}),
+        additional_means_pence: additionalMeansPence,
       }),
     }),
 

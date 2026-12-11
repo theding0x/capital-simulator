@@ -12,16 +12,17 @@ import (
 // Vol. II Ch. 3 — The Circuit of Commodity-Capital.
 
 var (
-	ErrNotCommodityCapital         = errors.New("circulation: opening extreme must carry surplus-value (C′ not C)")
-	ErrInsufficientMaterialBase    = errors.New("circulation: capitalised surplus has no material elements in MP sources")
-	ErrUnsourcedMeansOfProduction  = errors.New("circulation: means of production must trace to a producer, merchant, or import")
-	ErrIndivisibleCommodityCapital = errors.New("circulation: C′ has no pounds_total, so it cannot be sold in aliquot parts")
-	ErrSaleExceedsCommodityCapital = errors.New("circulation: partial sales cannot realise more of C′ than pounds_total")
-	ErrCommodityCapitalUnrealised  = errors.New("circulation: C′ must be wholly realised (Σ partial-sale value == W(C′)) before the circuit closes")
-	ErrTerminalModeMismatch        = errors.New("circulation: terminal C′ contradicts the reproduction mode")
-	ErrCapitalisedExceedsSurplus   = errors.New("circulation: capitalised pence cannot exceed the surplus-value realised in C′—M′")
-	ErrCommodityCircuitClosed      = errors.New("circulation: the circuit is already closed; its terminal C′ cannot be rewritten")
-	ErrTerminalOverflow            = errors.New("circulation: terminal c + v + s overflows")
+	ErrNotCommodityCapital           = errors.New("circulation: opening extreme must carry surplus-value (C′ not C)")
+	ErrInsufficientMaterialBase      = errors.New("circulation: capitalised surplus exceeds the additional means of production its MP sources furnish")
+	ErrUnsourcedMeansOfProduction    = errors.New("circulation: means of production must trace to a producer circuit other than this one, a merchant, or an import")
+	ErrMaterialExceedsSurplusProduct = errors.New("circulation: additional means of production cannot exceed the supplying circuit's surplus-product")
+	ErrIndivisibleCommodityCapital   = errors.New("circulation: C′ has no pounds_total, so it cannot be sold in aliquot parts")
+	ErrSaleExceedsCommodityCapital   = errors.New("circulation: partial sales cannot realise more of C′ than pounds_total")
+	ErrCommodityCapitalUnrealised    = errors.New("circulation: C′ must be wholly realised (Σ partial-sale value == W(C′)) before the circuit closes")
+	ErrTerminalModeMismatch          = errors.New("circulation: terminal C′ contradicts the reproduction mode")
+	ErrCapitalisedExceedsSurplus     = errors.New("circulation: capitalised pence cannot exceed the surplus-value realised in C′—M′")
+	ErrCommodityCircuitClosed        = errors.New("circulation: the circuit is already closed; its terminal C′ cannot be rewritten")
+	ErrTerminalOverflow              = errors.New("circulation: terminal c + v + s overflows")
 )
 
 // CommodityCircuitID is a 96-bit hex identifier.
@@ -134,19 +135,77 @@ func (s SuccessivePartialSale) PriceValueDivergence() Pence {
 // MeansOfProductionSource records the external dependency for M—C(L+MP).
 // C (= L + MP) must come from outside this circuit — another producer, a merchant,
 // or an import — because this circuit's opening C′ already contains produced value.
+//
+// AdditionalMeansPence is the value of the material elements of additional
+// productive capital that the source holds ready for this circuit's
+// accumulation (#559, R-39f5a6). Extended reproduction "can take place only
+// when the part of the surplus-product to be capitalised already contains the
+// material elements of the additional productive capital" (Vol. II Ch. 3);
+// for a producer source those elements are part of the supplier's own
+// surplus-product, so they are bounded by its s. Balancing the claims of
+// several buyers on one supplier is the social-capital question of Ch. 20–21.
 type MeansOfProductionSource struct {
 	CommodityCircuitID       CommodityCircuitID          `json:"commodity_circuit_id"`
 	SourceCommodityCircuitID string                      `json:"source_commodity_circuit_id,omitempty"`
 	SourceKind               MeansOfProductionSourceKind `json:"source_kind"`
+	AdditionalMeansPence     Pence                       `json:"additional_means_pence"`
 }
 
+// Validate checks the source's own fields: a known kind, a supplier circuit
+// named for a producer source, and non-negative additional means.
 func (s MeansOfProductionSource) Validate() error {
 	switch s.SourceKind {
-	case SourceProducerCircuit, SourceMerchantHolding, SourceImport:
-		return nil
+	case SourceProducerCircuit:
+		if s.SourceCommodityCircuitID == "" {
+			return ErrUnsourcedMeansOfProduction
+		}
+	case SourceMerchantHolding, SourceImport:
 	default:
 		return ErrUnsourcedMeansOfProduction
 	}
+	if s.AdditionalMeansPence < 0 {
+		return ErrUnsourcedMeansOfProduction
+	}
+	return nil
+}
+
+// CheckMPSource checks a source about to be linked to this circuit. supplier
+// is the circuit SourceCommodityCircuitID names, or nil when no such circuit
+// exists. A producer source must name an existing circuit other than this
+// one — "C is presupposed twice outside the circuit" — and the additional
+// means it furnishes cannot exceed that circuit's surplus-product
+// (ErrMaterialExceedsSurplusProduct). Merchant and import sources stand
+// outside the simulated circuits and are taken at their stated magnitude.
+func (c CommodityCircuit) CheckMPSource(src MeansOfProductionSource, supplier *CommodityCircuit) error {
+	if err := src.Validate(); err != nil {
+		return err
+	}
+	if src.SourceKind != SourceProducerCircuit {
+		return nil
+	}
+	if supplier == nil || string(supplier.ID) != src.SourceCommodityCircuitID || supplier.ID == c.ID {
+		return ErrUnsourcedMeansOfProduction
+	}
+	if src.AdditionalMeansPence > supplier.Initial.SurplusPence {
+		return ErrMaterialExceedsSurplusProduct
+	}
+	return nil
+}
+
+// AdditionalMeansPence returns the additional means of production that the
+// linked sources furnish together, saturating at math.MaxInt64.
+func (c CommodityCircuit) AdditionalMeansPence() Pence {
+	var sum Pence
+	for _, s := range c.MPSources {
+		if s.AdditionalMeansPence <= 0 {
+			continue
+		}
+		if sum > math.MaxInt64-s.AdditionalMeansPence {
+			return math.MaxInt64
+		}
+		sum += s.AdditionalMeansPence
+	}
+	return sum
 }
 
 // CommodityCircuit is the C′—M′—C…P…C′ form of the capital circuit.
@@ -175,10 +234,18 @@ func (c CommodityCircuit) Validate() error {
 	return nil
 }
 
-// EnsureMaterialAdequacy returns ErrInsufficientMaterialBase when capitalisation
-// is requested but no MP sources have been linked to provide the physical elements.
+// EnsureMaterialAdequacy returns ErrInsufficientMaterialBase unless the linked
+// MP sources together furnish additional means of production worth at least
+// the surplus-value to be capitalised (#559, R-39f5a6). "Reproduction on an
+// extended scale, productivity remaining otherwise constant, can take place
+// only when the part of the surplus-product to be capitalised already contains
+// the material elements of the additional productive capital" (Vol. II
+// Ch. 3): money surplus without those elements cannot become capital.
 func (c CommodityCircuit) EnsureMaterialAdequacy(capitalisedAmount Pence) error {
-	if capitalisedAmount > 0 && len(c.MPSources) == 0 {
+	if capitalisedAmount <= 0 {
+		return nil
+	}
+	if c.AdditionalMeansPence() < capitalisedAmount {
 		return ErrInsufficientMaterialBase
 	}
 	return nil
@@ -349,8 +416,9 @@ func (c CommodityCircuit) ValidateTerminal(aug CommodityAugmented) error {
 	return nil
 }
 
-// Close checks that C′ has been wholly realised and that the terminal C′
-// agrees with the reproduction mode, then returns the circuit with Terminal
+// Close checks that C′ has been wholly realised, that the terminal C′
+// agrees with the reproduction mode, and that any capitalised surplus finds
+// its material elements in the MP sources, then returns the circuit with Terminal
 // set. It is the single gate both stores apply inside their write.
 func (c CommodityCircuit) Close(aug CommodityAugmented) (CommodityCircuit, error) {
 	if c.Terminal != nil {
@@ -360,6 +428,11 @@ func (c CommodityCircuit) Close(aug CommodityAugmented) (CommodityCircuit, error
 		return CommodityCircuit{}, err
 	}
 	if err := c.ValidateTerminal(aug); err != nil {
+		return CommodityCircuit{}, err
+	}
+	// Material adequacy precedes value adequacy: capitalised surplus-value
+	// must find its material elements in the MP sources (spec invariant).
+	if err := c.EnsureMaterialAdequacy(aug.CapitalisedPence); err != nil {
 		return CommodityCircuit{}, err
 	}
 	aug.CommodityCircuitID = c.ID

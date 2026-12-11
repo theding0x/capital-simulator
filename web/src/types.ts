@@ -2036,6 +2036,8 @@ export interface MeansOfProductionSource {
   commodity_circuit_id: string;
   source_commodity_circuit_id?: string;
   source_kind: "producer_circuit" | "merchant_holding" | "import";
+  /** Value of the additional means of production the source furnishes for accumulation (#559). */
+  additional_means_pence: number;
 }
 
 export interface CommodityCircuit {

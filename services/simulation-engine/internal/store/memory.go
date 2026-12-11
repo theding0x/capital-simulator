@@ -1131,6 +1131,13 @@ func (m *Memory) LinkMPSource(_ context.Context, id circulation.CommodityCircuit
 	if !ok {
 		return circulation.MeansOfProductionSource{}, ErrNotFound
 	}
+	var supplier *circulation.CommodityCircuit
+	if sc, ok := m.commodityCircuits[circulation.CommodityCircuitID(source.SourceCommodityCircuitID)]; ok {
+		supplier = &sc
+	}
+	if err := cc.CheckMPSource(source, supplier); err != nil {
+		return circulation.MeansOfProductionSource{}, err
+	}
 	source.CommodityCircuitID = id
 	cc.MPSources = append(cc.MPSources, source)
 	m.commodityCircuits[id] = cc
