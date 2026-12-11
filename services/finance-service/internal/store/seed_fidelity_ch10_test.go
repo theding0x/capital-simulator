@@ -8,12 +8,12 @@ import (
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 )
 
-// 00118 seeds Ch. 10's three determinations of market-value and an inflow and
+// 00123 seeds Ch. 10's three determinations of market-value and an inflow and
 // outflow equalisation (#559, R-2b7110 / R-e4aacb). The stored derived
 // columns must be the ones the domain computes from the stored inputs.
-func TestMigration00118_Ch10SeedsMatchDomain(t *testing.T) {
+func TestMigration00123_Ch10SeedsMatchDomain(t *testing.T) {
 	t.Parallel()
-	raw, err := migrationsFS.ReadFile("migrations/00118_v3_ch10_seed_three_cases.sql")
+	raw, err := migrationsFS.ReadFile("migrations/00123_v3_ch10_seed_three_cases.sql")
 	if err != nil {
 		t.Fatalf("read migration: %v", err)
 	}
