@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -348,7 +349,7 @@ func (h *Handler) RecordSellingPhase(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.CommodityValuePence != nil && circulation.Pence(*req.CommodityValuePence) != value {
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
-			"commodity_value_pence %d is not W(C′) of commodity circuit %s, which is %d canonical pence (240 per £1)",
+			"commodity_value_pence %d is not W(C′) of commodity circuit %s, which is %d canonical pence (240 per £1; convert simulation-engine's 100/£ with money.Rescale, or omit the field)",
 			*req.CommodityValuePence, sp.CommodityCircuitID, value))
 		return
 	}
@@ -360,6 +361,9 @@ func (h *Handler) RecordSellingPhase(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, created)
 }
+
+// circuitLookupBudget bounds the simulation-engine lookups of one request.
+const circuitLookupBudget = 5 * time.Second
 
 // resolveCommodityCapital checks that the selling phase sells the C′ of its
 // own capital and returns W(C′) from simulation-engine in canonical pence
@@ -377,7 +381,11 @@ func (h *Handler) resolveCommodityCapital(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusServiceUnavailable, "simulation-engine is unavailable; the C′ a selling phase sells cannot be checked")
 		return 0, false
 	}
-	named, err := h.Circuits.CommodityCircuitOf(r.Context(), sp.IndustrialCapitalID)
+	// One budget for both lookups, so a slow simulation-engine holds the
+	// request for at most this long.
+	ctx, cancel := context.WithTimeout(r.Context(), circuitLookupBudget)
+	defer cancel()
+	named, err := h.Circuits.CommodityCircuitOf(ctx, sp.IndustrialCapitalID)
 	if err != nil {
 		h.writeCircuitError(w, err)
 		return 0, false
@@ -386,7 +394,7 @@ func (h *Handler) resolveCommodityCapital(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusUnprocessableEntity, "commodity_circuit_id is not the commodity circuit of this industrial capital")
 		return 0, false
 	}
-	value, err := h.Circuits.CommodityCapitalValue(r.Context(), sp.CommodityCircuitID)
+	value, err := h.Circuits.CommodityCapitalValue(ctx, sp.CommodityCircuitID)
 	if err != nil {
 		h.writeCircuitError(w, err)
 		return 0, false

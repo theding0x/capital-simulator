@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
 )
@@ -14,6 +15,9 @@ type SpoilageSource interface {
 	Spoiled(ctx context.Context, id circulation.CommodityCircuitID) (bool, error)
 }
 
+// spoilageLookupBudget bounds the spoilage lookups of one request.
+const spoilageLookupBudget = 5 * time.Second
+
 // refuseSpoiledCPrime guards every C′—M′ write (#564). "Every individual
 // industrial capital is present simultaneously in all three circuits"
 // (Vol. II Ch. 4), so the C′ a money, productive or commodity circuit
@@ -23,6 +27,9 @@ type SpoilageSource interface {
 // circuit that belongs to no industrial capital has no C′ in market-service
 // and is not checked.
 //
+// A commodity circuit opens with one C′, so a value-loss on it is final: the
+// circuit's C′ is gone, whichever turnover sold it.
+//
 // It writes the response and returns true when the realisation must not be
 // recorded: 409 when C′ spoiled, 503 when market-service is not configured,
 // 502 when it cannot be asked. The check and the write are not atomic across
@@ -31,7 +38,10 @@ func (h *Handler) refuseSpoiledCPrime(w http.ResponseWriter, r *http.Request, be
 	if h.IndustrialCapitals == nil {
 		return false
 	}
-	ics, err := h.IndustrialCapitals.ListIndustrialCapitals(r.Context(), "", "", "")
+	// One budget for every market-service lookup of this request.
+	ctx, cancel := context.WithTimeout(r.Context(), spoilageLookupBudget)
+	defer cancel()
+	ics, err := h.IndustrialCapitals.ListIndustrialCapitals(ctx, "", "", "")
 	if err != nil {
 		h.writeServerError(w, err)
 		return true
@@ -47,7 +57,7 @@ func (h *Handler) refuseSpoiledCPrime(w http.ResponseWriter, r *http.Request, be
 			writeError(w, http.StatusServiceUnavailable, "market-service is unavailable; whether this C′ spoiled in circulation cannot be checked")
 			return true
 		}
-		spoiled, err := h.Spoilage.Spoiled(r.Context(), cc)
+		spoiled, err := h.Spoilage.Spoiled(ctx, cc)
 		if err != nil {
 			h.Logger.Warn("market-service spoilage lookup failed", "commodity_circuit_id", cc, "err", err)
 			writeError(w, http.StatusBadGateway, "market-service spoilage lookup failed")

@@ -70,9 +70,13 @@ type industrialCapitalResponse struct {
 // CommodityCapitalValue returns W(C′) of the commodity circuit id, as
 // simulation-engine computes it (Initial.Total()), in canonical pence.
 func (c *Client) CommodityCapitalValue(ctx context.Context, id circulation.CommodityCircuitID) (circulation.Pence, error) {
-	var out commodityCircuitResponse
-	if err := c.get(ctx, "/v1/commodity-circuits/", string(id), ErrUnknownCommodityCircuit, &out); err != nil {
+	body, err := c.get(ctx, "/v1/commodity-circuits/", string(id), ErrUnknownCommodityCircuit)
+	if err != nil {
 		return 0, err
+	}
+	var out commodityCircuitResponse
+	if err := json.Unmarshal(body, &out); err != nil {
+		return 0, fmt.Errorf("circuits: decode simulation-engine response: %w", err)
 	}
 	v := out.Realisation.CommodityValuePence
 	if v == nil {
@@ -88,20 +92,25 @@ func (c *Client) CommodityCapitalValue(ctx context.Context, id circulation.Commo
 // capital id names: the circuit in which this capital's C′ appears. It is
 // empty when the capital names none.
 func (c *Client) CommodityCircuitOf(ctx context.Context, id circulation.IndustrialCapitalID) (circulation.CommodityCircuitID, error) {
-	var out industrialCapitalResponse
-	if err := c.get(ctx, "/v1/industrial-capitals/", string(id), ErrUnknownIndustrialCapital, &out); err != nil {
+	body, err := c.get(ctx, "/v1/industrial-capitals/", string(id), ErrUnknownIndustrialCapital)
+	if err != nil {
 		return "", err
+	}
+	var out industrialCapitalResponse
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", fmt.Errorf("circuits: decode simulation-engine response: %w", err)
 	}
 	return circulation.CommodityCircuitID(out.CommodityCircuitID), nil
 }
 
-func (c *Client) get(ctx context.Context, prefix, id string, notFound error, out any) error {
+// get returns the body of a 200 answer to GET prefix+id, at most 1 MiB.
+func (c *Client) get(ctx context.Context, prefix, id string, notFound error) ([]byte, error) {
 	if id == "" || id == "." || id == ".." {
-		return errors.New("circuits: id is required")
+		return nil, errors.New("circuits: id is required")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+prefix+url.PathEscape(id), nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	client := c.HTTP
 	if client == nil {
@@ -109,18 +118,15 @@ func (c *Client) get(ctx context.Context, prefix, id string, notFound error, out
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("circuits: simulation-engine: %w", err)
+		return nil, fmt.Errorf("circuits: simulation-engine: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%w: %q", notFound, id)
+		return nil, fmt.Errorf("%w: %q", notFound, id)
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("circuits: simulation-engine status %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		return nil, fmt.Errorf("circuits: simulation-engine status %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out); err != nil {
-		return fmt.Errorf("circuits: decode simulation-engine response: %w", err)
-	}
-	return nil
+	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 }
