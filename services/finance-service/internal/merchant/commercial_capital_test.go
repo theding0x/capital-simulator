@@ -145,119 +145,161 @@ func TestNewCommercialCapital_NonPositiveMoney(t *testing.T) {
 
 // --- NewMerchantCircuit ---
 
-// TestNewMerchantCircuit_LinenMerchant covers §1: £3,000 advanced, £3,000 commodity
-// value, £3,300 returned → Profit() == 30,000 pence (£300). The profit is a claim
-// on industrial surplus-value, not newly created value.
-func TestNewMerchantCircuit_LinenMerchant(t *testing.T) {
+// ch17Commodity is the produced commodity-capital of Vol. III Ch. 17: "the
+// total industrial capital advanced … = 720c + 180v = 900 … s' = 100%. The
+// product therefore = 720c + 180v + 180s" = 1,080. Marx's unit is "say million
+// £"; the fixture keeps his figures as £, at 100 decimal pence per £.
+func ch17Commodity(t *testing.T) CommodityCapitalForm {
+	t.Helper()
+	f, err := NewCommodityCapitalForm(72000, 18000, 18000)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm(720c+180v+180s): %v", err)
+	}
+	return f
+}
+
+// TestNewMerchantCircuit_Ch17BuysBelowValue covers R-4981da and R-35b53a: the
+// merchant buys C at 720c + 180v + 162s = 1,062 and "sells the commodities at
+// 1,062 + 18 = 1,080, i.e., at their price of production … Yet he does not sell
+// the commodities above their value … precisely because he has bought them from
+// the industrial capitalist below their value." His 18 plus the industrial
+// capitalist's 162 is the whole s of 180.
+func TestNewMerchantCircuit_Ch17BuysBelowValue(t *testing.T) {
 	t.Parallel()
 
-	mc, err := NewMerchantCircuit(300000, 300000, 330000)
+	f := ch17Commodity(t)
+	mc, err := NewMerchantCircuit(f, 106200, 108000)
 	if err != nil {
 		t.Fatalf("NewMerchantCircuit: %v", err)
 	}
-	if mc.Profit() != 30000 {
-		t.Errorf("Profit() = %d, want 30000 (£300)", mc.Profit())
+	if mc.CommodityValue != 108000 {
+		t.Errorf("CommodityValue = %d, want 108000 (1,080)", mc.CommodityValue)
 	}
-	if mc.MoneyAdvanced != 300000 {
-		t.Errorf("MoneyAdvanced = %d, want 300000", mc.MoneyAdvanced)
+	if mc.Profit() != 1800 {
+		t.Errorf("Profit() = %d, want 1800 (the merchant's 18)", mc.Profit())
 	}
-	if mc.CommodityValue != 300000 {
-		t.Errorf("CommodityValue = %d, want 300000", mc.CommodityValue)
+	if mc.IndustrialProfit() != 16200 {
+		t.Errorf("IndustrialProfit() = %d, want 16200 (the industrialists' 162)", mc.IndustrialProfit())
 	}
-	if mc.MoneyReturned != 330000 {
-		t.Errorf("MoneyReturned = %d, want 330000", mc.MoneyReturned)
+	if !mc.SoldAtValue() {
+		t.Error("SoldAtValue() = false, want true: 1,080 is the value of C")
+	}
+	if mc.Profit()+mc.IndustrialProfit() != f.SurplusValue {
+		t.Errorf("merchant + industrial profit = %d, want s = %d", mc.Profit()+mc.IndustrialProfit(), f.SurplusValue)
+	}
+	if mc.MoneyAdvanced >= mc.CommodityValue {
+		t.Errorf("purchase price %d must be below the value %d", mc.MoneyAdvanced, mc.CommodityValue)
 	}
 }
 
-// TestNewMerchantCircuit_NoProfit verifies that MoneyReturned <= MoneyAdvanced
-// returns ErrNoProfit. The merchant's circuit must extract profit from the
-// industrial circuit — equal return and zero return both fail.
-func TestNewMerchantCircuit_NoProfit(t *testing.T) {
+// TestNewMerchantCircuit_RefusesProfitUponAlienation covers R-4981da: the
+// old canonical circuit (commodity worth £3,000 bought at £3,000 and sold at
+// £3,300) sells 10% above value, which is the view Marx refutes. Ch. 16's
+// linen dealer turns £3,000 into £3,300 only because, by Ch. 17, the linen he
+// bought for £3,000 is worth £3,300.
+func TestNewMerchantCircuit_RefusesProfitUponAlienation(t *testing.T) {
 	t.Parallel()
 
+	worth3000, err := NewCommodityCapitalForm(240000, 30000, 30000)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm: %v", err)
+	}
+	if _, err := NewMerchantCircuit(worth3000, 300000, 330000); !errors.Is(err, ErrSoldAboveValue) {
+		t.Errorf("selling £3,000 of value at £3,300: err = %v, want ErrSoldAboveValue", err)
+	}
+
+	// The same advance and return are a valid circuit once the linen is worth
+	// £3,300: the dealer's £300 (10% on £3,000) comes out of its s.
+	worth3300, err := NewCommodityCapitalForm(240000, 30000, 60000)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm: %v", err)
+	}
+	mc, err := NewMerchantCircuit(worth3300, Pence(LinenMerchant().MoneyAdvanced), 330000)
+	if err != nil {
+		t.Fatalf("NewMerchantCircuit(linen worth £3,300): %v", err)
+	}
+	if mc.Profit() != 30000 {
+		t.Errorf("Profit() = %d, want 30000 (10%% of £3,000)", mc.Profit())
+	}
+}
+
+// TestNewMerchantCircuit_ProfitBoundedBySurplusValue covers R-35b53a: the
+// merchant's profit can never exceed the producers' s, because he cannot sell
+// above c+v+s and the industrial capitalist cannot sell below c+v.
+func TestNewMerchantCircuit_ProfitBoundedBySurplusValue(t *testing.T) {
+	t.Parallel()
+
+	f := ch17Commodity(t)
 	for _, tc := range []struct {
-		name         string
-		advanced     int64
-		commodityVal int64
-		returned     int64
+		name               string
+		advanced, returned Pence
+		want               error
 	}{
-		{"equal (no gain)", 300000, 300000, 300000},
-		{"loss (returned < advanced)", 300000, 300000, 299999},
-		{"zero returned", 300000, 300000, 0},
+		{"sold one penny above value", 106200, 108001, ErrSoldAboveValue},
+		{"bought one penny below c+v", 89999, 108000, ErrBoughtBelowCostPrice},
+		{"bought at c+v, sold at value: profit == s", 90000, 108000, nil},
+		{"sold below value", 106200, 107000, nil},
+		{"no profit", 106200, 106200, ErrNoProfit},
+		{"nothing advanced", 0, 108000, ErrNonPositiveMoney},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := NewMerchantCircuit(tc.advanced, tc.commodityVal, tc.returned); !errors.Is(err, ErrNoProfit) {
-				t.Errorf("%s: err = %v, want ErrNoProfit", tc.name, err)
+			mc, err := NewMerchantCircuit(f, tc.advanced, tc.returned)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			if err == nil && mc.Profit() > f.SurplusValue {
+				t.Errorf("Profit() = %d exceeds s = %d", mc.Profit(), f.SurplusValue)
 			}
 		})
 	}
 }
 
-// TestNewMerchantCircuit_NonPositiveMoney verifies that MoneyAdvanced <= 0 returns
-// ErrNonPositiveMoney.
-func TestNewMerchantCircuit_NonPositiveMoney(t *testing.T) {
+// TestMerchantCircuit_ValidateValueMismatch verifies that a hand-built circuit
+// whose commodity_value is not the form's c+v+s is refused.
+func TestMerchantCircuit_ValidateValueMismatch(t *testing.T) {
 	t.Parallel()
 
-	for _, bad := range []int64{0, -1} {
-		bad := bad
-		t.Run("", func(t *testing.T) {
-			t.Parallel()
-			if _, err := NewMerchantCircuit(bad, 300000, 330000); !errors.Is(err, ErrNonPositiveMoney) {
-				t.Errorf("moneyAdvanced=%d: err = %v, want ErrNonPositiveMoney", bad, err)
-			}
-		})
+	mc := MerchantCircuit{Commodity: ch17Commodity(t), MoneyAdvanced: 106200, CommodityValue: 120000, MoneyReturned: 110000}
+	if err := mc.Validate(); !errors.Is(err, ErrValueMismatch) {
+		t.Errorf("Validate() = %v, want ErrValueMismatch", err)
 	}
 }
 
 // --- NewCommodityCapitalForm ---
 
-// TestNewCommodityCapitalForm_IndustrialHandoff covers §1: industrial handoff
-// with c=40000 (£400), v=10000 (£100), s=10000 (£100) → TotalValue()==60000 (£600),
-// SourceCapital=="industrial". This is invariant 4: commercial capital can only
-// handle what industrial capital has already produced.
-func TestNewCommodityCapitalForm_IndustrialHandoff(t *testing.T) {
+// TestNewCommodityCapitalForm_Ch17Product covers the handoff from industrial
+// to commercial capital with Marx's own product, 720c + 180v + 180s = 1,080
+// (Ch. 17). The earlier 400c + 100v + 100s figure (R-3c4789) occurs nowhere in
+// Ch. 16. SourceCapital == "industrial": commercial capital can only handle
+// what industrial capital has already produced.
+func TestNewCommodityCapitalForm_Ch17Product(t *testing.T) {
 	t.Parallel()
 
-	f, err := NewCommodityCapitalForm(40000, 10000, 10000)
-	if err != nil {
-		t.Fatalf("NewCommodityCapitalForm: %v", err)
-	}
-	if f.TotalValue() != 60000 {
-		t.Errorf("TotalValue() = %d, want 60000 (c+v+s=£400+£100+£100)", f.TotalValue())
+	f := ch17Commodity(t)
+	if f.TotalValue() != 108000 {
+		t.Errorf("TotalValue() = %d, want 108000 (720c+180v+180s = 1,080)", f.TotalValue())
 	}
 	if f.SourceCapital != "industrial" {
 		t.Errorf("SourceCapital = %q, want %q", f.SourceCapital, "industrial")
 	}
-	if f.ConstantCapital != 40000 {
-		t.Errorf("ConstantCapital = %d, want 40000", f.ConstantCapital)
-	}
-	if f.VariableCapital != 10000 {
-		t.Errorf("VariableCapital = %d, want 10000", f.VariableCapital)
-	}
-	if f.SurplusValue != 10000 {
-		t.Errorf("SurplusValue = %d, want 10000", f.SurplusValue)
-	}
 }
 
 // TestCommodityCapitalForm_ValueAtMELT covers the path from the merchant's
-// decimal pence to labour-time (#526, R-c850e1): £400 c + £100 v + £100 s at
-// 100 per £ is 96,000 + 24,000 + 24,000 canonical pence, and at the MELT
-// (£1 = 2,400 labour-minutes) 960,000 + 240,000 + 240,000 minutes.
+// decimal pence to labour-time (#526, R-c850e1): Ch. 17's £720 c + £180 v +
+// £180 s at 100 per £ is 172,800 + 43,200 + 43,200 canonical pence, and at the
+// MELT (£1 = 2,400 labour-minutes) 1,728,000 + 432,000 + 432,000 minutes.
 func TestCommodityCapitalForm_ValueAtMELT(t *testing.T) {
 	t.Parallel()
 
-	f, err := NewCommodityCapitalForm(40000, 10000, 10000)
-	if err != nil {
-		t.Fatalf("NewCommodityCapitalForm: %v", err)
-	}
-	if got := f.ConstantCapital.Canonical(); got != 96_000 {
-		t.Errorf("c canonical = %d pence, want 96000", got)
+	f := ch17Commodity(t)
+	if got := f.ConstantCapital.Canonical(); got != 172_800 {
+		t.Errorf("c canonical = %d pence, want 172800", got)
 	}
 	c, v, s := f.Value()
-	if c != 960_000 || v != 240_000 || s != 240_000 {
-		t.Errorf("Value() = %d, %d, %d; want 960000, 240000, 240000", c, v, s)
+	if c != 1_728_000 || v != 432_000 || s != 432_000 {
+		t.Errorf("Value() = %d, %d, %d; want 1728000, 432000, 432000", c, v, s)
 	}
 
 	// An odd decimal penny is 24 labour-minutes exactly, and the parts add up

@@ -8,7 +8,13 @@
 // M′); it does not produce surplus-value of its own. The four functions
 // distinguished here correspond to Marx's §1–§4 in the chapter:
 //
-//	§1 Realisation — the merchant buys C at its value and sells at value+profit.
+//	§1 Realisation — the merchant buys C′ from the industrial capitalist below
+//	                 its value and sells it at its value (Ch. 17: "he sells the
+//	                 commodities at 1,062 + 18 = 1,080, i.e., at their price of
+//	                 production … precisely because he has bought them from the
+//	                 industrial capitalist below their value"). Ch. 16 states
+//	                 only that £3,000 becomes £3,300; how is deferred to Ch. 17,
+//	                 and MerchantCircuit enforces Ch. 17's answer.
 //	§2 Storage     — the merchant holds stock until market conditions improve.
 //	§3 Transport   — value is added by carriage, but only use-value to the buyer;
 //	                 no new surplus-value from the merchant's standpoint.
@@ -56,6 +62,15 @@ var (
 	ErrNoProfit            = errors.New("merchant: money_returned must exceed money_advanced")
 	ErrNonIndustrialSource = errors.New("merchant: source_capital must be industrial")
 	ErrNegativeMagnitude   = errors.New("merchant: negative magnitude")
+	// ErrSoldAboveValue: the merchant's selling price exceeds the value of the
+	// commodity-capital. That is "profit upon alienation", which Marx refutes:
+	// circulation adds no value (Ch. 17).
+	ErrSoldAboveValue = errors.New("merchant: money_returned exceeds the commodity's value")
+	// ErrBoughtBelowCostPrice: the industrial capitalist sold below c+v, so the
+	// merchant's profit would come out of the capital advanced, not out of s.
+	ErrBoughtBelowCostPrice = errors.New("merchant: money_advanced is below the commodity's cost-price c+v")
+	// ErrValueMismatch: commodity_value is not the c+v+s of the commodity.
+	ErrValueMismatch = errors.New("merchant: commodity_value must equal c+v+s")
 )
 
 // CommercialCapitalFunction enumerates the four functions of commercial capital
@@ -124,40 +139,73 @@ func NewCommercialCapital(moneyAdvanced int64, commodityDescription string, fn C
 }
 
 // MerchantCircuit is the value object for the merchant's M—C—M′ circuit (§1).
-// MoneyAdvanced is the capital laid out; CommodityValue is the value of the
-// commodity bought; MoneyReturned is the price realised on sale. The circuit
-// is valid only when MoneyReturned > MoneyAdvanced — i.e. the merchant extracts
-// a profit from the realisation of surplus-value already produced in the
-// industrial circuit. Computed on demand, not persisted.
+// Commodity is the c+v+s of the commodity-capital the merchant takes off the
+// industrial capitalist's hands; MoneyAdvanced is the price paid for it and
+// MoneyReturned the price realised on sale. Computed on demand, not persisted.
+//
+// The circuit is bounded on both sides by the commodity's value (Ch. 17):
+//
+//	c+v ≤ MoneyAdvanced < MoneyReturned ≤ c+v+s
+//
+// The upper bound says the merchant does not sell above value: his profit is
+// not added in circulation. The lower bound says the industrial capitalist
+// recovers at least his cost-price, so the merchant's profit can only come out
+// of s. Together they give Profit() ≤ s, and when the merchant sells at value
+// IndustrialProfit() + Profit() == s exactly (Ch. 17: 162 + 18 = 180).
 type MerchantCircuit struct {
-	MoneyAdvanced  int64 `json:"money_advanced"`  // pence; >0
-	CommodityValue int64 `json:"commodity_value"` // pence; value of the commodity
-	MoneyReturned  int64 `json:"money_returned"`  // pence; price realised on sale
+	Commodity      CommodityCapitalForm `json:"commodity"`       // c+v+s of the C′ bought
+	MoneyAdvanced  Pence                `json:"money_advanced"`  // decimal pence; price paid to the industrial capitalist
+	CommodityValue Pence                `json:"commodity_value"` // decimal pence; = Commodity.TotalValue()
+	MoneyReturned  Pence                `json:"money_returned"`  // decimal pence; price realised on sale
 }
 
-// Profit is the merchant's gain: MoneyReturned − MoneyAdvanced. A positive
-// value represents a claim on the industrial surplus-value; it is never
-// produced anew by the merchant.
-func (c MerchantCircuit) Profit() int64 { return c.MoneyReturned - c.MoneyAdvanced }
+// Profit is the merchant's gain: MoneyReturned − MoneyAdvanced. It is a share
+// of the industrial s, never value produced anew by the merchant.
+func (c MerchantCircuit) Profit() Pence { return c.MoneyReturned - c.MoneyAdvanced }
 
-// Validate returns ErrNonPositiveMoney if MoneyAdvanced ≤ 0, or ErrNoProfit if
-// MoneyReturned ≤ MoneyAdvanced (the merchant must extract at least some profit
-// from the circuit for it to be a valid commercial-capital movement).
+// IndustrialProfit is what the industrial capitalist keeps of s: the excess of
+// the price the merchant paid over the cost-price c+v.
+func (c MerchantCircuit) IndustrialProfit() Pence {
+	return c.MoneyAdvanced - (c.Commodity.ConstantCapital + c.Commodity.VariableCapital)
+}
+
+// SoldAtValue reports whether the merchant realised the full value c+v+s.
+func (c MerchantCircuit) SoldAtValue() bool { return c.MoneyReturned == c.CommodityValue }
+
+// Validate returns ErrNonPositiveMoney if MoneyAdvanced ≤ 0, ErrNoProfit if
+// MoneyReturned ≤ MoneyAdvanced, ErrSoldAboveValue if MoneyReturned exceeds
+// the commodity's value, and ErrBoughtBelowCostPrice if MoneyAdvanced is below
+// c+v. The commodity form itself must be valid and CommodityValue must equal
+// its c+v+s.
 func (c MerchantCircuit) Validate() error {
+	if err := c.Commodity.Validate(); err != nil {
+		return err
+	}
+	if c.CommodityValue != c.Commodity.TotalValue() {
+		return fmt.Errorf("%w: commodity_value %d, c+v+s %d", ErrValueMismatch, c.CommodityValue, c.Commodity.TotalValue())
+	}
 	if c.MoneyAdvanced <= 0 {
 		return ErrNonPositiveMoney
 	}
 	if c.MoneyReturned <= c.MoneyAdvanced {
 		return ErrNoProfit
 	}
+	if c.MoneyReturned > c.CommodityValue {
+		return ErrSoldAboveValue
+	}
+	if c.MoneyAdvanced < c.Commodity.ConstantCapital+c.Commodity.VariableCapital {
+		return ErrBoughtBelowCostPrice
+	}
 	return nil
 }
 
-// NewMerchantCircuit builds and validates a MerchantCircuit.
-func NewMerchantCircuit(moneyAdvanced, commodityValue, moneyReturned int64) (MerchantCircuit, error) {
+// NewMerchantCircuit builds and validates a MerchantCircuit for the
+// commodity-capital form f bought at moneyAdvanced and sold at moneyReturned.
+func NewMerchantCircuit(f CommodityCapitalForm, moneyAdvanced, moneyReturned Pence) (MerchantCircuit, error) {
 	c := MerchantCircuit{
+		Commodity:      f,
 		MoneyAdvanced:  moneyAdvanced,
-		CommodityValue: commodityValue,
+		CommodityValue: f.TotalValue(),
 		MoneyReturned:  moneyReturned,
 	}
 	if err := c.Validate(); err != nil {

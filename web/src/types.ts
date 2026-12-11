@@ -3983,11 +3983,23 @@ export interface CommercialCapitalResponse {
   created_at: string;
 }
 
+// CommodityCapitalFormResponse mirrors merchant.CommodityCapitalForm: the
+// c+v+s of the commodity-capital the merchant takes over (decimal pence).
+export interface CommodityCapitalFormResponse {
+  constant_capital: number;
+  variable_capital: number;
+  surplus_value: number;
+  source_capital: "industrial";
+}
+
 // MerchantCircuitResponse mirrors merchant.MerchantCircuit (value object).
+// c+v <= money_advanced < money_returned <= commodity_value (Vol. III Ch. 17):
+// the merchant buys below value and sells at most at value.
 export interface MerchantCircuitResponse {
-  money_advanced: number; // pence
-  commodity_value: number; // pence
-  money_returned: number; // pence; must exceed money_advanced
+  commodity: CommodityCapitalFormResponse;
+  money_advanced: number; // decimal pence; price paid to the industrial capitalist
+  commodity_value: number; // decimal pence; = c+v+s
+  money_returned: number; // decimal pence; > money_advanced, <= commodity_value
 }
 
 // ── Vol. III Ch. 17 — Commercial Profit ─────────────────────────────────────
