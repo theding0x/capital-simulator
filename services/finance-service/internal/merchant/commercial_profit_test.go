@@ -49,24 +49,28 @@ func TestCommercialProfitID_IsZero(t *testing.T) {
 
 // --- NewCommercialProfit ---
 
-// TestNewCommercialProfit_MarxFixture covers the 720+180 fixture from Vol. III
-// Ch. 17: productive=720000, commercial=180000, surplus=144000.
-// unadjusted = round_half_up(144000*10000, 720000) = 2000 bp (20%)
-// adjusted   = round_half_up(144000*10000, 900000) = 1600 bp (16%)
+// TestNewCommercialProfit_MarxFixture covers Vol. III Ch. 17 (R-3d5999,
+// R-6d8078): industrial capital 720c + 180v = 900 with s = 180, plus "£100 of
+// merchant's capital": "the average rate of profit = 180/900 = 20%" becomes
+// "180/1,000 = 18%". In decimal pence: productive=90000, commercial=10000,
+// surplus=18000. (The old fixture read 720c and 180v as productive and
+// commercial capital.)
+// unadjusted = round_half_up(18000*10000, 90000)  = 2000 bp (20%)
+// adjusted   = round_half_up(18000*10000, 100000) = 1800 bp (18%)
 // Invariant 2: AdjustedRateBP < UnadjustedRateBP.
 // NewValueCreated must be 0.
 func TestNewCommercialProfit_MarxFixture(t *testing.T) {
 	t.Parallel()
 
-	cp, err := NewCommercialProfit(720000, 180000, 144000)
+	cp, err := NewCommercialProfit(90000, 10000, 18000)
 	if err != nil {
 		t.Fatalf("NewCommercialProfit: %v", err)
 	}
 	if cp.UnadjustedRateBP != 2000 {
 		t.Errorf("UnadjustedRateBP = %d, want 2000 (20%%)", cp.UnadjustedRateBP)
 	}
-	if cp.AdjustedRateBP != 1600 {
-		t.Errorf("AdjustedRateBP = %d, want 1600 (16%%)", cp.AdjustedRateBP)
+	if cp.AdjustedRateBP != 1800 {
+		t.Errorf("AdjustedRateBP = %d, want 1800 (18%%)", cp.AdjustedRateBP)
 	}
 	// Invariant 2: commercial capital dilutes the general rate.
 	if cp.AdjustedRateBP >= cp.UnadjustedRateBP {
@@ -76,14 +80,14 @@ func TestNewCommercialProfit_MarxFixture(t *testing.T) {
 	if cp.NewValueCreated != 0 {
 		t.Errorf("NewValueCreated = %d, want 0 (commercial activity creates no new value)", cp.NewValueCreated)
 	}
-	if cp.ProductiveCapital != 720000 {
-		t.Errorf("ProductiveCapital = %d, want 720000", cp.ProductiveCapital)
+	if cp.ProductiveCapital != 90000 {
+		t.Errorf("ProductiveCapital = %d, want 90000", cp.ProductiveCapital)
 	}
-	if cp.CommercialCapital != 180000 {
-		t.Errorf("CommercialCapital = %d, want 180000", cp.CommercialCapital)
+	if cp.CommercialCapital != 10000 {
+		t.Errorf("CommercialCapital = %d, want 10000", cp.CommercialCapital)
 	}
-	if cp.SurplusValue != 144000 {
-		t.Errorf("SurplusValue = %d, want 144000", cp.SurplusValue)
+	if cp.SurplusValue != 18000 {
+		t.Errorf("SurplusValue = %d, want 18000", cp.SurplusValue)
 	}
 	// Constructor assigns no ID or timestamp — the store does that.
 	if !cp.ID.IsZero() {
@@ -94,21 +98,22 @@ func TestNewCommercialProfit_MarxFixture(t *testing.T) {
 	}
 }
 
-// TestNewCommercialProfit_RoundHalfUp exercises the round-half-up path using
-// productive=800000, commercial=100000, surplus=160000.
-// adjusted = round_half_up(160000*10000, 900000) = round_half_up(1600000000, 900000)
-// = (1600000000 + 450000) / 900000 = 1600450000 / 900000 = 1778 bp
+// TestNewCommercialProfit_RoundHalfUp covers Ch. 17's second case: "an
+// additional capital of 50 is advanced besides the merchant's capital of 100
+// … the total surplus-value of 180 is distributed with respect to a productive
+// capital of 900 plus a merchant's capital of 150, together = 1,050. The
+// average rate of profit, therefore, sinks to 17 1/7%".
+// adjusted = round_half_up(18000*10000, 105000) = 1714 bp (17.142857…%)
 func TestNewCommercialProfit_RoundHalfUp(t *testing.T) {
 	t.Parallel()
 
-	cp, err := NewCommercialProfit(800000, 100000, 160000)
+	cp, err := NewCommercialProfit(90000, 15000, 18000)
 	if err != nil {
 		t.Fatalf("NewCommercialProfit: %v", err)
 	}
-	if cp.AdjustedRateBP != 1778 {
-		t.Errorf("AdjustedRateBP = %d, want 1778 (round-half-up)", cp.AdjustedRateBP)
+	if cp.AdjustedRateBP != 1714 {
+		t.Errorf("AdjustedRateBP = %d, want 1714 (17 1/7%%, round-half-up)", cp.AdjustedRateBP)
 	}
-	// unadjusted = round_half_up(160000*10000, 800000) = 2000 bp
 	if cp.UnadjustedRateBP != 2000 {
 		t.Errorf("UnadjustedRateBP = %d, want 2000", cp.UnadjustedRateBP)
 	}
@@ -119,7 +124,7 @@ func TestNewCommercialProfit_RoundHalfUp(t *testing.T) {
 func TestNewCommercialProfit_ZeroSurplus(t *testing.T) {
 	t.Parallel()
 
-	cp, err := NewCommercialProfit(720000, 180000, 0)
+	cp, err := NewCommercialProfit(90000, 10000, 0)
 	if err != nil {
 		t.Fatalf("NewCommercialProfit(surplus=0): %v", err)
 	}
@@ -140,14 +145,14 @@ func TestNewCommercialProfit_ErrNonPositiveCapital(t *testing.T) {
 		name      string
 		prod, com int64
 	}{
-		{"productiveCapital=0", 0, 180000},
-		{"commercialCapital=0", 720000, 0},
+		{"productiveCapital=0", 0, 10000},
+		{"commercialCapital=0", 90000, 0},
 		{"both zero", 0, 0},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := NewCommercialProfit(tc.prod, tc.com, 144000); !errors.Is(err, ErrNonPositiveCapital) {
+			if _, err := NewCommercialProfit(tc.prod, tc.com, 18000); !errors.Is(err, ErrNonPositiveCapital) {
 				t.Errorf("%s: err = %v, want ErrNonPositiveCapital", tc.name, err)
 			}
 		})
@@ -159,27 +164,27 @@ func TestNewCommercialProfit_ErrNonPositiveCapital(t *testing.T) {
 func TestNewCommercialProfit_ErrNegativeSurplusValue(t *testing.T) {
 	t.Parallel()
 
-	if _, err := NewCommercialProfit(720000, 180000, -1); !errors.Is(err, ErrNegativeSurplusValue) {
+	if _, err := NewCommercialProfit(90000, 10000, -1); !errors.Is(err, ErrNegativeSurplusValue) {
 		t.Errorf("surplus=-1: err = %v, want ErrNegativeSurplusValue", err)
 	}
 }
 
 // --- NewAdjustedGeneralRate ---
 
-// TestNewAdjustedGeneralRate_MarxFixture mirrors the 720+180 fixture and
+// TestNewAdjustedGeneralRate_MarxFixture mirrors Ch. 17 (900 + 100, 20% → 18%) and
 // asserts invariant 2: AdjustedRateBP < UnadjustedRateBP.
 func TestNewAdjustedGeneralRate_MarxFixture(t *testing.T) {
 	t.Parallel()
 
-	agr, err := NewAdjustedGeneralRate(720000, 180000, 144000)
+	agr, err := NewAdjustedGeneralRate(90000, 10000, 18000)
 	if err != nil {
 		t.Fatalf("NewAdjustedGeneralRate: %v", err)
 	}
 	if agr.UnadjustedRateBP != 2000 {
 		t.Errorf("UnadjustedRateBP = %d, want 2000", agr.UnadjustedRateBP)
 	}
-	if agr.AdjustedRateBP != 1600 {
-		t.Errorf("AdjustedRateBP = %d, want 1600", agr.AdjustedRateBP)
+	if agr.AdjustedRateBP != 1800 {
+		t.Errorf("AdjustedRateBP = %d, want 1800", agr.AdjustedRateBP)
 	}
 	// Invariant 2.
 	if agr.AdjustedRateBP >= agr.UnadjustedRateBP {
@@ -196,13 +201,13 @@ func TestNewAdjustedGeneralRate_ErrNonPositiveCapital(t *testing.T) {
 		name      string
 		prod, com int64
 	}{
-		{"productiveCapital=0", 0, 180000},
-		{"commercialCapital=0", 720000, 0},
+		{"productiveCapital=0", 0, 10000},
+		{"commercialCapital=0", 90000, 0},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := NewAdjustedGeneralRate(tc.prod, tc.com, 144000); !errors.Is(err, ErrNonPositiveCapital) {
+			if _, err := NewAdjustedGeneralRate(tc.prod, tc.com, 18000); !errors.Is(err, ErrNonPositiveCapital) {
 				t.Errorf("%s: err = %v, want ErrNonPositiveCapital", tc.name, err)
 			}
 		})
@@ -213,30 +218,31 @@ func TestNewAdjustedGeneralRate_ErrNonPositiveCapital(t *testing.T) {
 func TestNewAdjustedGeneralRate_ErrNegativeSurplusValue(t *testing.T) {
 	t.Parallel()
 
-	if _, err := NewAdjustedGeneralRate(720000, 180000, -1); !errors.Is(err, ErrNegativeSurplusValue) {
+	if _, err := NewAdjustedGeneralRate(90000, 10000, -1); !errors.Is(err, ErrNegativeSurplusValue) {
 		t.Errorf("surplus=-1: err = %v, want ErrNegativeSurplusValue", err)
 	}
 }
 
 // --- NewSurplusValueDeduction ---
 
-// TestNewSurplusValueDeduction_MarxFixture covers the 720+180 split:
-// total=144000, productive=720000, commercial=180000, total_capital=900000
-// MerchantShare = round_half_up(144000*180000, 900000) = round_half_up(25920000000, 900000) = 28800
-// ProductiveCapitalistShare = 144000 - 28800 = 115200
+// TestNewSurplusValueDeduction_MarxFixture covers Ch. 17's split: the merchant's
+// capital of 100 is "1/10 of the total capital of 1,000. Therefore, it
+// participates to the extent of 1/10 in the total surplus-value of 180" = 18;
+// "the profit to be distributed among the other 9/10 … is only = 162".
+// total=18000, productive=90000, commercial=10000 (decimal pence, £ = 100).
 // Invariant 1: conservation (sum == total).
 func TestNewSurplusValueDeduction_MarxFixture(t *testing.T) {
 	t.Parallel()
 
-	d, err := NewSurplusValueDeduction(144000, 720000, 180000)
+	d, err := NewSurplusValueDeduction(18000, 90000, 10000)
 	if err != nil {
 		t.Fatalf("NewSurplusValueDeduction: %v", err)
 	}
-	if d.MerchantShare != 28800 {
-		t.Errorf("MerchantShare = %d, want 28800", d.MerchantShare)
+	if d.MerchantShare != 1800 {
+		t.Errorf("MerchantShare = %d, want 1800 (18)", d.MerchantShare)
 	}
-	if d.ProductiveCapitalistShare != 115200 {
-		t.Errorf("ProductiveCapitalistShare = %d, want 115200", d.ProductiveCapitalistShare)
+	if d.ProductiveCapitalistShare != 16200 {
+		t.Errorf("ProductiveCapitalistShare = %d, want 16200", d.ProductiveCapitalistShare)
 	}
 	// Invariant 1: conservation.
 	if d.MerchantShare+d.ProductiveCapitalistShare != d.TotalSurplusValue {
@@ -254,13 +260,13 @@ func TestNewSurplusValueDeduction_ErrNonPositiveCapital(t *testing.T) {
 		name      string
 		prod, com int64
 	}{
-		{"productiveCapital=0", 0, 180000},
-		{"commercialCapital=0", 720000, 0},
+		{"productiveCapital=0", 0, 10000},
+		{"commercialCapital=0", 90000, 0},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := NewSurplusValueDeduction(144000, tc.prod, tc.com); !errors.Is(err, ErrNonPositiveCapital) {
+			if _, err := NewSurplusValueDeduction(18000, tc.prod, tc.com); !errors.Is(err, ErrNonPositiveCapital) {
 				t.Errorf("%s: err = %v, want ErrNonPositiveCapital", tc.name, err)
 			}
 		})
@@ -271,35 +277,38 @@ func TestNewSurplusValueDeduction_ErrNonPositiveCapital(t *testing.T) {
 func TestNewSurplusValueDeduction_ErrNegativeSurplusValue(t *testing.T) {
 	t.Parallel()
 
-	if _, err := NewSurplusValueDeduction(-1, 720000, 180000); !errors.Is(err, ErrNegativeSurplusValue) {
+	if _, err := NewSurplusValueDeduction(-1, 90000, 10000); !errors.Is(err, ErrNegativeSurplusValue) {
 		t.Errorf("total=-1: err = %v, want ErrNegativeSurplusValue", err)
 	}
 }
 
 // --- NewCommercialWorker ---
 
-// TestNewCommercialWorker_ClerkFixture covers the clerk fixture from Vol. III
-// Ch. 17: necessary=14400, workday=28800 → UnpaidLabourMinutes=14400,
-// NewValueCreated=0.
+// TestNewCommercialWorker_ClerkFixture covers the commercial clerk of Vol. III
+// Ch. 17, whose unpaid labour "while it does not create surplus-value, enables
+// him to appropriate surplus-value" (R-ef2a2b). The chapter gives no hours, so
+// the fixture is illustrative, not Marx's: it borrows Vol. I Ch. 9's working
+// day of 12 hours with 6 necessary (720 and 360 labour-minutes). The earlier
+// 14400/28800 claimed to be from Ch. 17 and was 240/480 hours, not 4/8.
 func TestNewCommercialWorker_ClerkFixture(t *testing.T) {
 	t.Parallel()
 
-	w, err := NewCommercialWorker(14400, 28800)
+	w, err := NewCommercialWorker(360, 720)
 	if err != nil {
 		t.Fatalf("NewCommercialWorker: %v", err)
 	}
-	if w.UnpaidLabourMinutes != 14400 {
-		t.Errorf("UnpaidLabourMinutes = %d, want 14400", w.UnpaidLabourMinutes)
+	if w.UnpaidLabourMinutes != 360 {
+		t.Errorf("UnpaidLabourMinutes = %d, want 360", w.UnpaidLabourMinutes)
 	}
 	// Invariant: commercial worker creates no new value.
 	if w.NewValueCreated != 0 {
 		t.Errorf("NewValueCreated = %d, want 0", w.NewValueCreated)
 	}
-	if w.NecessaryLabourMinutes != 14400 {
-		t.Errorf("NecessaryLabourMinutes = %d, want 14400", w.NecessaryLabourMinutes)
+	if w.NecessaryLabourMinutes != 360 {
+		t.Errorf("NecessaryLabourMinutes = %d, want 360", w.NecessaryLabourMinutes)
 	}
-	if w.WorkdayMinutes != 28800 {
-		t.Errorf("WorkdayMinutes = %d, want 28800", w.WorkdayMinutes)
+	if w.WorkdayMinutes != 720 {
+		t.Errorf("WorkdayMinutes = %d, want 720", w.WorkdayMinutes)
 	}
 }
 
@@ -308,7 +317,7 @@ func TestNewCommercialWorker_ClerkFixture(t *testing.T) {
 func TestNewCommercialWorker_EqualWorkday(t *testing.T) {
 	t.Parallel()
 
-	w, err := NewCommercialWorker(14400, 14400)
+	w, err := NewCommercialWorker(360, 360)
 	if err != nil {
 		t.Fatalf("NewCommercialWorker(equal): %v", err)
 	}
@@ -326,9 +335,9 @@ func TestNewCommercialWorker_ErrNegativeLabourMinutes(t *testing.T) {
 		name            string
 		necessary, work int64
 	}{
-		{"workday < necessary", 14400, 14399},
-		{"necessary=0", 0, 28800},
-		{"necessary<0", -1, 28800},
+		{"workday < necessary", 360, 359},
+		{"necessary=0", 0, 720},
+		{"necessary<0", -1, 720},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -342,17 +351,17 @@ func TestNewCommercialWorker_ErrNegativeLabourMinutes(t *testing.T) {
 
 // --- NewUnpaidCommercialLabour ---
 
-// TestNewUnpaidCommercialLabour_Valid verifies minutes=14400 is accepted and
+// TestNewUnpaidCommercialLabour_Valid verifies minutes=360 is accepted and
 // NewValueCreated==0 (invariant 3).
 func TestNewUnpaidCommercialLabour_Valid(t *testing.T) {
 	t.Parallel()
 
-	u, err := NewUnpaidCommercialLabour(14400)
+	u, err := NewUnpaidCommercialLabour(360)
 	if err != nil {
 		t.Fatalf("NewUnpaidCommercialLabour: %v", err)
 	}
-	if u.Minutes != 14400 {
-		t.Errorf("Minutes = %d, want 14400", u.Minutes)
+	if u.Minutes != 360 {
+		t.Errorf("Minutes = %d, want 360", u.Minutes)
 	}
 	if u.NewValueCreated != 0 {
 		t.Errorf("NewValueCreated = %d, want 0", u.NewValueCreated)
@@ -385,23 +394,24 @@ func TestNewUnpaidCommercialLabour_ErrNegativeLabourMinutes(t *testing.T) {
 
 // --- NewWholesaleRetailSpread ---
 
-// TestNewWholesaleRetailSpread_Valid verifies wholesale=11520, retail=14400
-// → SpreadPence=2880.
+// TestNewWholesaleRetailSpread_Valid uses Ch. 17's prices: the industrial
+// capitalists sell to the merchant at 1,062 and he sells at 1,080, a spread of
+// 18 (decimal pence at £ = 100: 106200 → 108000, spread 1800).
 func TestNewWholesaleRetailSpread_Valid(t *testing.T) {
 	t.Parallel()
 
-	s, err := NewWholesaleRetailSpread(11520, 14400)
+	s, err := NewWholesaleRetailSpread(106200, 108000)
 	if err != nil {
 		t.Fatalf("NewWholesaleRetailSpread: %v", err)
 	}
-	if s.SpreadPence != 2880 {
-		t.Errorf("SpreadPence = %d, want 2880", s.SpreadPence)
+	if s.SpreadPence != 1800 {
+		t.Errorf("SpreadPence = %d, want 1800", s.SpreadPence)
 	}
-	if s.WholesalePrice != 11520 {
-		t.Errorf("WholesalePrice = %d, want 11520", s.WholesalePrice)
+	if s.WholesalePrice != 106200 {
+		t.Errorf("WholesalePrice = %d, want 106200", s.WholesalePrice)
 	}
-	if s.RetailPrice != 14400 {
-		t.Errorf("RetailPrice = %d, want 14400", s.RetailPrice)
+	if s.RetailPrice != 108000 {
+		t.Errorf("RetailPrice = %d, want 108000", s.RetailPrice)
 	}
 }
 
@@ -411,12 +421,12 @@ func TestNewWholesaleRetailSpread_ErrRetailNotGreater(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name            string
+		name              string
 		wholesale, retail int64
 	}{
-		{"retail == wholesale", 11520, 11520},
-		{"retail < wholesale", 11520, 11519},
-		{"wholesale=0", 0, 14400},
+		{"retail == wholesale", 106200, 106200},
+		{"retail < wholesale", 106200, 106199},
+		{"wholesale=0", 0, 108000},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -425,5 +435,141 @@ func TestNewWholesaleRetailSpread_ErrRetailNotGreater(t *testing.T) {
 				t.Errorf("%s: expected error, got nil", tc.name)
 			}
 		})
+	}
+}
+
+// --- NewCommercialPriceFormation ---
+
+// TestNewCommercialPriceFormation_Ch17 covers R-ff2741: the industrial
+// capitalists sell 720c + 180v + 180s to the merchant at 900 + 162 = 1,062,
+// below its value; he adds 18% on his 100 and sells at 1,062 + 18 = 1,080,
+// its value. Decimal pence, £ = 100.
+func TestNewCommercialPriceFormation_Ch17(t *testing.T) {
+	t.Parallel()
+
+	f, err := NewCommodityCapitalForm(72000, 18000, 18000)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm: %v", err)
+	}
+	pf, err := NewCommercialPriceFormation(f, 10000)
+	if err != nil {
+		t.Fatalf("NewCommercialPriceFormation: %v", err)
+	}
+	if pf.Rates.UnadjustedRateBP != 2000 || pf.Rates.AdjustedRateBP != 1800 {
+		t.Errorf("rates = %d → %d bp, want 2000 → 1800 (20%% → 18%%)", pf.Rates.UnadjustedRateBP, pf.Rates.AdjustedRateBP)
+	}
+	if pf.Deduction.ProductiveCapitalistShare != 16200 || pf.Deduction.MerchantShare != 1800 {
+		t.Errorf("split = %d + %d, want 16200 + 1800 (162 + 18)", pf.Deduction.ProductiveCapitalistShare, pf.Deduction.MerchantShare)
+	}
+	if pf.IndustrialPrice != 106200 {
+		t.Errorf("IndustrialPrice = %d, want 106200 (1,062)", pf.IndustrialPrice)
+	}
+	if pf.MerchantPrice != 108000 {
+		t.Errorf("MerchantPrice = %d, want 108000 (1,080)", pf.MerchantPrice)
+	}
+	if pf.MerchantPrice != f.TotalValue() {
+		t.Errorf("merchant sells at %d, want the value %d", pf.MerchantPrice, f.TotalValue())
+	}
+	if pf.IndustrialPrice >= f.TotalValue() {
+		t.Errorf("industrial price %d must be below the value %d", pf.IndustrialPrice, f.TotalValue())
+	}
+	if pf.Circuit.Profit() != 1800 || !pf.Circuit.SoldAtValue() {
+		t.Errorf("circuit profit = %d, sold at value = %v; want 1800, true", pf.Circuit.Profit(), pf.Circuit.SoldAtValue())
+	}
+	// The merchant's 18 on 100 is the adjusted general rate.
+	if got := int64(pf.Circuit.Profit()) * basisPoints / int64(pf.MerchantCapital); got != pf.Rates.AdjustedRateBP {
+		t.Errorf("merchant's rate = %d bp, want the general rate %d", got, pf.Rates.AdjustedRateBP)
+	}
+	if pf.NewValueCreated != 0 {
+		t.Errorf("NewValueCreated = %d, want 0", pf.NewValueCreated)
+	}
+}
+
+// TestNewCommercialPriceFormation_Ch17MerchantCapital150 covers Ch. 17's
+// second case: with 150 of merchant's capital the rate "sinks to 17 1/7%" and
+// "the industrial capitalist sells his commodities to the merchant at 900 +
+// 154 2/7". 154 2/7 is 15428.57 decimal pence; half-up gives the merchant
+// 2571 and the industrialists 15429, and the merchant still sells at 1,080.
+func TestNewCommercialPriceFormation_Ch17MerchantCapital150(t *testing.T) {
+	t.Parallel()
+
+	f, err := NewCommodityCapitalForm(72000, 18000, 18000)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm: %v", err)
+	}
+	pf, err := NewCommercialPriceFormation(f, 15000)
+	if err != nil {
+		t.Fatalf("NewCommercialPriceFormation: %v", err)
+	}
+	if pf.Rates.AdjustedRateBP != 1714 {
+		t.Errorf("AdjustedRateBP = %d, want 1714 (17 1/7%%)", pf.Rates.AdjustedRateBP)
+	}
+	if pf.IndustrialPrice != 105429 {
+		t.Errorf("IndustrialPrice = %d, want 105429 (900 + 154 2/7)", pf.IndustrialPrice)
+	}
+	if pf.MerchantPrice != 108000 {
+		t.Errorf("MerchantPrice = %d, want 108000", pf.MerchantPrice)
+	}
+}
+
+// TestNewCommercialPriceFormation_Errors covers the refusals.
+func TestNewCommercialPriceFormation_Errors(t *testing.T) {
+	t.Parallel()
+
+	ok, _ := NewCommodityCapitalForm(72000, 18000, 18000)
+	noS, _ := NewCommodityCapitalForm(72000, 18000, 0)
+	noK, _ := NewCommodityCapitalForm(0, 0, 18000)
+	huge, _ := NewCommodityCapitalForm(MaxPriceFormationPence+1, 0, 18000)
+	for _, tc := range []struct {
+		name string
+		f    CommodityCapitalForm
+		b    Pence
+		want error
+	}{
+		{"no merchant capital", ok, 0, ErrNonPositiveMerchantCapital},
+		{"negative merchant capital", ok, -1, ErrNonPositiveMerchantCapital},
+		{"no industrial capital", noK, 10000, ErrNonPositiveMerchantCapital},
+		{"no surplus-value: no merchant's profit", noS, 10000, ErrNoProfit},
+		{"not industrial", CommodityCapitalForm{ConstantCapital: 1, SourceCapital: "merchant"}, 10000, ErrNonIndustrialSource},
+		{"too large", huge, 10000, ErrMagnitudeTooLarge},
+		{"merchant capital too large", ok, MaxPriceFormationPence + 1, ErrMagnitudeTooLarge},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := NewCommercialPriceFormation(tc.f, tc.b); !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestCommercialProfit_AdjustedNeverAboveUnadjusted covers R-6d8078: on the
+// rounded basis points the adjusted rate is never above the unadjusted one,
+// and the exact rate is strictly lower whenever s > 0 (s·C < s·(C+B)). At
+// s == 0 both are 0; a tiny merchant capital can round to the same bp.
+func TestCommercialProfit_AdjustedNeverAboveUnadjusted(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []int64{1, 7, 900, 90000, 1_000_000} {
+		for _, b := range []int64{1, 3, 100, 10000, 1_000_000} {
+			for _, sv := range []int64{0, 1, 180, 18000, 999_999} {
+				cp, err := NewCommercialProfit(c, b, sv)
+				if err != nil {
+					t.Fatalf("NewCommercialProfit(%d, %d, %d): %v", c, b, sv, err)
+				}
+				if cp.AdjustedRateBP > cp.UnadjustedRateBP {
+					t.Errorf("C=%d B=%d s=%d: adjusted %d > unadjusted %d", c, b, sv, cp.AdjustedRateBP, cp.UnadjustedRateBP)
+				}
+				if sv > 0 && !(sv*c < sv*(c+b)) {
+					t.Errorf("C=%d B=%d s=%d: exact rate not strictly lower", c, b, sv)
+				}
+			}
+		}
+	}
+	// The rounding case the issue names: B tiny against C, both 2000 bp.
+	cp, _ := NewCommercialProfit(90000, 1, 18000)
+	if cp.AdjustedRateBP != cp.UnadjustedRateBP {
+		t.Errorf("tiny B: adjusted %d, unadjusted %d; expected equal after rounding", cp.AdjustedRateBP, cp.UnadjustedRateBP)
 	}
 }

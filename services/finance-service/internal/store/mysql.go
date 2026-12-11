@@ -2100,7 +2100,7 @@ func scanMerchantTurnover(s rowScanner) (merchant.MerchantTurnover, error) {
 		}
 		return merchant.MerchantTurnover{}, err
 	}
-	return merchant.MerchantTurnover{
+	mt := merchant.MerchantTurnover{
 		ID:                   merchant.MerchantTurnoverID(id),
 		MoneyAdvanced:        moneyAdvanced,
 		GeneralRateBP:        generalRateBP,
@@ -2109,7 +2109,9 @@ func scanMerchantTurnover(s rowScanner) (merchant.MerchantTurnover, error) {
 		AnnualMerchantProfit: annualMerchantProfit,
 		MarkupPerUnit:        markupPerUnit,
 		CreatedAt:            createdAt,
-	}, nil
+	}
+	mt.Derive()
+	return mt, nil
 }
 
 // ── Vol. III Ch. 19 — Money-Dealing Capital ──────────────────────────────────

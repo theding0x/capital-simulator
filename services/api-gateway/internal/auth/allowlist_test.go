@@ -150,6 +150,7 @@ func TestComputeAllowlistAudited(t *testing.T) {
 		"/v1/avgprofit/social-aggregate",
 		"/v1/avgprofit/compensation-ground",
 		"/v1/merchant/turnover-effect",
+		"/v1/merchant/price-formation",
 		"/v1/credit/interest-rate-analysis",
 		// simulation-engine — observatory
 		"/v1/observatory/levers",

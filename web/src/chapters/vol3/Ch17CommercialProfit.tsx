@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { financeApi } from "../../api";
-import type { CommercialProfitResponse } from "../../types";
+import type { CommercialPriceFormationResponse, CommercialProfitResponse } from "../../types";
 import "./Ch17CommercialProfit.css";
 
 function pence(n: number): string {
@@ -12,21 +12,21 @@ function bp(n: number): string {
   return `${(n / 100).toFixed(2)}%`;
 }
 
-// Marx Ch. 17 fixture: productive=£7,200 (720000p), commercial=£1,800 (180000p),
-// surplus=£1,440 (144000p) → unadjusted 20%, adjusted 16%.
+// Marx Ch. 17: industrial capital 720c + 180v = 900, s = 180, plus £100 of
+// merchant's capital → 180/900 = 20% becomes 180/1,000 = 18%. Decimal pence.
 const FIXTURE = {
-  productive: 720000,
-  commercial: 180000,
-  surplus: 144000,
+  productive: 90000,
+  commercial: 10000,
+  surplus: 18000,
   unadjusted_bp: 2000,
-  adjusted_bp: 1600,
+  adjusted_bp: 1800,
 };
 
-// Commercial clerk fixture: necessary 14,400 min / workday 28,800 min → unpaid 14,400 min.
+// Ch. 17 gives the clerk no hours; this is illustrative (Vol. I Ch. 9's 6 of 12 hours).
 const CLERK = {
-  necessary: 14400,
-  workday: 28800,
-  unpaid: 14400,
+  necessary: 360,
+  workday: 720,
+  unpaid: 360,
 };
 
 export function Ch17CommercialProfit() {
@@ -34,10 +34,35 @@ export function Ch17CommercialProfit() {
   const [listError, setListError] = useState<string | null>(null);
 
   // Create-form state.
-  const [productiveCapital, setProductiveCapital] = useState(720000);
-  const [commercialCapital, setCommercialCapital] = useState(180000);
-  const [surplusValue, setSurplusValue] = useState(144000);
+  const [productiveCapital, setProductiveCapital] = useState(90000);
+  const [commercialCapital, setCommercialCapital] = useState(10000);
+  const [surplusValue, setSurplusValue] = useState(18000);
   const [createError, setCreateError] = useState<string | null>(null);
+
+  // Price formation (720c + 180v + 180s, merchant's capital 100).
+  const [pfC, setPfC] = useState(72000);
+  const [pfV, setPfV] = useState(18000);
+  const [pfS, setPfS] = useState(18000);
+  const [pfB, setPfB] = useState(10000);
+  const [formation, setFormation] = useState<CommercialPriceFormationResponse | null>(null);
+  const [formationError, setFormationError] = useState<string | null>(null);
+
+  async function handleFormation() {
+    setFormationError(null);
+    try {
+      setFormation(
+        await financeApi.computeCommercialPriceFormation({
+          constant_capital: pfC,
+          variable_capital: pfV,
+          surplus_value: pfS,
+          merchant_capital: pfB,
+        }),
+      );
+    } catch (e) {
+      setFormation(null);
+      setFormationError(String(e));
+    }
+  }
 
   async function refreshItems() {
     try {
@@ -69,7 +94,7 @@ export function Ch17CommercialProfit() {
   // Client-side preview of both rates (mirrors the Go round-half-up idiom).
   function previewRate(sv: number, denom: number): number {
     if (denom <= 0) return 0;
-    return Math.round((sv * 10000 + denom / 2) / denom);
+    return Math.floor((sv * 10000 + denom / 2) / denom);
   }
   const previewUnadj = previewRate(surplusValue, productiveCapital);
   const previewAdj = previewRate(surplusValue, productiveCapital + commercialCapital);
@@ -79,11 +104,11 @@ export function Ch17CommercialProfit() {
       <section className="v3-ch17-intro">
         <p>
           Commercial profit is not new value — it is a portion of the surplus-value
-          transferred from the industrial circuit. The merchant advances{" "}
-          <strong>productive capital</strong> (borrowed from the industrial sphere)
-          alongside their own <strong>commercial capital</strong>. Once both are
-          included in the denominator, the general rate of profit falls:{" "}
-          <em>adjusted p′ &lt; unadjusted p′</em> whenever commercial capital &gt; 0.
+          produced by <strong>industrial capital</strong>. The merchant&apos;s{" "}
+          <strong>commercial capital</strong> produces none, but shares in it pro rata,
+          so the general rate is s over both: 180/900 = 20% becomes 180/1,000 = 18%.
+          The industrial capitalists sell to the merchant below value (1,062); he sells
+          at value (1,080).
         </p>
       </section>
 
@@ -91,7 +116,7 @@ export function Ch17CommercialProfit() {
       <section className="v3-ch17-section" aria-label="Marx Ch. 17 fixture">
         <h4>Marx Ch. 17 fixture</h4>
         <p className="v3-ch17-subintro">
-          Productive capital {pence(FIXTURE.productive)} · Commercial capital{" "}
+          Industrial capital {pence(FIXTURE.productive)} · Merchant&apos;s capital{" "}
           {pence(FIXTURE.commercial)} · Surplus-value {pence(FIXTURE.surplus)}
         </p>
         <div className="v3-ch17-fixture-grid">
@@ -118,6 +143,7 @@ export function Ch17CommercialProfit() {
         <p className="v3-ch17-subintro">
           The commercial wage-worker performs unpaid labour for the merchant, enabling
           a larger profit share. But no new value is produced: NewValueCreated = 0.
+          Ch. 17 gives no hours; the figures are illustrative.
         </p>
         <div className="v3-ch17-fixture-grid">
           <div className="v3-ch17-fixture-cell">
@@ -139,12 +165,62 @@ export function Ch17CommercialProfit() {
         </div>
       </section>
 
+      {/* Price formation — how the merchant's profit comes out of s */}
+      <section className="v3-ch17-section" aria-label="Price formation">
+        <h4>Price formation — the merchant buys below value, sells at value</h4>
+        <div className="v3-ch17-form">
+          <label>
+            c (pence)
+            <input type="number" min={0} value={pfC} onChange={(e) => setPfC(Number(e.target.value))} />
+          </label>
+          <label>
+            v (pence)
+            <input type="number" min={0} value={pfV} onChange={(e) => setPfV(Number(e.target.value))} />
+          </label>
+          <label>
+            s (pence)
+            <input type="number" min={0} value={pfS} onChange={(e) => setPfS(Number(e.target.value))} />
+          </label>
+          <label>
+            Merchant&apos;s capital (pence)
+            <input type="number" min={1} value={pfB} onChange={(e) => setPfB(Number(e.target.value))} />
+          </label>
+          <button type="button" className="v3-ch17-btn" onClick={handleFormation}>
+            Compute
+          </button>
+        </div>
+        {formationError && <p className="v3-ch17-error">{formationError}</p>}
+        {formation && (
+          <div className="v3-ch17-fixture-grid" aria-label="Price formation result">
+            <div className="v3-ch17-fixture-cell v3-ch17-fixture-cell--adj">
+              <span className="v3-ch17-fixture-label">General rate</span>
+              <span className="v3-ch17-fixture-value">{bp(formation.rates.adjusted_rate_bp)}</span>
+            </div>
+            <div className="v3-ch17-fixture-cell">
+              <span className="v3-ch17-fixture-label">s split (industrial + merchant)</span>
+              <span className="v3-ch17-fixture-value">
+                {pence(formation.deduction.productive_capitalist_share)} +{" "}
+                {pence(formation.deduction.merchant_share)}
+              </span>
+            </div>
+            <div className="v3-ch17-fixture-cell">
+              <span className="v3-ch17-fixture-label">Industrial price (below value)</span>
+              <span className="v3-ch17-fixture-value">{pence(formation.industrial_price)}</span>
+            </div>
+            <div className="v3-ch17-fixture-cell">
+              <span className="v3-ch17-fixture-label">Merchant&apos;s price (= value)</span>
+              <span className="v3-ch17-fixture-value">{pence(formation.merchant_price)}</span>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Create commercial profit */}
       <section className="v3-ch17-section" aria-label="Record commercial profit">
         <h4>Record a commercial-profit computation</h4>
         <div className="v3-ch17-form">
           <label>
-            Productive capital (pence)
+            Industrial capital (pence)
             <input
               type="number"
               min={1}
@@ -153,7 +229,7 @@ export function Ch17CommercialProfit() {
             />
           </label>
           <label>
-            Commercial capital (pence)
+            Merchant&apos;s capital (pence)
             <input
               type="number"
               min={1}
