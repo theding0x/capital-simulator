@@ -131,3 +131,22 @@
 .v3-ch10-mv-label { font-weight: 600; }
 .v3-ch10-mv-value { font-weight: 700; }
 .v3-ch10-mv-range { color: var(--text-secondary, #555); font-size: 0.82rem; }
+
+.v3-ch10-path {
+  border-collapse: collapse;
+  margin-top: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+
+.v3-ch10-path th,
+.v3-ch10-path td {
+  padding: 0.2rem 0.6rem;
+  text-align: right;
+  border-bottom: 1px solid var(--border, #e0e0e0);
+}
+
+.v3-ch10-path th,
+.v3-ch10-path td {
+  color: var(--text-primary, #222);
+}

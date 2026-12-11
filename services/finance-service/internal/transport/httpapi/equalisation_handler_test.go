@@ -16,7 +16,7 @@ func TestCreateCapitalFlow_CottonInflow(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":2200,"market_price":0,"market_value":0}`
+	body := `{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":2200,"market_price":0,"market_value":0,"sphere_capital":100000,"unit_cost_price":100,"flow_share_bp":5000}`
 	res, err := http.Post(ts.URL+"/v1/avgprofit/capital-flow", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -57,7 +57,7 @@ func TestCreateCapitalFlow_PersistAndGet(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":2200,"market_price":0,"market_value":0}`
+	body := `{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":2200,"market_price":0,"market_value":0,"sphere_capital":100000,"unit_cost_price":100,"flow_share_bp":5000}`
 	res, err := http.Post(ts.URL+"/v1/avgprofit/capital-flow", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -110,7 +110,7 @@ func TestCreateCapitalFlow_NegativeInitialRate(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"sphere_name":"cotton","current_sphere_rate":-1,"general_rate":2200,"market_price":0,"market_value":0}`
+	body := `{"sphere_name":"cotton","current_sphere_rate":-1,"general_rate":2200,"market_price":0,"market_value":0,"sphere_capital":100000,"unit_cost_price":100,"flow_share_bp":5000}`
 	res, err := http.Post(ts.URL+"/v1/avgprofit/capital-flow", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -126,7 +126,7 @@ func TestCreateCapitalFlow_NegativeGeneralRate(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":-1,"market_price":0,"market_value":0}`
+	body := `{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":-1,"market_price":0,"market_value":0,"sphere_capital":100000,"unit_cost_price":100,"flow_share_bp":5000}`
 	res, err := http.Post(ts.URL+"/v1/avgprofit/capital-flow", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -158,7 +158,7 @@ func TestCreateCapitalFlow_InflowForCurrentAboveGeneral(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"sphere_name":"iron","current_sphere_rate":4000,"general_rate":2200,"market_price":0,"market_value":0}`
+	body := `{"sphere_name":"iron","current_sphere_rate":4000,"general_rate":2200,"market_price":0,"market_value":0,"sphere_capital":100000,"unit_cost_price":100,"flow_share_bp":5000}`
 	res, err := http.Post(ts.URL+"/v1/avgprofit/capital-flow", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -182,7 +182,7 @@ func TestCreateCapitalFlow_PricePathDirectionConsistent(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"sphere_name":"linen","current_sphere_rate":0,"general_rate":0,"market_price":95,"market_value":100}`
+	body := `{"sphere_name":"linen","current_sphere_rate":0,"general_rate":0,"market_price":95,"market_value":100,"sphere_capital":100000,"unit_cost_price":100,"flow_share_bp":5000}`
 	res, err := http.Post(ts.URL+"/v1/avgprofit/capital-flow", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -214,5 +214,62 @@ func TestCreateCapitalFlow_PricePathDirectionConsistent(t *testing.T) {
 	}
 	if fetched.Direction != avgprofit.KindOutflow || fetched.Flow.Direction != avgprofit.KindOutflow {
 		t.Errorf("after GET: Direction=%q Flow.Direction=%q, want both outflow", fetched.Direction, fetched.Flow.Direction)
+	}
+}
+
+// TestCreateCapitalFlow_PathReachesGeneralRate: the cotton sphere's capital
+// flows in until its rate is the general rate, and the path survives a GET.
+func TestCreateCapitalFlow_PathReachesGeneralRate(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":2200,"market_price":0,"market_value":0,"sphere_capital":100000,"unit_cost_price":100,"flow_share_bp":5000}`
+	res, err := http.Post(ts.URL+"/v1/avgprofit/capital-flow", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	var created avgprofit.Equalisation
+	if err := json.NewDecoder(res.Body).Decode(&created); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !created.Equalised || created.FinalRate != 2200 || created.FinalCapital != 106557 || len(created.Path) < 2 {
+		t.Errorf("created = equalised %v, final %d @ %d bp, %d steps; want true, 106557 @ 2200, ≥2 steps",
+			created.Equalised, created.FinalCapital, created.FinalRate, len(created.Path))
+	}
+
+	got, err := http.Get(ts.URL + "/v1/avgprofit/equalisation/" + string(created.ID))
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	defer got.Body.Close()
+	var fetched avgprofit.Equalisation
+	if err := json.NewDecoder(got.Body).Decode(&fetched); err != nil {
+		t.Fatalf("decode get: %v", err)
+	}
+	if len(fetched.Path) != len(created.Path) || fetched.FinalRate != created.FinalRate {
+		t.Errorf("fetched path %d steps @ %d bp, want %d @ %d", len(fetched.Path), fetched.FinalRate, len(created.Path), created.FinalRate)
+	}
+}
+
+// TestCreateCapitalFlow_RefusesMissingSphere returns 422 when the sphere's
+// capital, unit cost-price or flow share is absent.
+func TestCreateCapitalFlow_RefusesMissingSphere(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	for _, body := range []string{
+		`{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":2200,"unit_cost_price":100,"flow_share_bp":5000}`,
+		`{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":2200,"sphere_capital":100000,"flow_share_bp":5000}`,
+		`{"sphere_name":"cotton","current_sphere_rate":3000,"general_rate":2200,"sphere_capital":100000,"unit_cost_price":100}`,
+	} {
+		res, err := http.Post(ts.URL+"/v1/avgprofit/capital-flow", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status = %d, want 422", body, res.StatusCode)
+		}
 	}
 }

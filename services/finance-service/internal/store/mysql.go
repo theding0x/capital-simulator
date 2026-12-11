@@ -1013,12 +1013,15 @@ func (m *MySQL) CreateMarketValue(ctx context.Context, v avgprofit.MarketValue) 
 	}
 
 	const q = `INSERT INTO market_values
-		(id, sphere_name, bulk_condition_value, best_condition_value, worst_condition_value, value, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
+		(id, sphere_name, bulk_condition_value, bulk_qty, best_condition_value, best_qty,
+		 worst_condition_value, worst_qty, total_qty, total_value, value, market_case, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(v.ID), v.SphereName,
-		int64(v.BulkConditionValue), int64(v.BestConditionValue), int64(v.WorstConditionValue),
-		int64(v.Value), v.CreatedAt,
+		int64(v.BulkConditionValue), v.BulkQty,
+		int64(v.BestConditionValue), v.BestQty,
+		int64(v.WorstConditionValue), v.WorstQty,
+		v.TotalQty, int64(v.TotalValue), int64(v.Value), string(v.Case), v.CreatedAt,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -1031,7 +1034,8 @@ func (m *MySQL) CreateMarketValue(ctx context.Context, v avgprofit.MarketValue) 
 
 // GetMarketValue returns the market-value record with id, or ErrNotFound.
 func (m *MySQL) GetMarketValue(ctx context.Context, id avgprofit.MarketValueID) (avgprofit.MarketValue, error) {
-	const q = `SELECT id, sphere_name, bulk_condition_value, best_condition_value, worst_condition_value, value, created_at
+	const q = `SELECT id, sphere_name, bulk_condition_value, bulk_qty, best_condition_value, best_qty,
+		worst_condition_value, worst_qty, total_qty, total_value, value, market_case, created_at
 		FROM market_values WHERE id = ?`
 	return scanMarketValue(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -1078,12 +1082,16 @@ func (m *MySQL) CreateEqualisation(ctx context.Context, e avgprofit.Equalisation
 		e.CreatedAt = m.now().UTC()
 	}
 
+	// Only the inputs (and the summary flags, for SQL readers) are stored;
+	// the path is rebuilt by SimulateEqualisation on read.
 	const q = `INSERT INTO equalisations
-		(id, sphere_name, initial_rate, target_rate, direction, is_converging, market_price, market_value, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, sphere_name, initial_rate, target_rate, sphere_capital, unit_cost_price, flow_share_bp,
+		 direction, is_converging, market_price, market_value, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(e.ID), e.SphereName,
 		int64(e.InitialRate), int64(e.TargetRate),
+		int64(e.SphereCapital), int64(e.UnitCostPrice), e.FlowShareBP,
 		string(e.Direction), e.IsConverging,
 		int64(e.Flow.MarketPrice), int64(e.Flow.MarketValue),
 		e.CreatedAt,
@@ -1099,18 +1107,22 @@ func (m *MySQL) CreateEqualisation(ctx context.Context, e avgprofit.Equalisation
 
 // GetEqualisation returns the equalisation record with id, or ErrNotFound.
 func (m *MySQL) GetEqualisation(ctx context.Context, id avgprofit.EqualisationID) (avgprofit.Equalisation, error) {
-	const q = `SELECT id, sphere_name, initial_rate, target_rate, direction, is_converging, market_price, market_value, created_at
+	const q = `SELECT id, sphere_name, initial_rate, target_rate, sphere_capital, unit_cost_price, flow_share_bp,
+		direction, market_price, market_value, created_at
 		FROM equalisations WHERE id = ?`
 	return scanEqualisation(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 func scanMarketValue(s rowScanner) (avgprofit.MarketValue, error) {
 	var (
-		id, sphereName           string
-		bulk, best, worst, value int64
-		createdAt                time.Time
+		id, sphereName, marketCase string
+		bulk, best, worst, value   int64
+		bulkQty, bestQty, worstQty int64
+		totalQty, totalValue       int64
+		createdAt                  time.Time
 	)
-	err := s.Scan(&id, &sphereName, &bulk, &best, &worst, &value, &createdAt)
+	err := s.Scan(&id, &sphereName, &bulk, &bulkQty, &best, &bestQty, &worst, &worstQty,
+		&totalQty, &totalValue, &value, &marketCase, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return avgprofit.MarketValue{}, ErrNotFound
@@ -1121,9 +1133,15 @@ func scanMarketValue(s rowScanner) (avgprofit.MarketValue, error) {
 		ID:                  avgprofit.MarketValueID(id),
 		SphereName:          sphereName,
 		BulkConditionValue:  avgprofit.CommodityValue(bulk),
+		BulkQty:             bulkQty,
 		BestConditionValue:  avgprofit.CommodityValue(best),
+		BestQty:             bestQty,
 		WorstConditionValue: avgprofit.CommodityValue(worst),
+		WorstQty:            worstQty,
+		TotalQty:            totalQty,
+		TotalValue:          avgprofit.CommodityValue(totalValue),
 		Value:               avgprofit.CommodityValue(value),
+		Case:                avgprofit.MarketValueCase(marketCase),
 		CreatedAt:           createdAt,
 	}, nil
 }
@@ -1155,36 +1173,42 @@ func scanSurplusProfit(s rowScanner) (avgprofit.SurplusProfit, error) {
 
 func scanEqualisation(s rowScanner) (avgprofit.Equalisation, error) {
 	var (
-		id, sphereName, direction string
-		initialRate, targetRate   int64
-		isConverging              bool
-		marketPrice, marketValue  int64
-		createdAt                 time.Time
+		id, sphereName, direction            string
+		initialRate, targetRate              int64
+		sphereCapital, unitCost, flowShareBP int64
+		marketPrice, marketValue             int64
+		createdAt                            time.Time
 	)
-	err := s.Scan(&id, &sphereName, &initialRate, &targetRate, &direction, &isConverging, &marketPrice, &marketValue, &createdAt)
+	err := s.Scan(&id, &sphereName, &initialRate, &targetRate, &sphereCapital, &unitCost, &flowShareBP,
+		&direction, &marketPrice, &marketValue, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return avgprofit.Equalisation{}, ErrNotFound
 		}
 		return avgprofit.Equalisation{}, err
 	}
-	flow := avgprofit.ComputeCapitalFlow(
+	eq, err := avgprofit.SimulateEqualisation(avgprofit.EqualisationInput{
+		SphereName:    sphereName,
+		InitialRate:   avgprofit.SphereProfitRate(initialRate),
+		TargetRate:    avgprofit.SphereProfitRate(targetRate),
+		SphereCapital: avgprofit.TotalCapital(sphereCapital),
+		UnitCostPrice: avgprofit.CostPrice(unitCost),
+		FlowShareBP:   flowShareBP,
+	})
+	if err != nil {
+		return avgprofit.Equalisation{}, fmt.Errorf("equalisation %s: %w", id, err)
+	}
+	eq.ID = avgprofit.EqualisationID(id)
+	eq.Direction = avgprofit.CapitalFlowDirection(direction)
+	eq.Flow = avgprofit.ComputeCapitalFlow(
 		sphereName,
 		avgprofit.SphereProfitRate(initialRate),
 		avgprofit.SphereProfitRate(targetRate),
 		avgprofit.MarketPriceAmount(marketPrice),
 		avgprofit.CommodityValue(marketValue),
 	)
-	return avgprofit.Equalisation{
-		ID:           avgprofit.EqualisationID(id),
-		SphereName:   sphereName,
-		InitialRate:  avgprofit.SphereProfitRate(initialRate),
-		TargetRate:   avgprofit.SphereProfitRate(targetRate),
-		Direction:    avgprofit.CapitalFlowDirection(direction),
-		IsConverging: isConverging,
-		Flow:         flow,
-		CreatedAt:    createdAt,
-	}, nil
+	eq.CreatedAt = createdAt
+	return eq, nil
 }
 
 // CreateWageEffectAnalysis persists a, assigning an ID and timestamp when absent.

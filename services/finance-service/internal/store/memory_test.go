@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
@@ -610,8 +611,15 @@ func TestMemory_MarketValueRoundTrip(t *testing.T) {
 	m := NewMemory()
 	ctx := context.Background()
 
-	// Cotton: bulk=100, best=80, worst=130 (spec fixture).
-	mv := avgprofit.ComputeMarketValue("cotton", 100, 80, 130)
+	// Cotton: bulk 1000@100, best 300@80, worst 200@130 (spec fixture, case I).
+	mv, err := avgprofit.ComputeMarketValue("cotton",
+		avgprofit.MarketLot{UnitValue: 100, Qty: 1000},
+		avgprofit.MarketLot{UnitValue: 80, Qty: 300},
+		avgprofit.MarketLot{UnitValue: 130, Qty: 200},
+	)
+	if err != nil {
+		t.Fatalf("compute: %v", err)
+	}
 	created, err := m.CreateMarketValue(ctx, mv)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -623,7 +631,7 @@ func TestMemory_MarketValueRoundTrip(t *testing.T) {
 		t.Error("expected a created-at timestamp")
 	}
 	if created.Value != 100 {
-		t.Errorf("Value = %d, want 100 (bulk condition)", created.Value)
+		t.Errorf("Value = %d, want 100 (extremes balance)", created.Value)
 	}
 
 	got, err := m.GetMarketValue(ctx, created.ID)
@@ -647,7 +655,14 @@ func TestMemory_CreateMarketValueDuplicate(t *testing.T) {
 	t.Parallel()
 	m := NewMemory()
 	ctx := context.Background()
-	mv := avgprofit.ComputeMarketValue("cotton", 100, 80, 130)
+	mv, err := avgprofit.ComputeMarketValue("cotton",
+		avgprofit.MarketLot{UnitValue: 100, Qty: 1000},
+		avgprofit.MarketLot{UnitValue: 80, Qty: 300},
+		avgprofit.MarketLot{UnitValue: 130, Qty: 200},
+	)
+	if err != nil {
+		t.Fatalf("compute: %v", err)
+	}
 	mv.ID = avgprofit.MarketValueID("fixed-mv-id-0001")
 
 	if _, err := m.CreateMarketValue(ctx, mv); err != nil {
@@ -721,7 +736,13 @@ func TestMemory_EqualisationRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	// Cotton sphere: initialRate=3000, targetRate=2200 → inflow, converging.
-	eq := avgprofit.ComputeEqualisation("cotton", 3000, 2200)
+	eq, err := avgprofit.SimulateEqualisation(avgprofit.EqualisationInput{
+		SphereName: "cotton", InitialRate: 3000, TargetRate: 2200,
+		SphereCapital: 100000, UnitCostPrice: 100, FlowShareBP: 5000,
+	})
+	if err != nil {
+		t.Fatalf("simulate: %v", err)
+	}
 	created, err := m.CreateEqualisation(ctx, eq)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -743,7 +764,7 @@ func TestMemory_EqualisationRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if got != created {
+	if !reflect.DeepEqual(got, created) {
 		t.Errorf("round-trip mismatch:\n got  %+v\n want %+v", got, created)
 	}
 }
@@ -760,7 +781,13 @@ func TestMemory_CreateEqualisationDuplicate(t *testing.T) {
 	t.Parallel()
 	m := NewMemory()
 	ctx := context.Background()
-	eq := avgprofit.ComputeEqualisation("cotton", 3000, 2200)
+	eq, err := avgprofit.SimulateEqualisation(avgprofit.EqualisationInput{
+		SphereName: "cotton", InitialRate: 3000, TargetRate: 2200,
+		SphereCapital: 100000, UnitCostPrice: 100, FlowShareBP: 5000,
+	})
+	if err != nil {
+		t.Fatalf("simulate: %v", err)
+	}
 	eq.ID = avgprofit.EqualisationID("fixed-eq-id-0001")
 
 	if _, err := m.CreateEqualisation(ctx, eq); err != nil {

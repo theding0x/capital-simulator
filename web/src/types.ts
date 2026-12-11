@@ -3732,14 +3732,25 @@ export interface GeneralRateAggregate {
   profit_conserved: boolean;
 }
 
-// MarketValueResponse mirrors avgprofit.MarketValue.
+// MarketValueCase mirrors avgprofit.MarketValueCase: Marx's three
+// determinations of market-value (Vol. III Ch. 10).
+export type MarketValueCase = "average" | "worse" | "better";
+
+// MarketValueResponse mirrors avgprofit.MarketValue. Unit values are
+// labour-minutes; value = total_value / total_qty, rounded half-up.
 export interface MarketValueResponse {
   id: string;
   sphere_name: string;
   bulk_condition_value: number;
+  bulk_qty: number;
   best_condition_value: number;
+  best_qty: number;
   worst_condition_value: number;
-  value: number; // == bulk_condition_value
+  worst_qty: number;
+  total_qty: number;
+  total_value: number; // sum of the individual values of the mass
+  value: number;
+  case: MarketValueCase;
   created_at: string;
 }
 
@@ -3765,14 +3776,32 @@ export interface CapitalFlowResponse {
   direction: "inflow" | "outflow" | "stable";
 }
 
+// EqualisationStepResponse mirrors avgprofit.EqualisationStep.
+export interface EqualisationStepResponse {
+  step: number;
+  sphere_capital: number;
+  supply: number;
+  market_price: number;
+  rate: number;          // bp
+  capital_moved: number; // signed: + inflow, − outflow
+}
+
 // EqualisationResponse mirrors avgprofit.Equalisation.
 export interface EqualisationResponse {
   id: string;
   sphere_name: string;
   initial_rate: number;
   target_rate: number;
+  sphere_capital: number;
+  unit_cost_price: number;
+  flow_share_bp: number;
+  social_demand: number;
   direction: "inflow" | "outflow" | "stable";
+  path: EqualisationStepResponse[];
+  final_capital: number;
+  final_rate: number;
   is_converging: boolean;
+  equalised: boolean;
   flow: CapitalFlowResponse;
   created_at: string;
 }
