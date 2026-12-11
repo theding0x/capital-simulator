@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
@@ -54,6 +55,23 @@ var (
 	// M—C to P changes only their form, so c == MeansLeg.Amount and
 	// v == LabourLeg.Amount.
 	ErrCompositionNotPreserved = errors.New("circulation: productive capital must match the purchase legs (constant_pence == means_leg.amount, variable_pence == labour_leg.amount)")
+
+	// ErrCapitalValueNotCarried is returned when C′ does not carry, as its
+	// capital-value, the productive capital c + v that P consumed (L-Cp1), or
+	// when its surplus-value is negative or the total overflows. C′ "contains
+	// the capital-value P" (Vol. II Ch. 1 §II, Ch. 2 §I); a different
+	// value_original would let C′ hold a capital that was never advanced
+	// (#559, R-276921, R-8de162).
+	ErrCapitalValueNotCarried = errors.New("circulation: commodity-capital value_original must equal the productive capital c + v, with value_surplus ≥ 0")
+
+	// ErrRealisationExceedsValue is returned when a C′—M′ sale would realise
+	// more money than W(C′) = value_original + value_surplus. C′ is sold at
+	// its value (Vol. II Ch. 1 §III, Ch. 2 §I), so M′ − M can fall short of s
+	// on a partial sale but never exceed it (L-CM1, L-CM2; #559).
+	ErrRealisationExceedsValue = errors.New("circulation: realised money cannot exceed W(C′) = value_original + value_surplus")
+
+	// ErrNothingRealised is returned when a realisation records no money.
+	ErrNothingRealised = errors.New("circulation: realised_pence must be positive")
 )
 
 // MoneyCircuitID is a 96-bit hex identifier.
@@ -246,6 +264,47 @@ func (mc MoneyCircuit) CheckProductive(ps ProductiveState) error {
 	}
 	if ps.ConstantPence != mc.Purchase.MeansLeg.Amount || ps.VariablePence != mc.Purchase.LabourLeg.Amount {
 		return ErrCompositionNotPreserved
+	}
+	return nil
+}
+
+// CheckCommodity enforces the P → C′ invariants against this circuit (#559,
+// R-276921), the C′ counterpart of CheckPurchase and CheckProductive. C′
+// requires a productive phase (ErrNoProductionPhase), and its capital-value
+// must be the c + v that P consumed (L-Cp1): "The 10,000 lbs. of yarn
+// therefore represent a value of £500", of which £422 is the capital-value
+// carried over and £78 the surplus-value created in P. Surplus-value may be
+// zero (simple reproduction) but not negative, and the total must be
+// representable (ErrCapitalValueNotCarried).
+func (mc MoneyCircuit) CheckCommodity(cc CommodityCapital) error {
+	if mc.Productive == nil {
+		return ErrNoProductionPhase
+	}
+	if cc.ValueSurplus < 0 || cc.ValueOriginal > math.MaxInt64-cc.ValueSurplus {
+		return ErrCapitalValueNotCarried
+	}
+	if cc.ValueOriginal != mc.Productive.TotalAdvance() {
+		return ErrCapitalValueNotCarried
+	}
+	return nil
+}
+
+// CheckRealisation enforces the C′—M′ invariant against this circuit's C′
+// (#559, R-276921). The Ch. 1 spec records partial sales (§III: "If the
+// capitalist succeeds in selling only 7,440 lbs. at their value of £372 …"),
+// so a realisation below W(C′) is accepted and shows as a shortfall in
+// SurplusRealised. A realisation above W(C′) is refused: C′ is sold at its
+// value, and the money it returns cannot exceed the value it holds, so
+// M′ − M ≤ s (L-CM1, L-CM2).
+func (mc MoneyCircuit) CheckRealisation(r Realisation) error {
+	if mc.Commodity == nil {
+		return ErrNoCommodityCapital
+	}
+	if r.RealisedPence <= 0 {
+		return ErrNothingRealised
+	}
+	if r.RealisedPence > mc.Commodity.Total() {
+		return ErrRealisationExceedsValue
 	}
 	return nil
 }

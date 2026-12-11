@@ -274,3 +274,68 @@ func TestRecordMoneyProduce_CompositionNotPreserved(t *testing.T) {
 		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
 }
+
+// postMoneyStep posts body to /v1/money-circuits/{id}/<step> and returns the
+// recorder.
+func postMoneyStep(h *httpapi.Handler, id, step, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/v1/money-circuits/"+id+"/"+step, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	switch step {
+	case "purchase":
+		h.RecordMoneyPurchase(w, req)
+	case "produce":
+		h.RecordMoneyProduce(w, req)
+	case "commodity":
+		h.RecordMoneyCommodity(w, req)
+	case "realise":
+		h.RecordMoneyRealise(w, req)
+	}
+	return w
+}
+
+// spinningMillMCAtP drives the Vol. II Ch. 1 §II circuit to P: M = £422,
+// c = £372, v = £50.
+func spinningMillMCAtP(t *testing.T, h *httpapi.Handler) string {
+	t.Helper()
+	id := createSpinningMill1871MC(t, h)
+	if w := postMoneyStep(h, id, "purchase", `{"labour_amount":5000,"labour_power_hours":3000,"means_amount":37200,"means_capacity_hours":3000}`); w.Code != http.StatusOK {
+		t.Fatalf("purchase status = %d; body: %s", w.Code, w.Body.String())
+	}
+	if w := postMoneyStep(h, id, "produce", `{"constant_pence":37200,"variable_pence":5000}`); w.Code != http.StatusOK {
+		t.Fatalf("produce status = %d; body: %s", w.Code, w.Body.String())
+	}
+	return id
+}
+
+// TestRecordMoneyCommodity_CapitalValueNotCarried (#559, R-276921): the
+// yarn's capital-value is P's £422, so a C′ claiming £500 is a 400.
+func TestRecordMoneyCommodity_CapitalValueNotCarried(t *testing.T) {
+	t.Parallel()
+	h := newMoneyCircuitHandler(t)
+	id := spinningMillMCAtP(t, h)
+	if w := postMoneyStep(h, id, "commodity", `{"value_original":50000,"value_surplus":7800}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+	if w := postMoneyStep(h, id, "commodity", `{"value_original":42200,"value_surplus":7800}`); w.Code != http.StatusOK {
+		t.Fatalf("Spinning Mill C′ status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestRecordMoneyRealise_AboveValue (#559, R-276921): £500 of yarn cannot
+// realise £600; a partial £372 (§III) still closes the circuit.
+func TestRecordMoneyRealise_AboveValue(t *testing.T) {
+	t.Parallel()
+	h := newMoneyCircuitHandler(t)
+	id := spinningMillMCAtP(t, h)
+	if w := postMoneyStep(h, id, "commodity", `{"value_original":42200,"value_surplus":7800}`); w.Code != http.StatusOK {
+		t.Fatalf("commodity status = %d; body: %s", w.Code, w.Body.String())
+	}
+	if w := postMoneyStep(h, id, "realise", `{"realised_pence":60000}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("above value status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+	if w := postMoneyStep(h, id, "realise", `{"realised_pence":37200}`); w.Code != http.StatusOK {
+		t.Fatalf("partial status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+}

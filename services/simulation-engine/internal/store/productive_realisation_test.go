@@ -172,15 +172,60 @@ func TestMemory_RecordExitRealisation_DefaultsSoldAt(t *testing.T) {
 	}
 }
 
-func TestMemory_RecordExitRealisation_OverRealisationAccepted(t *testing.T) {
+// #559 R-8de162: "C' must be sold at its value", so a sale above W(C') is
+// refused and nothing is recorded; dM realised can never exceed s.
+func TestMemory_RecordExitRealisation_AboveValueIsRejectedAndNotRecorded(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
 	m, id := newMillWithExit(t)
-	got, err := m.RecordExitRealisation(context.Background(), id, 52000, time.Time{})
-	if err != nil {
-		t.Fatalf("realise above value: %v", err)
+	if _, err := m.RecordExitRealisation(ctx, id, 52000, time.Time{}); !errors.Is(err, circulation.ErrRealisationExceedsValue) {
+		t.Fatalf("got %v, want ErrRealisationExceedsValue", err)
 	}
-	if got.RealisedPence != 52000 {
-		t.Errorf("RealisedPence = %d, want 52000", got.RealisedPence)
+	pc, err := m.GetProductiveCircuit(ctx, id)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if pc.ExitRealisation != nil {
+		t.Errorf("rejected sale was recorded: %+v", pc.ExitRealisation)
+	}
+}
+
+// #559 R-8de162: C' carries the circuit's own c + v (£372 + £50) as its
+// capital-value. A C' claiming £500 of capital-value is refused, and the
+// circuit stays without a C'.
+func TestMemory_RecordExitCommodity_CapitalValueMustBeCircuitAdvance(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m, id := newCapitaliseCircuit(t, circulation.ReproductionSimple)
+	if _, err := m.RecordExitCommodity(ctx, id, millTotal, millSurplus); !errors.Is(err, circulation.ErrCapitalValueNotCarried) {
+		t.Fatalf("got %v, want ErrCapitalValueNotCarried", err)
+	}
+	pc, err := m.GetProductiveCircuit(ctx, id)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if pc.ExitCommodity != nil {
+		t.Errorf("rejected C' was recorded: %+v", pc.ExitCommodity)
+	}
+}
+
+// After a capitalisation step the productive capital is larger, and the
+// C' of the next P carries the enlarged c + v.
+func TestMemory_RecordExitCommodity_FollowsCapitalisation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m, id := newCapitaliseCircuit(t, circulation.ReproductionExtended)
+	if _, err := m.Accumulate(ctx, id, 7800); err != nil {
+		t.Fatalf("accumulate: %v", err)
+	}
+	if _, err := m.Capitalise(ctx, id, 7800, 7800, 0); err != nil {
+		t.Fatalf("capitalise: %v", err)
+	}
+	if _, err := m.RecordExitCommodity(ctx, id, millOriginal, millSurplus); !errors.Is(err, circulation.ErrCapitalValueNotCarried) {
+		t.Errorf("C' on the pre-capitalisation £422: got %v, want ErrCapitalValueNotCarried", err)
+	}
+	if _, err := m.RecordExitCommodity(ctx, id, 50000, millSurplus); err != nil {
+		t.Errorf("C' on the enlarged £500: %v", err)
 	}
 }
 

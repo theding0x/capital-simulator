@@ -1649,7 +1649,15 @@ func (m *MySQL) RecordExitCommodity(ctx context.Context, id circulation.Producti
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := lockProductiveCircuit(ctx, tx, id); err != nil {
+	// The circuit's c + v is read under the same row lock, so a concurrent
+	// Capitalise cannot change the productive capital between the check and
+	// the insert (#559, R-8de162).
+	const sel = `SELECT constant_pence, variable_pence FROM productive_circuits WHERE id = ? FOR UPDATE`
+	var constant, variable int64
+	if err := tx.QueryRowContext(ctx, sel, string(id)).Scan(&constant, &variable); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return circulation.ExitCommodityCapital{}, ErrNotFound
+		}
 		return circulation.ExitCommodityCapital{}, err
 	}
 	const exists = `SELECT 1 FROM productive_circuit_commodities WHERE productive_circuit_id = ?`
@@ -1657,7 +1665,8 @@ func (m *MySQL) RecordExitCommodity(ctx context.Context, id circulation.Producti
 		return circulation.ExitCommodityCapital{}, err
 	}
 	c := circulation.ExitCommodityCapital{ProductiveCircuitID: id, ValueOriginal: valueOriginal, ValueSurplus: valueSurplus}
-	if err := c.Validate(); err != nil {
+	pc := circulation.ProductiveCircuit{ConstantPence: circulation.Pence(constant), VariablePence: circulation.Pence(variable)}
+	if err := pc.CheckExitCommodity(c); err != nil {
 		return circulation.ExitCommodityCapital{}, err
 	}
 	const ins = `INSERT INTO productive_circuit_commodities
@@ -2435,8 +2444,11 @@ func (m *MySQL) RecordCommodity(ctx context.Context, id circulation.MoneyCircuit
 	if err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
-	if mc.Productive == nil {
-		return circulation.MoneyCircuit{}, circulation.ErrNoProductionPhase
+	// P's c + v is fixed once the circuit leaves P, and the UPDATE below is
+	// conditional on moment = P, so checking against the row read here cannot
+	// race a concurrent write of P (#559, R-276921).
+	if err := mc.CheckCommodity(cc); err != nil {
+		return circulation.MoneyCircuit{}, err
 	}
 	const q = `
 		UPDATE money_circuits
@@ -2458,6 +2470,19 @@ func (m *MySQL) RecordCommodity(ctx context.Context, id circulation.MoneyCircuit
 }
 
 func (m *MySQL) RecordRealisation(ctx context.Context, id circulation.MoneyCircuitID, r circulation.Realisation) (circulation.MoneyCircuit, error) {
+	mc, err := m.GetMoneyCircuit(ctx, id)
+	if err != nil {
+		return circulation.MoneyCircuit{}, err
+	}
+	if err := mc.CanTransitionTo(circulation.MomentCMPrime); err != nil {
+		return circulation.MoneyCircuit{}, err
+	}
+	// C′ is fixed once recorded, and the UPDATE below is conditional on
+	// moment = C′, so the W(C′) bound read here holds at the write (#559,
+	// R-276921).
+	if err := mc.CheckRealisation(r); err != nil {
+		return circulation.MoneyCircuit{}, err
+	}
 	if r.SoldAt.IsZero() {
 		r.SoldAt = time.Now().UTC()
 	}

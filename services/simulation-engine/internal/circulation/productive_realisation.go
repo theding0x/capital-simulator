@@ -46,10 +46,27 @@ type ExitRealisation struct {
 	RealisedPence       Pence               `json:"realised_pence"`
 }
 
+// CheckExitCommodity checks a proposed C' against this circuit (#559,
+// R-8de162): first its shape (Validate), then L-Cp1/L-Cp2, that C' carries as
+// its capital-value the circuit's own productive capital c + v. "C' … contains
+// the capital-value P" (Vol. II Ch. 2 §I); any other value_original would
+// let C' carry a capital that was never advanced.
+func (p ProductiveCircuit) CheckExitCommodity(c ExitCommodityCapital) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if c.ValueOriginal != p.TotalAdvance() {
+		return ErrCapitalValueNotCarried
+	}
+	return nil
+}
+
 // ValidateRealisation checks a proposed C'—M' sale against the circuit's
 // recorded C'. "C' must be sold at its value and in its entirety" (Vol. II
-// Ch. 2 §I), so the sale must realise at least the whole value of C'; selling
-// only the capital-value yarn leaves the surplus-value unrealised.
+// Ch. 2 §I), so the sale must realise exactly the value of C': selling only
+// the capital-value yarn leaves the surplus-value unrealised, and selling
+// above value would book a ΔM greater than the s produced in P (L-CM1,
+// L-CM2; #559, R-8de162).
 func (p ProductiveCircuit) ValidateRealisation(realised Pence) error {
 	return ValidateRealisation(p.ExitCommodity, realised)
 }
@@ -57,15 +74,18 @@ func (p ProductiveCircuit) ValidateRealisation(realised Pence) error {
 // ValidateRealisation is the state-free form of
 // ProductiveCircuit.ValidateRealisation, for stores that hold C' as columns
 // rather than as a ProductiveCircuit value. It returns ErrNoCommodityCapital
-// when commodity is nil and ErrPartialRealisation when realised falls short of
-// commodity.Total(). Realising more than the value is accepted here: a sale
-// above value belongs to Vol. II Ch. 15.
+// when commodity is nil, ErrPartialRealisation when realised falls short of
+// commodity.Total(), and ErrRealisationExceedsValue when it exceeds it.
+// Price-value divergence is a Vol. III question; this circuit is sold at value.
 func ValidateRealisation(commodity *ExitCommodityCapital, realised Pence) error {
 	if commodity == nil {
 		return ErrNoCommodityCapital
 	}
 	if realised < commodity.Total() {
 		return ErrPartialRealisation
+	}
+	if realised > commodity.Total() {
+		return ErrRealisationExceedsValue
 	}
 	return nil
 }

@@ -171,3 +171,88 @@ func TestRecordProductive_ErrCompositionNotPreserved(t *testing.T) {
 		t.Fatalf("refused P mutated circuit: moment=%q productive=%v", got.Moment, got.Productive)
 	}
 }
+
+// advanceToP records M—C and P (c = £372, v = £50) on the circuit.
+func advanceToP(t *testing.T, mem *store.Memory, id circulation.MoneyCircuitID) {
+	t.Helper()
+	advanceToPurchase(t, mem, id)
+	ps := circulation.ProductiveState{ConstantPence: 37200, VariablePence: 5000}
+	if _, err := mem.RecordProductive(context.Background(), id, ps); err != nil {
+		t.Fatalf("RecordProductive: %v", err)
+	}
+}
+
+// TestRecordCommodity_CapitalValueNotCarried (#559, R-276921): C′ must carry
+// P's c + v = £422 as its capital-value; a C′ claiming £500 of capital-value
+// is refused and the circuit stays at P.
+func TestRecordCommodity_CapitalValueNotCarried(t *testing.T) {
+	t.Parallel()
+	mem := newMoneyCircuitStore(t)
+	ctx := context.Background()
+	mc := openSpinningMillCircuit(t, mem)
+	advanceToP(t, mem, mc.ID)
+
+	cc := circulation.CommodityCapital{ValueOriginal: 50000, ValueSurplus: 7800}
+	if _, err := mem.RecordCommodity(ctx, mc.ID, cc); !errors.Is(err, circulation.ErrCapitalValueNotCarried) {
+		t.Fatalf("expected ErrCapitalValueNotCarried, got %v", err)
+	}
+	got, err := mem.GetMoneyCircuit(ctx, mc.ID)
+	if err != nil {
+		t.Fatalf("GetMoneyCircuit: %v", err)
+	}
+	if got.Moment != circulation.MomentP || got.Commodity != nil {
+		t.Errorf("rejected C′ moved the circuit: moment %q, commodity %+v", got.Moment, got.Commodity)
+	}
+}
+
+// TestRecordRealisation_BoundedByValue (#559, R-276921): the Spinning Mill's
+// £500 of yarn realises at most £500. A partial sale (§III, £372) is still
+// recorded; £600 is refused and the circuit stays at C′.
+func TestRecordRealisation_BoundedByValue(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	setup := func(t *testing.T) (*store.Memory, circulation.MoneyCircuitID) {
+		mem := newMoneyCircuitStore(t)
+		mc := openSpinningMillCircuit(t, mem)
+		advanceToP(t, mem, mc.ID)
+		if _, err := mem.RecordCommodity(ctx, mc.ID, circulation.CommodityCapital{ValueOriginal: 42200, ValueSurplus: 7800}); err != nil {
+			t.Fatalf("RecordCommodity: %v", err)
+		}
+		return mem, mc.ID
+	}
+
+	t.Run("above value refused", func(t *testing.T) {
+		t.Parallel()
+		mem, id := setup(t)
+		if _, err := mem.RecordRealisation(ctx, id, circulation.Realisation{RealisedPence: 60000}); !errors.Is(err, circulation.ErrRealisationExceedsValue) {
+			t.Fatalf("expected ErrRealisationExceedsValue, got %v", err)
+		}
+		got, _ := mem.GetMoneyCircuit(ctx, id)
+		if got.Moment != circulation.MomentCPrime || got.Realisation != nil {
+			t.Errorf("rejected sale moved the circuit: moment %q", got.Moment)
+		}
+	})
+	t.Run("partial sale recorded", func(t *testing.T) {
+		t.Parallel()
+		mem, id := setup(t)
+		got, err := mem.RecordRealisation(ctx, id, circulation.Realisation{RealisedPence: 37200})
+		if err != nil {
+			t.Fatalf("partial sale: %v", err)
+		}
+		if s := got.SurplusRealised(); s != -5000 {
+			t.Errorf("SurplusRealised = %d, want -5000", s)
+		}
+	})
+	t.Run("whole C′ at value", func(t *testing.T) {
+		t.Parallel()
+		mem, id := setup(t)
+		got, err := mem.RecordRealisation(ctx, id, circulation.Realisation{RealisedPence: 50000})
+		if err != nil {
+			t.Fatalf("full sale: %v", err)
+		}
+		if s := got.SurplusRealised(); s != got.Commodity.ValueSurplus {
+			t.Errorf("SurplusRealised = %d, want s = %d", s, got.Commodity.ValueSurplus)
+		}
+	})
+}
