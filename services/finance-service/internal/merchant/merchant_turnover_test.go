@@ -49,24 +49,29 @@ func TestMerchantTurnoverID_IsZero(t *testing.T) {
 
 // --- NewMerchantTurnover ---
 
-// TestNewMerchantTurnover_1Turnover covers the sugar-merchant 1-turnover fixture
-// (Vol. III Ch. 18): moneyAdvanced=100000p, generalRateBP=1500, turnoverCount=1,
-// unitsPerTurnover=300.
-//
-//	annual = roundHalfUp(100000*1500, 10000) = roundHalfUp(150000000, 10000) = 15000
-//	markup = 15000 / (1 * 300) = 50
+// TestNewMerchantTurnover_1Turnover covers Vol. III Ch. 18's sugar (R-0a27f6):
+// "If the price of production of 1 lb. of sugar were £1, the merchant could
+// buy 100 lbs. of sugar with £100 … if the average annual rate of profit is
+// 15%, he would add £15 to the £100, and 3s. to £1". Decimal pence, £ = 100:
+// £100 = 10000, £15 = 1500, 3s. = 15.
 func TestNewMerchantTurnover_1Turnover(t *testing.T) {
 	t.Parallel()
 
-	mt, err := NewMerchantTurnover(100000, 1500, 1, 300)
+	mt, err := NewMerchantTurnover(10000, 1500, 1, 100)
 	if err != nil {
 		t.Fatalf("NewMerchantTurnover: %v", err)
 	}
-	if mt.AnnualMerchantProfit != 15000 {
-		t.Errorf("AnnualMerchantProfit = %d, want 15000", mt.AnnualMerchantProfit)
+	if mt.AnnualMerchantProfit != 1500 {
+		t.Errorf("AnnualMerchantProfit = %d, want 1500 (£15)", mt.AnnualMerchantProfit)
 	}
-	if mt.MarkupPerUnit != 50 {
-		t.Errorf("MarkupPerUnit = %d, want 50", mt.MarkupPerUnit)
+	if mt.MarkupPerUnit != 15 {
+		t.Errorf("MarkupPerUnit = %d, want 15 (3s. a lb)", mt.MarkupPerUnit)
+	}
+	if mt.MarkupPerUnitExact != (Fraction{Num: 15, Den: 1}) {
+		t.Errorf("MarkupPerUnitExact = %+v, want 15/1", mt.MarkupPerUnitExact)
+	}
+	if got := mt.SalePerTurnover(); got != 11500 {
+		t.Errorf("SalePerTurnover() = %d, want 11500 (\"he will sell his commodities at 115\")", got)
 	}
 	// Constructor assigns no ID or timestamp — the store does that.
 	if !mt.ID.IsZero() {
@@ -77,58 +82,99 @@ func TestNewMerchantTurnover_1Turnover(t *testing.T) {
 	}
 }
 
-// TestNewMerchantTurnover_5Turnover covers the 5-turnover variant.
-//
-//	annual = 15000 (UNCHANGED — invariant 1: profit tied to capital not units)
-//	markup = 15000 / (5 * 300) = 10
-//
-// Invariant 2: 1-turnover markup (50) == 5 × 5-turnover markup (10).
+// TestNewMerchantTurnover_5Turnover covers Ch. 18: "If his capital turns over
+// five times a year, he will sell a commodity-capital he bought at 100 at 103
+// five times a year, hence in a year a commodity-capital of 500 at 515. This
+// gives the same annual profit of 15 on his advanced capital of 100." The
+// markup on each turnover is p̄′/n = 15%/5 = 3%.
 func TestNewMerchantTurnover_5Turnover(t *testing.T) {
 	t.Parallel()
 
-	mt1, err := NewMerchantTurnover(100000, 1500, 1, 300)
+	mt1, err := NewMerchantTurnover(10000, 1500, 1, 100)
 	if err != nil {
 		t.Fatalf("NewMerchantTurnover (1-turn): %v", err)
 	}
-	mt5, err := NewMerchantTurnover(100000, 1500, 5, 300)
+	mt5, err := NewMerchantTurnover(10000, 1500, 5, 100)
 	if err != nil {
 		t.Fatalf("NewMerchantTurnover (5-turn): %v", err)
 	}
-
-	// Invariant 1: annual profit is invariant to turnover count.
-	if mt5.AnnualMerchantProfit != 15000 {
-		t.Errorf("AnnualMerchantProfit (5-turn) = %d, want 15000 (profit invariant to turnover)", mt5.AnnualMerchantProfit)
+	if mt5.AnnualMerchantProfit != mt1.AnnualMerchantProfit || mt5.AnnualMerchantProfit != 1500 {
+		t.Errorf("annual profit 1-turn %d, 5-turn %d; want 1500 both", mt1.AnnualMerchantProfit, mt5.AnnualMerchantProfit)
 	}
-	if mt5.AnnualMerchantProfit != mt1.AnnualMerchantProfit {
-		t.Errorf("invariant 1 violated: 1-turn profit %d != 5-turn profit %d",
-			mt1.AnnualMerchantProfit, mt5.AnnualMerchantProfit)
+	if mt1.MarkupRatePerTurnoverBP != 1500 || mt5.MarkupRatePerTurnoverBP != 300 {
+		t.Errorf("markup rate per turnover = %d / %d bp, want 1500 / 300 (15%% / 3%%)", mt1.MarkupRatePerTurnoverBP, mt5.MarkupRatePerTurnoverBP)
 	}
-	if mt5.MarkupPerUnit != 10 {
-		t.Errorf("MarkupPerUnit (5-turn) = %d, want 10", mt5.MarkupPerUnit)
+	if got := mt5.SalePerTurnover(); got != 10300 {
+		t.Errorf("SalePerTurnover() = %d, want 10300 (103)", got)
 	}
-	// Invariant 2: markup is inversely proportional to turnover count.
-	if mt1.MarkupPerUnit != 5*mt5.MarkupPerUnit {
-		t.Errorf("invariant 2 violated: 1-turn markup %d != 5 × 5-turn markup %d",
-			mt1.MarkupPerUnit, 5*mt5.MarkupPerUnit)
+	if bought, sold := 5*mt5.MoneyAdvanced, 5*mt5.SalePerTurnover(); bought != 50000 || sold != 51500 {
+		t.Errorf("a year's commodity-capital = %d at %d, want 50000 at 51500 (500 at 515)", bought, sold)
+	}
+	// Markup per lb is inversely proportional to turnover: 15 against 3.
+	if mt5.MarkupPerUnit != 3 || mt1.MarkupPerUnit != 5*mt5.MarkupPerUnit {
+		t.Errorf("markup per lb = %d / %d, want 15 / 3", mt1.MarkupPerUnit, mt5.MarkupPerUnit)
 	}
 }
 
-// TestNewMerchantTurnover_3Turnover verifies integer division truncation:
-//
-//	markup = 15000 / (3 * 300) = 15000 / 900 = 16 (remainder 600 discarded).
-func TestNewMerchantTurnover_3Turnover(t *testing.T) {
+// TestNewMerchantTurnover_SugarAtOneShilling covers Ch. 18's second price: "if
+// the price of production of 1 lb. of sugar should fall to 1s., the merchant
+// could buy 2,000 lbs. of sugar with £100, and sell the sugar at 1s. 1 4/5d.
+// per lb." £15 over 2,000 lbs is 3/4 of a decimal penny, which is 1 4/5d. in
+// £sd (3/4 × 240/100 = 9/5). Integer pence truncate it to 0; the exact
+// fraction keeps it.
+func TestNewMerchantTurnover_SugarAtOneShilling(t *testing.T) {
 	t.Parallel()
 
-	mt, err := NewMerchantTurnover(100000, 1500, 3, 300)
+	mt, err := NewMerchantTurnover(10000, 1500, 1, 2000)
 	if err != nil {
-		t.Fatalf("NewMerchantTurnover (3-turn): %v", err)
+		t.Fatalf("NewMerchantTurnover: %v", err)
 	}
-	// Lock the truncation behaviour: must be exactly 16, not 17.
-	if mt.MarkupPerUnit != 16 {
-		t.Errorf("MarkupPerUnit (3-turn) = %d, want 16 (integer div truncation)", mt.MarkupPerUnit)
+	if mt.AnnualMerchantProfit != 1500 {
+		t.Errorf("AnnualMerchantProfit = %d, want 1500 (still £15 on £100)", mt.AnnualMerchantProfit)
 	}
-	if mt.AnnualMerchantProfit != 15000 {
-		t.Errorf("AnnualMerchantProfit (3-turn) = %d, want 15000", mt.AnnualMerchantProfit)
+	if mt.MarkupPerUnitExact != (Fraction{Num: 3, Den: 4}) {
+		t.Errorf("MarkupPerUnitExact = %+v, want 3/4 decimal penny", mt.MarkupPerUnitExact)
+	}
+	// In old pence (240 per £): 3/4 × 240 / 100 = 9/5 = 1 4/5d.
+	d := NewFraction(mt.MarkupPerUnitExact.Num*240, mt.MarkupPerUnitExact.Den*PencePerPound)
+	if d != (Fraction{Num: 9, Den: 5}) {
+		t.Errorf("markup in £sd = %+v d, want 9/5 (1 4/5d.)", d)
+	}
+	if mt.MarkupPerUnit != 0 {
+		t.Errorf("MarkupPerUnit = %d, want 0 (truncated; the exact field carries it)", mt.MarkupPerUnit)
+	}
+}
+
+// TestMerchantTurnover_DeriveOnRead verifies Derive recomputes the unstored
+// fields from the stored columns, as the MySQL store does on read.
+func TestMerchantTurnover_DeriveOnRead(t *testing.T) {
+	t.Parallel()
+
+	want, err := NewMerchantTurnover(10000, 1500, 5, 100)
+	if err != nil {
+		t.Fatalf("NewMerchantTurnover: %v", err)
+	}
+	got := MerchantTurnover{
+		MoneyAdvanced: 10000, GeneralRateBP: 1500, TurnoverCount: 5, UnitsPerTurnover: 100,
+		AnnualMerchantProfit: 1500, MarkupPerUnit: 3,
+	}
+	got.Derive()
+	if got != want {
+		t.Errorf("Derive() = %+v, want %+v", got, want)
+	}
+	var zero MerchantTurnover
+	zero.Derive() // must not divide by zero
+}
+
+// TestNewMerchantTurnover_TooLarge refuses inputs whose products overflow.
+func TestNewMerchantTurnover_TooLarge(t *testing.T) {
+	t.Parallel()
+
+	if _, err := NewMerchantTurnover(MaxTurnoverMagnitude+1, 1500, 1, 100); !errors.Is(err, ErrTurnoverTooLarge) {
+		t.Errorf("err = %v, want ErrTurnoverTooLarge", err)
+	}
+	if _, err := NewTurnoverEffectAnalysis(10000, 1500, 100, []int64{1, MaxTurnoverMagnitude + 1}); !errors.Is(err, ErrTurnoverTooLarge) {
+		t.Errorf("err = %v, want ErrTurnoverTooLarge", err)
 	}
 }
 
@@ -160,52 +206,30 @@ func TestNewMerchantTurnover_Boundaries(t *testing.T) {
 
 // --- NewTurnoverEffectAnalysis ---
 
-// TestNewTurnoverEffectAnalysis_MarxFixture covers the [1,5]-turnover analysis.
-//
-//	moneyAdvanced=100000, generalRateBP=1500, unitsPerTurnover=300, counts=[1,5]
-//	annual = 15000
-//	Points[0]: count=1, total=300,  markup=50
-//	Points[1]: count=5, total=1500, markup=10
+// TestNewTurnoverEffectAnalysis_MarxFixture covers Ch. 18's £100 at 15%,
+// turned once and five times, on 100 lbs of sugar at £1 a turnover: £15 a
+// year either way; 3s. (15) a lb at one turnover, 3 at five; markup rate per
+// turnover 15% and 3%.
 func TestNewTurnoverEffectAnalysis_MarxFixture(t *testing.T) {
 	t.Parallel()
 
-	a, err := NewTurnoverEffectAnalysis(100000, 1500, 300, []int64{1, 5})
+	a, err := NewTurnoverEffectAnalysis(10000, 1500, 100, []int64{1, 5})
 	if err != nil {
 		t.Fatalf("NewTurnoverEffectAnalysis: %v", err)
 	}
-	if a.AnnualMerchantProfit != 15000 {
-		t.Errorf("AnnualMerchantProfit = %d, want 15000", a.AnnualMerchantProfit)
-	}
-	if a.MoneyAdvanced != 100000 {
-		t.Errorf("MoneyAdvanced = %d, want 100000", a.MoneyAdvanced)
-	}
-	if a.GeneralRateBP != 1500 {
-		t.Errorf("GeneralRateBP = %d, want 1500", a.GeneralRateBP)
+	if a.AnnualMerchantProfit != 1500 {
+		t.Errorf("AnnualMerchantProfit = %d, want 1500", a.AnnualMerchantProfit)
 	}
 	if len(a.Points) != 2 {
 		t.Fatalf("len(Points) = %d, want 2", len(a.Points))
 	}
-	// Points[0]: 1-turnover.
-	p0 := a.Points[0]
-	if p0.TurnoverCount != 1 {
-		t.Errorf("Points[0].TurnoverCount = %d, want 1", p0.TurnoverCount)
-	}
-	if p0.TotalUnits != 300 {
-		t.Errorf("Points[0].TotalUnits = %d, want 300", p0.TotalUnits)
-	}
-	if p0.MarkupPerUnit != 50 {
-		t.Errorf("Points[0].MarkupPerUnit = %d, want 50", p0.MarkupPerUnit)
-	}
-	// Points[1]: 5-turnover.
-	p1 := a.Points[1]
-	if p1.TurnoverCount != 5 {
-		t.Errorf("Points[1].TurnoverCount = %d, want 5", p1.TurnoverCount)
-	}
-	if p1.TotalUnits != 1500 {
-		t.Errorf("Points[1].TotalUnits = %d, want 1500", p1.TotalUnits)
-	}
-	if p1.MarkupPerUnit != 10 {
-		t.Errorf("Points[1].MarkupPerUnit = %d, want 10", p1.MarkupPerUnit)
+	for i, want := range []TurnoverPoint{
+		{TurnoverCount: 1, TotalUnits: 100, MarkupPerUnit: 15, MarkupRateBP: 1500, MarkupPerUnitExact: Fraction{Num: 15, Den: 1}},
+		{TurnoverCount: 5, TotalUnits: 500, MarkupPerUnit: 3, MarkupRateBP: 300, MarkupPerUnitExact: Fraction{Num: 3, Den: 1}},
+	} {
+		if a.Points[i] != want {
+			t.Errorf("Points[%d] = %+v, want %+v", i, a.Points[i], want)
+		}
 	}
 }
 
@@ -233,23 +257,20 @@ func TestNewTurnoverEffectAnalysis_ZeroCountInSlice(t *testing.T) {
 
 // --- NewMerchantPriceOfProduction ---
 
-// TestNewMerchantPriceOfProduction_Valid covers costPrice=100000, averageProfit=15000
-// → PriceOfProduction=115000.
+// TestNewMerchantPriceOfProduction_Valid uses Ch. 18's turned-once case: the
+// sugar bought at £100 plus the average profit of 15 sells "at 115".
 func TestNewMerchantPriceOfProduction_Valid(t *testing.T) {
 	t.Parallel()
 
-	p, err := NewMerchantPriceOfProduction(100000, 15000)
+	p, err := NewMerchantPriceOfProduction(10000, 1500)
 	if err != nil {
 		t.Fatalf("NewMerchantPriceOfProduction: %v", err)
 	}
-	if p.PriceOfProduction != 115000 {
-		t.Errorf("PriceOfProduction = %d, want 115000", p.PriceOfProduction)
+	if p.PriceOfProduction != 11500 {
+		t.Errorf("PriceOfProduction = %d, want 11500", p.PriceOfProduction)
 	}
-	if p.CostPrice != 100000 {
-		t.Errorf("CostPrice = %d, want 100000", p.CostPrice)
-	}
-	if p.AverageProfit != 15000 {
-		t.Errorf("AverageProfit = %d, want 15000", p.AverageProfit)
+	if p.CostPrice != 10000 || p.AverageProfit != 1500 {
+		t.Errorf("CostPrice, AverageProfit = %d, %d; want 10000, 1500", p.CostPrice, p.AverageProfit)
 	}
 }
 
@@ -273,8 +294,8 @@ func TestNewMerchantPriceOfProduction_NegativeInputs(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name             string
-		cost, avgProfit  int64
+		name            string
+		cost, avgProfit int64
 	}{
 		{"negative costPrice", -1, 15000},
 		{"negative averageProfit", 100000, -1},

@@ -77,7 +77,7 @@ export function Ch16CommercialCapital() {
 
   // MerchantCircuit profit calculator (client-side; value object not persisted).
   const [circuitAdvanced, setCircuitAdvanced] = useState(300000);
-  const [circuitValue, setCircuitValue] = useState(300000);
+  const [circuitValue, setCircuitValue] = useState(330000);
   const [circuitReturned, setCircuitReturned] = useState(330000);
 
   async function refreshItems() {
@@ -177,7 +177,9 @@ export function Ch16CommercialCapital() {
         <h4>M—C—M′ profit calculator</h4>
         <p className="v3-ch16-subintro">
           Profit = M′ − M. The excess is a deduction from the industrial
-          surplus-value, not new value created by the merchant.
+          surplus-value, not new value created by the merchant. The merchant buys
+          below value and sells at most at value (Ch. 17: 1,062 → 1,080): the linen
+          bought for £3,000 is worth £3,300.
         </p>
         <div className="v3-ch16-form">
           <label>
@@ -212,6 +214,12 @@ export function Ch16CommercialCapital() {
             <span className="v3-ch16-preview-figure">{pence(previewProfit)}</span>
           </div>
         </div>
+        {circuitReturned > circuitValue && (
+          <p className="v3-ch16-error">
+            M′ exceeds the commodity&apos;s value: that is profit upon alienation, which
+            Marx refutes. The service refuses this circuit.
+          </p>
+        )}
       </section>
 
       {/* Create commercial capital */}

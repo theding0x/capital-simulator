@@ -110,6 +110,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("POST /v1/merchant/commercial-profit", h.CreateCommercialProfit)
 	s.HandleFunc("GET /v1/merchant/commercial-profit", h.ListCommercialProfits)
 	s.HandleFunc("GET /v1/merchant/commercial-profit/{id}", h.GetCommercialProfit)
+	s.HandleFunc("POST /v1/merchant/price-formation", h.ComputeCommercialPriceFormation)
 
 	// Vol. III Ch. 18 — Merchant Turnover
 	s.HandleFunc("POST /v1/merchant/turnover", h.CreateMerchantTurnover)

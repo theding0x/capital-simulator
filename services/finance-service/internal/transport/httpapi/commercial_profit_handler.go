@@ -73,3 +73,37 @@ func (h *Handler) GetCommercialProfit(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, cp)
 }
+
+// priceFormationRequest is the body for POST /v1/merchant/price-formation:
+// the c, v, s of the industrial product and the merchant's capital, all in
+// the merchant package's decimal pence (100 per £).
+type priceFormationRequest struct {
+	ConstantCapital merchant.Pence `json:"constant_capital"`
+	VariableCapital merchant.Pence `json:"variable_capital"`
+	SurplusValue    merchant.Pence `json:"surplus_value"`
+	MerchantCapital merchant.Pence `json:"merchant_capital"`
+}
+
+// ComputeCommercialPriceFormation handles POST /v1/merchant/price-formation
+// (Vol. III Ch. 17). It is a pure calculator: no store call. It returns the
+// adjusted general rate, the split of s between industrial and merchant's
+// capital, the industrial price (below value) and the merchant's price (at
+// value). 400 on bad JSON, 422 on a refused magnitude, 200 otherwise.
+func (h *Handler) ComputeCommercialPriceFormation(w http.ResponseWriter, r *http.Request) {
+	var req priceFormationRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	f, err := merchant.NewCommodityCapitalForm(req.ConstantCapital, req.VariableCapital, req.SurplusValue)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	pf, err := merchant.NewCommercialPriceFormation(f, req.MerchantCapital)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, pf)
+}

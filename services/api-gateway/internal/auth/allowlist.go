@@ -105,6 +105,7 @@ var computePaths = []string{
 
 	// Vol. III Ch. 18 — Merchant turnover effect (finance-service, pure compute)
 	"/v1/merchant/turnover-effect",
+	"/v1/merchant/price-formation",
 
 	// Vol. III Ch. 22 — Interest rate analysis (finance-service, reads store then computes)
 	"/v1/credit/interest-rate-analysis",

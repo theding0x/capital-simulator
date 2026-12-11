@@ -266,6 +266,7 @@ const COMPUTE_PATHS: string[] = [
   "/v1/avgprofit/social-aggregate",
   "/v1/avgprofit/compensation-ground",
   "/v1/merchant/turnover-effect",
+  "/v1/merchant/price-formation",
   "/v1/credit/interest-rate-analysis",
 ];
 
@@ -2545,6 +2546,16 @@ export const financeApi = {
     ),
   getCommercialProfit: (id: string) =>
     http<import("./types").CommercialProfitResponse>(`/v1/merchant/commercial-profit/${id}`),
+  computeCommercialPriceFormation: (body: {
+    constant_capital: number;
+    variable_capital: number;
+    surplus_value: number;
+    merchant_capital: number;
+  }) =>
+    http<import("./types").CommercialPriceFormationResponse>("/v1/merchant/price-formation", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   // Vol. III Ch. 18 — Merchant Turnover
   createMerchantTurnover: (body: {

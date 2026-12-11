@@ -91,3 +91,46 @@ func TestMigration00118_Ch17MarxFigures(t *testing.T) {
 		t.Error("1703 must be deleted by id in Up and restored in Down")
 	}
 }
+
+// 00119 (#559, R-0a27f6) puts the Ch. 18 seeds on Marx's £100 at 15%: sugar at
+// £1 turned once and five times, and sugar at 1s. Each stored derived column
+// is the one the domain computes from the stored inputs.
+func TestMigration00119_Ch18MarxFigures(t *testing.T) {
+	t.Parallel()
+	raw, err := migrationsFS.ReadFile("migrations/00119_v3_ch18_seed_fidelity.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	for _, row := range []struct {
+		id                  string
+		count, units        int64
+		oldCount            int64
+		wantExact           merchant.Fraction
+		wantSalePerTurnover int64
+	}{
+		{"5eed000000000000001801", 1, 100, 1, merchant.Fraction{Num: 15, Den: 1}, 11500},
+		{"5eed000000000000001802", 5, 100, 5, merchant.Fraction{Num: 3, Den: 1}, 10300},
+		{"5eed000000000000001803", 1, 2000, 3, merchant.Fraction{Num: 3, Den: 4}, 11500},
+	} {
+		mt, err := merchant.NewMerchantTurnover(10000, 1500, row.count, row.units)
+		if err != nil {
+			t.Fatalf("%s: %v", row.id, err)
+		}
+		if mt.MarkupPerUnitExact != row.wantExact || mt.SalePerTurnover() != row.wantSalePerTurnover {
+			t.Fatalf("%s: domain gives %+v / %d, want %+v / %d", row.id, mt.MarkupPerUnitExact, mt.SalePerTurnover(), row.wantExact, row.wantSalePerTurnover)
+		}
+		set := fmt.Sprintf("SET money_advanced = 10000, general_rate_bp = 1500, turnover_count = %d, units_per_turnover = %d,\n        annual_merchant_profit = %d, markup_per_unit = %d",
+			row.count, row.units, mt.AnnualMerchantProfit, mt.MarkupPerUnit)
+		guard := fmt.Sprintf("WHERE id = '%s'\n      AND money_advanced = 100000 AND turnover_count = %d AND units_per_turnover = 300", row.id, row.oldCount)
+		if !strings.Contains(up, set) || !strings.Contains(up, guard) {
+			t.Errorf("%s: Up must set %q guarded on the 00036 values", row.id, set)
+		}
+		if !strings.Contains(down, "WHERE id = '"+row.id+"'") {
+			t.Errorf("%s: Down must restore the row", row.id)
+		}
+	}
+}

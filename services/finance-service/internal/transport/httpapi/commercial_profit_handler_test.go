@@ -197,3 +197,65 @@ func TestCreateThenGetCommercialProfit(t *testing.T) {
 		t.Errorf("fetched.NewValueCreated = %d, want 0", fetched.NewValueCreated)
 	}
 }
+
+// --- POST /v1/merchant/price-formation ---
+
+// TestComputeCommercialPriceFormation_Ch17 covers R-aef90d: the s-split is
+// reachable over HTTP. Ch. 17: 720c + 180v + 180s with £100 of merchant's
+// capital → 18%, 162 + 18, industrial price 1,062, merchant's price 1,080.
+func TestComputeCommercialPriceFormation_Ch17(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"constant_capital":72000,"variable_capital":18000,"surplus_value":18000,"merchant_capital":10000}`
+	res, err := http.Post(ts.URL+"/v1/merchant/price-formation", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	var pf merchant.CommercialPriceFormation
+	if err := json.NewDecoder(res.Body).Decode(&pf); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if pf.Rates.AdjustedRateBP != 1800 {
+		t.Errorf("adjusted_rate_bp = %d, want 1800", pf.Rates.AdjustedRateBP)
+	}
+	if pf.Deduction.ProductiveCapitalistShare+pf.Deduction.MerchantShare != pf.Deduction.TotalSurplusValue {
+		t.Errorf("split %d + %d != s %d", pf.Deduction.ProductiveCapitalistShare, pf.Deduction.MerchantShare, pf.Deduction.TotalSurplusValue)
+	}
+	if pf.IndustrialPrice != 106200 || pf.MerchantPrice != 108000 {
+		t.Errorf("prices = %d → %d, want 106200 → 108000", pf.IndustrialPrice, pf.MerchantPrice)
+	}
+	if pf.Circuit.CommodityValue != 108000 || pf.Circuit.Commodity.SourceCapital != "industrial" {
+		t.Errorf("circuit = %+v, want value 108000 from industrial capital", pf.Circuit)
+	}
+}
+
+// TestComputeCommercialPriceFormation_Errors: 400 on bad JSON, 422 on a
+// refused magnitude.
+func TestComputeCommercialPriceFormation_Errors(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	for _, tc := range []struct {
+		name, body string
+		want       int
+	}{
+		{"bad json", `{"constant_capital":`, http.StatusBadRequest},
+		{"no merchant capital", `{"constant_capital":72000,"variable_capital":18000,"surplus_value":18000,"merchant_capital":0}`, http.StatusUnprocessableEntity},
+		{"negative s", `{"constant_capital":72000,"variable_capital":18000,"surplus_value":-1,"merchant_capital":10000}`, http.StatusUnprocessableEntity},
+		{"too large", `{"constant_capital":9000000000000,"variable_capital":18000,"surplus_value":18000,"merchant_capital":10000}`, http.StatusUnprocessableEntity},
+	} {
+		res, err := http.Post(ts.URL+"/v1/merchant/price-formation", "application/json", strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatalf("%s: post: %v", tc.name, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != tc.want {
+			t.Errorf("%s: status = %d, want %d", tc.name, res.StatusCode, tc.want)
+		}
+	}
+}
