@@ -54,6 +54,8 @@ export function Ch03CircuitCommodityCapital() {
   const [saleError, setSaleError] = useState("");
 
   const [mpKind, setMpKind] = useState<"producer_circuit" | "merchant_holding" | "import">("import");
+  const [mpSupplierId, setMpSupplierId] = useState("");
+  const [mpAdditional, setMpAdditional] = useState(0);
   const [mpError, setMpError] = useState("");
 
   useEffect(() => {
@@ -111,7 +113,12 @@ export function Ch03CircuitCommodityCapital() {
     if (!selectedId) return;
     setMpError("");
     try {
-      await commodityCircuitApi.linkMPSource(selectedId, mpKind);
+      await commodityCircuitApi.linkMPSource(
+        selectedId,
+        mpKind,
+        mpKind === "producer_circuit" ? mpSupplierId : undefined,
+        mpAdditional,
+      );
       await refresh();
     } catch (e) {
       setMpError(String(e));
@@ -341,6 +348,9 @@ export function Ch03CircuitCommodityCapital() {
                       {src.source_commodity_circuit_id && (
                         <span className="cc-mp-id">{src.source_commodity_circuit_id.slice(0, 8)}&hellip;</span>
                       )}
+                      {src.additional_means_pence > 0 && (
+                        <span className="cc-mp-id">+{fmt(src.additional_means_pence)} additional MP</span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -362,6 +372,30 @@ export function Ch03CircuitCommodityCapital() {
                         <option value="producer_circuit">Producer circuit</option>
                         <option value="merchant_holding">Merchant holding</option>
                       </select>
+                    </label>
+                    {mpKind === "producer_circuit" && (
+                      <label>
+                        Supplier circuit
+                        <select value={mpSupplierId} onChange={(e) => setMpSupplierId(e.target.value)} required>
+                          <option value="">Choose a circuit</option>
+                          {circuits
+                            .filter((c) => c.id !== selected.id)
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.id.slice(0, 8)}&hellip; (s = {fmt(c.initial.surplus_pence)})
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      Additional MP (pence)
+                      <input
+                        type="number"
+                        min={0}
+                        value={mpAdditional}
+                        onChange={(e) => setMpAdditional(Number(e.target.value))}
+                      />
                     </label>
                     <button type="submit">Link</button>
                   </div>

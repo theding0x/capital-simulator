@@ -134,3 +134,52 @@ func TestMemory_CloseCommodityCircuit_RequiresRealisation(t *testing.T) {
 		t.Errorf("missing close: err = %v, want ErrNotFound", err)
 	}
 }
+
+// TestMemory_LinkMPSource_ProducerMustExist (#559, R-39f5a6): "for
+// SourceProducerCircuit, SourceCommodityCircuitID must reference an existing
+// circuit"; a refused link leaves the circuit's sources unchanged.
+func TestMemory_LinkMPSource_ProducerMustExist(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := store.NewMemory()
+	mill, err := m.CreateCommodityCircuit(ctx, circulation.CommodityCircuit{
+		Initial: circulation.OpeningCommodityCapital{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 10000},
+		Mode:    circulation.ReproductionExtended,
+	})
+	if err != nil {
+		t.Fatalf("create mill: %v", err)
+	}
+	colliery, err := m.CreateCommodityCircuit(ctx, circulation.CommodityCircuit{
+		Initial: circulation.OpeningCommodityCapital{ConstantPence: 10000, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 1000},
+		Mode:    circulation.ReproductionSimple,
+	})
+	if err != nil {
+		t.Fatalf("create colliery: %v", err)
+	}
+	producer := func(id circulation.CommodityCircuitID, extra circulation.Pence) circulation.MeansOfProductionSource {
+		return circulation.MeansOfProductionSource{SourceKind: circulation.SourceProducerCircuit, SourceCommodityCircuitID: string(id), AdditionalMeansPence: extra}
+	}
+	if _, err := m.LinkMPSource(ctx, mill.ID, producer("5eed00000000000000ffffff", 0)); !errors.Is(err, circulation.ErrUnsourcedMeansOfProduction) {
+		t.Errorf("dangling: got %v, want ErrUnsourcedMeansOfProduction", err)
+	}
+	if _, err := m.LinkMPSource(ctx, mill.ID, producer(mill.ID, 0)); !errors.Is(err, circulation.ErrUnsourcedMeansOfProduction) {
+		t.Errorf("self: got %v, want ErrUnsourcedMeansOfProduction", err)
+	}
+	if _, err := m.LinkMPSource(ctx, mill.ID, producer(colliery.ID, 7801)); !errors.Is(err, circulation.ErrMaterialExceedsSurplusProduct) {
+		t.Errorf("beyond s: got %v, want ErrMaterialExceedsSurplusProduct", err)
+	}
+	got, err := m.GetCommodityCircuit(ctx, mill.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if len(got.MPSources) != 0 {
+		t.Errorf("refused links were recorded: %+v", got.MPSources)
+	}
+	linked, err := m.LinkMPSource(ctx, mill.ID, producer(colliery.ID, 7800))
+	if err != nil {
+		t.Fatalf("link colliery: %v", err)
+	}
+	if linked.AdditionalMeansPence != 7800 || linked.CommodityCircuitID != mill.ID {
+		t.Errorf("linked = %+v", linked)
+	}
+}

@@ -432,7 +432,8 @@ func (h *Handler) DrawReserve(w http.ResponseWriter, r *http.Request) {
 }
 
 // RecordExitCommodity handles POST /v1/productive-circuits/{id}/commodity: it
-// records C', the exit form of the circuit's P. A second C' is a 409.
+// records C', the exit form of the circuit's P. A second C' is a 409; a C'
+// whose value_original is not the circuit's own c + v is a 422 (#559).
 func (h *Handler) RecordExitCommodity(w http.ResponseWriter, r *http.Request) {
 	id := circulation.ProductiveCircuitID(r.PathValue("id"))
 	var req struct {
@@ -462,8 +463,9 @@ func (h *Handler) RecordExitCommodity(w http.ResponseWriter, r *http.Request) {
 
 // RecordExitRealisation handles POST /v1/productive-circuits/{id}/realise: it
 // records the C'—M' sale. "C' must be sold at its value and in its entirety",
-// so a short sale (ErrPartialRealisation) and a sale with no C' recorded
-// (ErrNoCommodityCapital) are both 422 and nothing is recorded.
+// so a short sale (ErrPartialRealisation), a sale above value
+// (ErrRealisationExceedsValue) and a sale with no C' recorded
+// (ErrNoCommodityCapital) are all 422 and nothing is recorded.
 func (h *Handler) RecordExitRealisation(w http.ResponseWriter, r *http.Request) {
 	id := circulation.ProductiveCircuitID(r.PathValue("id"))
 	var req struct {
@@ -506,6 +508,8 @@ func (h *Handler) writeExitError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrAlreadyExists):
 		writeError(w, http.StatusConflict, "already recorded for this productive circuit")
 	case errors.Is(err, circulation.ErrPartialRealisation),
+		errors.Is(err, circulation.ErrRealisationExceedsValue),
+		errors.Is(err, circulation.ErrCapitalValueNotCarried),
 		errors.Is(err, circulation.ErrNoCommodityCapital):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:

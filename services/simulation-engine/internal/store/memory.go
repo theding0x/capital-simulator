@@ -1017,7 +1017,7 @@ func (m *Memory) RecordExitCommodity(_ context.Context, id circulation.Productiv
 		return circulation.ExitCommodityCapital{}, ErrAlreadyExists
 	}
 	c := circulation.ExitCommodityCapital{ProductiveCircuitID: id, ValueOriginal: valueOriginal, ValueSurplus: valueSurplus}
-	if err := c.Validate(); err != nil {
+	if err := pc.CheckExitCommodity(c); err != nil {
 		return circulation.ExitCommodityCapital{}, err
 	}
 	pc.ExitCommodity = &c
@@ -1130,6 +1130,13 @@ func (m *Memory) LinkMPSource(_ context.Context, id circulation.CommodityCircuit
 	cc, ok := m.commodityCircuits[id]
 	if !ok {
 		return circulation.MeansOfProductionSource{}, ErrNotFound
+	}
+	var supplier *circulation.CommodityCircuit
+	if sc, ok := m.commodityCircuits[circulation.CommodityCircuitID(source.SourceCommodityCircuitID)]; ok {
+		supplier = &sc
+	}
+	if err := cc.CheckMPSource(source, supplier); err != nil {
+		return circulation.MeansOfProductionSource{}, err
 	}
 	source.CommodityCircuitID = id
 	cc.MPSources = append(cc.MPSources, source)
@@ -1264,8 +1271,8 @@ func (m *Memory) RecordCommodity(_ context.Context, id circulation.MoneyCircuitI
 	if err := mc.CanTransitionTo(circulation.MomentCPrime); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
-	if mc.Productive == nil {
-		return circulation.MoneyCircuit{}, circulation.ErrNoProductionPhase
+	if err := mc.CheckCommodity(cc); err != nil {
+		return circulation.MoneyCircuit{}, err
 	}
 	cc.MoneyCircuitID = id
 	mc.Commodity = &cc
@@ -1282,6 +1289,9 @@ func (m *Memory) RecordRealisation(_ context.Context, id circulation.MoneyCircui
 		return circulation.MoneyCircuit{}, ErrNotFound
 	}
 	if err := mc.CanTransitionTo(circulation.MomentCMPrime); err != nil {
+		return circulation.MoneyCircuit{}, err
+	}
+	if err := mc.CheckRealisation(r); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
 	r.MoneyCircuitID = id

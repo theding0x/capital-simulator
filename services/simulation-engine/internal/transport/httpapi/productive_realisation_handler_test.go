@@ -281,3 +281,33 @@ func TestListProductiveCircuits_IncludesExitFieldsAndIsNeverNull(t *testing.T) {
 		t.Errorf("list entry lacks exit fields: %v", list[0])
 	}
 }
+
+// #559 R-8de162: a sale above W(C') books a ΔM greater than s; it is a 422
+// and nothing is recorded.
+func TestRecordExitRealisation_AboveValueIs422AndNotRecorded(t *testing.T) {
+	t.Parallel()
+	h := newPCHandler(t)
+	id := createMill(t, h)
+	postExitCommodity(h, id, exitCommodityBody)
+
+	if w := postExitRealisation(h, id, `{"realised_pence":52000}`); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", w.Code, w.Body.String())
+	}
+	if _, present := getCircuit(t, h, id)["exit_realisation"]; present {
+		t.Error("exit_realisation present after rejected sale above value")
+	}
+}
+
+// #559 R-8de162: C' must carry the circuit's own £372 + £50 as capital-value.
+func TestRecordExitCommodity_CapitalValueNotCircuitAdvanceIs422(t *testing.T) {
+	t.Parallel()
+	h := newPCHandler(t)
+	id := createMill(t, h)
+
+	if w := postExitCommodity(h, id, `{"value_original":50000,"value_surplus":7800}`); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", w.Code, w.Body.String())
+	}
+	if _, present := getCircuit(t, h, id)["exit_commodity"]; present {
+		t.Error("exit_commodity present after rejected C'")
+	}
+}

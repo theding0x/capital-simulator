@@ -69,7 +69,10 @@ func TestValidateRealisation(t *testing.T) {
 		{"one penny short", spinningMillExit(), 49999, circulation.ErrPartialRealisation},
 		{"nothing sold", spinningMillExit(), 0, circulation.ErrPartialRealisation},
 		{"sold at value in its entirety", spinningMillExit(), 50000, nil},
-		{"sold above value (Ch. 15 concern, accepted here)", spinningMillExit(), 52000, nil},
+		// #559 R-8de162: "at its value" bounds the sale from above as well. A
+		// price above W(C′) would book a ΔM greater than the s produced in P.
+		{"sold above value", spinningMillExit(), 52000, circulation.ErrRealisationExceedsValue},
+		{"one penny above value", spinningMillExit(), 50001, circulation.ErrRealisationExceedsValue},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

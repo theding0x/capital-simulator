@@ -301,47 +301,152 @@ func TestVol2Ch03_ComputeDecompositionGuards(t *testing.T) {
 	}
 }
 
-// TestVol2Ch03_EnsureMaterialAdequacy verifies that capitalisation without linked
-// MP sources returns ErrInsufficientMaterialBase.
+// TestVol2Ch03_EnsureMaterialAdequacy is the spec fixture (#559, R-39f5a6):
+// "EnsureMaterialAdequacy(7800) on the Spinning Mill 1871 circuit returns
+// ErrInsufficientMaterialBase unless the corresponding mp_sources already
+// produce enough additional MP to absorb £78". Marx: extended reproduction
+// "can take place only when the part of the surplus-product to be capitalised
+// already contains the material elements of the additional productive
+// capital". A linked source with no additional means is not enough.
 func TestVol2Ch03_EnsureMaterialAdequacy(t *testing.T) {
 	t.Parallel()
-	cc := CommodityCircuit{
-		Initial: OpeningCommodityCapital{SurplusPence: 7800, PoundsTotal: 10000},
-		Mode:    ReproductionExtended,
+	mill := func(sources ...MeansOfProductionSource) CommodityCircuit {
+		return CommodityCircuit{
+			Initial:   OpeningCommodityCapital{SurplusPence: 7800, PoundsTotal: 10000},
+			Mode:      ReproductionExtended,
+			MPSources: sources,
+		}
 	}
-
-	if err := cc.EnsureMaterialAdequacy(7800); !errors.Is(err, ErrInsufficientMaterialBase) {
-		t.Errorf("EnsureMaterialAdequacy(7800) = %v, want ErrInsufficientMaterialBase", err)
+	tests := []struct {
+		name    string
+		cc      CommodityCircuit
+		amount  Pence
+		wantErr error
+	}{
+		{"no sources", mill(), 7800, ErrInsufficientMaterialBase},
+		{"source linked but no additional means", mill(MeansOfProductionSource{SourceKind: SourceImport}), 7800, ErrInsufficientMaterialBase},
+		{"additional means a penny short", mill(MeansOfProductionSource{SourceKind: SourceImport, AdditionalMeansPence: 7799}), 7800, ErrInsufficientMaterialBase},
+		{"one source furnishes £78", mill(MeansOfProductionSource{SourceKind: SourceProducerCircuit, SourceCommodityCircuitID: "colliery", AdditionalMeansPence: 7800}), 7800, nil},
+		{"two sources together furnish £78", mill(
+			MeansOfProductionSource{SourceKind: SourceProducerCircuit, SourceCommodityCircuitID: "colliery", AdditionalMeansPence: 5000},
+			MeansOfProductionSource{SourceKind: SourceImport, AdditionalMeansPence: 2800},
+		), 7800, nil},
+		{"zero capitalisation needs nothing", mill(), 0, nil},
 	}
-
-	cc.MPSources = []MeansOfProductionSource{{SourceKind: SourceImport}}
-	if err := cc.EnsureMaterialAdequacy(7800); err != nil {
-		t.Errorf("EnsureMaterialAdequacy(7800) with MP source = %v, want nil", err)
-	}
-
-	if err := cc.EnsureMaterialAdequacy(0); err != nil {
-		t.Errorf("EnsureMaterialAdequacy(0) = %v, want nil (zero capitalisation ok)", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if err := tt.cc.EnsureMaterialAdequacy(tt.amount); !errors.Is(err, tt.wantErr) {
+				t.Errorf("EnsureMaterialAdequacy(%d) = %v, want %v", tt.amount, err, tt.wantErr)
+			}
+		})
 	}
 }
 
-// TestVol2Ch03_MeansOfProductionSource_Validate checks that valid source kinds
-// pass and unrecognised kinds return ErrUnsourcedMeansOfProduction.
+// TestVol2Ch03_MeansOfProductionSource_Validate: every source has a known
+// kind; a producer source names the circuit whose C′ supplies it ("coal,
+// machinery, etc., represent the commodity-capital of the mine-owner, of the
+// capitalist machine-manufacturer"); additional means are never negative.
 func TestVol2Ch03_MeansOfProductionSource_Validate(t *testing.T) {
 	t.Parallel()
-	valid := []MeansOfProductionSourceKind{
-		SourceProducerCircuit,
-		SourceMerchantHolding,
-		SourceImport,
+	tests := []struct {
+		name    string
+		src     MeansOfProductionSource
+		wantErr bool
+	}{
+		{"producer naming its circuit", MeansOfProductionSource{SourceKind: SourceProducerCircuit, SourceCommodityCircuitID: "colliery"}, false},
+		{"merchant holding", MeansOfProductionSource{SourceKind: SourceMerchantHolding}, false},
+		{"import", MeansOfProductionSource{SourceKind: SourceImport, AdditionalMeansPence: 7800}, false},
+		{"producer with no circuit", MeansOfProductionSource{SourceKind: SourceProducerCircuit}, true},
+		{"unknown kind", MeansOfProductionSource{SourceKind: "fantasy_source"}, true},
 	}
-	for _, k := range valid {
-		s := MeansOfProductionSource{SourceKind: k}
-		if err := s.Validate(); err != nil {
-			t.Errorf("Validate(%q) = %v, want nil", k, err)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := tt.src.Validate()
+			if tt.wantErr && !errors.Is(err, ErrUnsourcedMeansOfProduction) {
+				t.Errorf("Validate() = %v, want ErrUnsourcedMeansOfProduction", err)
+			}
+			if !tt.wantErr && err != nil {
+				t.Errorf("Validate() = %v, want nil", err)
+			}
+		})
 	}
-	bad := MeansOfProductionSource{SourceKind: "fantasy_source"}
-	if err := bad.Validate(); !errors.Is(err, ErrUnsourcedMeansOfProduction) {
-		t.Errorf("Validate(fantasy_source) = %v, want ErrUnsourcedMeansOfProduction", err)
+}
+
+// TestVol2Ch03_CheckMPSource: a producer source must reference an existing
+// circuit other than this one ("C is presupposed twice outside the
+// circuit"), and the additional means it furnishes are part of that
+// circuit's surplus-product, so they cannot exceed its s.
+func TestVol2Ch03_CheckMPSource(t *testing.T) {
+	t.Parallel()
+	mill := CommodityCircuit{ID: "mill", Initial: OpeningCommodityCapital{SurplusPence: 7800, PoundsTotal: 10000}}
+	colliery := &CommodityCircuit{ID: "colliery", Initial: OpeningCommodityCapital{ConstantPence: 10000, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 1000}}
+	producer := func(id CommodityCircuitID, extra Pence) MeansOfProductionSource {
+		return MeansOfProductionSource{SourceKind: SourceProducerCircuit, SourceCommodityCircuitID: string(id), AdditionalMeansPence: extra}
+	}
+	tests := []struct {
+		name     string
+		src      MeansOfProductionSource
+		supplier *CommodityCircuit
+		wantErr  error
+	}{
+		{"colliery furnishes £78 of its surplus-product", producer("colliery", 7800), colliery, nil},
+		{"colliery furnishes no additional means", producer("colliery", 0), colliery, nil},
+		{"more than the colliery's surplus-product", producer("colliery", 7801), colliery, ErrMaterialExceedsSurplusProduct},
+		{"dangling supplier", producer("nowhere", 0), nil, ErrUnsourcedMeansOfProduction},
+		{"circuit supplying itself", producer("mill", 0), &mill, ErrUnsourcedMeansOfProduction},
+		{"import needs no supplier circuit", MeansOfProductionSource{SourceKind: SourceImport, AdditionalMeansPence: 7800}, nil, nil},
+		{"producer with empty id", MeansOfProductionSource{SourceKind: SourceProducerCircuit}, nil, ErrUnsourcedMeansOfProduction},
+	}
+	// A second link to the same supplier cannot claim its surplus-product twice.
+	linked := mill
+	linked.MPSources = []MeansOfProductionSource{producer("colliery", 5000)}
+	if err := linked.CheckMPSource(producer("colliery", 2800), colliery); err != nil {
+		t.Errorf("£50 + £28 of the colliery's £78: %v", err)
+	}
+	if err := linked.CheckMPSource(producer("colliery", 2801), colliery); !errors.Is(err, ErrMaterialExceedsSurplusProduct) {
+		t.Errorf("£50 + £28.01 of the colliery's £78: got %v, want ErrMaterialExceedsSurplusProduct", err)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if err := mill.CheckMPSource(tt.src, tt.supplier); !errors.Is(err, tt.wantErr) {
+				t.Errorf("CheckMPSource = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestVol2Ch03_CloseExtendedRequiresMaterialAdequacy: closing on C″ with £78
+// capitalised first invokes EnsureMaterialAdequacy, even though the money
+// surplus is present ("Increased productivity can increase only the
+// substance of capital but not its value").
+func TestVol2Ch03_CloseExtendedRequiresMaterialAdequacy(t *testing.T) {
+	t.Parallel()
+	open := func() CommodityCircuit {
+		cc := spinningMill1871()
+		cc.Mode = ReproductionExtended
+		sellAt(t, &cc, 7440, 37200)
+		sellAt(t, &cc, 1000, 5000)
+		sellAt(t, &cc, 1560, 7800)
+		return cc
+	}
+	cDoublePrime := CommodityAugmented{ConstantPence: 45000, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: 7800, PoundsTotal: 11560}
+
+	if _, err := open().Close(cDoublePrime); !errors.Is(err, ErrInsufficientMaterialBase) {
+		t.Errorf("Close without additional means = %v, want ErrInsufficientMaterialBase", err)
+	}
+	cc := open()
+	cc.MPSources = []MeansOfProductionSource{{SourceKind: SourceProducerCircuit, SourceCommodityCircuitID: "colliery", AdditionalMeansPence: 7800}}
+	if _, err := cc.Close(cDoublePrime); err != nil {
+		t.Errorf("Close with £78 of additional means = %v, want nil", err)
+	}
+	// Simple reproduction capitalises nothing and needs no additional means.
+	simple := spinningMill1871()
+	sellAt(t, &simple, 10000, 50000)
+	if _, err := simple.Close(CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 10000}); err != nil {
+		t.Errorf("simple Close = %v, want nil", err)
 	}
 }
 
