@@ -13,7 +13,7 @@ import type {
   PaymentObligation,
   WorldMoneyTransfer,
 } from "../../types";
-import { fmtMinutes } from "../../format";
+import { fmtMinutes, fmtPounds, PENCE_PER_POUND } from "../../format";
 import "./Ch03Money.css";
 
 function MoneyFunctionsInsight() {
@@ -195,6 +195,9 @@ function CircuitPanel({
   });
   const [sale, setSale] = useState<CircuitLeg>(emptySaleLeg);
   const [purchase, setPurchase] = useState<CircuitLeg>(emptyPurchaseLeg);
+  // One sum of money mediates both legs: the £2 the sale yields is the £2 the
+  // purchase lays out. 0 records the circuit unpriced.
+  const [pricePence, setPricePence] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -203,10 +206,14 @@ function CircuitPanel({
     setBusy(true);
     setErr(null);
     try {
-      const input: CreateCircuitInput = { sale_leg: sale, purchase_leg: purchase };
+      const input: CreateCircuitInput = {
+        sale_leg: { ...sale, price_pence: pricePence },
+        purchase_leg: { ...purchase, price_pence: pricePence },
+      };
       await api.createCircuit(input);
       setSale(emptySaleLeg());
       setPurchase(emptyPurchaseLeg());
+      setPricePence(0);
       onChanged();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -315,6 +322,15 @@ function CircuitPanel({
             required
           />
         </label>
+        <label className="span2">
+          <span>Price, both legs (pence, 240 to the £; 0 = unpriced)</span>
+          <input
+            type="number"
+            min={0}
+            value={pricePence}
+            onChange={(e) => setPricePence(Number(e.target.value))}
+          />
+        </label>
         <div className="span2 form-actions">
           <button type="submit" className="primary" disabled={busy}>
             {busy ? "Recording…" : "Record circuit"}
@@ -330,6 +346,7 @@ function CircuitPanel({
               <th>Sells</th>
               <th>Buys</th>
               <th>Value</th>
+              <th>Price</th>
             </tr>
           </thead>
           <tbody>
@@ -339,6 +356,11 @@ function CircuitPanel({
                 <td className="muted small">{c.sale_leg.commodity_id.slice(0, 8)}</td>
                 <td className="muted small">{c.purchase_leg.commodity_id.slice(0, 8)}</td>
                 <td className="snlt-cell">{fmtMinutes(c.sale_leg.value)}</td>
+                <td>
+                  {c.sale_leg.price_pence
+                    ? fmtPounds(c.sale_leg.price_pence, PENCE_PER_POUND.PRE_DECIMAL)
+                    : "—"}
+                </td>
               </tr>
             ))}
           </tbody>

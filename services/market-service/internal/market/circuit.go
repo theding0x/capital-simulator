@@ -49,6 +49,9 @@ func (l CircuitLeg) Validate() error {
 	if l.Value <= 0 {
 		return errors.New("market: circuit leg value must be positive")
 	}
+	if l.Price < 0 {
+		return errors.New("market: circuit leg price_pence must not be negative")
+	}
 	return nil
 }
 
@@ -88,6 +91,15 @@ func (c Circuit) Validate() error {
 	// commodity-form and returns in commodity-form.
 	if c.SaleLeg.Value != c.PurchaseLeg.Value {
 		return ErrCircuitNotEquivalent
+	}
+	// The money the sale yields is the money the purchase lays out: one sum
+	// mediates both legs, so both are priced or neither is, and alike.
+	if (c.SaleLeg.Price == 0) != (c.PurchaseLeg.Price == 0) {
+		return errors.New("market: circuit legs must both carry price_pence or neither")
+	}
+	if c.SaleLeg.Price != c.PurchaseLeg.Price {
+		return fmt.Errorf("%w: sale price %d pence, purchase price %d pence",
+			ErrCircuitNotEquivalent, c.SaleLeg.Price, c.PurchaseLeg.Price)
 	}
 	return nil
 }

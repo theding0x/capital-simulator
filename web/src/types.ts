@@ -164,7 +164,11 @@ export interface CircuitLeg {
   commodity_id: string;
   money_id: string;
   owner_id: string;
+  // Labour-minutes the leg moves (W of the commodity).
   value: number;
+  // Money the leg is realised at, canonical pre-decimal pence (240 to the £).
+  // Omitted or 0 = unpriced. Never a value magnitude (#559 R-7ef4db).
+  price_pence?: number;
 }
 
 export interface Circuit {

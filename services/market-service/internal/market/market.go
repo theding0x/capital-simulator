@@ -16,6 +16,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/money"
 )
 
 // Sentinel errors.
@@ -259,12 +261,20 @@ func (e Exchange) CheckEquivalence(giverValue, receiverValue RealisedValue) erro
 
 // CircuitLeg is one step in the C-M-C circuit: either a sale (C → M) or a
 // purchase (M → C).
+//
+// Value and Price are distinct magnitudes and are never interchangeable.
+// Value is the labour-time the leg moves, in labour-minutes (W of the
+// commodity). Price is the sum of money it is realised at, in canonical
+// pre-decimal pence (money.Pence, 240 to the £); zero means unpriced. Gold
+// "cannot express the magnitude of its own value" except relatively (Ch. 2),
+// so a price is not a value and must not be stored in Value (R-7ef4db).
 type CircuitLeg struct {
 	Kind        LegKind       `json:"kind"`
 	CommodityID CommodityID   `json:"commodity_id"`
 	MoneyID     CommodityID   `json:"money_id"`
 	OwnerID     OwnerID       `json:"owner_id"`
 	Value       RealisedValue `json:"value"`
+	Price       money.Pence   `json:"price_pence,omitempty"`
 }
 
 // UniversalEquivalent is the commodity set apart by social act to serve as the
