@@ -55,10 +55,22 @@ func ConfigFromEnv(service string) Config {
 	}
 }
 
-// Validate ensures the config has the minimum required values.
+// Validate ensures the config has the minimum required values and a DSN
+// the driver can parse with a known network.
 func (c Config) Validate() error {
 	if c.DSN == "" {
 		return errors.New("mysql: DSN is required")
+	}
+	// Reject a DSN whose network is not one we dial: without this, a DSN
+	// missing its '@' reaches the dialer, whose error ("unknown network
+	// user:pass") carries the credentials into the logs (issue #563).
+	// Neither error below quotes the DSN.
+	parsed, err := driver.ParseDSN(c.DSN)
+	if err != nil {
+		return fmt.Errorf("mysql: invalid DSN: %w", err)
+	}
+	if !knownNetworks[parsed.Net] {
+		return errors.New("mysql: invalid DSN: network must be tcp, tcp4, tcp6 or unix (is the '@' after the credentials missing?)")
 	}
 	return nil
 }
