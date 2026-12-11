@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
@@ -291,7 +292,26 @@ func (h *Handler) SetMoneyCommodity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "commodity_id is required")
 		return
 	}
-	mc, err := h.Store.SetMoneyCommodity(r.Context(), market.MoneyCommodity{CommodityID: req.CommodityID})
+	// Money crystallises from the universal equivalent; it is not declared
+	// in a vacuum (R-a12d0c).
+	var ue *market.UniversalEquivalent
+	switch got, err := h.Store.GetUniversalEquivalent(r.Context()); {
+	case err == nil:
+		ue = &got
+	case !errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	crystal, err := market.CrystalliseMoney(ue, req.CommodityID, time.Now().UTC())
+	if err != nil {
+		if errors.Is(err, market.ErrNoUniversalEquivalent) || errors.Is(err, market.ErrNotUniversalEquivalent) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	mc, err := h.Store.SetMoneyCommodity(r.Context(), crystal)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

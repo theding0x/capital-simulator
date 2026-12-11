@@ -164,7 +164,7 @@ func TestComputePrice_PettyShillings(t *testing.T) {
 func TestComputePrice_RoundsHalfUp(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name                       string
+		name                        string
 		commodity, money, qty, want int64
 	}{
 		{"exact half rounds up", 300, 200, 1, 2},

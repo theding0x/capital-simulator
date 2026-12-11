@@ -261,6 +261,10 @@ func (m *Memory) GetUniversalEquivalent(_ context.Context) (market.UniversalEqui
 func (m *Memory) SetMoneyCommodity(_ context.Context, mc market.MoneyCommodity) (market.MoneyCommodity, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Idempotent: money that has already crystallised keeps its CreatedAt.
+	if m.moneyCommodity != nil && m.moneyCommodity.CommodityID == mc.CommodityID {
+		return *m.moneyCommodity, nil
+	}
 	if mc.CreatedAt.IsZero() {
 		mc.CreatedAt = m.now()
 	}

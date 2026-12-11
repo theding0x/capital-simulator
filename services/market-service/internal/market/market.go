@@ -283,6 +283,37 @@ type MoneyCommodity struct {
 	CreatedAt   time.Time   `json:"created_at"`
 }
 
+// ErrNoUniversalEquivalent is returned when money is declared before any
+// commodity has been set apart as the universal equivalent.
+var ErrNoUniversalEquivalent = errors.New("market: no universal equivalent has been set apart; there is nothing for money to crystallise from")
+
+// ErrNotUniversalEquivalent is returned when money is declared in a commodity
+// other than the one the social act set apart.
+var ErrNotUniversalEquivalent = errors.New("market: the money-commodity must be the universal equivalent")
+
+// CrystalliseMoney turns the universal equivalent ue into the money-commodity.
+// Money is not declared: it is the equivalent that the social act of all other
+// commodities has already set apart, crystallised by repeated exchange. So ue
+// must exist (else ErrNoUniversalEquivalent) and commodityID must be its
+// commodity (else ErrNotUniversalEquivalent).
+//
+// "Money is a crystal formed of necessity in the course of the exchanges,
+// whereby different products of labour are practically equated to one another
+// and thus by practice converted into commodities." (Ch. 2)
+func CrystalliseMoney(ue *UniversalEquivalent, commodityID CommodityID, now time.Time) (MoneyCommodity, error) {
+	if ue == nil || ue.CommodityID.IsZero() {
+		return MoneyCommodity{}, ErrNoUniversalEquivalent
+	}
+	if commodityID != ue.CommodityID {
+		return MoneyCommodity{}, fmt.Errorf("%w: universal equivalent is %q, not %q",
+			ErrNotUniversalEquivalent, ue.CommodityID, commodityID)
+	}
+	if now.IsZero() {
+		return MoneyCommodity{}, errors.New("market: money-commodity created_at is required")
+	}
+	return MoneyCommodity{CommodityID: commodityID, CreatedAt: now}, nil
+}
+
 // Price is the value of a commodity expressed as a quantity of the money-commodity.
 type Price struct {
 	CommodityID      CommodityID `json:"commodity_id"`
