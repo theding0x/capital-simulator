@@ -11,16 +11,16 @@ import (
 
 // --- POST /v1/merchant/commercial-profit ---
 
-// TestCreateCommercialProfit_MarxFixture posts the 720+180 Marx fixture
-// (productive=720000, commercial=180000, surplus=144000) and expects 201 +
+// TestCreateCommercialProfit_MarxFixture posts Ch. 17's 900 productive + 100 merchant fixture
+// (productive=90000, commercial=10000, surplus=18000) and expects 201 +
 // a Location header. The response must carry:
-//   - adjusted_rate_bp (1600) < unadjusted_rate_bp (2000) — invariant 2
+//   - adjusted_rate_bp (1800) < unadjusted_rate_bp (2000) — invariant 2
 //   - new_value_created == 0
 func TestCreateCommercialProfit_MarxFixture(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"productive_capital":720000,"commercial_capital":180000,"surplus_value":144000}`
+	body := `{"productive_capital":90000,"commercial_capital":10000,"surplus_value":18000}`
 	res, err := http.Post(ts.URL+"/v1/merchant/commercial-profit", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -56,8 +56,8 @@ func TestCreateCommercialProfit_MarxFixture(t *testing.T) {
 	if cp.UnadjustedRateBP != 2000 {
 		t.Errorf("unadjusted_rate_bp = %d, want 2000", cp.UnadjustedRateBP)
 	}
-	if cp.AdjustedRateBP != 1600 {
-		t.Errorf("adjusted_rate_bp = %d, want 1600", cp.AdjustedRateBP)
+	if cp.AdjustedRateBP != 1800 {
+		t.Errorf("adjusted_rate_bp = %d, want 1800", cp.AdjustedRateBP)
 	}
 }
 
@@ -83,8 +83,8 @@ func TestCreateCommercialProfit_NonPositiveCapital(t *testing.T) {
 	ts, _ := newFinanceTestServer(t)
 
 	for _, body := range []string{
-		`{"productive_capital":0,"commercial_capital":180000,"surplus_value":144000}`,
-		`{"productive_capital":720000,"commercial_capital":0,"surplus_value":144000}`,
+		`{"productive_capital":0,"commercial_capital":10000,"surplus_value":18000}`,
+		`{"productive_capital":90000,"commercial_capital":0,"surplus_value":18000}`,
 	} {
 		res, err := http.Post(ts.URL+"/v1/merchant/commercial-profit", "application/json", strings.NewReader(body))
 		if err != nil {

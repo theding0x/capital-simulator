@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -45,5 +46,48 @@ func TestMigration00117_Ch16HandoffFromText(t *testing.T) {
 	if !strings.Contains(down, "SET money_advanced = 600000") ||
 		!strings.Contains(down, "WHERE id = '5eed000000000000001602'\n      AND money_advanced = 10000") {
 		t.Error("Down must restore row 1602, guarded on the 00117 value")
+	}
+}
+
+// 00118 (#559, R-3d5999) restarts the Ch. 17 seeds from Marx's 900 of
+// industrial capital, s = 180, with 100 and then 150 of merchant's capital.
+// Each stored rate is the one the domain computes from the stored inputs.
+func TestMigration00118_Ch17MarxFigures(t *testing.T) {
+	t.Parallel()
+	raw, err := migrationsFS.ReadFile("migrations/00118_v3_ch17_seed_fidelity.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- +goose Down")
+	if !ok {
+		t.Fatal("migration has no Down section")
+	}
+	for _, row := range []struct {
+		id         string
+		commercial int64
+		wantAdj    int64
+		guard      string
+	}{
+		{"5eed000000000000001701", 10000, 1800, "surplus_value = 144000"},
+		{"5eed000000000000001702", 15000, 1714, "surplus_value = 72000"},
+	} {
+		cp, err := merchant.NewCommercialProfit(90000, row.commercial, 18000)
+		if err != nil {
+			t.Fatalf("%s: %v", row.id, err)
+		}
+		if cp.UnadjustedRateBP != 2000 || cp.AdjustedRateBP != row.wantAdj {
+			t.Fatalf("%s: domain gives %d → %d, want 2000 → %d", row.id, cp.UnadjustedRateBP, cp.AdjustedRateBP, row.wantAdj)
+		}
+		set := fmt.Sprintf("SET productive_capital = 90000, commercial_capital = %d, surplus_value = 18000,\n        unadjusted_rate_bp = 2000, adjusted_rate_bp = %d", row.commercial, row.wantAdj)
+		if !strings.Contains(up, set) || !strings.Contains(up, "WHERE id = '"+row.id+"'\n      AND productive_capital = 720000 AND commercial_capital = 180000 AND "+row.guard) {
+			t.Errorf("%s: Up must set %q guarded on the 00034 values", row.id, set)
+		}
+		if !strings.Contains(down, "WHERE id = '"+row.id+"'") {
+			t.Errorf("%s: Down must restore the row", row.id)
+		}
+	}
+	if !strings.Contains(up, "DELETE FROM commercial_profits\n    WHERE id = '5eed000000000000001703'") ||
+		!strings.Contains(down, "'5eed000000000000001703', 800000, 100000, 160000, 2000, 1778") {
+		t.Error("1703 must be deleted by id in Up and restored in Down")
 	}
 }

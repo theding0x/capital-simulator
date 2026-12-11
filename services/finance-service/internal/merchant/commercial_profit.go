@@ -2,14 +2,18 @@
 // This file covers Ch. 17 ("Commercial Profit").
 //
 // Commercial profit is not new value created by the merchant but a portion of
-// the surplus-value transferred from the industrial circuit. The merchant
-// advances both productive capital (borrowed from the industrial sphere) and
-// commercial capital (their own or borrowed trading fund). The general rate of
-// profit is computed over the combined total capital — diluting the unadjusted
-// rate that would obtain over the productive capital alone.
+// the surplus-value produced in the industrial circuit. Productive (industrial)
+// capital C = c+v produces s; merchant's capital B produces none but "shares in
+// the profit pro rata to its magnitude". The general rate of profit is s over
+// C+B, lower than s over C alone (Ch. 17: 180/900 = 20% becomes 180/1,000 =
+// 18%). The mechanism is the price: the industrial capitalist sells to the
+// merchant at k + p̄′·C, below value, and the merchant sells at value
+// (CommercialPriceFormation: 1,062 → 1,080).
 //
 // Key invariants:
-//   - AdjustedRateBP < UnadjustedRateBP whenever CommercialCapital > 0.
+//   - AdjustedRateBP <= UnadjustedRateBP always. The exact rate s/(C+B) is
+//     strictly below s/C whenever s > 0 and B > 0; on the rounded basis-point
+//     figures the two may coincide when B is tiny, and both are 0 when s == 0.
 //   - NewValueCreated == 0 on every type in this file: commercial activity
 //     does not produce value — it distributes already-produced surplus-value.
 //   - Conservation: ProductiveCapitalistShare + MerchantShare == TotalSurplusValue.
@@ -96,11 +100,11 @@ type CommercialProfit struct {
 //	UnadjustedRateBP = round_half_up(surplusValue * 10000, productiveCapital)
 //	AdjustedRateBP   = round_half_up(surplusValue * 10000, productiveCapital + commercialCapital)
 //
-// Fixture verification:
+// Fixture verification (Ch. 17: 720c + 180v = 900, s = 180, merchant's 100):
 //
-//	productive=720000, commercial=180000, surplus=144000
-//	unadjusted = (144000*10000 + 360000) / 720000 = 1440360000/720000 = 2000 bp (20%)
-//	adjusted   = (144000*10000 + 450000) / 900000 = 1440450000/900000 = 1600 bp (16%)
+//	productive=90000, commercial=10000, surplus=18000
+//	unadjusted = round_half_up(18000*10000, 90000)  = 2000 bp (20%)
+//	adjusted   = round_half_up(18000*10000, 100000) = 1800 bp (18%)
 func NewCommercialProfit(productiveCapital, commercialCapital, surplusValue int64) (CommercialProfit, error) {
 	if productiveCapital <= 0 || commercialCapital <= 0 {
 		return CommercialProfit{}, ErrNonPositiveCapital
@@ -173,9 +177,9 @@ func NewAdjustedGeneralRate(productiveCapital, commercialCapital, surplusValue i
 //
 // Conservation invariant: ProductiveCapitalistShare + MerchantShare == TotalSurplusValue.
 type SurplusValueDeduction struct {
-	TotalSurplusValue          int64 `json:"total_surplus_value"`          // pence
-	ProductiveCapitalistShare  int64 `json:"productive_capitalist_share"`  // pence
-	MerchantShare              int64 `json:"merchant_share"`               // pence
+	TotalSurplusValue         int64 `json:"total_surplus_value"`         // pence
+	ProductiveCapitalistShare int64 `json:"productive_capitalist_share"` // pence
+	MerchantShare             int64 `json:"merchant_share"`              // pence
 }
 
 // NewSurplusValueDeduction builds a SurplusValueDeduction, splitting
@@ -239,7 +243,7 @@ func NewCommercialWorker(necessaryLabourMinutes, workdayMinutes int64) (Commerci
 // — it is a form of unpaid labour that enables the merchant to appropriate a
 // greater share of the industrial surplus-value.
 type UnpaidCommercialLabour struct {
-	Minutes         int64 `json:"minutes"`          // LabourMinutes; >= 0
+	Minutes         int64 `json:"minutes"`           // LabourMinutes; >= 0
 	NewValueCreated int64 `json:"new_value_created"` // always 0
 }
 
@@ -280,5 +284,93 @@ func NewWholesaleRetailSpread(wholesalePrice, retailPrice int64) (WholesaleRetai
 		WholesalePrice: wholesalePrice,
 		RetailPrice:    retailPrice,
 		SpreadPence:    retailPrice - wholesalePrice,
+	}, nil
+}
+
+// ── CommercialPriceFormation ─────────────────────────────────────────────────
+
+// ErrNonPositiveMerchantCapital is returned when merchant_capital ≤ 0 or the
+// industrial capital c+v is 0.
+var ErrNonPositiveMerchantCapital = errors.New("merchant: industrial capital c+v and merchant_capital must be positive")
+
+// MaxPriceFormationPence bounds each of c, v, s and the merchant's capital in
+// CommercialPriceFormation (£10,000,000 at 100 per £), so every product the
+// pro-rata split forms (s × B, s × 10,000) stays inside int64.
+const MaxPriceFormationPence Pence = 1_000_000_000
+
+// ErrMagnitudeTooLarge is returned when an input exceeds MaxPriceFormationPence.
+var ErrMagnitudeTooLarge = errors.New("merchant: magnitude exceeds 1,000,000,000 decimal pence")
+
+// CommercialPriceFormation is the price mechanism by which the merchant's
+// profit is drawn out of s (Vol. III Ch. 17). Industrial capital C = c+v
+// produces s; merchant's capital B shares in it pro rata. The industrial
+// capitalists sell C′ to the merchant at its cost-price plus the average profit
+// on C, below value; the merchant adds the average profit on B and sells at
+// value:
+//
+//	"the price at which C is sold by the owners of the industrial capital of
+//	900 to the merchants = 720c + 180v + 162s = 1,062. If the dealer then adds
+//	the average profit of 18% to his capital of 100, he sells the commodities
+//	at 1,062 + 18 = 1,080, i.e., at their price of production"
+//
+// Computed on demand, not persisted. Marx's own simplification is kept: C
+// turns over once, so the capital advanced equals the cost-price c+v; the
+// merchant's circulation costs (his 1,050 → 1,130 case) are not modelled.
+type CommercialPriceFormation struct {
+	Commodity       CommodityCapitalForm  `json:"commodity"`         // c+v+s produced by industrial capital
+	MerchantCapital Pence                 `json:"merchant_capital"`  // B; decimal pence; > 0
+	Rates           AdjustedGeneralRate   `json:"rates"`             // s/C and s/(C+B)
+	Deduction       SurplusValueDeduction `json:"deduction"`         // s split pro rata C : B
+	IndustrialPrice Pence                 `json:"industrial_price"`  // c+v + industrial share; below value
+	MerchantPrice   Pence                 `json:"merchant_price"`    // industrial price + merchant share; == value
+	Circuit         MerchantCircuit       `json:"circuit"`           // the merchant's M—C—M′ at these prices
+	NewValueCreated int64                 `json:"new_value_created"` // always 0
+}
+
+// NewCommercialPriceFormation derives Ch. 17's prices from the industrial
+// product f and the merchant's capital. The surplus-value is split with
+// NewSurplusValueDeduction, so IndustrialProfit + MerchantProfit == s exactly
+// and the merchant's selling price is the value c+v+s with no rounding drift.
+// It returns ErrNonIndustrialSource / ErrNegativeMagnitude for a bad form,
+// ErrMagnitudeTooLarge past MaxPriceFormationPence,
+// ErrNonPositiveMerchantCapital when c+v or merchantCapital is not positive,
+// and ErrNoProfit when s is too small for the merchant's share to reach a
+// penny (no M—C—M′ circuit exists then).
+func NewCommercialPriceFormation(f CommodityCapitalForm, merchantCapital Pence) (CommercialPriceFormation, error) {
+	if err := f.Validate(); err != nil {
+		return CommercialPriceFormation{}, err
+	}
+	for _, m := range []Pence{f.ConstantCapital, f.VariableCapital, f.SurplusValue, merchantCapital} {
+		if m > MaxPriceFormationPence {
+			return CommercialPriceFormation{}, ErrMagnitudeTooLarge
+		}
+	}
+	industrial := f.ConstantCapital + f.VariableCapital
+	if industrial <= 0 || merchantCapital <= 0 {
+		return CommercialPriceFormation{}, ErrNonPositiveMerchantCapital
+	}
+	rates, err := NewAdjustedGeneralRate(int64(industrial), int64(merchantCapital), int64(f.SurplusValue))
+	if err != nil {
+		return CommercialPriceFormation{}, err
+	}
+	d, err := NewSurplusValueDeduction(int64(f.SurplusValue), int64(industrial), int64(merchantCapital))
+	if err != nil {
+		return CommercialPriceFormation{}, err
+	}
+	industrialPrice := industrial + Pence(d.ProductiveCapitalistShare)
+	merchantPrice := industrialPrice + Pence(d.MerchantShare)
+	circuit, err := NewMerchantCircuit(f, industrialPrice, merchantPrice)
+	if err != nil {
+		return CommercialPriceFormation{}, err
+	}
+	return CommercialPriceFormation{
+		Commodity:       f,
+		MerchantCapital: merchantCapital,
+		Rates:           rates,
+		Deduction:       d,
+		IndustrialPrice: industrialPrice,
+		MerchantPrice:   merchantPrice,
+		Circuit:         circuit,
+		NewValueCreated: 0,
 	}, nil
 }
