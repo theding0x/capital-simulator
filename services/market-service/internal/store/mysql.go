@@ -320,12 +320,20 @@ func (m *MySQL) GetUniversalEquivalent(ctx context.Context) (market.UniversalEqu
 // --- MoneyCommodity (singleton in market_config) ----------------------------
 
 func (m *MySQL) SetMoneyCommodity(ctx context.Context, mc market.MoneyCommodity) (market.MoneyCommodity, error) {
+	// Idempotent: money that has already crystallised keeps its CreatedAt.
+	existing, err := m.GetMoneyCommodity(ctx)
+	if err == nil && existing.CommodityID == mc.CommodityID {
+		return existing, nil
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return market.MoneyCommodity{}, err
+	}
 	if mc.CreatedAt.IsZero() {
 		mc.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO market_config (key_name, commodity_id, ts) VALUES (?, ?, ?)
 		ON DUPLICATE KEY UPDATE commodity_id = VALUES(commodity_id), ts = VALUES(ts)`
-	_, err := m.db.ExecContext(ctx, q, keyMoneyCommodity, string(mc.CommodityID), mc.CreatedAt)
+	_, err = m.db.ExecContext(ctx, q, keyMoneyCommodity, string(mc.CommodityID), mc.CreatedAt)
 	if err != nil {
 		return market.MoneyCommodity{}, err
 	}

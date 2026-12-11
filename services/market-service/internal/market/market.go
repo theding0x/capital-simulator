@@ -16,6 +16,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/money"
 )
 
 // Sentinel errors.
@@ -259,12 +261,20 @@ func (e Exchange) CheckEquivalence(giverValue, receiverValue RealisedValue) erro
 
 // CircuitLeg is one step in the C-M-C circuit: either a sale (C → M) or a
 // purchase (M → C).
+//
+// Value and Price are distinct magnitudes and are never interchangeable.
+// Value is the labour-time the leg moves, in labour-minutes (W of the
+// commodity). Price is the sum of money it is realised at, in canonical
+// pre-decimal pence (money.Pence, 240 to the £); zero means unpriced. Gold
+// "cannot express the magnitude of its own value" except relatively (Ch. 2),
+// so a price is not a value and must not be stored in Value (R-7ef4db).
 type CircuitLeg struct {
 	Kind        LegKind       `json:"kind"`
 	CommodityID CommodityID   `json:"commodity_id"`
 	MoneyID     CommodityID   `json:"money_id"`
 	OwnerID     OwnerID       `json:"owner_id"`
 	Value       RealisedValue `json:"value"`
+	Price       money.Pence   `json:"price_pence,omitempty"`
 }
 
 // UniversalEquivalent is the commodity set apart by social act to serve as the
@@ -283,6 +293,51 @@ type MoneyCommodity struct {
 	CreatedAt   time.Time   `json:"created_at"`
 }
 
+// ErrNoUniversalEquivalent is returned when money is declared before any
+// commodity has been set apart as the universal equivalent.
+var ErrNoUniversalEquivalent = errors.New("market: no universal equivalent has been set apart; there is nothing for money to crystallise from")
+
+// ErrNotUniversalEquivalent is returned when money is declared in a commodity
+// other than the one the social act set apart.
+var ErrNotUniversalEquivalent = errors.New("market: the money-commodity must be the universal equivalent")
+
+// ErrMoneyAlreadyCrystallised is returned when the universal equivalent would
+// be moved to another commodity after money has crystallised in it: that would
+// leave money standing in a commodity no longer set apart as the equivalent.
+var ErrMoneyAlreadyCrystallised = errors.New("market: money has already crystallised in another commodity; the universal equivalent cannot move")
+
+// CheckReelection reports whether the universal equivalent may be set to
+// commodityID given the current money-commodity mc (nil if none).
+func CheckReelection(mc *MoneyCommodity, commodityID CommodityID) error {
+	if mc != nil && mc.CommodityID != commodityID {
+		return fmt.Errorf("%w: money is %q, not %q", ErrMoneyAlreadyCrystallised, mc.CommodityID, commodityID)
+	}
+	return nil
+}
+
+// CrystalliseMoney turns the universal equivalent ue into the money-commodity.
+// Money is not declared: it is the equivalent that the social act of all other
+// commodities has already set apart, crystallised by repeated exchange. So ue
+// must exist (else ErrNoUniversalEquivalent) and commodityID must be its
+// commodity (else ErrNotUniversalEquivalent).
+//
+// "Money is a crystal formed of necessity in the course of the exchanges,
+// whereby different products of labour are practically equated to one another
+// and thus by practice converted into commodities." (Ch. 2)
+func CrystalliseMoney(ue *UniversalEquivalent, commodityID CommodityID, now time.Time) (MoneyCommodity, error) {
+	if ue == nil || ue.CommodityID.IsZero() {
+		return MoneyCommodity{}, ErrNoUniversalEquivalent
+	}
+	if commodityID != ue.CommodityID {
+		return MoneyCommodity{}, fmt.Errorf("%w: universal equivalent is %q, not %q",
+			ErrNotUniversalEquivalent, ue.CommodityID, commodityID)
+	}
+	if now.IsZero() {
+		return MoneyCommodity{}, errors.New("market: money-commodity created_at is required")
+	}
+	return MoneyCommodity{CommodityID: commodityID, CreatedAt: now}, nil
+}
+
 // Price is the value of a commodity expressed as a quantity of the money-commodity.
 type Price struct {
 	CommodityID      CommodityID `json:"commodity_id"`
@@ -291,10 +346,16 @@ type Price struct {
 	UpdatedAt        time.Time   `json:"updated_at"`
 }
 
-// ComputePrice computes the price of one unit of a commodity expressed in
-// money-commodity units:
+// ComputePrice computes the price of unit_qty units of a commodity expressed
+// in money-commodity units:
 //
-//	amount = (commodity_snlt * unit_qty) / money_snlt
+//	amount = round_half_up((commodity_snlt * unit_qty) / money_snlt)
+//
+// Money counts in whole units, so the spec invariant
+// amount * money_snlt == commodity_snlt * unit_qty holds exactly only when the
+// division is exact; otherwise the price is the nearest whole unit and misses
+// the value it expresses by at most half a money-unit's labour-time. It never
+// truncates: truncation would silently understate the value (R-8c8dfc).
 //
 // This encodes the Petty law (Capital I, Ch. 2, fn. 12): "if a man can procure
 // two ounces of silver as easily as he formerly did one, the corn will be as
@@ -311,5 +372,13 @@ func ComputePrice(commoditySNLT, moneySNLT, unitQty int64) (PriceAmount, error) 
 	if unitQty <= 0 {
 		return 0, errors.New("market: unit_qty must be positive")
 	}
-	return PriceAmount((commoditySNLT * unitQty) / moneySNLT), nil
+	if commoditySNLT > 0 && unitQty > math.MaxInt64/commoditySNLT {
+		return 0, errors.New("market: commodity_snlt * unit_qty overflows")
+	}
+	value := commoditySNLT * unitQty
+	q, r := value/moneySNLT, value%moneySNLT
+	if r >= moneySNLT-r { // r/moneySNLT >= ½, without overflowing 2r
+		q++
+	}
+	return PriceAmount(q), nil
 }

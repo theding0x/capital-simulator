@@ -7,11 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/valuation"
 )
 
 // ExchangeNotifier is told of completed exchanges so the counterparty's circuit
@@ -20,11 +23,22 @@ type ExchangeNotifier interface {
 	NotifyExchange(ctx context.Context, e market.Exchange) error
 }
 
+// CommodityValuer computes the value, in labour-minutes, of qty units of a
+// commodity from its SNLT in commodity-service. It returns an error wrapping
+// valuation.ErrUnknownCommodity when the commodity does not exist.
+type CommodityValuer interface {
+	ValueOf(ctx context.Context, id market.CommodityID, qty float64) (market.RealisedValue, error)
+}
+
 // Handler bundles the dependencies for the HTTP layer.
 type Handler struct {
 	Store    store.Store
 	Notifier ExchangeNotifier
-	Logger   *slog.Logger
+	// Valuer derives each side's value for POST /v1/exchanges. Without it
+	// exchanges are refused (503): the equivalence would rest on the caller's
+	// word (R-9ae730).
+	Valuer CommodityValuer
+	Logger *slog.Logger
 }
 
 // New constructs a Handler. The notifier is optional and set by the caller.
@@ -56,9 +70,9 @@ type createExchangeRequest struct {
 	GiverQty            float64            `json:"giver_qty"`
 	ReceiverCommodityID market.CommodityID `json:"receiver_commodity_id"`
 	ReceiverQty         float64            `json:"receiver_qty"`
-	// GiverValue and ReceiverValue are the labour-time values of the two
-	// quantities exchanged. Both are required so the service can enforce the
-	// exchange of equivalents (#521).
+	// GiverValue and ReceiverValue are optional. The service derives the
+	// labour-time value of each side from commodity-service (R-9ae730); if a
+	// caller supplies a value it must agree with the derived one.
 	GiverValue    market.RealisedValue `json:"giver_value"`
 	ReceiverValue market.RealisedValue `json:"receiver_value"`
 	// RealisedValue is optional; when omitted it is the common value of both
@@ -193,14 +207,40 @@ func (h *Handler) CreateExchange(w http.ResponseWriter, r *http.Request) {
 		ReceiverQty:         req.ReceiverQty,
 		RealisedValue:       req.RealisedValue,
 	}
-	if req.GiverValue == 0 || req.ReceiverValue == 0 {
-		writeError(w, http.StatusBadRequest, "giver_value and receiver_value are required")
+	if e.GiverCommodityID.IsZero() || e.ReceiverCommodityID.IsZero() {
+		writeError(w, http.StatusBadRequest, "giver_commodity_id and receiver_commodity_id are required")
 		return
 	}
-	if e.RealisedValue == 0 && req.GiverValue == req.ReceiverValue {
-		e.RealisedValue = req.GiverValue
+	if !(e.GiverQty > 0) || !(e.ReceiverQty > 0) {
+		writeError(w, http.StatusBadRequest, "giver_qty and receiver_qty must be positive")
+		return
 	}
-	if err := e.CheckEquivalence(req.GiverValue, req.ReceiverValue); err != nil {
+	if h.Valuer == nil {
+		writeError(w, http.StatusServiceUnavailable, "commodity valuation is unavailable; an exchange of equivalents cannot be checked")
+		return
+	}
+	// The value of each side is the value its commodity already has (its
+	// SNLT × quantity, Ch. 1), computed by commodity-service, not attested by
+	// the caller: Exchange.RealisedValue == commodity.Value(qty) on both sides.
+	giverValue, ok := h.valueOf(w, r, e.GiverCommodityID, e.GiverQty)
+	if !ok {
+		return
+	}
+	receiverValue, ok := h.valueOf(w, r, e.ReceiverCommodityID, e.ReceiverQty)
+	if !ok {
+		return
+	}
+	if (req.GiverValue != 0 && req.GiverValue != giverValue) ||
+		(req.ReceiverValue != 0 && req.ReceiverValue != receiverValue) {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+			"%v: supplied giver_value %d / receiver_value %d, but the commodities' SNLT gives %d / %d min",
+			market.ErrValueMismatch, req.GiverValue, req.ReceiverValue, giverValue, receiverValue))
+		return
+	}
+	if e.RealisedValue == 0 && giverValue == receiverValue {
+		e.RealisedValue = giverValue
+	}
+	if err := e.CheckEquivalence(giverValue, receiverValue); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
@@ -221,6 +261,23 @@ func (h *Handler) CreateExchange(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// valueOf derives the value of qty units of commodity id, writing the error
+// response itself when it cannot: 422 for an unknown commodity (it has no
+// value to realise), 502 for any other commodity-service failure.
+func (h *Handler) valueOf(w http.ResponseWriter, r *http.Request, id market.CommodityID, qty float64) (market.RealisedValue, bool) {
+	v, err := h.Valuer.ValueOf(r.Context(), id, qty)
+	switch {
+	case err == nil:
+		return v, true
+	case errors.Is(err, valuation.ErrUnknownCommodity):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	default:
+		h.Logger.Warn("commodity valuation failed", "commodity_id", id, "err", err)
+		writeError(w, http.StatusBadGateway, "commodity valuation failed")
+	}
+	return 0, false
 }
 
 // ListExchanges handles GET /v1/exchanges.
@@ -260,6 +317,20 @@ func (h *Handler) SetUniversalEquivalent(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "commodity_id is required")
 		return
 	}
+	// Once money has crystallised in the equivalent, the equivalent cannot
+	// be moved out from under it (R-a12d0c, reviewer follow-up).
+	var money *market.MoneyCommodity
+	switch got, err := h.Store.GetMoneyCommodity(r.Context()); {
+	case err == nil:
+		money = &got
+	case !errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := market.CheckReelection(money, req.CommodityID); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	ue, err := h.Store.SetUniversalEquivalent(r.Context(), market.UniversalEquivalent{CommodityID: req.CommodityID})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -291,7 +362,26 @@ func (h *Handler) SetMoneyCommodity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "commodity_id is required")
 		return
 	}
-	mc, err := h.Store.SetMoneyCommodity(r.Context(), market.MoneyCommodity{CommodityID: req.CommodityID})
+	// Money crystallises from the universal equivalent; it is not declared
+	// in a vacuum (R-a12d0c).
+	var ue *market.UniversalEquivalent
+	switch got, err := h.Store.GetUniversalEquivalent(r.Context()); {
+	case err == nil:
+		ue = &got
+	case !errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	crystal, err := market.CrystalliseMoney(ue, req.CommodityID, time.Now().UTC())
+	if err != nil {
+		if errors.Is(err, market.ErrNoUniversalEquivalent) || errors.Is(err, market.ErrNotUniversalEquivalent) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	mc, err := h.Store.SetMoneyCommodity(r.Context(), crystal)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

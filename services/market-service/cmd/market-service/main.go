@@ -16,6 +16,7 @@ import (
 	"github.com/theding0x/capital-simulator/services/market-service/internal/notify"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/transport/httpapi"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/valuation"
 )
 
 const serviceName = "market-service"
@@ -43,6 +44,7 @@ func main() {
 
 	h := httpapi.New(st, logger)
 	h.Notifier = notify.New(getenv("AGENT_SERVICE_URL", "http://agent-service:8082"))
+	h.Valuer = valuation.New(getenv("COMMODITY_SERVICE_URL", "http://commodity-service:8081"))
 	httpapi.Register(srv, h)
 	srv.MarkReady(true)
 

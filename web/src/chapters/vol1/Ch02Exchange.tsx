@@ -374,8 +374,8 @@ function ExchangesPanel({
   const [giverQty, setGiverQty] = useState(1);
   const [receiverCommodityID, setReceiverCommodityID] = useState("");
   const [receiverQty, setReceiverQty] = useState(1);
-  // Each side's value is derived from its commodity's SNLT, not asserted by
-  // the user: the service rejects an exchange of non-equivalents (#521).
+  // Preview only: market-service derives each side's value from
+  // commodity-service (SNLT × qty) and rejects non-equivalents (#521, #559).
   const giverValue = Math.round((commodityById.get(giverCommodityID)?.snlt_per_unit ?? 0) * giverQty);
   const receiverValue = Math.round(
     (commodityById.get(receiverCommodityID)?.snlt_per_unit ?? 0) * receiverQty,
@@ -395,8 +395,6 @@ function ExchangesPanel({
         giver_qty: giverQty,
         receiver_commodity_id: receiverCommodityID,
         receiver_qty: receiverQty,
-        giver_value: giverValue,
-        receiver_value: receiverValue,
       });
       onChanged();
     } catch (e) {

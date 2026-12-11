@@ -3,14 +3,84 @@ package market
 import (
 	"errors"
 	"testing"
+
+	"github.com/theding0x/capital-simulator/pkg/money"
+)
+
+// weaverPrice is £2, the price of 20 yards of linen in Ch. 3 §2, in canonical
+// pre-decimal pence. weaverValue is the labour-time that £2 expresses at the
+// project MELT (1d = 10 labour-minutes, pkg/money): 480d = 4,800 minutes. Marx
+// gives no labour-time for the linen in Ch. 3, so the value is read off the
+// price through the declared MELT rather than invented.
+const (
+	weaverPrice money.Pence   = 2 * money.PencePerPound
+	weaverValue RealisedValue = RealisedValue(int64(weaverPrice) * money.LabourMinutesPerPence)
 )
 
 // weaverCircuit is the canonical Ch. 3 §2 fixture: the weaver sells 20 yards of
-// linen for £2 (200 pence), then lays out that same £2 on a family Bible.
+// linen for £2, then lays out that same £2 on a family Bible. Each leg carries
+// the value moved (labour-minutes) and, separately, the price it is realised
+// at (pence): W(C) and the money M are distinct magnitudes (R-7ef4db).
 func weaverCircuit() Circuit {
 	return Circuit{
-		SaleLeg:     CircuitLeg{Kind: KindSale, CommodityID: "linen", MoneyID: "gold", OwnerID: "weaver", Value: 200},
-		PurchaseLeg: CircuitLeg{Kind: KindPurchase, CommodityID: "bible", MoneyID: "gold", OwnerID: "weaver", Value: 200},
+		SaleLeg:     CircuitLeg{Kind: KindSale, CommodityID: "linen", MoneyID: "gold", OwnerID: "weaver", Value: weaverValue, Price: weaverPrice},
+		PurchaseLeg: CircuitLeg{Kind: KindPurchase, CommodityID: "bible", MoneyID: "gold", OwnerID: "weaver", Value: weaverValue, Price: weaverPrice},
+	}
+}
+
+// TestWeaverCircuit_ValueIsLabourTime pins the fixture's units: £2 is 480
+// pence and the value it expresses is 4,800 labour-minutes, not 200.
+func TestWeaverCircuit_ValueIsLabourTime(t *testing.T) {
+	t.Parallel()
+	c := weaverCircuit()
+	if c.SaleLeg.Price != 480 {
+		t.Errorf("sale price = %d pence, want 480 (£2)", c.SaleLeg.Price)
+	}
+	if c.SaleLeg.Value != 4800 {
+		t.Errorf("sale value = %d min, want 4800", c.SaleLeg.Value)
+	}
+}
+
+// TestCircuitValidate_UnequalPricesRejected: the £2 the weaver receives is the
+// £2 she lays out. Legs realised at different prices are not one C—M—C.
+func TestCircuitValidate_UnequalPricesRejected(t *testing.T) {
+	t.Parallel()
+	c := weaverCircuit()
+	c.PurchaseLeg.Price = 600 // £2 10s
+	if err := c.Validate(); !errors.Is(err, ErrCircuitNotEquivalent) {
+		t.Fatalf("want ErrCircuitNotEquivalent, got %v", err)
+	}
+}
+
+// TestCircuitValidate_PriceOnOneLegOnly rejects a circuit priced on one leg
+// but not the other: the money that mediates both legs is one sum.
+func TestCircuitValidate_PriceOnOneLegOnly(t *testing.T) {
+	t.Parallel()
+	c := weaverCircuit()
+	c.PurchaseLeg.Price = 0
+	if err := c.Validate(); !errors.Is(err, ErrCircuitNotEquivalent) {
+		t.Fatal("expected an error when only one leg is priced")
+	}
+}
+
+// TestCircuitValidate_Unpriced keeps the value-only form valid: a circuit may
+// record the value moved without naming its price.
+func TestCircuitValidate_Unpriced(t *testing.T) {
+	t.Parallel()
+	c := weaverCircuit()
+	c.SaleLeg.Price, c.PurchaseLeg.Price = 0, 0
+	if err := c.Validate(); err != nil {
+		t.Fatalf("unpriced circuit should validate, got %v", err)
+	}
+}
+
+// TestCircuitLegValidate_NegativePrice rejects a negative price.
+func TestCircuitLegValidate_NegativePrice(t *testing.T) {
+	t.Parallel()
+	c := weaverCircuit()
+	c.SaleLeg.Price = -1
+	if err := c.SaleLeg.Validate(); err == nil {
+		t.Fatal("expected an error for a negative price")
 	}
 }
 
@@ -30,7 +100,7 @@ func TestCircuitValidate_Equivalent(t *testing.T) {
 func TestCircuitValidate_NonEquivalentRejected(t *testing.T) {
 	t.Parallel()
 	c := weaverCircuit()
-	c.PurchaseLeg.Value = 250 // bought a £2½ Bible with £2 of sale-money
+	c.PurchaseLeg.Value = weaverValue + 600 // a Bible worth more than the linen
 	if err := c.Validate(); !errors.Is(err, ErrCircuitNotEquivalent) {
 		t.Fatalf("want ErrCircuitNotEquivalent, got %v", err)
 	}
