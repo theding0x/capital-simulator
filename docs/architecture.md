@@ -100,6 +100,17 @@ Two value units flow through the simulator:
   — every audited invariant is a ratio, a sum, or a same-package balance, all
   scale-invariant (verified by `/capital-reflection`).
 
+**The C′ hand-off (C′—M′).** The commodity-capital that leaves
+`simulation-engine/internal/circulation` (`CommodityCapital.Total()`,
+`ExitCommodityCapital`, 100/£) enters `market-service/internal/circulation` as
+`SellingPhase.CommodityValuePence` (240/£). The selling-phase endpoint takes
+the canonical scale; a caller converts with `Pence.Canonical()` before sending
+(#559, R-c0d264). `commodity_circuit_id` is an opaque label: market-service
+does not look the circuit up, so a spoiled selling phase does not yet stop
+simulation-engine recording an exit realisation for the same C′. That
+cross-service reconciliation waits for the first endpoint that drives both
+sides of the hand-off (#564).
+
 **Rule:** a `Pence` magnitude is meaningful only within its own package and,
 for the mixed packages above, only within its chapter or field. Never compare
 or arithmetically combine pence from two packages (or two chapters of a mixed

@@ -104,3 +104,34 @@ func TestMemory_ApplyCirculationSpeedImprovement(t *testing.T) {
 		t.Errorf("relations = %d, want the old row kept and one new", len(rels))
 	}
 }
+
+// Ch. 5, cited by the Ch. 14 spec: circulation time cannot raise the annual rate of
+// surplus-value, so the store refuses such a record instead of persisting it
+// with a zero penalty (#559, R-fd8472).
+func TestMemory_CreateAnnualSurplusPenalty_RefusesCirculationRaisingRate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := NewMemory()
+	bad := circulation.AnnualSurplusPenalty{
+		IndustrialCapitalID:         "5eed000000000000001414",
+		Period:                      "1850",
+		IdealAnnualRateBasisPoints:  5000,
+		ActualAnnualRateBasisPoints: 7000,
+	}
+	if _, err := m.CreateAnnualSurplusPenalty(ctx, bad); !errors.Is(err, circulation.ErrInvalidAnnualSurplusPenalty) {
+		t.Fatalf("CreateAnnualSurplusPenalty = %v, want ErrInvalidAnnualSurplusPenalty", err)
+	}
+	if _, err := m.GetAnnualSurplusPenalty(ctx, bad.IndustrialCapitalID, bad.Period); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("refused record was stored: Get = %v, want ErrNotFound", err)
+	}
+
+	ok := bad
+	ok.ActualAnnualRateBasisPoints = 2500
+	got, err := m.CreateAnnualSurplusPenalty(ctx, ok)
+	if err != nil {
+		t.Fatalf("CreateAnnualSurplusPenalty(valid): %v", err)
+	}
+	if got.PenaltyBasisPoints != 2500 {
+		t.Fatalf("PenaltyBasisPoints = %d, want 2500", got.PenaltyBasisPoints)
+	}
+}

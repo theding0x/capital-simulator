@@ -354,6 +354,9 @@ func (m *MySQL) ListCirculationSpeedImprovements(ctx context.Context, marketID c
 // --- AnnualSurplusPenalty ---------------------------------------------------
 
 func (m *MySQL) CreateAnnualSurplusPenalty(ctx context.Context, asp circulation.AnnualSurplusPenalty) (circulation.AnnualSurplusPenalty, error) {
+	if err := asp.Validate(); err != nil {
+		return circulation.AnnualSurplusPenalty{}, err
+	}
 	if asp.ID.IsZero() {
 		asp.ID = circulation.NewAnnualSurplusPenaltyID()
 	}

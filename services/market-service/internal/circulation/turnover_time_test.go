@@ -127,19 +127,63 @@ func TestTurnoverTime_Validate_Valid(t *testing.T) {
 
 func TestProductionTime_OnlyLabourTimeCreatesValue(t *testing.T) {
 	t.Parallel()
-	// §: "interruptions, latent capital, and natural-process spans contribute
-	// zero to value-creation metrics; only labour-time creates surplus-value."
-	p := circulation.ProductionTime{
-		LabourTimeNanos:         0,
-		LabourInterruptionNanos: oneSec,
-		LatentNanos:             oneSec,
-		NaturalProcessNanos:     oneSec,
+	// Ch. 5 spec invariant: LabourInterruptionNanos, LatentNanos and
+	// NaturalProcessNanos contribute zero to value-creation. Text: "in none
+	// of these cases do the means of production function as absorbers of
+	// labour"; circulation time "limits ... its process of generating
+	// surplus-value".
+	const labour = 8 * time.Hour
+	base := circulation.TurnoverTime{
+		Production: circulation.ProductionTime{LabourTimeNanos: int64(labour)},
 	}
-	if p.LabourTimeNanos != 0 {
-		t.Error("LabourTimeNanos should be 0: other sub-spans do not create value")
+	if got := base.Production.ValueCreatingNanos(); got != int64(labour) {
+		t.Fatalf("ValueCreatingNanos = %d, want %d", got, int64(labour))
 	}
-	if p.TotalNanos() == 0 {
+	if got := base.ValueCreatingFractionBasisPoints(); got != 10000 {
+		t.Fatalf("pure labour-time: ValueCreatingFractionBasisPoints = %d, want 10000", got)
+	}
+
+	// Each non-labour span lengthens the turnover but adds nothing to the
+	// value-creating time, so the value-creating share of the turnover falls.
+	for _, tc := range []struct {
+		name string
+		add  func(*circulation.TurnoverTime)
+	}{
+		{"interruption", func(tt *circulation.TurnoverTime) { tt.Production.LabourInterruptionNanos = int64(labour) }},
+		{"latent", func(tt *circulation.TurnoverTime) { tt.Production.LatentNanos = int64(labour) }},
+		{"natural process", func(tt *circulation.TurnoverTime) { tt.Production.NaturalProcessNanos = int64(labour) }},
+		{"selling", func(tt *circulation.TurnoverTime) { tt.Circulation.SellingTimeNanos = int64(labour) }},
+		{"buying", func(tt *circulation.TurnoverTime) { tt.Circulation.BuyingTimeNanos = int64(labour) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tt := base
+			tc.add(&tt)
+			if got := tt.Production.ValueCreatingNanos(); got != int64(labour) {
+				t.Errorf("ValueCreatingNanos = %d, want unchanged %d", got, int64(labour))
+			}
+			if got := tt.ValueCreatingFractionBasisPoints(); got != 5000 {
+				t.Errorf("ValueCreatingFractionBasisPoints = %d, want 5000", got)
+			}
+		})
+	}
+
+	// Production time without labour-time creates no value at all, though it
+	// is still production time.
+	idle := circulation.TurnoverTime{Production: circulation.ProductionTime{
+		LabourInterruptionNanos: oneSec, LatentNanos: oneSec, NaturalProcessNanos: oneSec,
+	}}
+	if idle.Production.TotalNanos() == 0 {
 		t.Error("TotalNanos() must be > 0: other sub-spans still constitute production time")
+	}
+	if got := idle.ValueCreatingFractionBasisPoints(); got != 0 {
+		t.Errorf("no labour-time: ValueCreatingFractionBasisPoints = %d, want 0", got)
+	}
+	if got := idle.ActiveFractionBasisPoints(); got != 10000 {
+		t.Errorf("ActiveFractionBasisPoints = %d, want 10000 (all production time)", got)
+	}
+	if got := (circulation.TurnoverTime{}).ValueCreatingFractionBasisPoints(); got != 0 {
+		t.Errorf("empty turnover: ValueCreatingFractionBasisPoints = %d, want 0", got)
 	}
 }
 

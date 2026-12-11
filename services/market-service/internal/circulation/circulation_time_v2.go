@@ -37,6 +37,11 @@ var (
 	// ErrTotalDisagreesWithPhase is returned when a request states a
 	// total_minutes other than the parent phase's elapsed duration.
 	ErrTotalDisagreesWithPhase = errors.New("circulation: total_minutes disagrees with the parent phase's elapsed duration")
+
+	// ErrInvalidAnnualSurplusPenalty is returned when a penalty record has a
+	// negative rate or an actual annual rate above the ideal one: time spent
+	// in circulation cannot raise the annual rate of surplus-value (Ch. 5).
+	ErrInvalidAnnualSurplusPenalty = errors.New("circulation: invalid annual surplus penalty")
 )
 
 // spansWithin refuses any sub-span longer than the total, so the sum of
@@ -362,12 +367,25 @@ type AnnualSurplusPenalty struct {
 	PenaltyBasisPoints          int64  `json:"penalty_basis_points"`
 }
 
-// ComputePenalty returns max(0, IdealAnnualRateBasisPoints - ActualAnnualRateBasisPoints).
-// PenaltyBasisPoints is always ≥ 0. Full annual-rate calculation lives in Ch. 16.
-func (a AnnualSurplusPenalty) ComputePenalty() int64 {
-	p := a.IdealAnnualRateBasisPoints - a.ActualAnnualRateBasisPoints
-	if p < 0 {
-		return 0
+// Validate refuses negative rates and an actual annual rate above the ideal
+// one. Circulation time "limits, generally speaking, its time of production
+// and hence its process of generating surplus-value" (Ch. 5, cited by
+// the Ch. 14 spec), so any positive circulation time gives Ideal ≥ Actual; a record
+// that says otherwise is a law violation, not a zero penalty.
+func (a AnnualSurplusPenalty) Validate() error {
+	switch {
+	case a.IdealAnnualRateBasisPoints < 0 || a.ActualAnnualRateBasisPoints < 0:
+		return fmt.Errorf("%w: rates must be non-negative", ErrInvalidAnnualSurplusPenalty)
+	case a.ActualAnnualRateBasisPoints > a.IdealAnnualRateBasisPoints:
+		return fmt.Errorf("%w: actual rate %d bp exceeds ideal %d bp; circulation time cannot raise the annual rate",
+			ErrInvalidAnnualSurplusPenalty, a.ActualAnnualRateBasisPoints, a.IdealAnnualRateBasisPoints)
 	}
-	return p
+	return nil
+}
+
+// ComputePenalty returns IdealAnnualRateBasisPoints - ActualAnnualRateBasisPoints.
+// It is ≥ 0 for any record that passes Validate. Full annual-rate calculation
+// lives in Ch. 16.
+func (a AnnualSurplusPenalty) ComputePenalty() int64 {
+	return a.IdealAnnualRateBasisPoints - a.ActualAnnualRateBasisPoints
 }
