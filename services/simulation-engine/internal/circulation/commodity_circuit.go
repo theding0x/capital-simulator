@@ -24,6 +24,11 @@ var (
 	ErrCapitalisedExceedsSurplus     = errors.New("circulation: capitalised pence cannot exceed the surplus-value realised in C′—M′")
 	ErrCommodityCircuitClosed        = errors.New("circulation: the circuit is already closed; its terminal C′ cannot be rewritten")
 	ErrTerminalOverflow              = errors.New("circulation: terminal c + v + s overflows")
+	// ErrCommodityCapitalSpoiled: the body of C′ spoiled in circulation
+	// (market-service recorded a value-loss), so C′—M′ never happened and
+	// no circuit of the capital may record its realisation (Vol. II Ch. 5;
+	// #564).
+	ErrCommodityCapitalSpoiled = errors.New("circulation: C′ spoiled in circulation; its value is lost and it can no longer be realised")
 )
 
 // CommodityCircuitID is a 96-bit hex identifier.

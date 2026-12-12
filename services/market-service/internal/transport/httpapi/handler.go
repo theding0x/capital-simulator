@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/valuation"
@@ -30,6 +31,17 @@ type CommodityValuer interface {
 	ValueOf(ctx context.Context, id market.CommodityID, qty float64) (market.RealisedValue, error)
 }
 
+// CircuitResolver looks up, in simulation-engine, the commodity-capital C′ a
+// selling phase throws on the market (#564). Errors wrap
+// circuits.ErrUnknownCommodityCircuit or circuits.ErrUnknownIndustrialCapital
+// when simulation-engine has no such record.
+type CircuitResolver interface {
+	// CommodityCapitalValue returns W(C′) of the circuit in canonical pence.
+	CommodityCapitalValue(ctx context.Context, id circulation.CommodityCircuitID) (circulation.Pence, error)
+	// CommodityCircuitOf returns the commodity circuit the capital names.
+	CommodityCircuitOf(ctx context.Context, id circulation.IndustrialCapitalID) (circulation.CommodityCircuitID, error)
+}
+
 // Handler bundles the dependencies for the HTTP layer.
 type Handler struct {
 	Store    store.Store
@@ -38,7 +50,11 @@ type Handler struct {
 	// exchanges are refused (503): the equivalence would rest on the caller's
 	// word (R-9ae730).
 	Valuer CommodityValuer
-	Logger *slog.Logger
+	// Circuits resolves the C′ of a selling phase in simulation-engine.
+	// Without it selling phases cannot be opened (503): C′ would be only a
+	// label and a value the caller asserts (#564).
+	Circuits CircuitResolver
+	Logger   *slog.Logger
 }
 
 // New constructs a Handler. The notifier is optional and set by the caller.

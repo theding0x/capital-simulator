@@ -29,7 +29,8 @@ func newMilkHandler(t *testing.T) (*httpapi.Handler, string) {
 		t.Fatalf("seed perishability: %v", err)
 	}
 	h := httpapi.New(s, slog.Default())
-	return h, createSpinningMill1871TT(t, h)
+	h.Circuits = millCircuits()
+	return h, createTT(t, h, dairyCapitalID)
 }
 
 func postSellingPhase(t *testing.T, h *httpapi.Handler, ttID, body string) *httptest.ResponseRecorder {
@@ -71,7 +72,7 @@ func TestCloseSellingPhase_MilkHeldPastWindowIsSpoiled(t *testing.T) {
 	h, ttID := newMilkHandler(t)
 
 	open := postSellingPhase(t, h, ttID,
-		`{"industrial_capital_id":"dairy","commodity_id":"`+milkCommodityID+`","commodity_value_pence":4800,"opened_at":"1871-01-01T00:00:00Z"}`)
+		`{"industrial_capital_id":"dairy","commodity_circuit_id":"dairy-milk","commodity_id":"`+milkCommodityID+`","commodity_value_pence":4800,"opened_at":"1871-01-01T00:00:00Z"}`)
 	if open.Code != http.StatusCreated {
 		t.Fatalf("open status = %d, want 201; body: %s", open.Code, open.Body.String())
 	}
@@ -111,10 +112,11 @@ func TestCloseSellingPhase_MilkHeldPastWindowIsSpoiled(t *testing.T) {
 
 func TestCloseSellingPhase_UnconstrainedCommodityKeepsSale(t *testing.T) {
 	t.Parallel()
-	h, ttID := newMilkHandler(t)
+	h, _ := newMilkHandler(t)
+	ttID := createSpinningMill1871TT(t, h)
 
 	open := postSellingPhase(t, h, ttID,
-		`{"industrial_capital_id":"5eed000000000000000502","commodity_id":"5eed000000000000000512","commodity_value_pence":12000,"opened_at":"1871-01-01T00:00:00Z"}`)
+		`{"industrial_capital_id":"5eed000000000000000502","commodity_circuit_id":"mill-commodity-circuit","commodity_id":"5eed000000000000000512","opened_at":"1871-01-01T00:00:00Z"}`)
 	if open.Code != http.StatusCreated {
 		t.Fatalf("open status = %d; body: %s", open.Code, open.Body.String())
 	}
@@ -152,7 +154,7 @@ func TestOpenSellingPhase_FutureOpenedAtRejected(t *testing.T) {
 	h, ttID := newMilkHandler(t)
 	future := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
 	w := postSellingPhase(t, h, ttID,
-		`{"industrial_capital_id":"dairy","commodity_id":"`+milkCommodityID+`","commodity_value_pence":4800,"opened_at":"`+future+`"}`)
+		`{"industrial_capital_id":"dairy","commodity_circuit_id":"dairy-milk","commodity_id":"`+milkCommodityID+`","commodity_value_pence":4800,"opened_at":"`+future+`"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}

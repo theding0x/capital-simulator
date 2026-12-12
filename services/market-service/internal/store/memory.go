@@ -622,6 +622,28 @@ func (m *Memory) ListValueLosses(_ context.Context, id circulation.TurnoverTimeI
 	return out, nil
 }
 
+// ListValueLossesByCommodityCircuit returns the value-losses of every selling
+// phase that sold the C′ of commodity circuit cc, oldest first (#564).
+func (m *Memory) ListValueLossesByCommodityCircuit(_ context.Context, cc circulation.CommodityCircuitID) ([]circulation.ValueLoss, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]circulation.ValueLoss, 0)
+	for _, losses := range m.valueLosses {
+		for _, l := range losses {
+			if m.sellingPhases[l.SellingPhaseID].CommodityCircuitID == cc {
+				out = append(out, l)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].RecordedAt.Equal(out[j].RecordedAt) {
+			return out[i].RecordedAt.Before(out[j].RecordedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
 func (m *Memory) SetMarketSeparation(_ context.Context, ms circulation.MarketSeparation) (circulation.MarketSeparation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

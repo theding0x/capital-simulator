@@ -15,14 +15,22 @@ import (
 
 func newTTHandler(t *testing.T) *httpapi.Handler {
 	t.Helper()
-	return httpapi.New(store.NewMemory(), slog.Default())
+	h := httpapi.New(store.NewMemory(), slog.Default())
+	h.Circuits = millCircuits()
+	return h
 }
 
 // createSpinningMill1871TT creates a TurnoverTime for the SpinningMill1871 fixture
 // and returns the created id.
 func createSpinningMill1871TT(t *testing.T, h *httpapi.Handler) string {
 	t.Helper()
-	body := `{"industrial_capital_id":"5eed000000000000000502"}`
+	return createTT(t, h, "5eed000000000000000502")
+}
+
+// createTT creates a TurnoverTime for the industrial capital ic.
+func createTT(t *testing.T, h *httpapi.Handler, ic string) string {
+	t.Helper()
+	body := `{"industrial_capital_id":"` + ic + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/turnover-time", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -172,7 +180,7 @@ func TestAddLabourTime_ConcurrentCirculationRejected(t *testing.T) {
 	id := createSpinningMill1871TT(t, h)
 
 	// Open a selling phase.
-	sellBody := `{"industrial_capital_id":"5eed000000000000000502","commodity_circuit_id":"ccid","opened_at":"1871-01-01T00:00:00Z"}`
+	sellBody := `{"industrial_capital_id":"5eed000000000000000502","commodity_circuit_id":"mill-commodity-circuit","opened_at":"1871-01-01T00:00:00Z"}`
 	sr := httptest.NewRequest(http.MethodPost, "/v1/turnover-time/"+id+"/selling-phase", strings.NewReader(sellBody))
 	sr.Header.Set("Content-Type", "application/json")
 	sr.SetPathValue("id", id)
@@ -355,7 +363,7 @@ func latentNanos(t *testing.T, h *httpapi.Handler, id string) float64 {
 
 func openSelling(t *testing.T, h *httpapi.Handler, id string) {
 	t.Helper()
-	body := `{"industrial_capital_id":"5eed000000000000000502","commodity_circuit_id":"ccid","opened_at":"1871-01-01T00:00:00Z"}`
+	body := `{"industrial_capital_id":"5eed000000000000000502","commodity_circuit_id":"mill-commodity-circuit","opened_at":"1871-01-01T00:00:00Z"}`
 	if w := postTT(t, h.RecordSellingPhase, id, "/selling-phase", body, nil); w.Code != http.StatusCreated {
 		t.Fatalf("open selling phase status = %d", w.Code)
 	}

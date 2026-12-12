@@ -76,6 +76,9 @@ func main() {
 	srv.Handle("/v1/turnover-time", marketProxy)
 	srv.Handle("/v1/turnover-time/{rest...}", marketProxy)
 	srv.Handle("/v1/perishability", marketProxy)
+	// #564: value-losses by commodity circuit, the spoilage of C′ that
+	// simulation-engine reads before recording its realisation.
+	srv.Handle("/v1/value-losses", marketProxy)
 	srv.Handle("/v1/market-separation", marketProxy)
 
 	// Vol. I Ch. 3 — Money domain: hoards, payment obligations, world-money,

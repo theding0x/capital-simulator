@@ -45,6 +45,11 @@ type TurnoverTimeStore interface {
 	// ListValueLosses returns the spoilage value-loss events recorded under a
 	// TurnoverTime; ErrNotFound if the TurnoverTime does not exist.
 	ListValueLosses(ctx context.Context, id circulation.TurnoverTimeID) ([]circulation.ValueLoss, error)
+	// ListValueLossesByCommodityCircuit returns the value-losses of selling
+	// phases that sold the C′ of the given commodity circuit, across turnovers
+	// (#564). An unknown circuit yields an empty list, not ErrNotFound: the
+	// circuit lives in simulation-engine.
+	ListValueLossesByCommodityCircuit(ctx context.Context, cc circulation.CommodityCircuitID) ([]circulation.ValueLoss, error)
 	OpenBuyingPhase(ctx context.Context, bp circulation.BuyingPhase) (circulation.BuyingPhase, error)
 	CloseBuyingPhase(ctx context.Context, id circulation.TurnoverTimeID, bpID circulation.BuyingPhaseID) (circulation.BuyingPhase, error)
 	// GetSellingPhase and GetBuyingPhase return a phase of the given turnover,
