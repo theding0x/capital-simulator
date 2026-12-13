@@ -141,8 +141,9 @@ func TestComputeMarketFormation_Success(t *testing.T) {
 	if resp.NewWageLabourers != 1500 {
 		t.Errorf("want 1500 new wage labourers, got %d", resp.NewWageLabourers)
 	}
-	if resp.MarketSizePence != 48000 {
-		t.Errorf("want market_size_pence 48000, got %d", resp.MarketSizePence)
+	// 1500 of 2000 households set free → 3/4 of 48000d is commoditised.
+	if resp.MarketSizePence != 36000 {
+		t.Errorf("want market_size_pence 36000, got %d", resp.MarketSizePence)
 	}
 	if resp.DomesticIndustryDestroyed {
 		t.Error("partial expropriation should not destroy the industry")
