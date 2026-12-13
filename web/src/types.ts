@@ -4185,7 +4185,8 @@ export interface HistoricalTradingSystemResponse {
 export type IndustrialCyclePhase = 1 | 2 | 3 | 4 | 5;
 
 // CapitalOwnershipForm mirrors credit.CapitalOwnershipForm.
-// 1=OwnerOperator (no external lender), 2=Separated (borrower pays interest).
+// 1=OwnerOperator (own capital; interest still booked, to himself as his own lender),
+// 2=Separated (borrower pays interest to a distinct money-capitalist).
 export type CapitalOwnershipForm = 1 | 2;
 
 // MystificationIndex mirrors credit.MystificationIndex — basis points in the

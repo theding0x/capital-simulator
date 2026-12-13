@@ -5,7 +5,7 @@ import "./Ch23ProfitOfEnterprise.css";
 
 // CapitalOwnershipForm constants mirror credit.CapitalOwnershipForm.
 const OWNERSHIP_FORMS: { value: number; label: string }[] = [
-  { value: 1, label: "Owner-Operator (own capital, no external lender)" },
+  { value: 1, label: "Owner-Operator (own capital, his own lender)" },
   { value: 2, label: "Separated (borrowed capital, distinct money-capitalist)" },
 ];
 
@@ -32,10 +32,10 @@ const SEED_EXEMPLARS = [
     ownership_form: 2,
   },
   {
-    label: "Own capital — no external lender, enterprise 20%",
+    label: "Own capital — interest 5% to himself as his own lender, enterprise 15%",
     total_profit_bp: 2000,
-    interest_bp: 0,
-    profit_of_enterprise_bp: 2000,
+    interest_bp: 500,
+    profit_of_enterprise_bp: 1500,
     ownership_form: 1,
   },
 ];
