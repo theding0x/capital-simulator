@@ -104,10 +104,19 @@ type HomeMarketSize struct {
 
 // ComputeMarketFormation converts domestic producers into wage workers and
 // subsistence goods into commodities. Every expropriated household reappears
-// as a new wage worker; their annual output becomes the commoditised market.
+// as a new wage worker, and only the expropriated households' share of the
+// annual output becomes the commoditised market: "With the setting free of a
+// part of the agricultural population, therefore, their former means of
+// nourishment were also set free" (Ch. 30). The peasant still on the land
+// consumes what he makes; the one cast adrift "must buy their value in the
+// form of wages". The home market is created by expropriation, in proportion
+// to it — none at zero expropriation, the whole output when the domestic
+// industry is destroyed.
 // DomesticIndustryDestroyed is true when expropriated >= engaged households.
 //
-// Invariant: NewWageLabourers == LabourersProletarianised (conservation law).
+// Invariants:
+//   - NewWageLabourers == LabourersProletarianised (conservation law).
+//   - MarketSizePence == AnnualOutputPence × min(expropriated, engaged) / engaged.
 func ComputeMarketFormation(di DomesticIndustry, expropriated int64) HomeMarketFormation {
 	if expropriated < 0 {
 		expropriated = 0
@@ -117,8 +126,26 @@ func ComputeMarketFormation(di DomesticIndustry, expropriated int64) HomeMarketF
 		LabourersProletarianised:  expropriated,
 		DomesticIndustryDestroyed: expropriated >= di.HouseholdsEngaged,
 		NewWageLabourers:          expropriated,
-		MarketSizePence:           di.AnnualOutputPence,
+		MarketSizePence:           commoditisedShare(di, expropriated),
 	}
+}
+
+// commoditisedShare is the part of a domestic industry's annual output set
+// free by expropriating `expropriated` of its households — the means of
+// subsistence that now return as commodities. It is capped at the whole
+// output, and is zero for an industry with no households.
+func commoditisedShare(di DomesticIndustry, expropriated int64) Pence {
+	households := di.HouseholdsEngaged
+	if households <= 0 || expropriated <= 0 {
+		return 0
+	}
+	if expropriated >= households {
+		return di.AnnualOutputPence
+	}
+	// Split the division so output × expropriated cannot overflow int64.
+	per := di.AnnualOutputPence / Pence(households)
+	rem := di.AnnualOutputPence % Pence(households)
+	return per*Pence(expropriated) + rem*Pence(expropriated)/Pence(households)
 }
 
 // AggregateHomeMarket sums the home market contribution of all domestic

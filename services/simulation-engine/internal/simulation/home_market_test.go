@@ -71,9 +71,10 @@ func TestComputeMarketFormation(t *testing.T) {
 		if f.NewWageLabourers != 1500 {
 			t.Errorf("want 1500 new wage labourers, got %d", f.NewWageLabourers)
 		}
-		if f.MarketSizePence != westphalianFlax.AnnualOutputPence {
-			t.Errorf("market size should equal domestic output %d, got %d",
-				westphalianFlax.AnnualOutputPence, f.MarketSizePence)
+		// 1500 of 2000 households set free → three quarters of the 48000d
+		// output returns as commodities they must buy with wages.
+		if f.MarketSizePence != 36000 {
+			t.Errorf("market size should be the expropriated share 36000, got %d", f.MarketSizePence)
 		}
 		if f.DomesticIndustryDestroyed {
 			t.Error("partial expropriation should not mark industry as destroyed")
@@ -89,6 +90,47 @@ func TestComputeMarketFormation(t *testing.T) {
 		if !f.DomesticIndustryDestroyed {
 			t.Error("full expropriation should mark domestic industry as destroyed")
 		}
+		if f.MarketSizePence != westphalianFlax.AnnualOutputPence {
+			t.Errorf("total expropriation should commoditise the whole output %d, got %d",
+				westphalianFlax.AnnualOutputPence, f.MarketSizePence)
+		}
+	})
+
+	t.Run("expropriation beyond households caps at whole output", func(t *testing.T) {
+		t.Parallel()
+		f := simulation.ComputeMarketFormation(westphalianFlax, 2500)
+		if f.MarketSizePence != westphalianFlax.AnnualOutputPence {
+			t.Errorf("market size must not exceed domestic output %d, got %d",
+				westphalianFlax.AnnualOutputPence, f.MarketSizePence)
+		}
+	})
+
+	// § L-H1: the home market grows with expropriation, never ahead of it.
+	t.Run("market grows monotonically with expropriation", func(t *testing.T) {
+		t.Parallel()
+		var prev simulation.Pence = -1
+		for _, e := range []int64{0, 1, 500, 1000, 1500, 1999, 2000} {
+			m := simulation.ComputeMarketFormation(westphalianFlax, e).MarketSizePence
+			if m < prev {
+				t.Errorf("market shrank from %d to %d at expropriated=%d", prev, m, e)
+			}
+			if m > westphalianFlax.AnnualOutputPence {
+				t.Errorf("market %d exceeds domestic output at expropriated=%d", m, e)
+			}
+			prev = m
+		}
+	})
+
+	t.Run("indivisible output rounds down without overflow", func(t *testing.T) {
+		t.Parallel()
+		di := simulation.DomesticIndustry{Name: "x", HouseholdsEngaged: 3, AnnualOutputPence: 10}
+		if got := simulation.ComputeMarketFormation(di, 2).MarketSizePence; got != 6 {
+			t.Errorf("2 of 3 households of 10d output: want 6, got %d", got)
+		}
+		big := simulation.DomesticIndustry{Name: "x", HouseholdsEngaged: 1 << 40, AnnualOutputPence: 1 << 60}
+		if got := simulation.ComputeMarketFormation(big, 1<<39).MarketSizePence; got != 1<<59 {
+			t.Errorf("half the households of 2^60 output: want 2^59, got %d", got)
+		}
 	})
 
 	t.Run("zero expropriation", func(t *testing.T) {
@@ -100,8 +142,9 @@ func TestComputeMarketFormation(t *testing.T) {
 		if f.DomesticIndustryDestroyed {
 			t.Error("zero expropriation should not destroy industry")
 		}
-		if f.MarketSizePence != westphalianFlax.AnnualOutputPence {
-			t.Errorf("market size should equal domestic output even at zero expropriation")
+		// No household set free, nothing to buy: no home market yet.
+		if f.MarketSizePence != 0 {
+			t.Errorf("zero expropriation should create no home market, got %d", f.MarketSizePence)
 		}
 	})
 
@@ -110,6 +153,9 @@ func TestComputeMarketFormation(t *testing.T) {
 		f := simulation.ComputeMarketFormation(westphalianFlax, -100)
 		if f.NewWageLabourers != 0 {
 			t.Errorf("negative expropriated should clamp to 0, got %d", f.NewWageLabourers)
+		}
+		if f.MarketSizePence != 0 {
+			t.Errorf("negative expropriated should create no market, got %d", f.MarketSizePence)
 		}
 	})
 }
