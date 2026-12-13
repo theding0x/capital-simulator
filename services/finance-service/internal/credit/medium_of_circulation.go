@@ -3,19 +3,27 @@
 // Tooke and Fullarton").
 //
 // Tooke and Fullarton conflate three distinct categories:
-//  1. Money functioning as medium of circulation (coin function) — revenue
-//     expenditure by consumers and retailers; determined by the volume of
-//     retail transactions and price levels.
-//  2. Money functioning as capital (capital-transfer function) — transfers of
-//     productive capital between capitalists; the movement of money-capital in
-//     the circuit M—C…P…C′—M′.
+//  1. Money functioning as the money-form of revenue (Department I) —
+//     expenditure of revenue by consumers with retailers.
+//  2. Money functioning as the money-form of capital (Department II) —
+//     transfers of capital between capitalists; the movement of money-capital
+//     in the circuit M—C…P…C′—M′.
 //  3. Interest-bearing capital proper — the distinct M—M′ circuit.
 //
-// Marx corrects Tooke by showing that the quantity of notes outstanding as
-// currency (coin function) is governed by the velocity and volume of retail
-// trade, NOT by the volume of capital transfers.  The Bank of England 1844
-// data illustrates the split: £20m notes outstanding, £8m held as reserve
-// against convertibility demands.
+// Marx's correction: the distinction between (1) and (2) is one between the
+// money-form of revenue and the money-form of capital, NOT between currency
+// and capital — the same money is "equally currency in both functions".
+// Tooke's reduction of it to currency versus capital is "altogether wrong",
+// the standpoint of a banker issuing his own notes.  In either department
+// the mass of circulating money obeys the laws of simple circulation (Vol. I
+// Ch. 3): velocity, the mass of purchases and payments, the sum of prices
+// and the balances to be settled; whether it represents capital or revenue
+// is immaterial.  Department II leans more on money as means of payment and
+// on credit, but that is a distinction within money, not between money and
+// capital; its need for circulating medium contracts relatively in
+// prosperity and expands in crisis, when credit contracts.  The Bank of
+// England 1844 data illustrates the setting: £20m notes outstanding, £8m
+// held as reserve against convertibility demands.
 //
 // Key invariants:
 //   - CurrencyObservation.TotalCurrencyOutstanding > 0.
@@ -55,12 +63,15 @@ var (
 type CurrencyFunction int
 
 const (
-	// FunctionCoin (1) — money as medium of circulation for revenue expenditure;
-	// consumers and retailers; determined by retail volume and price levels.
+	// FunctionCoin (1) — the money-form of revenue: currency expended as
+	// revenue between consumers and retailers (Department I).  Serves more as
+	// means of purchase owing to the dispersion of purchases and sales.
 	FunctionCoin CurrencyFunction = 1
 
-	// FunctionCapitalTransfer (2) — money as the vehicle for transferring
-	// productive capital between capitalists; part of the circuit M—C…P…C′—M′.
+	// FunctionCapitalTransfer (2) — the money-form of capital: currency
+	// transferring capital between capitalists (Department II); part of the
+	// circuit M—C…P…C′—M′.  Serves mainly as means of payment.  Both functions
+	// are equally currency, and the same laws govern the mass of each.
 	FunctionCapitalTransfer CurrencyFunction = 2
 )
 
@@ -208,8 +219,12 @@ func NewTookeFullartonAnalysis() TookeFullartonAnalysis {
 			"money as capital (transfer of productive capital between capitalists)",
 			"interest-bearing capital (the M—M′ circuit proper)",
 		},
-		CorrectDistinction: "Only the coin function governs the quantity of notes needed for circulation; " +
-			"capital transfers between capitalists require no net addition to the note circulation — " +
-			"they cancel via book entries or bills of exchange.",
+		CorrectDistinction: "The difference is between the money-form of revenue and the money-form of capital, " +
+			"not between currency and capital: the same money is equally currency in both functions. " +
+			"In either sphere the mass of circulating money is set by its velocity, the mass of purchases " +
+			"and payments, the sum of prices and the balances to be settled; whether it represents capital " +
+			"or revenue is immaterial. Capital transfers rely more on money as means of payment and on " +
+			"credit, a distinction within money, not between money and capital — so their need for " +
+			"currency contracts relatively in prosperity and expands in crisis.",
 	}
 }

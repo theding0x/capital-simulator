@@ -97,16 +97,16 @@ export function Ch28MediumOfCirculation() {
         </p>
         <ol className="v3-ch28-list">
           <li>
-            <strong>Coin function</strong> — money as medium of circulation for{" "}
-            <em>revenue expenditure</em>: wages paid to workers, retail purchases,
-            consumer spending. The volume of notes required here is governed by the
-            velocity and price level of retail trade.
+            <strong>Coin function</strong> — money as the{" "}
+            <em>money-form of revenue</em>: wages spent by workers, retail
+            purchases, consumer spending. Here money serves more as means of
+            purchase, owing to the dispersion of purchases and sales.
           </li>
           <li>
-            <strong>Capital-transfer function</strong> — money as the vehicle for
-            transferring <em>productive capital</em> between capitalists. These
-            transfers are largely settled by bills of exchange and book credits;
-            they do not require a net addition to the note circulation.
+            <strong>Capital-transfer function</strong> — money as the{" "}
+            <em>money-form of capital</em>, transferring capital between
+            capitalists. Here money serves mainly as means of payment, and much
+            is settled by bills of exchange and book credits.
           </li>
           <li>
             <strong>Interest-bearing capital</strong> — the distinct M—M′ circuit,
@@ -114,11 +114,17 @@ export function Ch28MediumOfCirculation() {
           </li>
         </ol>
         <p>
-          By collapsing (1) and (2), Tooke and Fullarton cannot explain why the
-          quantity of notes in circulation moves with the rhythm of retail trade
-          rather than with the volume of inter-capitalist capital transfers.
+          Marx's correction: the difference between (1) and (2) is one between the
+          money-form of revenue and the money-form of capital, not between currency
+          and capital. The same money is equally currency in both functions, and in
+          either sphere its mass is set by velocity, the mass of purchases and
+          payments, the sum of prices and the balances to be settled; whether it
+          represents capital or revenue is immaterial. Tooke's reduction of it to
+          currency versus capital is the standpoint of a banker issuing his own
+          notes. The capital-transfer sphere's need for currency contracts
+          relatively in prosperity and expands in crisis, when credit contracts.
           The Bank of England 1844 data — £20m notes outstanding, £8m reserve —
-          illustrates the split.
+          illustrates the setting.
         </p>
       </section>
 
