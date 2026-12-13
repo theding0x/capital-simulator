@@ -151,6 +151,7 @@ type GeneralLawSnapshot struct {
 	VariableCapital    Pence   `json:"variable_capital"`
 	OrganicComposition float64 `json:"organic_composition"`
 	Workers            int64   `json:"workers"`
+	WorkerSupply       int64   `json:"worker_supply"`
 	ReserveArmySize    int64   `json:"reserve_army_size"`
 	RelativeProportion float64 `json:"relative_proportion"`
 }
@@ -168,6 +169,17 @@ type GeneralLawSnapshot struct {
 // the remaining gap to full automation, so it asymptotes below 1.0 by
 // mechanism — never pinned to a fictional ceiling — while labour is steadily,
 // but never wholly, displaced.
+//
+// The labouring population is not a fixed stock (§25.1: "Accumulation of
+// capital is, therefore, increase of the proletariat"). WorkerSupply is the
+// proletariat at period 1; each later period it scales with the functioning
+// capital, as in the abode model (AdvanceGeneralLaw). Demand for labour grows
+// only with the variable part, which shrinks relative to the whole as the
+// composition rises, so supply outruns demand and the reserve army grows in
+// absolute size and in proportion to the active army (§25.4: "The greater the
+// social wealth, the functioning capital ... the greater is the industrial
+// reserve army"). With the composition unchanged (§25.1) demand and supply
+// grow together and the reserve's proportion to the active army holds steady.
 func RunGeneralLaw(s GeneralLawScenario) []GeneralLawSnapshot {
 	if s.Periods <= 0 {
 		return []GeneralLawSnapshot{}
@@ -181,11 +193,13 @@ func RunGeneralLaw(s GeneralLawScenario) []GeneralLawSnapshot {
 	// aggregate recorded each period is the size-weighted average of old stock
 	// and the flows accreted onto it.
 	marginal := ComputeOrganicComposition(CapitalStock{ConstantCapital: c, VariableCapital: v}).Ratio
+	initialTotal := c + v
 	for i := int64(0); i < s.Periods; i++ {
 		oc := ComputeOrganicComposition(CapitalStock{ConstantCapital: c, VariableCapital: v})
 		total := c + v
 		demand := ComputeLabourDemand(total, oc, s.WagePence)
-		army := ComputeReserveArmy(s.WorkerSupply, demand)
+		supply := proletariatAt(s.WorkerSupply, initialTotal, total)
+		army := ComputeReserveArmy(supply, demand)
 
 		result[i] = GeneralLawSnapshot{
 			Period:             i + 1,
@@ -193,6 +207,7 @@ func RunGeneralLaw(s GeneralLawScenario) []GeneralLawSnapshot {
 			VariableCapital:    v,
 			OrganicComposition: oc.Ratio,
 			Workers:            demand.Workers,
+			WorkerSupply:       supply,
 			ReserveArmySize:    army.Size,
 			RelativeProportion: army.RelativeProportion,
 		}
@@ -210,4 +225,16 @@ func RunGeneralLaw(s GeneralLawScenario) []GeneralLawSnapshot {
 		v += additional.Variable
 	}
 	return result
+}
+
+// proletariatAt scales the initial labouring population by the growth of the
+// functioning capital since period 1: round(initial × total / initialTotal).
+// Scaling from the initial values each period keeps rounding from compounding.
+// With no starting capital there is nothing to scale by, so the population
+// stays at its initial size.
+func proletariatAt(initial int64, initialTotal, total Pence) int64 {
+	if initialTotal <= 0 {
+		return initial
+	}
+	return int64(math.Round(float64(initial) * float64(total) / float64(initialTotal)))
 }

@@ -1,6 +1,7 @@
 package simulation_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
@@ -178,9 +179,7 @@ func TestRunGeneralLaw_RisingComposition(t *testing.T) {
 }
 
 // §3: with rising OC, the worker-to-capital ratio falls — labour demand grows
-// slower than total capital. This is the measurable content of the general law
-// in a model where V always grows (newOCRatio < 1) so absolute army size shrinks
-// as accumulated capital absorbs workers from the pre-existing reserve.
+// slower than total capital.
 func TestRunGeneralLaw_LabourShareFalls(t *testing.T) {
 	t.Parallel()
 	s := simulation.GeneralLawScenario{
@@ -202,6 +201,108 @@ func TestRunGeneralLaw_LabourShareFalls(t *testing.T) {
 	lastRatio := float64(last.Workers) / float64(lastTotal)
 	if lastRatio >= firstRatio {
 		t.Errorf("labour share should fall as OC rises: first=%.6f last=%.6f", firstRatio, lastRatio)
+	}
+}
+
+// §4 general law, seed 5eed000000000000002502 (§2 rising OC, 10 periods):
+// "The greater the social wealth, the functioning capital ... the greater is
+// the industrial reserve army." The proletariat grows with the functioning
+// capital while demand grows only with v, so the reserve army swells every
+// period, and over the run it grows in proportion to the active army too
+// (period-to-period the proportion wobbles with whole-worker rounding).
+func TestRunGeneralLaw_ReserveArmySwells(t *testing.T) {
+	t.Parallel()
+	s := simulation.GeneralLawScenario{
+		ConstantCapital:    8000,
+		VariableCapital:    2000,
+		SurplusRate:        1.0,
+		AccumulationRate:   1.0,
+		ProductivityGrowth: 0.05,
+		WagePence:          200,
+		WorkerSupply:       50,
+		Periods:            10,
+	}
+	snaps := simulation.RunGeneralLaw(s)
+	for i := 1; i < len(snaps); i++ {
+		prev, cur := snaps[i-1], snaps[i]
+		if cur.ReserveArmySize <= prev.ReserveArmySize {
+			t.Errorf("period %d: reserve army %d should exceed period %d's %d",
+				cur.Period, cur.ReserveArmySize, prev.Period, prev.ReserveArmySize)
+		}
+		if cur.RelativeProportion < snaps[0].RelativeProportion {
+			t.Errorf("period %d: relative proportion %v fell below period 1's %v",
+				cur.Period, cur.RelativeProportion, snaps[0].RelativeProportion)
+		}
+		if cur.Workers <= prev.Workers {
+			t.Errorf("period %d: active army %d should still grow absolutely (v never destroyed), prev %d",
+				cur.Period, cur.Workers, prev.Workers)
+		}
+	}
+	first, last := snaps[0], snaps[len(snaps)-1]
+	if last.RelativeProportion <= first.RelativeProportion {
+		t.Errorf("relative proportion should rise over the run: first=%v last=%v",
+			first.RelativeProportion, last.RelativeProportion)
+	}
+	if first.ReserveArmySize != 40 || last.ReserveArmySize != 194 {
+		t.Errorf("reserve army = %d → %d, want 40 → 194", first.ReserveArmySize, last.ReserveArmySize)
+	}
+	if snaps[0].WorkerSupply != 50 {
+		t.Errorf("period 1 supply = %d, want the scenario's 50", snaps[0].WorkerSupply)
+	}
+}
+
+// §1 "Accumulation of capital is, therefore, increase of the proletariat":
+// with the composition unchanged, the proletariat and the demand for labour
+// grow together with capital, so the reserve's proportion to the active army
+// holds steady (to within whole-worker rounding) rather than swelling.
+func TestRunGeneralLaw_UnchangedCompositionProportionSteady(t *testing.T) {
+	t.Parallel()
+	s := simulation.GeneralLawScenario{
+		ConstantCapital:    8000,
+		VariableCapital:    2000,
+		SurplusRate:        1.0,
+		AccumulationRate:   1.0,
+		ProductivityGrowth: 0.0,
+		WagePence:          200,
+		WorkerSupply:       50,
+		Periods:            5,
+	}
+	snaps := simulation.RunGeneralLaw(s)
+	for _, sn := range snaps {
+		total := int64(sn.ConstantCapital) + int64(sn.VariableCapital)
+		if d := sn.WorkerSupply*10000 - 50*total; d > 5000 || d < -5000 {
+			t.Errorf("period %d: supply %d should be round(50 × %d / 10000)",
+				sn.Period, sn.WorkerSupply, total)
+		}
+		if math.Abs(sn.RelativeProportion-snaps[0].RelativeProportion) > 0.2 {
+			t.Errorf("period %d: relative proportion %v, want steady near %v",
+				sn.Period, sn.RelativeProportion, snaps[0].RelativeProportion)
+		}
+	}
+}
+
+// Invariant: ReserveArmySize == max(0, WorkerSupply - Workers) every period.
+func TestRunGeneralLaw_ReservePartition(t *testing.T) {
+	t.Parallel()
+	s := simulation.GeneralLawScenario{
+		ConstantCapital:    8000,
+		VariableCapital:    2000,
+		SurplusRate:        1.0,
+		AccumulationRate:   1.0,
+		ProductivityGrowth: 0.05,
+		WagePence:          200,
+		WorkerSupply:       50,
+		Periods:            10,
+	}
+	for _, sn := range simulation.RunGeneralLaw(s) {
+		want := sn.WorkerSupply - sn.Workers
+		if want < 0 {
+			want = 0
+		}
+		if sn.ReserveArmySize != want {
+			t.Errorf("period %d: reserve %d, want supply %d - workers %d = %d",
+				sn.Period, sn.ReserveArmySize, sn.WorkerSupply, sn.Workers, want)
+		}
 	}
 }
 

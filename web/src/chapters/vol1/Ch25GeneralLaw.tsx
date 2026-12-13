@@ -405,6 +405,7 @@ export function Ch25GeneralLaw() {
                   <th>V (£)</th>
                   <th>OC</th>
                   <th>Workers</th>
+                  <th>Proletariat</th>
                   <th>Reserve Army</th>
                   <th>Relative %</th>
                 </tr>
@@ -417,6 +418,7 @@ export function Ch25GeneralLaw() {
                     <td>{fmt(s.variable_capital)}</td>
                     <td>{s.organic_composition.toFixed(4)}</td>
                     <td>{s.workers.toLocaleString()}</td>
+                    <td>{s.worker_supply.toLocaleString()}</td>
                     <td>{s.reserve_army_size.toLocaleString()}</td>
                     <td>{(s.relative_proportion * 100).toFixed(1)}%</td>
                   </tr>
