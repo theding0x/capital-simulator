@@ -160,6 +160,7 @@ type generalLawSnapshotResponse struct {
 	VariableCapital    int64   `json:"variable_capital"`
 	OrganicComposition float64 `json:"organic_composition"`
 	Workers            int64   `json:"workers"`
+	WorkerSupply       int64   `json:"worker_supply"`
 	ReserveArmySize    int64   `json:"reserve_army_size"`
 	RelativeProportion float64 `json:"relative_proportion"`
 }
@@ -189,6 +190,7 @@ func toGeneralLawScenarioResponse(s simulation.GeneralLawScenario) generalLawSce
 			VariableCapital:    int64(sn.VariableCapital),
 			OrganicComposition: sn.OrganicComposition,
 			Workers:            sn.Workers,
+			WorkerSupply:       sn.WorkerSupply,
 			ReserveArmySize:    sn.ReserveArmySize,
 			RelativeProportion: sn.RelativeProportion,
 		}

@@ -1512,6 +1512,7 @@ export interface GeneralLawSnapshot {
   variable_capital: number;
   organic_composition: number;
   workers: number;
+  worker_supply: number;
   reserve_army_size: number;
   relative_proportion: number;
 }
