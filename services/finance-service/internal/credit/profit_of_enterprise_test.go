@@ -33,20 +33,24 @@ func TestNewProfitDivision_BorrowedCapitalFixture(t *testing.T) {
 	}
 }
 
-// TestNewProfitDivision_OwnCapitalFixture covers the own-capital case:
-// capitalist employs own capital; interest = 0; profit of enterprise = total.
+// TestNewProfitDivision_OwnCapitalFixture covers the own-capital case. Marx,
+// Vol. III Ch. 23: "The capitalist operating on his own capital, like the one
+// operating on borrowed capital, divides the gross profit into interest due to
+// himself as owner, as his own lender, and into profit of enterprise". The
+// owner-operator still books interest at the average rate (5%), so profit of
+// enterprise is 15%, not the whole 20%.
 func TestNewProfitDivision_OwnCapitalFixture(t *testing.T) {
 	t.Parallel()
 
-	pd, err := NewProfitDivision(2000, 0, FormOwnerOperator, WagesOfSuperintendence{LabourMinutes: 480}, 0)
+	pd, err := NewProfitDivision(2000, 500, FormOwnerOperator, WagesOfSuperintendence{LabourMinutes: 480}, 0)
 	if err != nil {
 		t.Fatalf("NewProfitDivision: %v", err)
 	}
-	if pd.ProfitOfEnterpriseBP != 2000 {
-		t.Errorf("ProfitOfEnterpriseBP = %d, want 2000", pd.ProfitOfEnterpriseBP)
+	if pd.InterestBP != 500 {
+		t.Errorf("InterestBP = %d, want 500 (interest due to himself as his own lender)", pd.InterestBP)
 	}
-	if pd.InterestBP != 0 {
-		t.Errorf("InterestBP = %d, want 0", pd.InterestBP)
+	if pd.ProfitOfEnterpriseBP != 1500 {
+		t.Errorf("ProfitOfEnterpriseBP = %d, want 1500", pd.ProfitOfEnterpriseBP)
 	}
 	if pd.TotalProfitBP != pd.InterestBP+pd.ProfitOfEnterpriseBP {
 		t.Errorf("partition violated: %d != %d + %d",
@@ -54,6 +58,28 @@ func TestNewProfitDivision_OwnCapitalFixture(t *testing.T) {
 	}
 	if pd.OwnershipForm != FormOwnerOperator {
 		t.Errorf("OwnershipForm = %d, want FormOwnerOperator", pd.OwnershipForm)
+	}
+}
+
+// TestNewProfitDivision_SplitIndependentOfOwnershipForm pins the chapter's
+// thesis: "His profit splits into interest and profit of enterprise even when
+// he operates on his own capital. A merely quantitative division thus turns
+// into a qualitative one." Own and borrowed capital at the same average profit
+// and interest give the same split; only who receives the interest differs.
+func TestNewProfitDivision_SplitIndependentOfOwnershipForm(t *testing.T) {
+	t.Parallel()
+
+	borrowed, err := NewProfitDivision(2000, 500, FormSeparated, WagesOfSuperintendence{}, 0)
+	if err != nil {
+		t.Fatalf("borrowed: %v", err)
+	}
+	own, err := NewProfitDivision(2000, 500, FormOwnerOperator, WagesOfSuperintendence{}, 0)
+	if err != nil {
+		t.Fatalf("own: %v", err)
+	}
+	if own.InterestBP != borrowed.InterestBP || own.ProfitOfEnterpriseBP != borrowed.ProfitOfEnterpriseBP {
+		t.Errorf("own split %d/%d != borrowed split %d/%d",
+			own.InterestBP, own.ProfitOfEnterpriseBP, borrowed.InterestBP, borrowed.ProfitOfEnterpriseBP)
 	}
 }
 

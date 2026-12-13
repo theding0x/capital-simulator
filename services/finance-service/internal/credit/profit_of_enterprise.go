@@ -47,7 +47,12 @@ type CapitalOwnershipForm int
 
 const (
 	// FormOwnerOperator is the form where a capitalist employs their own capital
-	// in production; no interest is paid to an external lender.
+	// in production. No external lender is paid, but profit still splits into
+	// interest and profit of enterprise: Marx, Vol. III Ch. 23, "the capitalist
+	// operating on his own capital ... divides the gross profit into interest
+	// due to himself as owner, as his own lender, and into profit of
+	// enterprise". The form decides who receives the interest, not whether the
+	// interest category exists.
 	FormOwnerOperator CapitalOwnershipForm = 1
 	// FormSeparated is the form where the functioning capitalist borrows from a
 	// distinct money-capitalist; interest flows from borrower to lender.
@@ -181,9 +186,10 @@ type ProfitDivision struct {
 //
 //	Borrowed capital: totalProfitBP=2000, interestBP=500, ownershipForm=FormSeparated
 //	  → ProfitOfEnterpriseBP=1500
-//	Own capital:      totalProfitBP=2000, interestBP=0,   ownershipForm=FormOwnerOperator
-//	  → ERROR: interestBP=0 is valid only when totalProfitBP>0, but interestBP < totalProfitBP is required;
-//	  own-capital fixture: use interestBP=0 with FormOwnerOperator is valid since 0 < 2000.
+//	Own capital:      totalProfitBP=2000, interestBP=500, ownershipForm=FormOwnerOperator
+//	  → ProfitOfEnterpriseBP=1500 (the owner books the 500 as interest due to
+//	    himself as his own lender; "His profit splits into interest and profit
+//	    of enterprise even when he operates on his own capital")
 func NewProfitDivision(
 	totalProfitBP, interestBP int64,
 	ownershipForm CapitalOwnershipForm,

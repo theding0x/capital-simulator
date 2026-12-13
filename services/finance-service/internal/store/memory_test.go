@@ -2767,7 +2767,7 @@ func TestMemory_ProfitDivision_ListNewestFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new borrowed: %v", err)
 	}
-	own, err := credit.NewProfitDivision(2000, 0, credit.FormOwnerOperator, credit.WagesOfSuperintendence{LabourMinutes: 480}, 0)
+	own, err := credit.NewProfitDivision(2000, 500, credit.FormOwnerOperator, credit.WagesOfSuperintendence{LabourMinutes: 480}, 0)
 	if err != nil {
 		t.Fatalf("new own: %v", err)
 	}
