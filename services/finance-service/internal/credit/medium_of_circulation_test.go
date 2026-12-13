@@ -1,6 +1,7 @@
 package credit
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -259,6 +260,42 @@ func TestNewTookeFullartonAnalysis(t *testing.T) {
 	}
 	if a.CorrectDistinction == "" {
 		t.Error("CorrectDistinction must not be empty")
+	}
+}
+
+// Ch. 28: "To reduce the difference between circulation as circulation of
+// revenue and circulation of capital into a difference between currency and
+// capital is, therefore, altogether wrong." The correction must state Marx's
+// position, not the Tooke/Fullarton banker's view he criticises.
+func TestNewTookeFullartonAnalysis_StatesMarxsCorrection(t *testing.T) {
+	t.Parallel()
+	got := NewTookeFullartonAnalysis().CorrectDistinction
+
+	mustContain := []string{
+		"money-form of revenue",
+		"money-form of capital",
+		"not between currency and capital",
+		"equally currency in both functions",
+		"velocity",
+		"immaterial",
+		"expands in crisis",
+	}
+	for _, want := range mustContain {
+		if !strings.Contains(got, want) {
+			t.Errorf("CorrectDistinction missing %q: %q", want, got)
+		}
+	}
+
+	// The banker's standpoint Marx rejects: only revenue circulation governs
+	// the note issue, capital transfers need no currency.
+	mustNotContain := []string{
+		"Only the coin function governs",
+		"no net addition",
+	}
+	for _, bad := range mustNotContain {
+		if strings.Contains(got, bad) {
+			t.Errorf("CorrectDistinction restates Tooke's view %q: %q", bad, got)
+		}
 	}
 }
 
