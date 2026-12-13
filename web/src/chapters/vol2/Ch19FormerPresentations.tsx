@@ -18,8 +18,10 @@ import "./Ch19FormerPresentations.css";
 //     consequences: no c term → no balancing equation; no replacement fund for
 //     means of production; infinite regress when he tries to fix it.
 //
-//   Ricardo (1817): sees Smith's individual-capital mistake but never generalises
-//     to total social capital. Cannot derive I(v+s) = II(c).
+//   Ricardo (1817): reproduces Smith's theory "almost verbatim" and fully
+//     accepts the resolution of price into wages and surplus-value. It is
+//     Ramsay, against Ricardo, who names the forgotten replacement of fixed
+//     capital. Ricardo cannot derive I(v+s) = II(c).
 //
 // This chapter introduces no new simulation logic. It documents the intellectual
 // genealogy that makes Chs. 20–21 (the two-department reproduction schemes)
@@ -104,8 +106,8 @@ const ERROR_DESC: Partial<
       "Refuted by Marx's synchronic value analysis: constant capital is a present, ongoing component of every act of production, not a historical residue.",
   },
   error_ricardo_incomplete_reproduction: {
-    label: "Sees Smith's Error, Cannot Fix It",
-    desc: "Ricardo observes (at the individual-capital level) that replacing worn machinery is a cost, not revenue. He never applies this to total social capital and cannot derive I(v+s) = II(c).",
+    label: "Inherits Smith's Revenue Dogma",
+    desc: "Ricardo reproduces Smith's theory almost verbatim and fully accepts the resolution of commodity price into wages and surplus-value. He differs only in dropping ground-rent as an essential part of surplus-value and in taking the magnitude of value as the starting point that is split into revenues. Ramsay objects against him that he divides the whole produce between wages and profits, forgetting the part needed to replace fixed capital. With no c term he cannot derive I(v+s) = II(c).",
     refutation:
       "Completed by Marx in Chs. 20–21: the two-department scheme shows how constant-capital replacement at the social level operates through inter-department exchange.",
   },
@@ -140,7 +142,7 @@ const GENEALOGY: GenealogyNode[] = [
     theorist: "Ricardo",
     year: 1817,
     work: "Principles of Political Economy",
-    anticipates: "Individual-capital replacement cost",
+    anticipates: "Value magnitude as the prius of its revenue parts",
     errorCount: 6,
   },
   {
@@ -295,8 +297,12 @@ const QUOTES: { text: string; citation: string }[] = [
     citation: "Marx, Capital Vol. II, Ch. 19",
   },
   {
-    text: "Ricardo's merit consists not in his having examined the replacement of the constant capital, but in his having recognised the necessity of doing so … yet he never succeeds in making it the basis of a systematic analysis.",
-    citation: "Marx, Capital Vol. II, Ch. 19 (paraphrase)",
+    text: "In fact Ricardo fully accepted the theory of Adam Smith concerning the resolution of the price of commodities into wages and surplus-value (or variable capital and surplus-value).",
+    citation: "Marx, Capital Vol. II, Ch. 19 §III",
+  },
+  {
+    text: "He seems always to consider the whole produce as divided between wages and profits, forgetting the part necessary for replacing fixed capital.",
+    citation: "Ramsay, An Essay on the Distribution of Wealth (1836), against Ricardo; quoted by Marx, Capital Vol. II, Ch. 19 §III",
   },
 ];
 

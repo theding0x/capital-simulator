@@ -530,7 +530,7 @@ Following an audit of Ch. 12–15 (`docs/plans/part-iv-cohesion-review.md`), Par
   - `ErrorSmithRevenueDogma` — Smith resolves the entire annual product into wages + profit + rent, omitting constant capital.
   - `ErrorSmithMissingConstantReplacement` — Consequence: no replacement fund for means of production.
   - `ErrorSmithLabourRegress` — Smith's fix attempt creates an infinite regress of c into historical revenue.
-  - `ErrorRicardoIncompleteReproduction` — Ricardo sees Smith's error at the individual level but cannot derive I(v+s) = II(c).
+  - `ErrorRicardoIncompleteReproduction` — Ricardo reproduces Smith's revenue dogma almost verbatim (Ramsay, against him, notes the forgotten replacement of fixed capital), so he cannot derive I(v+s) = II(c).
 - **`AllKnownEconomistErrors` grows from 8 to 14 entries.**
 - **Seed migration `00056_v2_ch19_seed.sql`:** two new `EconomistAttribution` rows (Quesnay Tableau Économique reproduction context; Ricardo reproduction entry) and three additional `economist_attribution_errors` rows on the existing Smith row.
 - **No new HTTP endpoints** — the existing `GET /v1/circulation/economist-attributions` serves all data.
