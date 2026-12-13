@@ -116,12 +116,18 @@ const (
 	// every act of production.
 	ErrorSmithLabourRegress KnownEconomistError = "error_smith_labour_regress"
 
-	// ErrorRicardoIncompleteReproduction: Ricardo perceives Smith's revenue dogma
-	// and its contradictions but fails to develop a workable reproduction scheme.
-	// He corrects Smith on the individual-capital level (replacement of worn
-	// machinery is part of cost, not revenue) yet never applies this correction at
-	// the level of total social capital. He therefore cannot derive the two-
-	// department balance condition I(v+s) = II(c) that Chs. 20–21 will establish.
+	// ErrorRicardoIncompleteReproduction: Ricardo does not overcome Smith's
+	// revenue dogma; he inherits it. Marx (Ch. 19 §III): "Ricardo reproduces the
+	// theory of Adam Smith almost verbatim" and "fully accepted" the resolution of
+	// commodity price into wages and surplus-value. His quarrels with Smith lie
+	// elsewhere: he drops ground-rent as an essential part of surplus-value, and
+	// he treats the magnitude of value as the prius that is split into revenues.
+	// The missing replacement of constant capital is named not by Ricardo but by
+	// Ramsay, against him: he "seems always to consider the whole produce as
+	// divided between wages and profits, forgetting the part necessary for
+	// replacing fixed capital". With no c term, Ricardo's account of reproduction
+	// stays incomplete and cannot reach the two-department balance condition
+	// I(v+s) = II(c) that Chs. 20–21 will establish.
 	ErrorRicardoIncompleteReproduction KnownEconomistError = "error_ricardo_incomplete_reproduction"
 )
 
