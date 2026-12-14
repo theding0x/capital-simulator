@@ -5,15 +5,25 @@
 // As money-capital accumulates during post-crisis inactivity, loanable funds
 // become abundant while demand for them is low, driving interest rates down.
 // When revival begins, idle industrial capital seeks loanable outlets and
-// demand rises. By prosperity, credit is stretched and the rate climbs above
-// the average. In overproduction the rate peaks; in crisis it spikes sharply
-// as every capitalist scrambles for means of payment.
+// demand rises. Prosperity is the phase of the low rate: Ch. 22 has "a low rate
+// of interest generally corresponds to periods of prosperity or extra profit",
+// and the rise of interest that follows "separates prosperity and its reverse".
+// In overproduction the rate climbs; in crisis it reaches its maximum as every
+// capitalist scrambles for means of payment.
+//
+// The chapter's thesis is that the accumulation of money-capital (claims on
+// production) is not the accumulation of real capital: Marx asks what good the
+// accumulation of debtors' money claims is if no expansion of production has
+// taken place. AccumulationGap therefore carries both growth rates and DERIVES
+// their difference; it is not a free input (R-c17046). Marx gives directions,
+// not figures, so every magnitude in the seeds and tests is illustrative.
 //
 // Key invariants:
 //   - CycleObservation.Phase ∈ {1,2,3,4,5} (IndustrialCyclePhase.IsValid()).
 //   - CycleObservation.InterestRateBP >= 0.
 //   - IdleCapital.Amount >= 0.
 //   - LoanableSupply.Amount >= 0.
+//   - AccumulationGap.GapBP == MoneyGrowthBP - RealGrowthBP (derived).
 package credit
 
 import (
@@ -59,13 +69,38 @@ type IdleIndustrialCapital struct {
 	Description string `json:"description"`
 }
 
-// AccumulationGap is the signed difference between the rate of accumulation of
-// money-capital and the rate of accumulation of productive capital. A positive
-// gap means money-capital grows faster; a negative gap means productive
-// capital outpaces loanable supply (as in crisis).
+// AccumulationGap sets the growth of loanable money-capital against the growth
+// of real (productive) capital. GapBP is DERIVED, MoneyGrowthBP - RealGrowthBP:
+// positive when money-capital grows faster, negative when productive capital
+// outpaces the loanable supply (as in crisis). Build it with NewAccumulationGap
+// so the derivation cannot be bypassed.
 type AccumulationGap struct {
-	GapBP       int64  `json:"gap_bp"` // bp; may be positive or negative
-	Description string `json:"description"`
+	MoneyGrowthBP int64  `json:"money_growth_bp"` // growth of loanable money-capital, bp; signed
+	RealGrowthBP  int64  `json:"real_growth_bp"`  // growth of real (productive) capital, bp; signed
+	GapBP         int64  `json:"gap_bp"`          // DERIVED: MoneyGrowthBP - RealGrowthBP
+	Description   string `json:"description"`
+}
+
+// NewAccumulationGap derives GapBP from the two growth rates.
+func NewAccumulationGap(moneyGrowthBP, realGrowthBP int64, description string) AccumulationGap {
+	return AccumulationGap{
+		MoneyGrowthBP: moneyGrowthBP,
+		RealGrowthBP:  realGrowthBP,
+		GapBP:         moneyGrowthBP - realGrowthBP,
+		Description:   description,
+	}
+}
+
+// Divergent reports whether the two accumulations move in strictly opposite
+// directions (one grows while the other contracts). A zero growth on either
+// side is not a divergence.
+func (g AccumulationGap) Divergent() bool {
+	return g.MoneyGrowthBP*g.RealGrowthBP < 0
+}
+
+// RealCapitalExpanding reports whether real (productive) capital is growing.
+func (g AccumulationGap) RealCapitalExpanding() bool {
+	return g.RealGrowthBP > 0
 }
 
 // ── MoneyCapitalAccumulationID ────────────────────────────────────────────────
@@ -110,7 +145,9 @@ type MoneyCapitalAccumulation struct {
 }
 
 // NewMoneyCapitalAccumulation constructs a MoneyCapitalAccumulation, enforcing
-// invariants. ID and CreatedAt are left zero — the store assigns them.
+// invariants. ID and CreatedAt are left zero — the store assigns them. The gap
+// is rebuilt through NewAccumulationGap from its two growth rates, so a
+// caller-supplied GapBP is ignored: the divergence is derived, not asserted.
 //
 //	!cycleObs.Phase.IsValid()  → ErrInvalidCyclePhase
 //	cycleObs.InterestRateBP<0 → ErrNegativeInterestRate
@@ -141,26 +178,39 @@ func NewMoneyCapitalAccumulation(
 		CycleObservation: cycleObs,
 		LoanableSupply:   loanableSupply,
 		IdleCapital:      idleCapital,
-		Gap:              gap,
+		Gap:              NewAccumulationGap(gap.MoneyGrowthBP, gap.RealGrowthBP, gap.Description),
 		Description:      description,
 	}, nil
 }
 
 // ClassifyAccumulation returns a descriptive string for the accumulation
-// dynamic at the given cycle phase and loanable-capital supply.
-func ClassifyAccumulation(obs InterestCycleObservation, _ LoanableCapitalSupply) string {
+// dynamic at the given cycle phase, qualified by the gap between the growth of
+// money-capital and of real capital. Prosperity is the low-rate phase (Ch. 22);
+// it is the rise of interest after it that separates prosperity from its
+// reverse. The gap suffix is Marx's distinction between a pile of money claims
+// and an expansion of production: it names divergence, or the coincidence of
+// the two as in revival, and is silent when neither holds.
+func ClassifyAccumulation(obs InterestCycleObservation, gap AccumulationGap) string {
+	var base string
 	switch obs.Phase {
 	case PhaseInactivity:
-		return "post-crisis idle: loanable money abundant, low demand, depressed rate"
+		base = "post-crisis idle: loanable money abundant, low demand, depressed rate"
 	case PhaseRevival:
-		return "revival: loanable money still abundant, rising demand, moderate rate"
+		base = "revival: loanable money still abundant, rising demand, moderate rate"
 	case PhaseProsperity:
-		return "prosperity: credit stretched, rate rising above average"
+		base = "prosperity: low rate of interest, abundant credit; the rise of interest that follows separates prosperity from its reverse"
 	case PhaseOverproduction:
-		return "overproduction: credit fully extended, rate high"
+		base = "overproduction: credit fully extended, rate high"
 	case PhaseCrisis:
-		return "crisis: acute demand for means of payment, rate peaks"
+		base = "crisis: acute demand for means of payment, rate peaks"
 	default:
 		return "unknown phase"
 	}
+	switch {
+	case gap.Divergent():
+		return base + " (money-capital and real accumulation diverge)"
+	case gap.MoneyGrowthBP > 0 && gap.RealGrowthBP > 0:
+		return base + " (both expand together, as in revival)"
+	}
+	return base
 }

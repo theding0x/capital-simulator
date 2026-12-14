@@ -21,8 +21,10 @@ function kindLabel(kind: number): string {
   return FICTITIOUS_KINDS.find((k) => k.value === kind)?.label ?? String(kind);
 }
 
-// capitalisedPreview mirrors the Go roundHalfUp(annual_income*10000, rate_bp).
-// Math.round rounds half up for positive operands, matching the server.
+// capitalisedPreview mirrors the server's capitalise.Capitalise (law L-M3):
+// annual_income*10000/rate_bp rounded half up. Math.round rounds half up for
+// positive operands, so a tie such as income 1 at 800 bp (12.5) gives 13 in
+// both. Magnitudes are decimal pence, 100 to the pound.
 function capitalisedPreview(annualIncome: number, rateBP: number): number | null {
   if (annualIncome <= 0 || rateBP <= 0) return null;
   return Math.round((annualIncome * 10000) / rateBP);
@@ -179,7 +181,7 @@ export function Ch25CreditFictitiousCapital() {
             <input value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label>
-            Annual income (pence, &gt; 0)
+            Annual income (decimal pence, 100 to the £; &gt; 0)
             <input
               type="number"
               min={1}
@@ -273,7 +275,7 @@ export function Ch25CreditFictitiousCapital() {
             <input value={drawee} onChange={(e) => setDrawee(e.target.value)} />
           </label>
           <label>
-            Face value (pence, &gt; 0)
+            Face value (decimal pence, 100 to the £; &gt; 0)
             <input
               type="number"
               min={1}

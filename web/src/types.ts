@@ -4313,7 +4313,7 @@ export interface BillOfExchange {
   id: string;
   drawer: string;              // issuer
   drawee: string;              // debtor
-  face_value: number;          // > 0; pence
+  face_value: number;          // > 0; decimal pence (100 to the £; decpence.Pence server-side)
   maturity_days: number;       // > 0
   description: string;
   created_at: string;
@@ -4321,16 +4321,18 @@ export interface BillOfExchange {
 
 // FictitiousCapital mirrors credit.FictitiousCapital (Vol. III Ch. 25).
 // A capitalised income stream: capitalised_value is DERIVED server-side as
-// roundHalfUp(annual_income * 10000, rate_bp). For public debt (kind=3) the
+// annual_income * 10000 / rate_bp rounded half up, law L-M3 (package capitalise,
+// shared with fictitious-capital-valuation and rent). Magnitudes are decimal
+// pence, 100 to the £ (decpence.Pence server-side). For public debt (kind=3) the
 // original capital is consumed, so real_capital_exists is false.
 // kind: 1=bill, 2=bank-note, 3=public-debt, 4=share.
 export interface FictitiousCapital {
   id: string;
   kind: FictitiousKind;                // 1=bill, 2=bank-note, 3=public-debt, 4=share
   name: string;
-  annual_income: number;       // > 0; pence
+  annual_income: number;       // > 0; decimal pence
   rate_bp: number;             // > 0; prevailing interest rate in basis points
-  capitalised_value: number;   // DERIVED: roundHalfUp(annual_income*10000, rate_bp)
+  capitalised_value: number;   // DERIVED: capitalise(annual_income, rate_bp), decimal pence
   real_capital_exists: boolean; // false for public debt (consumed capital)
   description: string;
   created_at: string;
@@ -4362,10 +4364,13 @@ export interface IdleIndustrialCapital {
 }
 
 // AccumulationGap mirrors credit.AccumulationGap (Vol. III Ch. 26).
-// Signed difference between accumulation rate of money-capital and productive capital.
+// Sets the growth of loanable money-capital against the growth of real capital;
+// gap_bp is DERIVED server-side (money_growth_bp - real_growth_bp).
 export interface AccumulationGap {
-  gap_bp: number;      // bp; may be positive or negative
+  gap_bp: number;      // bp; DERIVED: money_growth_bp - real_growth_bp
   description: string;
+  money_growth_bp: number; // growth of loanable money-capital, bp; signed
+  real_growth_bp: number;  // growth of real (productive) capital, bp; signed
 }
 
 // MoneyCapitalAccumulation mirrors credit.MoneyCapitalAccumulation (Vol. III Ch. 26).
@@ -4394,9 +4399,11 @@ export interface CreateMoneyCapitalAccumulationInput {
   loanable_abundant: boolean;
   idle_amount: number;
   idle_description: string;
-  gap_bp: number;
+  gap_bp?: number; // ignored by the server: the gap is derived from the two growth rates
   gap_description: string;
   description: string;
+  money_growth_bp: number;
+  real_growth_bp: number;
 }
 
 // ── Vol. III Ch. 27 — The Role of Credit in Capitalist Production ─────────────

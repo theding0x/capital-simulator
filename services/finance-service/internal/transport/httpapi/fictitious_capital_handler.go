@@ -5,15 +5,16 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // billOfExchangeRequest is the body for POST /v1/credit/bills-of-exchange.
 type billOfExchangeRequest struct {
-	Drawer       string `json:"drawer"`
-	Drawee       string `json:"drawee"`
-	FaceValue    int64  `json:"face_value"`
-	MaturityDays int64  `json:"maturity_days"`
-	Description  string `json:"description"`
+	Drawer       string         `json:"drawer"`
+	Drawee       string         `json:"drawee"`
+	FaceValue    decpence.Pence `json:"face_value"`
+	MaturityDays int64          `json:"maturity_days"`
+	Description  string         `json:"description"`
 }
 
 // CreateBillOfExchange handles POST /v1/credit/bills-of-exchange.
@@ -74,7 +75,7 @@ func (h *Handler) GetBillOfExchange(w http.ResponseWriter, r *http.Request) {
 type fictitiousCapitalRequest struct {
 	Kind         credit.FictitiousKind `json:"kind"`
 	Name         string                `json:"name"`
-	AnnualIncome int64                 `json:"annual_income"`
+	AnnualIncome decpence.Pence        `json:"annual_income"`
 	RateBP       int64                 `json:"rate_bp"`
 	Description  string                `json:"description"`
 }
@@ -93,7 +94,8 @@ func (h *Handler) CreateFictitiousCapital(w http.ResponseWriter, r *http.Request
 	fc, err := credit.NewFictitiousCapital(req.Kind, req.Name, req.AnnualIncome, req.RateBP, req.Description)
 	if err != nil {
 		if errors.Is(err, credit.ErrNonPositiveAnnualIncome) ||
-			errors.Is(err, credit.ErrNonPositiveRateBPFict) {
+			errors.Is(err, credit.ErrNonPositiveRateBPFict) ||
+			errors.Is(err, credit.ErrCapitalisedOverflow) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

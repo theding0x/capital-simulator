@@ -20,22 +20,42 @@ function bpToPercent(bp: number): string {
   return `${(bp / 100).toFixed(2)}%`;
 }
 
+// The gap is derived (money growth minus real growth); the two accumulations
+// diverge when they move in strictly opposite directions. Mirrors
+// credit.AccumulationGap.Divergent.
+function gapOf(moneyGrowthBP: number, realGrowthBP: number): number {
+  return moneyGrowthBP - realGrowthBP;
+}
+
+function diverges(moneyGrowthBP: number, realGrowthBP: number): boolean {
+  return moneyGrowthBP * realGrowthBP < 0;
+}
+
+function gapVerdict(moneyGrowthBP: number, realGrowthBP: number): string {
+  if (diverges(moneyGrowthBP, realGrowthBP)) return "diverge";
+  if (moneyGrowthBP > 0 && realGrowthBP > 0) return "coincide";
+  return "neither";
+}
+
 // Seed exemplars from Capital Vol. III Ch. 26.
+// The growth rates are illustrative; of the interest rates only the 1847
+// crisis rate (bank rate 7-10% in November 1847) is read from the chapter, the
+// 1% and 3% are not Marx's figures.
 const ACCUMULATION_EXEMPLARS = [
   {
-    label: "Post-1847 Inactivity — loanable money piles up, rate depressed to 1%",
+    label: "Post-1847 inactivity — loanable money piles up, rate depressed (1% illustrative)",
     phase: 1,
     interest_rate_bp: 100,
     abundant: true,
   },
   {
-    label: "Revival 1850s — demand rising, supply ample, rate moderate at 3%",
+    label: "Revival 1850s — demand rising, supply ample, rate moderate (3% illustrative)",
     phase: 2,
     interest_rate_bp: 300,
     abundant: true,
   },
   {
-    label: "Crisis Peak 1857 — acute demand for means of payment, rate spikes to 10%",
+    label: "Crisis peak 1847 — acute demand for means of payment, bank rate 7-10% in November",
     phase: 5,
     interest_rate_bp: 1000,
     abundant: false,
@@ -55,7 +75,9 @@ export function Ch26MoneyCapitalAccumulation() {
   const [loanableAbundant, setLoanableAbundant] = useState(true);
   const [idleAmount, setIdleAmount] = useState(2000000);
   const [idleDescription, setIdleDescription] = useState("idle cotton-mill capital");
-  const [gapBP, setGapBP] = useState(500);
+  // Illustrative growth rates: Marx gives the directions, not the figures.
+  const [moneyGrowthBP, setMoneyGrowthBP] = useState(300);
+  const [realGrowthBP, setRealGrowthBP] = useState(-200);
   const [gapDescription, setGapDescription] = useState("money-capital accumulates faster than productive capital");
   const [description, setDescription] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
@@ -85,7 +107,8 @@ export function Ch26MoneyCapitalAccumulation() {
         loanable_abundant: loanableAbundant,
         idle_amount: idleAmount,
         idle_description: idleDescription,
-        gap_bp: gapBP,
+        money_growth_bp: moneyGrowthBP,
+        real_growth_bp: realGrowthBP,
         gap_description: gapDescription,
         description,
       });
@@ -102,15 +125,17 @@ export function Ch26MoneyCapitalAccumulation() {
           As money-capital accumulates during post-crisis <strong>inactivity</strong>, loanable
           funds become abundant while demand for them is low, driving the interest rate down.
           When <strong>revival</strong> begins, idle industrial capital seeks loanable outlets
-          and demand rises. By <strong>prosperity</strong>, credit is stretched and the rate
-          climbs above the average. In <strong>overproduction</strong> the rate peaks; in{" "}
-          <strong>crisis</strong> it spikes sharply as every capitalist scrambles for means
-          of payment.
+          and demand rises. <strong>Prosperity</strong> is the phase of the low rate of
+          interest: it is the rise of interest that follows which separates prosperity from its
+          reverse. In <strong>overproduction</strong> the rate climbs; in <strong>crisis</strong> it
+          reaches its maximum as every capitalist scrambles for means of payment.
         </p>
         <p>
-          The accumulation of money-capital thus moves <em>inversely</em> with the demand for
-          loanable capital across the cycle. The interest rate is its barometer — not a law,
-          but an empirical reflex of supply and demand in the money market.
+          The accumulation of money-capital is not the accumulation of real capital: what good
+          are accumulated money claims on production if no expansion of production has taken
+          place? The gap below is therefore <em>derived</em> from the two growth rates, not
+          entered. Marx supplies the directions, not the magnitudes, so the growth rates
+          shown are illustrative.
         </p>
       </section>
 
@@ -202,14 +227,23 @@ export function Ch26MoneyCapitalAccumulation() {
             <input value={idleDescription} onChange={(e) => setIdleDescription(e.target.value)} />
           </label>
           <label>
-            Accumulation gap (bp, may be negative)
+            Growth of loanable money-capital (bp, may be negative)
             <input
               type="number"
-              value={gapBP}
-              onChange={(e) => setGapBP(Number(e.target.value))}
+              value={moneyGrowthBP}
+              onChange={(e) => setMoneyGrowthBP(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Growth of real capital (bp, may be negative)
+            <input
+              type="number"
+              value={realGrowthBP}
+              onChange={(e) => setRealGrowthBP(Number(e.target.value))}
             />
             <span className="v3-ch26-hint">
-              Positive: money-capital grows faster. Negative: productive capital outpaces supply.
+              Derived gap: {gapOf(moneyGrowthBP, realGrowthBP)} bp — the two accumulations{" "}
+              {gapVerdict(moneyGrowthBP, realGrowthBP)}.
             </span>
           </label>
           <label>
@@ -255,7 +289,12 @@ export function Ch26MoneyCapitalAccumulation() {
                   {a.loanable_supply.abundant ? "supply abundant" : "supply scarce"}
                 </span>
                 <span>Idle: {a.idle_capital.amount}</span>
+                <span>Money growth: {a.gap.money_growth_bp} bp</span>
+                <span>Real growth: {a.gap.real_growth_bp} bp</span>
                 <span>Gap: {a.gap.gap_bp} bp</span>
+                <span className="v3-ch26-phase-tag">
+                  {gapVerdict(a.gap.money_growth_bp, a.gap.real_growth_bp)}
+                </span>
               </div>
               {a.description && (
                 <div className="v3-ch26-classify">{a.description}</div>

@@ -49,13 +49,14 @@ func TestCreateMoneyCapitalAccumulation_Inactivity(t *testing.T) {
 	}
 }
 
-// TestCreateMoneyCapitalAccumulation_Crisis tests POST with the 1857 crisis fixture:
-// phase=5, rate=1000bp, scarce loanable capital, no idle capital.
+// TestCreateMoneyCapitalAccumulation_Crisis tests POST with the 1847 crisis fixture:
+// phase=5, rate=1000bp (Marx: bank rate 7-10% in November 1847), scarce loanable
+// capital, no idle capital. The growth rates are illustrative; gap_bp is derived.
 func TestCreateMoneyCapitalAccumulation_Crisis(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Crisis Peak 1857","phase":5,"interest_rate_bp":1000,"loanable_amount":500000,"loanable_abundant":false,"idle_amount":0,"idle_description":"no idle capital","gap_bp":-800,"gap_description":"productive capital outpaces loanable supply","description":"1857 crisis"}`
+	body := `{"name":"Crisis Peak 1847","phase":5,"interest_rate_bp":1000,"loanable_amount":500000,"loanable_abundant":false,"idle_amount":0,"idle_description":"no idle capital","money_growth_bp":-500,"real_growth_bp":300,"gap_description":"productive capital outpaces loanable supply","description":"1847 crisis"}`
 	res, err := http.Post(ts.URL+"/v1/credit/money-capital-accumulation", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -74,6 +75,33 @@ func TestCreateMoneyCapitalAccumulation_Crisis(t *testing.T) {
 	}
 	if a.Gap.GapBP != -800 {
 		t.Errorf("GapBP: got %d, want -800", a.Gap.GapBP)
+	}
+	if a.Gap.MoneyGrowthBP != -500 || a.Gap.RealGrowthBP != 300 {
+		t.Errorf("growths: got %d/%d, want -500/300", a.Gap.MoneyGrowthBP, a.Gap.RealGrowthBP)
+	}
+}
+
+// TestCreateMoneyCapitalAccumulation_IgnoresCallerGapBP: the gap is derived
+// from the two growth rates, so a caller-sent gap_bp is discarded.
+func TestCreateMoneyCapitalAccumulation_IgnoresCallerGapBP(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"name":"Revival","phase":2,"interest_rate_bp":300,"loanable_amount":4000000,"loanable_abundant":true,"idle_amount":0,"idle_description":"","money_growth_bp":400,"real_growth_bp":300,"gap_bp":9999,"gap_description":"","description":""}`
+	res, err := http.Post(ts.URL+"/v1/credit/money-capital-accumulation", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("status: got %d, want 201", res.StatusCode)
+	}
+	var a credit.MoneyCapitalAccumulation
+	if err := json.NewDecoder(res.Body).Decode(&a); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if a.Gap.GapBP != 100 {
+		t.Errorf("GapBP: got %d, want 100 (derived), not the caller's 9999", a.Gap.GapBP)
 	}
 }
 

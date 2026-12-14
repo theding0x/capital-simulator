@@ -132,11 +132,12 @@ func ComputeMonopolyRent(salePriceLM, valueLM int64) int64 {
 	return 0
 }
 
-// CapitalisedLandPrice returns annualRent × 10000 ÷ interestRateBP (round-half-up);
-// 0 when interestRateBP <= 0. E.g. rent 10, 250 bp (2.5%) → 400.
-func CapitalisedLandPrice(annualRent, interestRateBP int64) int64 {
-	if interestRateBP <= 0 {
-		return 0
-	}
-	return roundHalfUp(annualRent*10000, interestRateBP)
+// CapitalisedLandPrice returns annualRent × 10000 ÷ interestRateBP (round-half-up),
+// e.g. rent 10, 250 bp (2.5%) → 400. It is ComputeCapitalisedPrice, so one
+// capitalisation (law L-M3, package capitalise) serves both seams and its guards
+// are shared: a non-positive rate is capitalise.ErrNonPositiveRate (formerly a
+// silent 0), a negative rent capitalise.ErrNegativeIncome, and overflow of
+// rent × 10,000 capitalise.ErrOverflow. The units are the caller's.
+func CapitalisedLandPrice(annualRent, interestRateBP int64) (int64, error) {
+	return ComputeCapitalisedPrice(annualRent, interestRateBP)
 }

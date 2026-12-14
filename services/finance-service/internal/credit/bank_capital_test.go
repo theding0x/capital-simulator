@@ -1,6 +1,12 @@
 package credit
 
-import "testing"
+import (
+	"errors"
+	"math"
+	"testing"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
+)
 
 // ── FictitiousCapitalValuation ────────────────────────────────────────────────
 
@@ -46,7 +52,7 @@ func TestNewFictitiousCapitalValuation_Stock(t *testing.T) {
 
 	// Stock yielding 10% on nominal 10000: income = 10000×1000/10000 = 1000.
 	// Capitalised at the prevailing 5% (500 bp): 1000×10000/500 = 20000.
-	income := int64(10000) * 1000 / basisPoints
+	income := decpence.Pence(10000) * 1000 / 10000
 	v, err := NewFictitiousCapitalValuation("Joint-Stock Share", 10000, income, 500, 1000, "")
 	if err != nil {
 		t.Fatal(err)
@@ -77,8 +83,57 @@ func TestNewFictitiousCapitalValuation_DerivedInvariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := roundHalfUp(737*basisPoints, 333); v.MarketValue != want {
-		t.Errorf("MarketValue=%d, want roundHalfUp result %d", v.MarketValue, want)
+	// 737 x 10000 / 333 = 22132.13 rounds down to 22132. The expected value is a
+	// pinned literal, independent of the implementation (R-47e7a5).
+	if v.MarketValue != 22132 {
+		t.Errorf("MarketValue=%d, want 22132", v.MarketValue)
+	}
+}
+
+// TestNewFictitiousCapitalValuation_HalfwayTieRoundsUp: an income of 1 at 800 bp
+// capitalises to 12.5, which rounds up to 13; a floor division gives 12.
+func TestNewFictitiousCapitalValuation_HalfwayTieRoundsUp(t *testing.T) {
+	t.Parallel()
+
+	v, err := NewFictitiousCapitalValuation("tie", 0, 1, 800, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.MarketValue != 13 {
+		t.Errorf("MarketValue=%d, want 13 (12.5 rounds up; floor would give 12)", v.MarketValue)
+	}
+}
+
+// TestNewFictitiousCapitalValuation_SharesCapitalisationGuards: the valuation
+// and FictitiousCapital capitalise through one helper, so a negative income
+// and an overflow are reported rather than computed (R-c27726).
+func TestNewFictitiousCapitalValuation_SharesCapitalisationGuards(t *testing.T) {
+	t.Parallel()
+
+	if _, err := NewFictitiousCapitalValuation("neg", 0, -1, 500, 0, ""); !errors.Is(err, ErrNegativeValuationIncome) {
+		t.Errorf("negative income: err=%v, want ErrNegativeValuationIncome", err)
+	}
+	huge := decpence.Pence(math.MaxInt64/10000 + 1)
+	if _, err := NewFictitiousCapitalValuation("huge", 0, huge, 500, 0, ""); !errors.Is(err, ErrCapitalisedOverflow) {
+		t.Errorf("overflow: err=%v, want ErrCapitalisedOverflow", err)
+	}
+}
+
+// TestFictitiousCapitalValuation_CanonicalBridge: Marx's Ch. 25/29 bond, £100
+// at £5 and 5%, is 10,000 decimal pence, 24,000 canonical pence and 240,000
+// labour-minutes (R-ae1bc1).
+func TestFictitiousCapitalValuation_CanonicalBridge(t *testing.T) {
+	t.Parallel()
+
+	v, err := NewFictitiousCapitalValuation("Consol", 10000, 500, 500, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.MarketValue.Canonical(); int64(got) != 24000 {
+		t.Errorf("canonical = %d, want 24000", got)
+	}
+	if got := v.MarketValue.LabourMinutes(); int64(got) != 240000 {
+		t.Errorf("labour-minutes = %d, want 240000", got)
 	}
 }
 

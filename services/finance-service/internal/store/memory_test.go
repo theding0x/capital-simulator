@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
@@ -2772,6 +2773,12 @@ func TestMemory_ProfitDivision_ListNewestFirst(t *testing.T) {
 		t.Fatalf("new own: %v", err)
 	}
 
+	// Fix the instants: on a coarse clock both creates can share one
+	// timestamp, and the store then orders ties by ID, not by insertion.
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	borrowed.CreatedAt = base
+	own.CreatedAt = base.Add(time.Second)
+
 	createdFirst, err := m.CreateProfitDivision(ctx, borrowed)
 	if err != nil {
 		t.Fatalf("create borrowed: %v", err)
@@ -2934,7 +2941,7 @@ func TestMoneyCapitalAccumulation_RoundTrip(t *testing.T) {
 	}
 	supply := credit.LoanableCapitalSupply{Amount: 5_000_000, Abundant: true}
 	idle := credit.IdleIndustrialCapital{Amount: 2_000_000, Description: "idle mills"}
-	gap := credit.AccumulationGap{GapBP: 500, Description: "money grows faster"}
+	gap := credit.AccumulationGap{MoneyGrowthBP: 300, RealGrowthBP: -200, Description: "money grows faster"}
 	a, err := credit.NewMoneyCapitalAccumulation("Post-1847 Inactivity", obs, supply, idle, gap, "stagnation")
 	if err != nil {
 		t.Fatalf("construct: %v", err)
@@ -2963,6 +2970,9 @@ func TestMoneyCapitalAccumulation_RoundTrip(t *testing.T) {
 	}
 	if got.LoanableSupply.Amount != 5_000_000 {
 		t.Errorf("LoanableSupply.Amount: got %d, want 5000000", got.LoanableSupply.Amount)
+	}
+	if got.Gap.MoneyGrowthBP != 300 || got.Gap.RealGrowthBP != -200 || got.Gap.GapBP != 500 {
+		t.Errorf("Gap round-trip: got %+v, want money 300 real -200 gap 500", got.Gap)
 	}
 }
 

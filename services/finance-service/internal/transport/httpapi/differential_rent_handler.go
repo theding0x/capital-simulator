@@ -204,11 +204,18 @@ func (h *Handler) CreateCapitalisedRentPrice(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusUnprocessableEntity, "interest_rate_bp must be > 0")
 		return
 	}
+	// Law L-M3 lives in package capitalise; its guard errors (overflow of
+	// rent x 10,000, non-positive rate) are the caller's 422, never a silent 0.
+	price, err := rent.ComputeCapitalisedPrice(req.AnnualRentLabourMinutes, req.InterestRateBP)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	crp := rent.CapitalisedRentPrice{
 		ParcelID:                      req.ParcelID,
 		AnnualRentLabourMinutes:       req.AnnualRentLabourMinutes,
 		InterestRateBP:                req.InterestRateBP,
-		CapitalisedPriceLabourMinutes: rent.ComputeCapitalisedPrice(req.AnnualRentLabourMinutes, req.InterestRateBP),
+		CapitalisedPriceLabourMinutes: price,
 	}
 	saved, err := h.Store.CreateCapitalisedRentPrice(r.Context(), crp)
 	if err != nil {

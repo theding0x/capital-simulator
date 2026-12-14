@@ -1,6 +1,7 @@
 package credit
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -8,8 +9,13 @@ import (
 //
 // Marx observes the accumulation of money-capital across the industrial cycle:
 // post-1847 inactivity (stagnation, abundant loanable funds, low rate), the
-// revival phase (demand rising, rate moderate), and the 1857 crisis peak
-// (acute demand for means of payment, rate spiking).
+// revival phase (demand rising, rate moderate), and the 1847 crisis peak (bank
+// rate 7-10% in November 1847; acute demand for means of payment).
+//
+// Marx gives directions, not figures, for the growth of money-capital and of
+// real capital. Every growth rate below is ILLUSTRATIVE; only the sign pattern
+// (opposite directions through the cycle, coinciding in revival) is the
+// chapter's thesis, and the interest rates of the crisis are Marx's.
 
 // fixtureInactivity returns the post-1847 inactivity observation.
 func fixtureInactivity(t *testing.T) MoneyCapitalAccumulation {
@@ -21,7 +27,7 @@ func fixtureInactivity(t *testing.T) MoneyCapitalAccumulation {
 	}
 	supply := LoanableCapitalSupply{Amount: 5_000_000, Abundant: true}
 	idle := IdleIndustrialCapital{Amount: 2_000_000, Description: "idle cotton-mill capital"}
-	gap := AccumulationGap{GapBP: 500, Description: "money-capital accumulates faster than productive"}
+	gap := AccumulationGap{MoneyGrowthBP: 300, RealGrowthBP: -200, Description: "money-capital accumulates while productive capital contracts"}
 	mca, err := NewMoneyCapitalAccumulation("Post-1847 Inactivity", obs, supply, idle, gap, "post-crisis stagnation; loanable money piles up")
 	if err != nil {
 		t.Fatalf("fixtureInactivity: %v", err)
@@ -39,7 +45,7 @@ func fixtureRevival(t *testing.T) MoneyCapitalAccumulation {
 	}
 	supply := LoanableCapitalSupply{Amount: 4_000_000, Abundant: true}
 	idle := IdleIndustrialCapital{Amount: 500_000, Description: "partially re-engaged capital"}
-	gap := AccumulationGap{GapBP: 100, Description: "gap narrows as productive capital re-activates"}
+	gap := AccumulationGap{MoneyGrowthBP: 400, RealGrowthBP: 300, Description: "gap narrows as productive capital re-activates"}
 	mca, err := NewMoneyCapitalAccumulation("Revival Phase", obs, supply, idle, gap, "rising demand, moderate rate")
 	if err != nil {
 		t.Fatalf("fixtureRevival: %v", err)
@@ -47,18 +53,18 @@ func fixtureRevival(t *testing.T) MoneyCapitalAccumulation {
 	return mca
 }
 
-// fixtureCrisis returns the 1857 crisis peak observation.
+// fixtureCrisis returns the 1847 crisis peak observation (illustrative growths).
 func fixtureCrisis(t *testing.T) MoneyCapitalAccumulation {
 	t.Helper()
 	obs := InterestCycleObservation{
 		Phase:          PhaseCrisis,
 		InterestRateBP: 1000,
-		Period:         "1857 crisis",
+		Period:         "1847 crisis",
 	}
 	supply := LoanableCapitalSupply{Amount: 500_000, Abundant: false}
 	idle := IdleIndustrialCapital{Amount: 0, Description: "no idle capital — all scrambling for means of payment"}
-	gap := AccumulationGap{GapBP: -800, Description: "productive capital outpaces loanable supply"}
-	mca, err := NewMoneyCapitalAccumulation("Crisis Peak 1857", obs, supply, idle, gap, "acute demand; rate spikes to 10%")
+	gap := AccumulationGap{MoneyGrowthBP: -500, RealGrowthBP: 300, Description: "productive capital outpaces loanable supply"}
+	mca, err := NewMoneyCapitalAccumulation("Crisis Peak 1847", obs, supply, idle, gap, "acute demand; rate spikes to 10%")
 	if err != nil {
 		t.Fatalf("fixtureCrisis: %v", err)
 	}
@@ -216,14 +222,13 @@ func TestClassifyAccumulation_AllPhases(t *testing.T) {
 	}{
 		{PhaseInactivity, "post-crisis idle: loanable money abundant, low demand, depressed rate"},
 		{PhaseRevival, "revival: loanable money still abundant, rising demand, moderate rate"},
-		{PhaseProsperity, "prosperity: credit stretched, rate rising above average"},
+		{PhaseProsperity, "prosperity: low rate of interest, abundant credit; the rise of interest that follows separates prosperity from its reverse"},
 		{PhaseOverproduction, "overproduction: credit fully extended, rate high"},
 		{PhaseCrisis, "crisis: acute demand for means of payment, rate peaks"},
 	}
 	for _, tc := range cases {
 		obs := InterestCycleObservation{Phase: tc.phase}
-		supply := LoanableCapitalSupply{}
-		got := ClassifyAccumulation(obs, supply)
+		got := ClassifyAccumulation(obs, AccumulationGap{})
 		if got != tc.want {
 			t.Errorf("phase %d: got %q, want %q", tc.phase, got, tc.want)
 		}
@@ -233,8 +238,121 @@ func TestClassifyAccumulation_AllPhases(t *testing.T) {
 func TestClassifyAccumulation_InvalidPhase(t *testing.T) {
 	t.Parallel()
 	obs := InterestCycleObservation{Phase: 99}
-	got := ClassifyAccumulation(obs, LoanableCapitalSupply{})
+	got := ClassifyAccumulation(obs, AccumulationGap{})
 	if got != "unknown phase" {
 		t.Errorf("got %q, want %q", got, "unknown phase")
+	}
+}
+
+// TestClassifyAccumulation_ProsperityIsLowRate: Ch. 22 has "a low rate of
+// interest generally corresponds to periods of prosperity or extra profit, a
+// rise in interest separates prosperity and its reverse", and Ch. 26 glosses
+// Overstone's low-rate years 1844-45 as a period of prosperity (R-f468fb).
+// The classification therefore must not call prosperity a phase of rising rates.
+func TestClassifyAccumulation_ProsperityIsLowRate(t *testing.T) {
+	t.Parallel()
+	got := ClassifyAccumulation(InterestCycleObservation{Phase: PhaseProsperity}, AccumulationGap{})
+	if !strings.Contains(got, "low rate of interest") {
+		t.Errorf("prosperity must be the low-rate phase, got %q", got)
+	}
+	if strings.Contains(got, "rate rising above average") {
+		t.Errorf("prosperity must not be described as a rising-rate phase, got %q", got)
+	}
+	// Overproduction keeps its rate-rising character (the rise that follows prosperity).
+	over := ClassifyAccumulation(InterestCycleObservation{Phase: PhaseOverproduction}, AccumulationGap{})
+	if !strings.Contains(over, "rate high") {
+		t.Errorf("overproduction must keep a high rate, got %q", over)
+	}
+}
+
+// ── AccumulationGap (R-c17046) ────────────────────────────────────────────────
+
+// TestNewAccumulationGap_Derived: the gap is money growth minus real growth.
+func TestNewAccumulationGap_Derived(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		money, real, want int64
+	}{
+		{300, -200, 500}, // illustrative: money grows, real contracts
+		{400, 300, 100},  // illustrative: both grow, money a little faster
+		{-500, 300, -800},
+		{0, 0, 0},
+	}
+	for _, tc := range cases {
+		g := NewAccumulationGap(tc.money, tc.real, "")
+		if g.GapBP != tc.want {
+			t.Errorf("NewAccumulationGap(%d, %d).GapBP = %d, want %d", tc.money, tc.real, g.GapBP, tc.want)
+		}
+	}
+}
+
+// TestAccumulationGap_RevivalCoincides: revival is the one phase in which the
+// accumulation of money-capital and real accumulation coincide (illustrative
+// magnitudes); the gap is then not a divergence.
+func TestAccumulationGap_RevivalCoincides(t *testing.T) {
+	t.Parallel()
+	g := fixtureRevival(t).Gap
+	if g.Divergent() {
+		t.Errorf("revival: both growths positive (%d, %d), want not divergent", g.MoneyGrowthBP, g.RealGrowthBP)
+	}
+	if !g.RealCapitalExpanding() {
+		t.Error("revival: real capital must be expanding")
+	}
+}
+
+// TestAccumulationGap_InactivityDiverges: loanable money piles up while
+// production is contracted; the two accumulations run in opposite directions.
+func TestAccumulationGap_InactivityDiverges(t *testing.T) {
+	t.Parallel()
+	g := fixtureInactivity(t).Gap
+	if !g.Divergent() {
+		t.Errorf("inactivity: money %d, real %d, want divergent", g.MoneyGrowthBP, g.RealGrowthBP)
+	}
+	if g.RealCapitalExpanding() {
+		t.Error("inactivity: real capital must not be expanding")
+	}
+	if g.GapBP != 500 {
+		t.Errorf("GapBP = %d, want 500", g.GapBP)
+	}
+}
+
+// TestAccumulationGap_ZeroGrowthIsNotDivergence: a zero on either side is no
+// opposition of directions.
+func TestAccumulationGap_ZeroGrowthIsNotDivergence(t *testing.T) {
+	t.Parallel()
+	if NewAccumulationGap(300, 0, "").Divergent() || NewAccumulationGap(0, -300, "").Divergent() {
+		t.Error("a zero growth rate must not count as divergence")
+	}
+}
+
+// TestNewMoneyCapitalAccumulation_IgnoresCallerGapBP: the gap is derived from
+// the two growth rates; a caller-supplied GapBP is discarded.
+func TestNewMoneyCapitalAccumulation_IgnoresCallerGapBP(t *testing.T) {
+	t.Parallel()
+	obs := InterestCycleObservation{Phase: PhaseRevival, InterestRateBP: 300}
+	gap := AccumulationGap{MoneyGrowthBP: 400, RealGrowthBP: 300, GapBP: 9999}
+	mca, err := NewMoneyCapitalAccumulation("x", obs, LoanableCapitalSupply{}, IdleIndustrialCapital{}, gap, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mca.Gap.GapBP != 100 {
+		t.Errorf("Gap.GapBP = %d, want 100 (derived), not the caller's 9999", mca.Gap.GapBP)
+	}
+}
+
+// TestClassifyAccumulation_ReportsDivergence: the classification uses the gap
+// it is given instead of discarding it.
+func TestClassifyAccumulation_ReportsDivergence(t *testing.T) {
+	t.Parallel()
+	obs := InterestCycleObservation{Phase: PhaseInactivity}
+	if got := ClassifyAccumulation(obs, fixtureInactivity(t).Gap); !strings.HasSuffix(got, "(money-capital and real accumulation diverge)") {
+		t.Errorf("divergent gap not reported: %q", got)
+	}
+	rev := InterestCycleObservation{Phase: PhaseRevival}
+	if got := ClassifyAccumulation(rev, fixtureRevival(t).Gap); !strings.HasSuffix(got, "(both expand together, as in revival)") {
+		t.Errorf("coinciding gap not reported: %q", got)
+	}
+	if got := ClassifyAccumulation(rev, AccumulationGap{}); strings.Contains(got, "(") {
+		t.Errorf("no gap, no qualification expected: %q", got)
 	}
 }

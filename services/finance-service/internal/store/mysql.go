@@ -14,6 +14,7 @@ import (
 	pkgmysql "github.com/theding0x/capital-simulator/pkg/mysql"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/merchant"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/profit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/rent"
@@ -2744,7 +2745,7 @@ func scanBillOfExchange(s rowScanner) (credit.BillOfExchange, error) {
 		ID:           credit.BillOfExchangeID(id),
 		Drawer:       drawer,
 		Drawee:       drawee,
-		FaceValue:    faceValue,
+		FaceValue:    decpence.Pence(faceValue),
 		MaturityDays: maturityDays,
 		Description:  description,
 		CreatedAt:    createdAt,
@@ -2835,9 +2836,9 @@ func scanFictitiousCapital(s rowScanner) (credit.FictitiousCapital, error) {
 		ID:                credit.FictitiousCapitalID(id),
 		Kind:              credit.FictitiousKind(kind),
 		Name:              name,
-		AnnualIncome:      annualIncome,
+		AnnualIncome:      decpence.Pence(annualIncome),
 		RateBP:            rateBP,
-		CapitalisedValue:  capitalisedValue,
+		CapitalisedValue:  decpence.Pence(capitalisedValue),
 		RealCapitalExists: realCapitalExists,
 		Description:       description,
 		CreatedAt:         createdAt,
@@ -2853,8 +2854,8 @@ func (m *MySQL) CreateMoneyCapitalAccumulation(ctx context.Context, a credit.Mon
 		a.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO money_capital_accumulations (` +
-		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `gap_description`, `description`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `money_growth_bp`, `real_growth_bp`, `gap_description`, `description`, `created_at`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(a.ID),
 		a.Name,
@@ -2866,6 +2867,8 @@ func (m *MySQL) CreateMoneyCapitalAccumulation(ctx context.Context, a credit.Mon
 		a.IdleCapital.Amount,
 		a.IdleCapital.Description,
 		a.Gap.GapBP,
+		a.Gap.MoneyGrowthBP,
+		a.Gap.RealGrowthBP,
 		a.Gap.Description,
 		a.Description,
 		a.CreatedAt,
@@ -2882,7 +2885,7 @@ func (m *MySQL) CreateMoneyCapitalAccumulation(ctx context.Context, a credit.Mon
 // GetMoneyCapitalAccumulation returns the record with id, or ErrNotFound.
 func (m *MySQL) GetMoneyCapitalAccumulation(ctx context.Context, id credit.MoneyCapitalAccumulationID) (credit.MoneyCapitalAccumulation, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `gap_description`, `description`, `created_at` " +
+		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `money_growth_bp`, `real_growth_bp`, `gap_description`, `description`, `created_at` " +
 		"FROM `money_capital_accumulations` WHERE `id` = ?"
 	return scanMoneyCapitalAccumulation(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -2890,7 +2893,7 @@ func (m *MySQL) GetMoneyCapitalAccumulation(ctx context.Context, id credit.Money
 // ListMoneyCapitalAccumulations returns all stored records, newest first.
 func (m *MySQL) ListMoneyCapitalAccumulations(ctx context.Context) ([]credit.MoneyCapitalAccumulation, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `gap_description`, `description`, `created_at` " +
+		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `money_growth_bp`, `real_growth_bp`, `gap_description`, `description`, `created_at` " +
 		"FROM `money_capital_accumulations` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2921,6 +2924,8 @@ func scanMoneyCapitalAccumulation(s rowScanner) (credit.MoneyCapitalAccumulation
 		idleAmount       int64
 		idleDescription  string
 		gapBP            int64
+		moneyGrowthBP    int64
+		realGrowthBP     int64
 		gapDescription   string
 		description      string
 		createdAt        time.Time
@@ -2929,7 +2934,7 @@ func scanMoneyCapitalAccumulation(s rowScanner) (credit.MoneyCapitalAccumulation
 		&id, &name, &phase, &interestRateBP, &period,
 		&loanableAmount, &loanableAbundant,
 		&idleAmount, &idleDescription,
-		&gapBP, &gapDescription,
+		&gapBP, &moneyGrowthBP, &realGrowthBP, &gapDescription,
 		&description, &createdAt,
 	)
 	if err != nil {
@@ -2955,8 +2960,10 @@ func scanMoneyCapitalAccumulation(s rowScanner) (credit.MoneyCapitalAccumulation
 			Description: idleDescription,
 		},
 		Gap: credit.AccumulationGap{
-			GapBP:       gapBP,
-			Description: gapDescription,
+			MoneyGrowthBP: moneyGrowthBP,
+			RealGrowthBP:  realGrowthBP,
+			GapBP:         gapBP,
+			Description:   gapDescription,
 		},
 		Description: description,
 		CreatedAt:   createdAt,
@@ -3460,11 +3467,11 @@ func scanFictitiousCapitalValuation(s rowScanner) (credit.FictitiousCapitalValua
 	return credit.FictitiousCapitalValuation{
 		ID:             credit.FictitiousCapitalValuationID(id),
 		Name:           name,
-		NominalValue:   nominalValue,
-		AnnualIncome:   annualIncome,
+		NominalValue:   decpence.Pence(nominalValue),
+		AnnualIncome:   decpence.Pence(annualIncome),
 		InterestRateBP: interestRateBP,
 		DividendRateBP: dividendRateBP,
-		MarketValue:    marketValue,
+		MarketValue:    decpence.Pence(marketValue),
 		Description:    description,
 		CreatedAt:      createdAt,
 	}, nil

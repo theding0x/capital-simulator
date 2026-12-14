@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
 )
 
 // This file carries Ch. 2's argument: the same surplus-value, measured against
@@ -25,14 +26,14 @@ import (
 const basisPoints = 10000
 
 // roundHalfUp computes (numer + denom/2) / denom — the canonical round-half-up
-// division used throughout the simulator for basis-point arithmetic (also in
-// credit.roundHalfUp, merchant.roundHalfUp, rent.roundHalfUp). Callers guard
+// division used throughout the simulator for basis-point arithmetic. The body
+// is capitalise.RoundHalfUp, the single definition (R-c27726). Callers guard
 // denom > 0 before invoking. Capital III's worked rates are whole percentages,
 // so the rounding only bites at the margins, but it keeps profit's basis points
 // exactly consistent with the avgprofit general rate that bounds the rate of
 // interest in Part V.
 func roundHalfUp(numer, denom int64) int64 {
-	return (numer + denom/2) / denom
+	return capitalise.RoundHalfUp(numer, denom)
 }
 
 // ProfitRateID identifies a stored rate-of-profit analysis. 96-bit hex from

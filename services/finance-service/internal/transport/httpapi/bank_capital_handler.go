@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/store"
 )
 
@@ -98,12 +99,12 @@ func (h *Handler) GetBankCapital(w http.ResponseWriter, r *http.Request) {
 // fictitiousCapitalValuationRequest is the body for
 // POST /v1/credit/fictitious-capital-valuation.
 type fictitiousCapitalValuationRequest struct {
-	Name           string `json:"name"`
-	NominalValue   int64  `json:"nominal_value"`
-	AnnualIncome   int64  `json:"annual_income"`
-	InterestRateBP int64  `json:"interest_rate_bp"`
-	DividendRateBP int64  `json:"dividend_rate_bp"`
-	Description    string `json:"description"`
+	Name           string         `json:"name"`
+	NominalValue   decpence.Pence `json:"nominal_value"`
+	AnnualIncome   decpence.Pence `json:"annual_income"`
+	InterestRateBP int64          `json:"interest_rate_bp"`
+	DividendRateBP int64          `json:"dividend_rate_bp"`
+	Description    string         `json:"description"`
 }
 
 // CreateFictitiousCapitalValuation handles POST /v1/credit/fictitious-capital-valuation.
@@ -121,7 +122,9 @@ func (h *Handler) CreateFictitiousCapitalValuation(w http.ResponseWriter, r *htt
 		req.Description,
 	)
 	if err != nil {
-		if errors.Is(err, credit.ErrNonPositiveInterestRate) {
+		if errors.Is(err, credit.ErrNonPositiveInterestRate) ||
+			errors.Is(err, credit.ErrNegativeValuationIncome) ||
+			errors.Is(err, credit.ErrCapitalisedOverflow) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

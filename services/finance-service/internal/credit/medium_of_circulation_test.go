@@ -7,65 +7,74 @@ import (
 
 // ── Fixtures from Capital Vol. III Ch. 28 ────────────────────────────────────
 //
-// Marx cites the Bank of England 1844 figures:
-//   - Total notes outstanding: ~£20m (2_000_000_000 pence)
-//   - Banking Department reserve: ~£8m  (800_000_000 pence)
-// A plausible coin/capital split: £14m coin function, £4m capital-transfer,
-// summing to £18m < £20m total (leaving headroom for reserve use).
+// ILLUSTRATIVE, NOT MARX. Ch. 28 gives no coin/capital split of any currency:
+// that split is the Tooke-Fullarton dichotomy Marx rejects as "altogether
+// wrong" (the same money is currency in both functions). The magnitudes of the
+// two fixtures below are invented to exercise the arithmetic of the value
+// object (total, split, reserve, coin share) and are not attributed to Marx.
+//
+// The only figures in the chapter that bear on the type are these:
+//   - "the £8 million lying in the coffers of the Bank" (1847 evidence, the
+//     reserve of the first fixture);
+//   - Fullarton's Bank of England returns (footnote): circulation of
+//     £18,892,000 on 4 June 1833; on 3 January 1837 advances on loan and
+//     discount of £17,022,000 against aggregate issues of £17,076,000.
+// TestCurrencyObservation_FullartonReturns uses the latter.
 
-func fixtureBoE1844(t *testing.T) CurrencyObservation {
+// fixtureIllustrativeBankSplit is a bank-of-issue shaped observation: £20m
+// outstanding (illustrative), £14m/£4m split (illustrative), £8m reserve (the
+// reserve figure alone echoes Marx's 1847 evidence).
+func fixtureIllustrativeBankSplit(t *testing.T) CurrencyObservation {
 	t.Helper()
 	reserve := ReserveFund{
 		Amount:      800_000_000,
 		Description: "Bank of England Banking Department reserve 1844",
 	}
 	obs, err := NewCurrencyObservation(
-		"Bank of England 1844",
+		"Illustrative bank of issue",
 		2_000_000_000,
 		1_400_000_000,
 		400_000_000,
 		reserve,
-		"Bank Charter Act 1844: £20m notes outstanding; £8m reserve; "+
-			"coin function dominates (retail/wage payments); "+
-			"capital transfers handled via bills and book entries",
+		"illustrative magnitudes (not Ch. 28): £20m outstanding, £14m coin function, "+
+			"£4m capital transfer; £8m reserve after the 1847 evidence",
 	)
 	if err != nil {
-		t.Fatalf("fixtureBoE1844: %v", err)
+		t.Fatalf("fixtureIllustrativeBankSplit: %v", err)
 	}
 	return obs
 }
 
-// fixtureScottishBanking demonstrates the capital-transfer-dominant case:
-// Scottish credit velocity meant relatively few notes circulated as coin.
-func fixtureScottishBanking(t *testing.T) CurrencyObservation {
+// fixtureIllustrativeCapitalTransferDominant exercises the case in which the
+// capital-transfer share exceeds the coin share. All magnitudes are
+// illustrative; Ch. 28 gives no Scottish figures (Scotland is named once, in a
+// passage on payments, without numbers).
+func fixtureIllustrativeCapitalTransferDominant(t *testing.T) CurrencyObservation {
 	t.Helper()
 	reserve := ReserveFund{
 		Amount:      5_000_000,
-		Description: "Scottish bank metallic reserve, minimal due to credit velocity",
+		Description: "illustrative minimal metallic reserve",
 	}
-	// £100 in Scotland circulates like £420 in England (Marx's observation).
-	// Model: £10m outstanding, £1m coin, £7m capital-transfer.
+	// Model: £10m outstanding, £1m coin, £7m capital-transfer (all illustrative).
 	obs, err := NewCurrencyObservation(
-		"Scottish Banking System — Credit Velocity",
+		"Illustrative capital-transfer-dominant system",
 		1_000_000_000,
 		100_000_000,
 		700_000_000,
 		reserve,
-		"Scottish credit system: high velocity reduces need for coin; "+
-			"£100 Scottish ≈ £420 English in circulation effect; "+
-			"capital-transfer function dominates",
+		"illustrative magnitudes (not Ch. 28): capital-transfer function dominates",
 	)
 	if err != nil {
-		t.Fatalf("fixtureScottishBanking: %v", err)
+		t.Fatalf("fixtureIllustrativeCapitalTransferDominant: %v", err)
 	}
 	return obs
 }
 
 // ── NewCurrencyObservation happy paths ────────────────────────────────────────
 
-func TestNewCurrencyObservation_BoE1844(t *testing.T) {
+func TestNewCurrencyObservation_IllustrativeBankSplit(t *testing.T) {
 	t.Parallel()
-	obs := fixtureBoE1844(t)
+	obs := fixtureIllustrativeBankSplit(t)
 	if obs.TotalCurrencyOutstanding != 2_000_000_000 {
 		t.Errorf("Total: got %d, want 2000000000", obs.TotalCurrencyOutstanding)
 	}
@@ -87,9 +96,9 @@ func TestNewCurrencyObservation_BoE1844(t *testing.T) {
 	}
 }
 
-func TestNewCurrencyObservation_ScottishBanking(t *testing.T) {
+func TestNewCurrencyObservation_IllustrativeCapitalTransferDominant(t *testing.T) {
 	t.Parallel()
-	obs := fixtureScottishBanking(t)
+	obs := fixtureIllustrativeCapitalTransferDominant(t)
 	if obs.TotalCurrencyOutstanding != 1_000_000_000 {
 		t.Errorf("Total: got %d, want 1000000000", obs.TotalCurrencyOutstanding)
 	}
@@ -183,9 +192,9 @@ func TestCurrencyFunction_IsValid(t *testing.T) {
 
 // ── CurrencyObservation.CoinShareBP ──────────────────────────────────────────
 
-func TestCoinShareBP_BoE1844(t *testing.T) {
+func TestCoinShareBP_IllustrativeBankSplit(t *testing.T) {
 	t.Parallel()
-	obs := fixtureBoE1844(t)
+	obs := fixtureIllustrativeBankSplit(t)
 	// 1_400_000_000 * 10000 / 2_000_000_000 = 7000 bp (70%)
 	got := obs.CoinShareBP()
 	if got != 7000 {
@@ -193,9 +202,9 @@ func TestCoinShareBP_BoE1844(t *testing.T) {
 	}
 }
 
-func TestCoinShareBP_ScottishBanking(t *testing.T) {
+func TestCoinShareBP_IllustrativeCapitalTransferDominant(t *testing.T) {
 	t.Parallel()
-	obs := fixtureScottishBanking(t)
+	obs := fixtureIllustrativeCapitalTransferDominant(t)
 	// 100_000_000 * 10000 / 1_000_000_000 = 1000 bp (10%)
 	got := obs.CoinShareBP()
 	if got != 1000 {
@@ -217,21 +226,21 @@ func TestCoinShareBP_ZeroTotal(t *testing.T) {
 
 func TestClassifyCurrency_CoinDominant(t *testing.T) {
 	t.Parallel()
-	obs := fixtureBoE1844(t)
+	obs := fixtureIllustrativeBankSplit(t)
 	got := ClassifyCurrency(obs)
 	want := "predominantly coin function: currency serves mainly revenue expenditure (retail/consumer)"
 	if got != want {
-		t.Errorf("ClassifyCurrency BoE1844: got %q, want %q", got, want)
+		t.Errorf("ClassifyCurrency illustrative bank split: got %q, want %q", got, want)
 	}
 }
 
 func TestClassifyCurrency_CapitalTransferDominant(t *testing.T) {
 	t.Parallel()
-	obs := fixtureScottishBanking(t)
+	obs := fixtureIllustrativeCapitalTransferDominant(t)
 	got := ClassifyCurrency(obs)
 	want := "predominantly capital-transfer function: currency moves productive capital between capitalists"
 	if got != want {
-		t.Errorf("ClassifyCurrency Scottish: got %q, want %q", got, want)
+		t.Errorf("ClassifyCurrency illustrative capital-transfer-dominant: got %q, want %q", got, want)
 	}
 }
 
@@ -327,5 +336,39 @@ func TestCurrencyObservationID_IsZero(t *testing.T) {
 	id = NewCurrencyObservationID()
 	if id.IsZero() {
 		t.Error("fresh ID must not be zero")
+	}
+}
+
+// TestCurrencyObservation_FullartonReturns takes Fullarton's Bank of England
+// returns as Marx quotes them in a Ch. 28 footnote (pounds, x100 for decimal
+// pence). The chapter gives issues and advances but no coin/capital split, and
+// Marx rejects that split, so the observations carry the issues as the total
+// and no classification. The point of the returns is the one Fullarton makes:
+// demand for advances of capital is not a demand for circulating medium, so at
+// the strain of January 1837 advances (17,022,000) stood almost level with
+// issues (17,076,000) while issues were below the 18,892,000 of June 1833.
+func TestCurrencyObservation_FullartonReturns(t *testing.T) {
+	t.Parallel()
+	const (
+		circulation1833 = 18_892_000 * 100 // 4 June 1833
+		issues1837      = 17_076_000 * 100 // 3 January 1837
+		advances1837    = 17_022_000 * 100 // advances on loan and discount, same date
+	)
+	june1833, err := NewCurrencyObservation("Fullarton: 4 June 1833", circulation1833, 0, 0, ReserveFund{}, "circulation of £18,892,000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jan1837, err := NewCurrencyObservation("Fullarton: 3 January 1837", issues1837, 0, 0, ReserveFund{}, "advances of £17,022,000 against issues of £17,076,000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jan1837.TotalCurrencyOutstanding >= june1833.TotalCurrencyOutstanding {
+		t.Errorf("1837 issues %d must be below 1833 circulation %d", jan1837.TotalCurrencyOutstanding, june1833.TotalCurrencyOutstanding)
+	}
+	if advances1837 >= jan1837.TotalCurrencyOutstanding || advances1837*100/jan1837.TotalCurrencyOutstanding < 99 {
+		t.Errorf("1837 advances %d must be just below issues %d (within 1%%)", int64(advances1837), jan1837.TotalCurrencyOutstanding)
+	}
+	if june1833.CoinShareBP() != 0 || jan1837.CoinShareBP() != 0 {
+		t.Error("Marx draws no coin/capital split from these returns; the share must be 0")
 	}
 }

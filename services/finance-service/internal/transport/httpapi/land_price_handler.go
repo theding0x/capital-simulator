@@ -238,7 +238,13 @@ func (h *Handler) CreateLandPriceScenario(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusUnprocessableEntity, "old_land_price_bp must be >= 0")
 		return
 	}
-	newLandPrice := rent.CapitalisedLandPrice(req.NewAnnualRentBP, req.NewInterestRateBP)
+	// Law L-M3 lives in package capitalise; its guard errors (overflow of
+	// rent x 10,000, non-positive rate) are the caller's 422, never a silent 0.
+	newLandPrice, err := rent.CapitalisedLandPrice(req.NewAnnualRentBP, req.NewInterestRateBP)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	rec := rent.LandPriceScenario{
 		Kind:              rent.LandPriceScenarioKind(req.Kind),
 		ParcelID:          req.ParcelID,
