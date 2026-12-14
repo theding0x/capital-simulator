@@ -35,10 +35,22 @@ var ErrUnknownCircuit = errors.New("pnode: money circuit not found in simulation
 // has been produced for anyone to claim.
 var ErrNoCommodity = errors.New("pnode: money circuit has no commodity-capital C′ yet; no surplus-value has been produced")
 
-// Surplus is the surplus-value produced in P, in both of its measures.
+// Surplus is the surplus-value of a money-circuit in its two stages: produced
+// in P and embodied in C′, and realised in money at M′ (Vol. II Ch. 1).
+// Surplus-value becomes distributable profit only at M′: until C′ has been
+// sold in full, interest and the money-dealer's profit have nothing to be
+// paid out of.
 type Surplus struct {
-	Pence   decpence.Pence      // value_surplus of C′, decimal pence (simulation-engine also uses 100 to the £)
-	Minutes value.LabourMinutes // Pence converted at the MELT (ADR 0001)
+	// Produced is value_surplus of C′: the surplus-value embodied in the
+	// commodity-capital, decimal pence (simulation-engine also uses 100 to the £).
+	Produced decpence.Pence
+	// Pence is the surplus-value realised in money, M′ − M, which is zero until
+	// the circuit has closed. It is the ceiling on distributable profit.
+	Pence decpence.Pence
+	// Minutes is Pence converted at the MELT (ADR 0001).
+	Minutes value.LabourMinutes
+	// Closed reports that C′—M′ is complete: the circuit has returned to money-form.
+	Closed bool
 }
 
 // Reader reads the P-node surplus of a money-circuit.
@@ -64,13 +76,21 @@ func New(baseURL string) *Client {
 	}
 }
 
+// circuitResponse is the part of simulation-engine's money-circuit body that
+// finance-service reads: the commodity-capital C′ and the realisation of C′—M′.
 type circuitResponse struct {
 	Commodity *struct {
 		ValueSurplus int64 `json:"value_surplus"`
 	} `json:"commodity"`
+	Realisation *struct {
+		SurplusRealised int64 `json:"surplus_realised"`
+		UnrealisedPence int64 `json:"unrealised_pence"`
+		Closed          bool  `json:"closed"`
+	} `json:"realisation"`
 }
 
-// SurplusOf returns the surplus-value crystallised in C′ of the circuit.
+// SurplusOf returns the surplus-value of the circuit: produced (C′) and, once
+// the circuit has closed at M′, realised.
 func (c *Client) SurplusOf(ctx context.Context, moneyCircuitID string) (Surplus, error) {
 	if moneyCircuitID == "" || moneyCircuitID == "." || moneyCircuitID == ".." {
 		return Surplus{}, errors.New("pnode: money circuit id is required")
@@ -106,6 +126,15 @@ func (c *Client) SurplusOf(ctx context.Context, moneyCircuitID string) (Surplus,
 	if out.Commodity.ValueSurplus < 0 {
 		return Surplus{}, fmt.Errorf("pnode: simulation-engine returned a negative value_surplus %d", out.Commodity.ValueSurplus)
 	}
-	p := decpence.Pence(out.Commodity.ValueSurplus)
-	return Surplus{Pence: p, Minutes: p.LabourMinutes()}, nil
+	s := Surplus{Produced: decpence.Pence(out.Commodity.ValueSurplus)}
+	if rl := out.Realisation; rl != nil && rl.Closed {
+		realised := rl.SurplusRealised
+		if realised < 0 {
+			realised = 0 // M′ below M: nothing was valorised, nothing is distributable
+		}
+		s.Closed = true
+		s.Pence = decpence.Pence(realised)
+		s.Minutes = s.Pence.LabourMinutes()
+	}
+	return s, nil
 }

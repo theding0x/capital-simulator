@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,8 @@ import (
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/store"
 )
 
-// fakePNode is a pnode.Reader with fixed circuits.
+// fakePNode is a pnode.Reader with fixed, closed circuits: the surplus is both
+// produced and realised.
 type fakePNode map[string]decpence.Pence
 
 func (f fakePNode) SurplusOf(_ context.Context, id string) (pnode.Surplus, error) {
@@ -26,7 +28,25 @@ func (f fakePNode) SurplusOf(_ context.Context, id string) (pnode.Surplus, error
 	if !ok {
 		return pnode.Surplus{}, pnode.ErrUnknownCircuit
 	}
-	return pnode.Surplus{Pence: p, Minutes: p.LabourMinutes()}, nil
+	return pnode.Surplus{Produced: p, Pence: p, Minutes: p.LabourMinutes(), Closed: true}, nil
+}
+
+// unrealisedPNode is a reader whose circuits have produced surplus but not sold C′.
+type unrealisedPNode map[string]decpence.Pence
+
+func (f unrealisedPNode) SurplusOf(_ context.Context, id string) (pnode.Surplus, error) {
+	p, ok := f[id]
+	if !ok {
+		return pnode.Surplus{}, pnode.ErrUnknownCircuit
+	}
+	return pnode.Surplus{Produced: p}, nil
+}
+
+// failingPNode always fails, to check the cause is wrapped.
+type failingPNode struct{ err error }
+
+func (f failingPNode) SurplusOf(context.Context, string) (pnode.Surplus, error) {
+	return pnode.Surplus{}, f.err
 }
 
 func newProvenanceServer(t *testing.T, reader pnode.Reader) (*httptest.Server, *store.Memory) {
@@ -307,5 +327,69 @@ func TestPNodeSurplusCarriesTheMELT(t *testing.T) {
 	s, _ := fakePNode{"mc": 7800}.SurplusOf(t.Context(), "mc")
 	if s.Minutes != value.LabourMinutes(187200) {
 		t.Errorf("Minutes = %d, want 187200", s.Minutes)
+	}
+}
+
+// Interest and the money-dealer's profit are deductions from one realised
+// surplus: of the 7,800 pence the mill realised, 500 of interest and 7,000 of
+// dealer's profit fit, but a further 500 does not.
+func TestClaims_CumulativeOnOneCircuit(t *testing.T) {
+	t.Parallel()
+	ts, _ := newProvenanceServer(t, fakePNode{"mc1": 7800})
+	ibc := func() string {
+		return `{"money_advanced":10000,"interest_rate_bp":500,"loan_term_days":365,"average_profit_rate_bp":2000,"money_circuit_id":"mc1"}`
+	}
+	url := ts.URL + "/v1/credit/interest-bearing-capital"
+	// 10000 at 5% for a year = 500 pence of interest each time.
+	for i := 1; i <= 15; i++ {
+		if code, body := postBody(t, url, ibc()); code != http.StatusCreated {
+			t.Fatalf("claim %d: status = %d, body %s", i, code, body)
+		}
+	}
+	// 15 x 500 = 7,500 recorded; one more 500 would make 8,000 > 7,800.
+	if code, _ := postBody(t, url, ibc()); code != http.StatusUnprocessableEntity {
+		t.Errorf("16th claim: status = %d, want 422", code)
+	}
+	// The money-dealer draws on the same surplus: 7,500 + 75,000 is far beyond it.
+	md := `{"money_advanced":500000,"general_rate_bp":1500,"operation_kinds":[1],"money_circuit_id":"mc1"}`
+	if code, _ := postBody(t, ts.URL+"/v1/merchant/money-dealing", md); code != http.StatusUnprocessableEntity {
+		t.Errorf("money-dealing on a used circuit: status = %d, want 422", code)
+	}
+	// A circuit not yet drawn upon is unaffected by mc1's claims.
+	ts2, _ := newProvenanceServer(t, fakePNode{"mc1": 7800, "mc2": 7800})
+	if code, _ := postBody(t, ts2.URL+"/v1/credit/interest-bearing-capital", strings.Replace(ibc(), "mc1", "mc2", 1)); code != http.StatusCreated {
+		t.Errorf("fresh circuit: status = %d, want 201", code)
+	}
+}
+
+// Surplus-value is distributable only once C' has been sold: a circuit that
+// has produced 7,800 pence but not completed C'-M' cannot bear interest.
+func TestClaims_RejectedWhileSurplusUnrealised(t *testing.T) {
+	t.Parallel()
+	ts, st := newProvenanceServer(t, unrealisedPNode{"mc1": 7800})
+	code, body := postBody(t, ts.URL+"/v1/credit/interest-bearing-capital",
+		`{"money_advanced":10000,"interest_rate_bp":500,"loan_term_days":365,"average_profit_rate_bp":2000,"money_circuit_id":"mc1"}`)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), "C′—M′") {
+		t.Errorf("ibc: status = %d, body %s; want 422 explaining C′—M′", code, body)
+	}
+	code, _ = postBody(t, ts.URL+"/v1/merchant/money-dealing",
+		`{"money_advanced":1000,"general_rate_bp":1500,"operation_kinds":[1],"money_circuit_id":"mc1"}`)
+	if code != http.StatusUnprocessableEntity {
+		t.Errorf("money-dealing: status = %d, want 422", code)
+	}
+	if n, _ := st.ClaimsOnCircuit(t.Context(), "mc1"); n != 0 {
+		t.Errorf("claims recorded = %d, want 0", n)
+	}
+}
+
+func TestClaims_ReaderFailureKeepsItsCause(t *testing.T) {
+	t.Parallel()
+	cause := errors.New("connection refused")
+	st := store.NewMemory()
+	h := New(st, slog.Default())
+	h.PNode = failingPNode{err: cause}
+	err := h.checkClaimAgainstSurplus(t.Context(), "mc1", 1)
+	if !errors.Is(err, ErrPNodeFailed) || !errors.Is(err, cause) {
+		t.Errorf("err = %v, want both ErrPNodeFailed and the cause", err)
 	}
 }

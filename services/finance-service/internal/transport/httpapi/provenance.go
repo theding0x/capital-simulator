@@ -19,10 +19,15 @@ var (
 	// rate. The stored record is the authority; the two cannot both stand.
 	ErrRateSourceConflict = errors.New("httpapi: explicit rate conflicts with the rate of the stored record named by its id")
 
-	// ErrClaimExceedsSurplus: interest or the money-dealer's profit would
-	// exceed the surplus-value produced in P. Both are deductions from s, not
-	// additions to it (Vol. III Ch. 21, Ch. 19).
+	// ErrClaimExceedsSurplus: interest and the money-dealer's profit, together
+	// with those already recorded, would exceed the surplus-value realised at
+	// M′. Both are deductions from one realised s, not additions to it
+	// (Vol. III Ch. 21, Ch. 19).
 	ErrClaimExceedsSurplus = errors.New("httpapi: claim exceeds the surplus-value produced in the money circuit's P-node")
+
+	// ErrSurplusUnrealised: the circuit's commodity-capital has not completed
+	// C′—M′, so no surplus-value has yet become distributable profit.
+	ErrSurplusUnrealised = errors.New("httpapi: surplus-value not yet realised in the money circuit")
 
 	// ErrPNodeUnavailable: a request named a money circuit but this instance
 	// has no simulation-engine reader configured.
@@ -79,8 +84,25 @@ func (h *Handler) rateOfInterestBP(ctx context.Context, id string, explicit int6
 }
 
 // checkClaimAgainstSurplus verifies that claim (interest, or the money-dealer's
-// profit) does not exceed the surplus-value produced in the named circuit. An
-// empty circuit id means no bound was requested.
+// profit) fits within the surplus-value realised in the named circuit, taken
+// together with the claims already recorded against it. An empty circuit id
+// means no bound was requested.
+//
+// Theory (Vol. III Ch. 21, Ch. 19; Vol. II Ch. 1). Surplus-value s is produced
+// in P and embodied in C′, but it becomes profit, and so distributable, only
+// when C′ has been sold and the circuit has returned to money-form at M′.
+// Interest and the money-dealer's profit are portions of that realised profit,
+// itself a portion of s; they add nothing to it. So the bound is the
+// realised surplus (M′ − M), not the surplus merely produced, and it is shared
+// by every claim naming the circuit: existing + claim must not exceed it. A
+// circuit that has not closed has realised nothing, and any claim is refused
+// (ErrSurplusUnrealised).
+//
+// The check is a ceiling, not a ledger. It reads simulation-engine and the
+// store in two steps with no transaction spanning them (and none can span the
+// two services), so two concurrent requests may each pass and jointly exceed
+// the bound (time-of-check to time-of-use). It also takes the circuit's state
+// at the moment of the call; a later change to the circuit is not re-checked.
 func (h *Handler) checkClaimAgainstSurplus(ctx context.Context, circuitID string, claim decpence.Pence) error {
 	if circuitID == "" {
 		return nil
@@ -93,24 +115,32 @@ func (h *Handler) checkClaimAgainstSurplus(ctx context.Context, circuitID string
 		if errors.Is(err, pnode.ErrUnknownCircuit) || errors.Is(err, pnode.ErrNoCommodity) {
 			return err
 		}
-		return fmt.Errorf("%w: %v", ErrPNodeFailed, err)
+		return fmt.Errorf("%w: %w", ErrPNodeFailed, err)
 	}
-	if claim > s.Pence {
-		return fmt.Errorf("%w: claim %d pence, surplus produced %d pence (%d labour-minutes)",
-			ErrClaimExceedsSurplus, claim, s.Pence, s.Minutes)
+	if !s.Closed {
+		return fmt.Errorf("%w: the circuit has produced %d pence of surplus-value but its commodity-capital has not yet completed C′—M′",
+			ErrSurplusUnrealised, s.Produced)
+	}
+	existing, err := h.Store.ClaimsOnCircuit(ctx, circuitID)
+	if err != nil {
+		return err
+	}
+	if existing+claim > s.Pence {
+		return fmt.Errorf("%w: claim %d pence on top of %d already recorded exceeds the surplus realised %d pence (%d labour-minutes)",
+			ErrClaimExceedsSurplus, claim, existing, s.Pence, s.Minutes)
 	}
 	return nil
 }
 
 // writeProvenanceError maps the sourcing and P-node errors to HTTP statuses:
 // 404 for a missing stored record or circuit, 422 for a conflict or a claim
-// beyond the surplus (or a circuit with no C′ yet), 503 when no reader is
+// beyond the realised surplus, an unrealised circuit, or a circuit with no C′ yet, 503 when no reader is
 // configured, 502 when simulation-engine fails.
 func writeProvenanceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, pnode.ErrUnknownCircuit):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, ErrRateSourceConflict), errors.Is(err, ErrClaimExceedsSurplus), errors.Is(err, pnode.ErrNoCommodity):
+	case errors.Is(err, ErrRateSourceConflict), errors.Is(err, ErrClaimExceedsSurplus), errors.Is(err, ErrSurplusUnrealised), errors.Is(err, pnode.ErrNoCommodity):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, ErrPNodeUnavailable):
 		writeError(w, http.StatusServiceUnavailable, err.Error())

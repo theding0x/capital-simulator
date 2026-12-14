@@ -14,9 +14,11 @@ type moneyDealingCapitalRequest struct {
 	GeneralRateBP  int64 `json:"general_rate_bp"`
 	OperationKinds []int `json:"operation_kinds"`
 	// Optional (#579). general_rate_id reads general_rate_bp from the stored
-	// general rate (a non-zero explicit value that disagrees is 422);
-	// money_circuit_id bounds the money-dealer's profit by the surplus-value
-	// produced in that simulation-engine circuit.
+	// general rate (a non-zero explicit value that disagrees is 422; a rate of
+	// 0 means "unset"); money_circuit_id bounds the money-dealer's profit,
+	// jointly with every claim already recorded on it, by the surplus-value
+	// realised (M′ − M) in that simulation-engine circuit: 422 while C′—M′ is
+	// incomplete.
 	GeneralRateID  string `json:"general_rate_id"`
 	MoneyCircuitID string `json:"money_circuit_id"`
 }

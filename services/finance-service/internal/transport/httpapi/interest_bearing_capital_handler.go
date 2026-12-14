@@ -21,8 +21,10 @@ type interestBearingCapitalRequest struct {
 	// of profit from the stored general rate; rate_of_interest_id reads the
 	// interest rate (and, when no other bound is given, the average profit it was
 	// observed against) from a stored RateOfInterest; a non-zero explicit value
-	// that disagrees with its record is 422. money_circuit_id bounds the interest
-	// by the surplus-value produced in that simulation-engine circuit.
+	// that disagrees with its record is 422; a rate of 0 means "unset" (it
+	// cannot be asserted as zero). money_circuit_id bounds the interest, jointly
+	// with every claim already recorded on it, by the surplus-value realised
+	// (M′ − M) in that simulation-engine circuit: 422 while C′—M′ is incomplete.
 	GeneralRateID    string `json:"general_rate_id"`
 	RateOfInterestID string `json:"rate_of_interest_id"`
 	MoneyCircuitID   string `json:"money_circuit_id"`
