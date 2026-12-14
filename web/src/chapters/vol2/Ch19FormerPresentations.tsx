@@ -287,14 +287,20 @@ function HistoricalErrorsView({
   );
 }
 
+// Every quote below is verbatim from the vault copy of the chapter text
+// (03-Resources/Capital Reference/marx-engels/1885/capital-volume-ii/texts/
+// 19-35-former-presentations-of-the-subject.md), cited to its section. The
+// browser has no vault access, so the panel cannot fetch them live; they are
+// copied once and must be re-checked against the text if edited. No
+// paraphrase may be attributed to Marx (#577).
 const QUOTES: { text: string; citation: string }[] = [
   {
-    text: "Quesnay's Tableau Économique … shows, in a few broad outlines, how the result of annual production, distributed among the different classes of society, circulates through consumption, and thus reproduces its starting-point, the annual production.",
-    citation: "Marx, Capital Vol. II, Ch. 19",
+    text: "Quesnay’s Tableau Économique shows in a few broad outlines how the annual result of the national production, representing a definite value, is distributed by means of the circulation in such a way that, other things being equal, simple reproduction, i.e., reproduction on the same scale, can take place.",
+    citation: "Marx, Capital Vol. II, Ch. 19 §I",
   },
   {
-    text: "Adam Smith resolves the entire value of the annual social product into revenue — that is, into wages, profit, and ground-rent — and thus entirely omits the constant portion of value which must replace the constant capital that has been consumed.",
-    citation: "Marx, Capital Vol. II, Ch. 19",
+    text: "Now Adam Smith’s first mistake consists in equating the value of the annual product to the newly produced annual value. … By this confusion Adam Smith spirits away the constant portion of the value of the annual product.",
+    citation: "Marx, Capital Vol. II, Ch. 19 §II.3",
   },
   {
     text: "In fact Ricardo fully accepted the theory of Adam Smith concerning the resolution of the price of commodities into wages and surplus-value (or variable capital and surplus-value).",
