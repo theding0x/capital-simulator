@@ -65,9 +65,10 @@ var (
 	ErrCapitalValueNotCarried = errors.New("circulation: commodity-capital value_original must equal the productive capital c + v, with value_surplus ≥ 0")
 
 	// ErrRealisationExceedsValue is returned when a C′—M′ sale would realise
-	// more money than W(C′) = value_original + value_surplus. C′ is sold at
-	// its value (Vol. II Ch. 1 §III, Ch. 2 §I), so M′ − M can fall short of s
-	// on a partial sale but never exceed it (L-CM1, L-CM2; #559).
+	// more money, cumulatively, than W(C′) = value_original + value_surplus. C′
+	// is sold at its value (Vol. II Ch. 1 §III, Ch. 2 §I), so the proceeds of
+	// successive sales can at most exhaust the value C′ holds (L-CM1, L-CM2;
+	// #559).
 	ErrRealisationExceedsValue = errors.New("circulation: realised money cannot exceed W(C′) = value_original + value_surplus")
 
 	// ErrNothingRealised is returned when a realisation records no money.
@@ -203,7 +204,13 @@ func (cc CommodityCapital) Total() Pence {
 	return cc.ValueOriginal + cc.ValueSurplus
 }
 
-// Realisation records C′—M′: the sale that closes the circuit.
+// Realisation records C′—M′, the sale of commodity-capital for money.
+//
+// RealisedPence is the cumulative money realised so far. A request to record
+// a sale carries only the proceeds of that sale; the circuit accumulates them
+// (WithRealisation). The circuit closes at M′ only when the cumulative total
+// equals W(C′). Quantity sold (lbs) is deliberately not stored: this circuit
+// carries value, not bodies; the Ch. 2 and Ch. 3 circuits carry quantities.
 type Realisation struct {
 	MoneyCircuitID MoneyCircuitID `json:"money_circuit_id"`
 	SoldAt         time.Time      `json:"sold_at"`
@@ -223,13 +230,52 @@ type MoneyCircuit struct {
 	CreatedAt   time.Time         `json:"created_at"`
 }
 
-// SurplusRealised returns M′ − M. Positive ⇒ valorising; zero ⇒ simple
-// reproduction; negative ⇒ failed realisation. Returns 0 before M′.
+// SurplusRealised returns M′ − M. Valorisation is the difference between the
+// money that returns and the money advanced, and M′ exists only when C′ has
+// been sold in its entirety. Before the circuit closes at M′ it has recovered
+// part of its capital in money-form; that is not a loss, and nothing has yet
+// been valorised, so the figure is 0. Positive once closed ⇒ valorising;
+// zero ⇒ simple reproduction.
 func (mc MoneyCircuit) SurplusRealised() Pence {
-	if mc.Realisation == nil {
+	if mc.Moment != MomentMPrime || mc.Realisation == nil {
 		return 0
 	}
 	return mc.Realisation.RealisedPence - mc.Advance.Amount
+}
+
+// realisedSoFar is the cumulative money realised in C′—M′ (0 if none).
+func (mc MoneyCircuit) realisedSoFar() Pence {
+	if mc.Realisation == nil {
+		return 0
+	}
+	return mc.Realisation.RealisedPence
+}
+
+// UnrealisedPence is the part of W(C′) still held in commodity-form: the
+// value of the yet unsold remainder of the product, which remains
+// commodity-capital rather than being annihilated (L-CM2: circulation neither
+// creates nor destroys value). It is W(C′) when nothing has been sold, and 0
+// when no C′ has been recorded.
+func (mc MoneyCircuit) UnrealisedPence() Pence {
+	if mc.Commodity == nil {
+		return 0
+	}
+	return mc.Commodity.Total() - mc.realisedSoFar()
+}
+
+// WithRealisation returns the circuit after one more sale of C′: the proceeds
+// are added to the cumulative figure, SoldAt is that of the latest sale, and
+// the circuit closes at M′ exactly when the cumulative total equals W(C′),
+// otherwise it stays at C′—M′. It does not validate; see CheckRealisation.
+func (mc MoneyCircuit) WithRealisation(r Realisation) MoneyCircuit {
+	r.MoneyCircuitID = mc.ID
+	r.RealisedPence += mc.realisedSoFar()
+	mc.Realisation = &r
+	mc.Moment = MomentCMPrime
+	if mc.Commodity != nil && r.RealisedPence == mc.Commodity.Total() {
+		mc.Moment = MomentMPrime
+	}
+	return mc
 }
 
 // CheckPurchase enforces the M—C invariants against this circuit's advance:
@@ -289,13 +335,14 @@ func (mc MoneyCircuit) CheckCommodity(cc CommodityCapital) error {
 	return nil
 }
 
-// CheckRealisation enforces the C′—M′ invariant against this circuit's C′
-// (#559, R-276921). The Ch. 1 spec records partial sales (§III: "If the
-// capitalist succeeds in selling only 7,440 lbs. at their value of £372 …"),
-// so a realisation below W(C′) is accepted and shows as a shortfall in
-// SurplusRealised. A realisation above W(C′) is refused: C′ is sold at its
-// value, and the money it returns cannot exceed the value it holds, so
-// M′ − M ≤ s (L-CM1, L-CM2).
+// CheckRealisation enforces the C′—M′ invariants against this circuit's C′
+// (#559, R-276921; R-3e7159). Vol. II Ch. 1 §III treats the sale of C′ as
+// successive: if the capitalist sells "only 7,440 lbs. at their value of
+// £372", he has replaced only the constant capital and must sell the whole
+// product to realise the surplus-value. A partial sale is therefore accepted,
+// the proceeds accumulate, and the sum may reach but not pass W(C′): C′ is
+// sold at its value, and the money it returns cannot exceed the value it holds
+// (L-CM1, L-CM2). r.RealisedPence is the proceeds of this sale alone.
 func (mc MoneyCircuit) CheckRealisation(r Realisation) error {
 	if mc.Commodity == nil {
 		return ErrNoCommodityCapital
@@ -303,10 +350,20 @@ func (mc MoneyCircuit) CheckRealisation(r Realisation) error {
 	if r.RealisedPence <= 0 {
 		return ErrNothingRealised
 	}
-	if r.RealisedPence > mc.Commodity.Total() {
+	if r.RealisedPence > mc.UnrealisedPence() {
 		return ErrRealisationExceedsValue
 	}
 	return nil
+}
+
+// CanRealise returns nil while C′ may still be sold: the circuit stands at
+// C′ or already at C′—M′ (a partial sale). Once it has closed at M′, or
+// before C′ exists, a sale is an invalid phase transition.
+func (mc MoneyCircuit) CanRealise() error {
+	if mc.Moment == MomentCPrime || mc.Moment == MomentCMPrime {
+		return nil
+	}
+	return ErrInvalidPhaseTransition
 }
 
 // CanTransitionTo returns nil if the circuit can legally advance to next.

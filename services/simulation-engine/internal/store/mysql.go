@@ -2516,34 +2516,48 @@ func (m *MySQL) RecordRealisation(ctx context.Context, id circulation.MoneyCircu
 	if err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
-	if err := mc.CanTransitionTo(circulation.MomentCMPrime); err != nil {
+	if err := mc.CanRealise(); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
-	// C′ is fixed once recorded, and the UPDATE below is conditional on
-	// moment = C′, so the W(C′) bound read here holds at the write (#559,
-	// R-276921).
 	if err := mc.CheckRealisation(r); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
 	if r.SoldAt.IsZero() {
 		r.SoldAt = time.Now().UTC()
 	}
+	// One conditional UPDATE accumulates the proceeds and decides the moment
+	// in the database, so two concurrent sales cannot together pass W(C′)
+	// (R-3e7159). MySQL evaluates SET assignments left to right, so moment
+	// is assigned before realised_pence changes. The circuit closes at M′ only when the cumulative total
+	// equals W(C′); until then it stays at C′—M′.
 	const q = `
-		UPDATE money_circuits
-		SET realised_pence=?, sold_at=?,
-		    moment=?
-		WHERE id=? AND moment=?`
+		UPDATE money_circuits SET
+		    moment = CASE WHEN COALESCE(realised_pence,0) + ? = value_original + value_surplus
+		                  THEN ? ELSE ? END,
+		    realised_pence = COALESCE(realised_pence,0) + ?,
+		    sold_at = ?
+		WHERE id = ? AND moment IN (?, ?)
+		  AND COALESCE(realised_pence,0) + ? <= value_original + value_surplus`
+	proceeds := int64(r.RealisedPence)
 	res, err := m.db.ExecContext(ctx, q,
-		int64(r.RealisedPence), r.SoldAt,
-		string(circulation.MomentMPrime),
-		string(id), string(circulation.MomentCPrime))
+		proceeds, string(circulation.MomentMPrime), string(circulation.MomentCMPrime),
+		proceeds, r.SoldAt,
+		string(id), string(circulation.MomentCPrime), string(circulation.MomentCMPrime),
+		proceeds)
 	if err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		if _, getErr := m.GetMoneyCircuit(ctx, id); getErr != nil {
+		cur, getErr := m.GetMoneyCircuit(ctx, id)
+		if getErr != nil {
 			return circulation.MoneyCircuit{}, getErr
+		}
+		if err := cur.CanRealise(); err != nil {
+			return circulation.MoneyCircuit{}, err
+		}
+		if err := cur.CheckRealisation(r); err != nil {
+			return circulation.MoneyCircuit{}, err
 		}
 		return circulation.MoneyCircuit{}, circulation.ErrInvalidPhaseTransition
 	}

@@ -96,6 +96,7 @@ func TestMoneyCircuitSurplusRealised_156pct(t *testing.T) {
 	t.Parallel()
 	mc := circulation.MoneyCircuit{
 		Advance:     circulation.MoneyAdvance{Amount: 42200},
+		Moment:      circulation.MomentMPrime,
 		Realisation: &circulation.Realisation{RealisedPence: 50000},
 	}
 	if got := mc.SurplusRealised(); got != 7800 {
@@ -110,6 +111,7 @@ func TestMoneyCircuitSurplusRealised_100pct(t *testing.T) {
 	t.Parallel()
 	mc := circulation.MoneyCircuit{
 		Advance:     circulation.MoneyAdvance{Amount: 43600}, // £372 MP + £64 wages
+		Moment:      circulation.MomentMPrime,
 		Realisation: &circulation.Realisation{RealisedPence: 50000},
 	}
 	if got := mc.SurplusRealised(); got != 6400 {
@@ -128,19 +130,104 @@ func TestMoneyCircuitSurplusRealised_BeforeRealisation(t *testing.T) {
 	}
 }
 
-// TestMoneyCircuitSurplusRealised_PartialRealisation checks §III partial cases.
-// "If the capitalist succeeds in selling only 7,440 lbs. at their value of £372,
-// he has replaced only the value of his constant capital."
-// RealisedPence=37200 → surplus = 37200 - 42200 = -5000 (loss).
-func TestMoneyCircuitSurplusRealised_PartialRealisation(t *testing.T) {
+// TestMoneyCircuitPartialRealisation_SpinningMill7440lbs checks §III: "If the
+// capitalist succeeds in selling only 7,440 lbs. at their value of £372, he has
+// replaced only the value of his constant capital". The sale of 37200 leaves
+// the circuit at C′—M′, not closed: the unsold 2,560 lbs (£128 = v + s) remain
+// commodity-capital still holding their value, unrealised rather than lost
+// (L-CM2). Valorisation, M′ − M, is not yet determined, so SurplusRealised is 0.
+func TestMoneyCircuitPartialRealisation_SpinningMill7440lbs(t *testing.T) {
 	t.Parallel()
-	// Only constant capital recovered; variable and surplus both lost.
 	mc := circulation.MoneyCircuit{
 		Advance:     circulation.MoneyAdvance{Amount: 42200},
+		Moment:      circulation.MomentCMPrime,
+		Commodity:   &circulation.CommodityCapital{ValueOriginal: 42200, ValueSurplus: 7800},
 		Realisation: &circulation.Realisation{RealisedPence: 37200},
 	}
-	if got := mc.SurplusRealised(); got != -5000 {
-		t.Fatalf("expected -5000 (loss), got %d", got)
+	if got := mc.SurplusRealised(); got != 0 {
+		t.Errorf("SurplusRealised = %d, want 0 until the circuit closes at M′", got)
+	}
+	if got := mc.UnrealisedPence(); got != 12800 {
+		t.Errorf("UnrealisedPence = %d, want 12800 (2,560 lbs, £128)", got)
+	}
+}
+
+// TestMoneyCircuitUnrealised_BeforeAnySale: before the first sale the whole
+// of W(C′) = £500 is still in commodity-form; with no C′ recorded, nothing is.
+func TestMoneyCircuitUnrealised_BeforeAnySale(t *testing.T) {
+	t.Parallel()
+	mc := circulation.MoneyCircuit{
+		Advance:   circulation.MoneyAdvance{Amount: 42200},
+		Moment:    circulation.MomentCPrime,
+		Commodity: &circulation.CommodityCapital{ValueOriginal: 42200, ValueSurplus: 7800},
+	}
+	if got := mc.UnrealisedPence(); got != 50000 {
+		t.Errorf("UnrealisedPence = %d, want W(C′) = 50000", got)
+	}
+	if got := (circulation.MoneyCircuit{}).UnrealisedPence(); got != 0 {
+		t.Errorf("UnrealisedPence with no C′ = %d, want 0", got)
+	}
+}
+
+// TestMoneyCircuitCheckRealisation_Cumulative: the proceeds of successive
+// sales accumulate, and the sum may reach but not pass W(C′) = 50000.
+func TestMoneyCircuitCheckRealisation_Cumulative(t *testing.T) {
+	t.Parallel()
+	mc := circulation.MoneyCircuit{
+		Advance:     circulation.MoneyAdvance{Amount: 42200},
+		Moment:      circulation.MomentCMPrime,
+		Commodity:   &circulation.CommodityCapital{ValueOriginal: 42200, ValueSurplus: 7800},
+		Realisation: &circulation.Realisation{RealisedPence: 37200},
+	}
+	if err := mc.CheckRealisation(circulation.Realisation{RealisedPence: 12800}); err != nil {
+		t.Errorf("37200 + 12800 = W(C′) rejected: %v", err)
+	}
+	err := mc.CheckRealisation(circulation.Realisation{RealisedPence: 12801})
+	if !errors.Is(err, circulation.ErrRealisationExceedsValue) {
+		t.Errorf("37200 + 12801 = %v, want ErrRealisationExceedsValue", err)
+	}
+}
+
+// TestMoneyCircuitWithRealisation_SecondSaleClosesAtMPrime: Marx's capitalist
+// "must sell the entire 10,000 lbs." to realise the £78. 37200 then 12800
+// accumulates to W(C′); only then does the circuit close at M′, with
+// M′ − M = 7800.
+func TestMoneyCircuitWithRealisation_SecondSaleClosesAtMPrime(t *testing.T) {
+	t.Parallel()
+	mc := circulation.MoneyCircuit{
+		Advance:   circulation.MoneyAdvance{Amount: 42200},
+		Moment:    circulation.MomentCPrime,
+		Commodity: &circulation.CommodityCapital{ValueOriginal: 42200, ValueSurplus: 7800},
+	}
+	mc = mc.WithRealisation(circulation.Realisation{RealisedPence: 37200})
+	if mc.Moment != circulation.MomentCMPrime || mc.Realisation.RealisedPence != 37200 {
+		t.Fatalf("after the first sale: moment %q, realised %d", mc.Moment, mc.Realisation.RealisedPence)
+	}
+	mc = mc.WithRealisation(circulation.Realisation{RealisedPence: 12800})
+	if mc.Moment != circulation.MomentMPrime || mc.Realisation.RealisedPence != 50000 {
+		t.Fatalf("after the second sale: moment %q, realised %d", mc.Moment, mc.Realisation.RealisedPence)
+	}
+	if got := mc.SurplusRealised(); got != 7800 {
+		t.Errorf("SurplusRealised = %d, want 7800 (£78)", got)
+	}
+	if got := mc.UnrealisedPence(); got != 0 {
+		t.Errorf("UnrealisedPence = %d, want 0 once closed", got)
+	}
+}
+
+// TestMoneyCircuitCanRealise: C′ may be sold while the circuit stands at C′ or
+// at C′—M′; before C′ exists, or after the circuit has closed, it may not.
+func TestMoneyCircuitCanRealise(t *testing.T) {
+	t.Parallel()
+	for _, m := range []circulation.CircuitMoment{circulation.MomentCPrime, circulation.MomentCMPrime} {
+		if err := (circulation.MoneyCircuit{Moment: m}).CanRealise(); err != nil {
+			t.Errorf("CanRealise at %q = %v, want nil", m, err)
+		}
+	}
+	for _, m := range []circulation.CircuitMoment{circulation.MomentM, circulation.MomentMC, circulation.MomentP, circulation.MomentMPrime} {
+		if err := (circulation.MoneyCircuit{Moment: m}).CanRealise(); !errors.Is(err, circulation.ErrInvalidPhaseTransition) {
+			t.Errorf("CanRealise at %q = %v, want ErrInvalidPhaseTransition", m, err)
+		}
 	}
 }
 
@@ -150,6 +237,7 @@ func TestMoneyCircuitSurplusRealised_BreakEven(t *testing.T) {
 	t.Parallel()
 	mc := circulation.MoneyCircuit{
 		Advance:     circulation.MoneyAdvance{Amount: 42200},
+		Moment:      circulation.MomentMPrime,
 		Realisation: &circulation.Realisation{RealisedPence: 42200},
 	}
 	if got := mc.SurplusRealised(); got != 0 {

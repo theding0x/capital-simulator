@@ -2143,8 +2143,14 @@ export interface MoneyCircuitCommodityCapital {
 export interface Realisation {
   money_circuit_id: string;
   sold_at: string;          // RFC3339
+  /** Cumulative proceeds of the C′—M′ sales so far, in pence. */
   realised_pence: number;
+  /** M′ − M: 0 until the circuit closes at M′ (not a loss before then). */
   surplus_realised: number; // Pence
+  /** W(C′) less realised: value still held as commodity-capital. */
+  unrealised_pence: number;
+  /** True once cumulative proceeds equal W(C′) and the circuit is at M′. */
+  closed: boolean;
 }
 
 export interface MoneyCircuit {

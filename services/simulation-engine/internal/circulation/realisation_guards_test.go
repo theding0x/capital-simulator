@@ -62,10 +62,20 @@ func TestMoneyCircuitCheckCommodity(t *testing.T) {
 	}
 }
 
+// spinningMillPartlySold is the circuit after the sale of 7,440 lbs at £372:
+// at C′—M′, 37200 realised, 12800 still in commodity-form.
+func spinningMillPartlySold() circulation.MoneyCircuit {
+	mc := spinningMillAtCPrime()
+	mc.Moment = circulation.MomentCMPrime
+	mc.Realisation = &circulation.Realisation{RealisedPence: 37200}
+	return mc
+}
+
 // TestMoneyCircuitCheckRealisation keeps the Ch. 1 spec's partial sales
-// (§III: "If the capitalist succeeds in selling only 7,440 lbs. at their value
-// of £372 …") and refuses only a realisation above W(C′): the yarn holds £500
-// of value, so no sale of it at value returns more than £500.
+// (§III: "selling only 7,440 lbs. at their value of £372") and refuses only a
+// realisation above W(C′): the yarn holds £500 of value, so no sale of it at
+// value returns more than £500. From a circuit already at C′—M′ the bound is
+// the unrealised remainder (see the cumulative cases below).
 func TestMoneyCircuitCheckRealisation(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -82,6 +92,8 @@ func TestMoneyCircuitCheckRealisation(t *testing.T) {
 		{"nothing realised", spinningMillAtCPrime(), 0, circulation.ErrNothingRealised},
 		{"negative", spinningMillAtCPrime(), -1, circulation.ErrNothingRealised},
 		{"no C′ recorded", spinningMillAtP(), 50000, circulation.ErrNoCommodityCapital},
+		{"cumulative: 37200 already + 12800 closes", spinningMillPartlySold(), 12800, nil},
+		{"cumulative: 37200 already + 12801 exceeds", spinningMillPartlySold(), 12801, circulation.ErrRealisationExceedsValue},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,7 +107,8 @@ func TestMoneyCircuitCheckRealisation(t *testing.T) {
 }
 
 // TestMoneyCircuitCheckRealisation_SurplusBoundedByS: once guarded, M′ − M
-// never exceeds the s that C′ carries (L-CM2).
+// never exceeds the s that C′ carries (L-CM2), whether or not the sale closes
+// the circuit (before M′, SurplusRealised is 0).
 func TestMoneyCircuitCheckRealisation_SurplusBoundedByS(t *testing.T) {
 	t.Parallel()
 	mc := spinningMillAtCPrime()
@@ -104,8 +117,8 @@ func TestMoneyCircuitCheckRealisation_SurplusBoundedByS(t *testing.T) {
 		if mc.CheckRealisation(r) != nil {
 			continue
 		}
-		mc.Realisation = &r
-		if got := mc.SurplusRealised(); got > mc.Commodity.ValueSurplus {
+		closed := mc.WithRealisation(r)
+		if got := closed.SurplusRealised(); got > mc.Commodity.ValueSurplus {
 			t.Errorf("realised %d accepted with M′ − M = %d > s = %d", realised, got, mc.Commodity.ValueSurplus)
 		}
 	}

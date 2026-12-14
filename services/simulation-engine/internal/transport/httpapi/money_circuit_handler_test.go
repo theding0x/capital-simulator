@@ -158,7 +158,9 @@ func TestRecordMoneyPurchase_AdvancesToMC(t *testing.T) {
 	h := newMoneyCircuitHandler(t)
 	id := createSpinningMill1871MC(t, h)
 
-	// SpinningMill1871: Lp=£265.40, Mp=£156.60 → total=£422
+	// Illustrative split of the £422 advance (Lp=£265.40, Mp=£156.60; hours
+	// illustrative too): only the total is Marx's. His own legs are £50 and
+	// £372 over 3,000 hours (Vol. II Ch. 1 §I).
 	body := `{"labour_amount":26540,"labour_power_hours":1440,"means_amount":15660,"means_capacity_hours":1440}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/money-circuits/"+id+"/purchase", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -203,7 +205,7 @@ func TestRecordMoneyProduce_AdvancesToP(t *testing.T) {
 	h := newMoneyCircuitHandler(t)
 	id := createSpinningMill1871MC(t, h)
 
-	// advance to M-C first
+	// advance to M-C first (illustrative split of the £422; see above)
 	purchaseBody := `{"labour_amount":26540,"labour_power_hours":1440,"means_amount":15660,"means_capacity_hours":1440}`
 	pr := httptest.NewRequest(http.MethodPost, "/v1/money-circuits/"+id+"/purchase", strings.NewReader(purchaseBody))
 	pr.Header.Set("Content-Type", "application/json")
@@ -324,7 +326,8 @@ func TestRecordMoneyCommodity_CapitalValueNotCarried(t *testing.T) {
 }
 
 // TestRecordMoneyRealise_AboveValue (#559, R-276921): £500 of yarn cannot
-// realise £600; a partial £372 (§III) still closes the circuit.
+// realise £600; a partial £372 (§III) is accepted and leaves the circuit at
+// C′—M′, unclosed.
 func TestRecordMoneyRealise_AboveValue(t *testing.T) {
 	t.Parallel()
 	h := newMoneyCircuitHandler(t)
@@ -337,5 +340,83 @@ func TestRecordMoneyRealise_AboveValue(t *testing.T) {
 	}
 	if w := postMoneyStep(h, id, "realise", `{"realised_pence":37200}`); w.Code != http.StatusOK {
 		t.Fatalf("partial status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// realiseResponse is the part of the money-circuit response the realisation
+// tests read.
+type realiseResponse struct {
+	Moment      string `json:"moment"`
+	Realisation *struct {
+		RealisedPence   int64 `json:"realised_pence"`
+		SurplusRealised int64 `json:"surplus_realised"`
+		UnrealisedPence int64 `json:"unrealised_pence"`
+		Closed          bool  `json:"closed"`
+	} `json:"realisation"`
+}
+
+func decodeRealise(t *testing.T, w *httptest.ResponseRecorder) realiseResponse {
+	t.Helper()
+	var resp realiseResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Realisation == nil {
+		t.Fatalf("response missing realisation; body: %s", w.Body.String())
+	}
+	return resp
+}
+
+// TestRecordMoneyRealise_PartialThenRemainder (R-3e7159, Vol. II Ch. 1 §III):
+// 7,440 lbs at £372 leaves C′—M′ with 12800 unrealised (the unsold 2,560 lbs,
+// still commodity-capital) and no surplus realised; the remaining 12800
+// closes the circuit at M′ with Marx's £78; a further sale is a 400.
+func TestRecordMoneyRealise_PartialThenRemainder(t *testing.T) {
+	t.Parallel()
+	h := newMoneyCircuitHandler(t)
+	id := spinningMillMCAtP(t, h)
+	if w := postMoneyStep(h, id, "commodity", `{"value_original":42200,"value_surplus":7800}`); w.Code != http.StatusOK {
+		t.Fatalf("commodity status = %d; body: %s", w.Code, w.Body.String())
+	}
+
+	w := postMoneyStep(h, id, "realise", `{"realised_pence":37200}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("first sale status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	got := decodeRealise(t, w)
+	if got.Moment != "C-M-prime" || got.Realisation.UnrealisedPence != 12800 ||
+		got.Realisation.SurplusRealised != 0 || got.Realisation.Closed {
+		t.Errorf("after the first sale: %+v / %+v", got, *got.Realisation)
+	}
+
+	w = postMoneyStep(h, id, "realise", `{"realised_pence":12800}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("second sale status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	got = decodeRealise(t, w)
+	if got.Moment != "M-prime" || got.Realisation.RealisedPence != 50000 ||
+		got.Realisation.SurplusRealised != 7800 || got.Realisation.UnrealisedPence != 0 || !got.Realisation.Closed {
+		t.Errorf("after the second sale: %+v / %+v", got, *got.Realisation)
+	}
+
+	if w := postMoneyStep(h, id, "realise", `{"realised_pence":1}`); w.Code != http.StatusBadRequest {
+		t.Errorf("sale after M′ status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestRecordMoneyRealise_CumulativeExceedsValue: 37200 already realised, a
+// further 12801 would pass W(C′) = 50000 and is refused, leaving 12800 open.
+func TestRecordMoneyRealise_CumulativeExceedsValue(t *testing.T) {
+	t.Parallel()
+	h := newMoneyCircuitHandler(t)
+	id := spinningMillMCAtP(t, h)
+	if w := postMoneyStep(h, id, "commodity", `{"value_original":42200,"value_surplus":7800}`); w.Code != http.StatusOK {
+		t.Fatalf("commodity status = %d; body: %s", w.Code, w.Body.String())
+	}
+	if w := postMoneyStep(h, id, "realise", `{"realised_pence":37200}`); w.Code != http.StatusOK {
+		t.Fatalf("first sale status = %d; body: %s", w.Code, w.Body.String())
+	}
+	if w := postMoneyStep(h, id, "realise", `{"realised_pence":12801}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("over-sale status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
 }

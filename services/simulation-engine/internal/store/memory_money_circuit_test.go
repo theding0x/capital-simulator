@@ -41,8 +41,8 @@ func advanceToPurchase(t *testing.T, mem *store.Memory, id circulation.MoneyCirc
 	t.Helper()
 	ctx := context.Background()
 	pp := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 1440},
-		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 1440},
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
 	}
 	if _, err := mem.RecordPurchase(ctx, id, pp); err != nil {
 		t.Fatalf("RecordPurchase: %v", err)
@@ -130,8 +130,10 @@ func TestRecordPurchase_ErrPurchaseNotEquivalent(t *testing.T) {
 
 	mc := openSpinningMillCircuit(t, mem)
 	pp := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 12800, LabourPowerHours: 1440},
-		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 1440},
+		// Illustrative: a 12800 wage bill is not Marx's (his is £50, or £64 in
+		// the 100% variant); the weekly labour is his 3,000 hours (§I).
+		LabourLeg: circulation.LabourLeg{Amount: 12800, LabourPowerHours: 3000},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
 	}
 	_, err := mem.RecordPurchase(ctx, mc.ID, pp)
 	if !errors.Is(err, circulation.ErrPurchaseNotEquivalent) {
@@ -206,8 +208,9 @@ func TestRecordCommodity_CapitalValueNotCarried(t *testing.T) {
 }
 
 // TestRecordRealisation_BoundedByValue (#559, R-276921): the Spinning Mill's
-// £500 of yarn realises at most £500. A partial sale (§III, £372) is still
-// recorded; £600 is refused and the circuit stays at C′.
+// £500 of yarn realises at most £500. A partial sale (§III, £372) is
+// recorded and leaves the circuit at C′—M′; £600 is refused and the circuit
+// stays at C′.
 func TestRecordRealisation_BoundedByValue(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -240,8 +243,14 @@ func TestRecordRealisation_BoundedByValue(t *testing.T) {
 		if err != nil {
 			t.Fatalf("partial sale: %v", err)
 		}
-		if s := got.SurplusRealised(); s != -5000 {
-			t.Errorf("SurplusRealised = %d, want -5000", s)
+		if got.Moment != circulation.MomentCMPrime {
+			t.Errorf("moment = %q, want C-M-prime: a partial sale does not close the circuit", got.Moment)
+		}
+		if s := got.SurplusRealised(); s != 0 {
+			t.Errorf("SurplusRealised = %d, want 0 until M′", s)
+		}
+		if u := got.UnrealisedPence(); u != 12800 {
+			t.Errorf("UnrealisedPence = %d, want 12800", u)
 		}
 	})
 	t.Run("whole C′ at value", func(t *testing.T) {
@@ -255,4 +264,40 @@ func TestRecordRealisation_BoundedByValue(t *testing.T) {
 			t.Errorf("SurplusRealised = %d, want s = %d", s, got.Commodity.ValueSurplus)
 		}
 	})
+}
+
+// TestMemoryRecordRealisation_PartialThenRemainder (R-3e7159): 7,440 lbs at
+// £372, then the remaining 2,560 lbs (£128). The first sale leaves the circuit
+// at C′—M′ with 12800 unrealised; the second accumulates to W(C′), closes the
+// circuit at M′ and realises Marx's £78; a further sale is refused.
+func TestMemoryRecordRealisation_PartialThenRemainder(t *testing.T) {
+	t.Parallel()
+	mem := newMoneyCircuitStore(t)
+	ctx := context.Background()
+	mc := openSpinningMillCircuit(t, mem)
+	advanceToP(t, mem, mc.ID)
+	if _, err := mem.RecordCommodity(ctx, mc.ID, circulation.CommodityCapital{ValueOriginal: 42200, ValueSurplus: 7800}); err != nil {
+		t.Fatalf("RecordCommodity: %v", err)
+	}
+	got, err := mem.RecordRealisation(ctx, mc.ID, circulation.Realisation{RealisedPence: 37200})
+	if err != nil {
+		t.Fatalf("first sale: %v", err)
+	}
+	if got.Moment != circulation.MomentCMPrime || got.UnrealisedPence() != 12800 {
+		t.Fatalf("after the first sale: moment %q, unrealised %d", got.Moment, got.UnrealisedPence())
+	}
+	got, err = mem.RecordRealisation(ctx, mc.ID, circulation.Realisation{RealisedPence: 12800})
+	if err != nil {
+		t.Fatalf("second sale: %v", err)
+	}
+	if got.Moment != circulation.MomentMPrime || got.Realisation.RealisedPence != 50000 {
+		t.Fatalf("after the second sale: moment %q, realised %d", got.Moment, got.Realisation.RealisedPence)
+	}
+	if s := got.SurplusRealised(); s != 7800 {
+		t.Errorf("SurplusRealised = %d, want 7800 (£78)", s)
+	}
+	_, err = mem.RecordRealisation(ctx, mc.ID, circulation.Realisation{RealisedPence: 1})
+	if !errors.Is(err, circulation.ErrInvalidPhaseTransition) {
+		t.Errorf("sale after M′ = %v, want ErrInvalidPhaseTransition", err)
+	}
 }

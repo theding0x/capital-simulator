@@ -308,14 +308,25 @@ export function Ch01CircuitMoneyCapital() {
                 )}
                 {selected.realisation && (
                   <>
-                    <dt>Realised (M′)</dt>
+                    <dt>Realised so far (money-form)</dt>
                     <dd>
                       <strong>{fmt(selected.realisation.realised_pence)}</strong>
                     </dd>
-                    <dt>ΔM (surplus realised)</dt>
-                    <dd>
-                      <strong>{fmt(selected.realisation.surplus_realised)}</strong>
-                    </dd>
+                    {selected.realisation.closed ? (
+                      <>
+                        <dt>ΔM (surplus realised)</dt>
+                        <dd>
+                          <strong>{fmt(selected.realisation.surplus_realised)}</strong>
+                        </dd>
+                      </>
+                    ) : (
+                      <>
+                        <dt>C′ unrealised (commodity-form)</dt>
+                        <dd>
+                          <strong>{fmt(selected.realisation.unrealised_pence)}</strong>
+                        </dd>
+                      </>
+                    )}
                   </>
                 )}
               </dl>
@@ -435,12 +446,19 @@ export function Ch01CircuitMoneyCapital() {
               </div>
             )}
 
-            {selected.moment === "C-prime" && (
+            {(selected.moment === "C-prime" || selected.moment === "C-M-prime") && (
               <div className="mc-card">
                 <h3>Realise — C′—M′</h3>
+                {selected.realisation && (
+                  <p style={{ fontSize: "0.875rem", color: "var(--ink-muted)" }}>
+                    The unsold remainder, {fmt(selected.realisation.unrealised_pence)}, is not lost:
+                    it is commodity-capital still, value held in the form of use-value. The circuit
+                    closes at M′ only when the whole of C′ has been sold; until then no ΔM exists.
+                  </p>
+                )}
                 <form className="mc-form" onSubmit={handleRealise}>
                   <label>
-                    Realised pence (M′)
+                    Proceeds of this sale (pence)
                     <input
                       type="number"
                       value={realisedPence}
@@ -448,13 +466,13 @@ export function Ch01CircuitMoneyCapital() {
                       min={1}
                     />
                   </label>
-                  <button type="submit">Realise M′</button>
+                  <button type="submit">Record sale</button>
                   {realiseError && <p className="mc-error">{realiseError}</p>}
                 </form>
               </div>
             )}
 
-            {(selected.moment === "C-M-prime" || selected.moment === "M-prime") && (
+            {selected.moment === "M-prime" && (
               <div className="mc-card">
                 <h3>Circuit complete — M′</h3>
                 <p style={{ fontSize: "0.875rem", color: "var(--ink-muted)" }}>
