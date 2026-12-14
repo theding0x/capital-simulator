@@ -12,12 +12,19 @@
 //   - Invariant 1: pre-capitalist merchant capital (StagePreCapitalist) cannot
 //     employ wage-labour. Setting WageLabour=true with stage=1 returns
 //     ErrWageLabourInPreCapitalist.
-//   - Invariant 2 (inverse-development law): as industrial capitalism advances
-//     (rising stage), the SubordinationIndex of merchant capital rises — i.e.
-//     merchant capital is drawn more tightly into the orbit of industrial capital.
+//   - Invariant 2 (inverse-development law): "the independent development of
+//     merchant's capital is inversely proportional to the degree of development
+//     of capitalist production" (Ch. 20). As the stage advances the
+//     SubordinationIndex strictly rises, so its complement, the independence
+//     index (10000 − SubordinationIndex), strictly falls.
 //     InverseDevelopmentRelation.Monotonic captures this.
-//   - SubordinationIndex is in basis points [0, 10000]: merchant capital as a
-//     share of total social capital × 10000.
+//   - SubordinationIndex is in basis points [0, 10000]: the degree to which
+//     merchant capital is subjected to production, i.e. to industrial capital.
+//     0 is wholly independent mercantile wealth, which "is tantamount to the
+//     non-subjection of production to capital"; 10000 is a mere functional form
+//     of industrial capital. It is NOT merchant capital's share of total social
+//     capital: a share that rose with capitalist development would assert the
+//     opposite of Marx's law.
 //
 // basisPoints and roundHalfUp are declared in commercial_profit.go; they are
 // not redeclared here.
@@ -110,19 +117,20 @@ func (id HistoricalMerchantCapitalID) IsZero() bool { return id == "" }
 // HistoricalMerchantCapital is the persisted entity for a historical form of
 // merchant capital (Vol. III Ch. 20). It records the development stage, profit
 // source, whether wage-labour is employed, and the subordination index in basis
-// points [0, 10000] (merchant capital ÷ total social capital × 10000).
+// points [0, 10000] (the degree of merchant capital's subjection to industrial
+// capital; see the package doc).
 //
 // Invariant 1: StagePreCapitalist && WageLabour == true is forbidden.
-// Invariant 2: SubordinationIndex rises with advancing Stage (checked across
-// records by InverseDevelopmentRelation).
+// Invariant 2: SubordinationIndex rises, and so Independence falls, with
+// advancing Stage (checked across records by InverseDevelopmentRelation).
 type HistoricalMerchantCapital struct {
-	ID                HistoricalMerchantCapitalID `json:"id"`
-	Name              string                      `json:"name"`               // e.g. "Venice carrying trade"
-	Stage             DevelopmentStage            `json:"stage"`              // 1–3
-	ProfitSource      string                      `json:"profit_source"`      // unequal_exchange|monopoly_trade|carrying_monopoly|industrial_subordination
-	WageLabour        bool                        `json:"wage_labour"`        // false for pre-capitalist
-	SubordinationIndex int64                      `json:"subordination_index"` // bp [0, 10000]
-	CreatedAt         time.Time                   `json:"created_at"`
+	ID                 HistoricalMerchantCapitalID `json:"id"`
+	Name               string                      `json:"name"`                // e.g. "Venice carrying trade"
+	Stage              DevelopmentStage            `json:"stage"`               // 1–3
+	ProfitSource       string                      `json:"profit_source"`       // unequal_exchange|monopoly_trade|carrying_monopoly|industrial_subordination
+	WageLabour         bool                        `json:"wage_labour"`         // false for pre-capitalist
+	SubordinationIndex int64                       `json:"subordination_index"` // bp [0, 10000]
+	CreatedAt          time.Time                   `json:"created_at"`
 }
 
 // NewHistoricalMerchantCapital constructs a HistoricalMerchantCapital. No ID
@@ -156,6 +164,20 @@ func NewHistoricalMerchantCapital(
 	}, nil
 }
 
+// Independence is the complement of the subordination index: the degree, in
+// basis points, of merchant capital's independent development. It is the
+// magnitude Marx's inverse law speaks of, and it falls as the stage advances.
+func (h HistoricalMerchantCapital) Independence() int64 {
+	return IndependenceIndex(h.SubordinationIndex)
+}
+
+// IndependenceIndex returns 10000 − subordinationIndex: the degree of
+// independent development that remains to merchant capital at a given degree
+// of subjection to production.
+func IndependenceIndex(subordinationIndex int64) int64 {
+	return basisPoints - subordinationIndex
+}
+
 // ── StagePoint ───────────────────────────────────────────────────────────────
 
 // StagePoint is a helper value object pairing a DevelopmentStage with a
@@ -168,16 +190,20 @@ type StagePoint struct {
 // ── InverseDevelopmentRelation ───────────────────────────────────────────────
 
 // InverseDevelopmentRelation is the value object verifying the inverse-development
-// law (Vol. III Ch. 20): as industrial capitalism advances (rising stage), the
-// SubordinationIndex of merchant capital rises — i.e. merchant capital is drawn
-// ever more tightly into the orbit of industrial capital.
+// law (Vol. III Ch. 20): "The independent development of merchant's capital,
+// therefore, stands in inverse proportion to the general economic development
+// of society." As capitalist production advances (rising stage), merchant
+// capital's subjection to production rises and its independence falls; the
+// two are one movement seen from either side.
 //
-// Monotonic is true iff the SubordinationIndices strictly increase as stages
-// advance (invariant 2).
+// Monotonic is true iff the SubordinationIndices strictly increase, which is
+// the same as the IndependenceIndices strictly decreasing, as stages advance
+// (invariant 2).
 type InverseDevelopmentRelation struct {
-	Stages              []DevelopmentStage `json:"stages"`
-	SubordinationIndices []int64           `json:"subordination_indices"` // bp; parallel to Stages
-	Monotonic           bool               `json:"monotonic"`             // true iff indices strictly increasing
+	Stages               []DevelopmentStage `json:"stages"`
+	SubordinationIndices []int64            `json:"subordination_indices"` // bp; parallel to Stages
+	IndependenceIndices  []int64            `json:"independence_indices"`  // bp; 10000 − subordination; parallel to Stages
+	Monotonic            bool               `json:"monotonic"`             // true iff subordination strictly rises (independence strictly falls)
 }
 
 // NewInverseDevelopmentRelation builds an InverseDevelopmentRelation from a
@@ -205,9 +231,11 @@ func NewInverseDevelopmentRelation(points []StagePoint) (InverseDevelopmentRelat
 
 	stages := make([]DevelopmentStage, len(sorted))
 	indices := make([]int64, len(sorted))
+	independence := make([]int64, len(sorted))
 	for i, p := range sorted {
 		stages[i] = p.Stage
 		indices[i] = p.Index
+		independence[i] = IndependenceIndex(p.Index)
 	}
 
 	monotonic := true
@@ -221,6 +249,7 @@ func NewInverseDevelopmentRelation(points []StagePoint) (InverseDevelopmentRelat
 	return InverseDevelopmentRelation{
 		Stages:               stages,
 		SubordinationIndices: indices,
+		IndependenceIndices:  independence,
 		Monotonic:            monotonic,
 	}, nil
 }

@@ -129,7 +129,7 @@ func TestNewHistoricalMerchantCapital_PreCapitalistWageLabour(t *testing.T) {
 		"Hypothetical pre-cap",
 		StagePreCapitalist,
 		"unequal_exchange",
-		true,  // forbidden
+		true, // forbidden
 		500,
 	)
 	if !errors.Is(err, ErrWageLabourInPreCapitalist) {
@@ -258,6 +258,62 @@ func TestNewInverseDevelopmentRelation_Monotonic(t *testing.T) {
 	}
 	if rel.SubordinationIndices[0] != 500 || rel.SubordinationIndices[1] != 3000 || rel.SubordinationIndices[2] != 7000 {
 		t.Errorf("indices order unexpected: %v", rel.SubordinationIndices)
+	}
+}
+
+// TestNewInverseDevelopmentRelation_IndependenceFalls is Marx's law read
+// literally (Vol. III Ch. 20): "the independent development of merchant's
+// capital is inversely proportional to the degree of development of capitalist
+// production". Across Venice → Dutch → subordination under industrial capital
+// the independence index (10000 − subordination) must strictly fall, and it
+// must be the exact complement of the subordination index at every stage.
+func TestNewInverseDevelopmentRelation_IndependenceFalls(t *testing.T) {
+	t.Parallel()
+
+	rel, err := NewInverseDevelopmentRelation([]StagePoint{
+		{Stage: StageSubordinated, Index: 7000},
+		{Stage: StagePreCapitalist, Index: 500},
+		{Stage: StageTransition, Index: 3000},
+	})
+	if err != nil {
+		t.Fatalf("NewInverseDevelopmentRelation: %v", err)
+	}
+	want := []int64{9500, 7000, 3000}
+	if len(rel.IndependenceIndices) != len(want) {
+		t.Fatalf("len(IndependenceIndices) = %d, want %d", len(rel.IndependenceIndices), len(want))
+	}
+	for i, w := range want {
+		if rel.IndependenceIndices[i] != w {
+			t.Errorf("IndependenceIndices[%d] = %d, want %d", i, rel.IndependenceIndices[i], w)
+		}
+		if rel.IndependenceIndices[i]+rel.SubordinationIndices[i] != basisPoints {
+			t.Errorf("stage %d: independence %d + subordination %d != %d",
+				rel.Stages[i], rel.IndependenceIndices[i], rel.SubordinationIndices[i], basisPoints)
+		}
+		if i > 0 && rel.IndependenceIndices[i] >= rel.IndependenceIndices[i-1] {
+			t.Errorf("independence did not fall from stage %d to %d: %d → %d",
+				rel.Stages[i-1], rel.Stages[i], rel.IndependenceIndices[i-1], rel.IndependenceIndices[i])
+		}
+	}
+	if !rel.Monotonic {
+		t.Error("Monotonic = false, want true when independence strictly falls")
+	}
+}
+
+// TestHistoricalMerchantCapital_Independence checks the per-record complement
+// on the Venice fixture (subordination 500 → independence 9500) and at both
+// boundaries.
+func TestHistoricalMerchantCapital_Independence(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ sub, want int64 }{{500, 9500}, {0, 10000}, {10000, 0}} {
+		hm, err := NewHistoricalMerchantCapital("Venice carrying trade", StageTransition, "unequal_exchange", false, tc.sub)
+		if err != nil {
+			t.Fatalf("NewHistoricalMerchantCapital(%d): %v", tc.sub, err)
+		}
+		if got := hm.Independence(); got != tc.want {
+			t.Errorf("Independence() at subordination %d = %d, want %d", tc.sub, got, tc.want)
+		}
 	}
 }
 
