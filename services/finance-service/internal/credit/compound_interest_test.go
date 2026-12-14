@@ -8,9 +8,9 @@ import (
 )
 
 // TestNewCompoundInterestSchedule_PriceStyle_Illustrative is a scaled
-// illustration of Dr. Price's series, not Marx's figure: Marx gives a penny at
-// 5% compound interest for about 1,770 years, which no integer pence model can
-// carry (see the next two tests). A principal of 10000 base units at 5% for 100
+// illustration of Dr. Price's series, not Marx's figure: Marx gives a penny put out
+// at our Saviour's birth at 5% compound interest, which no integer pence model
+// can carry (see the next two tests). A principal of 10000 base units at 5% for 100
 // periods stands in for it, to show the series' shape.
 func TestNewCompoundInterestSchedule_PriceStyle_Illustrative(t *testing.T) {
 	t.Parallel()

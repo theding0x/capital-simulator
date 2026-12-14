@@ -33,7 +33,7 @@
 UPDATE `note_issue_constraints`
     SET `unbacked_limit` = 1447500000,
         `max_notes` = 2847500000,
-        `description` = 'Commercial crisis of 1857: Bank Act 1844 suspended by Treasury letter on 12 November. From 13 to 30 November a daily average of £488,830 above the legal maximum circulated; the maximum was £14,475,000 plus the metal reserve in the vaults of the Bank (Ch. 35). The gold backing of this row is illustrative.'
+        `description` = 'Commercial crisis of 1857: Bank Act 1844 suspended on 12 November. From 13 to 30 November a daily average of £488,830 above the legal maximum circulated; the maximum was £14,475,000 plus the metal reserve in the vaults of the Bank (Ch. 35). The gold backing of this row is illustrative.'
     WHERE `id` = '5eed000000000000003402'
       AND `unbacked_limit` = 1400000000
       AND `max_notes` = 2800000000;

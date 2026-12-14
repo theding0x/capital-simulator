@@ -26,6 +26,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -198,6 +199,9 @@ func (c CashReserve) Saved() Pence { return c.IndividualReserve - c.PooledReserv
 // WithdrawnShareBP is the share of the circulating capital still withdrawn from
 // production as the pooled reserve, in basis points, rounded half up.
 func (c CashReserve) WithdrawnShareBP() int64 {
+	if int64(c.PooledReserve) > math.MaxInt64/basisPoints {
+		return math.MaxInt64 // saturate rather than overflow the product
+	}
 	return roundHalfUp(int64(c.PooledReserve)*basisPoints, int64(c.CirculatingCapital))
 }
 

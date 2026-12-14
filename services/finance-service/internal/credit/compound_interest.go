@@ -189,8 +189,8 @@ func computeFinalValue(principal, rateBP, periodYears int64) (int64, error) {
 //
 //	compound value beyond int64 → ErrCompoundOverflow
 //
-// Fixtures: Marx's Dr. Price puts out a penny at 5% compound interest, for
-// about 1,770 years; in integer pence that series first shows as 1 (a penny
+// Fixtures: Marx's Dr. Price puts out a penny at 5% compound interest "at our
+// Saviour's birth", a span integer pence cannot carry; in integer pence that series first shows as 1 (a penny
 // never grows by rounding at these rates) and then as overflow, so the tests
 // use a scaled principal. Child's £100 at 10% for 70 years is quoted by Marx
 // as £102,400; the integer model's value differs from it (see the test).

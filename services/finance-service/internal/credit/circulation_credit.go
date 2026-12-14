@@ -245,8 +245,10 @@ type EffectiveMoneySupply struct {
 //
 //	velocity < 1 → ErrVelocityTooLow
 //
-// Fixture (Marx, Vol. III Ch. 33): the £500 note that changes hands five times
-// in a day (A, B, banker, C, bank, bill-broker) does the work of £2 500.
+// Fixture (Marx, Vol. III Ch. 33): a 500-pound note passes on the same day from
+// A to B, to B's banker, to C, to C's bank and to the bill-broker, and the text
+// breaks off at "etc." Five transfers are listed in that one day; the £2 500
+// (velocity 5 x £500) is this model's derived figure, not one Marx states.
 func NewEffectiveMoneySupply(actualNotesAmount, velocity int64) (EffectiveMoneySupply, error) {
 	if velocity < 1 {
 		return EffectiveMoneySupply{}, ErrVelocityTooLow

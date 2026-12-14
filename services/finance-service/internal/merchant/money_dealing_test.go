@@ -3,6 +3,7 @@ package merchant
 import (
 	"encoding/hex"
 	"errors"
+	"math"
 	"testing"
 )
 
@@ -329,6 +330,20 @@ func TestCashReserve_WithdrawnShare(t *testing.T) {
 	}
 	if got := cr.WithdrawnShareBP(); got != 400 {
 		t.Errorf("WithdrawnShareBP() = %d, want 400", got)
+	}
+}
+
+// TestCashReserve_WithdrawnShare_SaturatesOnOverflow: a pooled reserve whose
+// product with 10000 would overflow saturates at MaxInt64 instead of wrapping.
+func TestCashReserve_WithdrawnShare_SaturatesOnOverflow(t *testing.T) {
+	t.Parallel()
+
+	cr, err := NewCashReserve(math.MaxInt64, math.MaxInt64, math.MaxInt64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cr.WithdrawnShareBP(); got != math.MaxInt64 {
+		t.Errorf("WithdrawnShareBP() = %d, want MaxInt64", got)
 	}
 }
 

@@ -61,15 +61,15 @@ func TestNewFictitiousCapital_CapitalisedValueInvariant(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		income   decpence.Pence
-		rateBP   int64
-		wantCV   decpence.Pence
+		income decpence.Pence
+		rateBP int64
+		wantCV decpence.Pence
 	}{
-		{500, 500, 10000},    // £5 @ 5% → £100
-		{1000, 1000, 10000},  // £10 @ 10% → £100
-		{300, 500, 6000},     // 300 @ 5% → 6000
-		{1, 10000, 1},        // 1 @ 100% → 1 (roundHalfUp(10000,10000)=1)
-		{1000, 300, 33333},   // 33333.33 rounds down: the other branch from the tie below
+		{500, 500, 10000},   // £5 @ 5% → £100
+		{1000, 1000, 10000}, // £10 @ 10% → £100
+		{300, 500, 6000},    // 300 @ 5% → 6000
+		{1, 10000, 1},       // 1 @ 100% → 1 (roundHalfUp(10000,10000)=1)
+		{1000, 300, 33333},  // 33333.33 rounds down: the other branch from the tie below
 	}
 	for _, tc := range cases {
 		tc := tc

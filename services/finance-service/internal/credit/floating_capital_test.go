@@ -1,6 +1,7 @@
 package credit
 
 import (
+	"math"
 	"testing"
 )
 
@@ -367,5 +368,14 @@ func TestRediscount_RuralToCentre(t *testing.T) {
 	}
 	if r.BillAmount != 2000 {
 		t.Errorf("BillAmount: got %d, want 2000", r.BillAmount)
+	}
+}
+
+// TestClaimsOnly_SaturatesOnOverflow: the lent total saturates at MaxInt64
+// instead of wrapping when moneyAmount x timesLent overflows.
+func TestClaimsOnly_SaturatesOnOverflow(t *testing.T) {
+	t.Parallel()
+	if got := ClaimsOnly(math.MaxInt64/2+1, 2, 0); got != math.MaxInt64 {
+		t.Errorf("ClaimsOnly overflow: got %d, want MaxInt64", got)
 	}
 }

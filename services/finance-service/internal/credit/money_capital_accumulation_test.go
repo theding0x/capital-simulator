@@ -1,6 +1,8 @@
 package credit
 
 import (
+	"errors"
+	"math"
 	"strings"
 	"testing"
 )
@@ -354,5 +356,32 @@ func TestClassifyAccumulation_ReportsDivergence(t *testing.T) {
 	}
 	if got := ClassifyAccumulation(rev, AccumulationGap{}); strings.Contains(got, "(") {
 		t.Errorf("no gap, no qualification expected: %q", got)
+	}
+}
+
+// TestNewMoneyCapitalAccumulation_GrowthOutOfRange: growth rates beyond
+// +/-MaxGrowthBP are refused so GapBP cannot overflow; the bound itself is fine.
+func TestNewMoneyCapitalAccumulation_GrowthOutOfRange(t *testing.T) {
+	t.Parallel()
+	obs := InterestCycleObservation{Phase: PhaseInactivity, InterestRateBP: 100}
+	cases := []struct{ money, real int64 }{
+		{math.MaxInt64, -math.MaxInt64},
+		{MaxGrowthBP + 1, 0},
+		{0, -MaxGrowthBP - 1},
+	}
+	for _, tc := range cases {
+		_, err := NewMoneyCapitalAccumulation("x", obs, LoanableCapitalSupply{}, IdleIndustrialCapital{},
+			AccumulationGap{MoneyGrowthBP: tc.money, RealGrowthBP: tc.real}, "")
+		if !errors.Is(err, ErrGrowthOutOfRange) {
+			t.Errorf("(%d, %d): got %v, want ErrGrowthOutOfRange", tc.money, tc.real, err)
+		}
+	}
+	a, err := NewMoneyCapitalAccumulation("x", obs, LoanableCapitalSupply{}, IdleIndustrialCapital{},
+		AccumulationGap{MoneyGrowthBP: MaxGrowthBP, RealGrowthBP: -MaxGrowthBP}, "")
+	if err != nil {
+		t.Fatalf("bound itself must be accepted: %v", err)
+	}
+	if a.Gap.GapBP != 2*MaxGrowthBP || !a.Gap.Divergent() {
+		t.Errorf("GapBP = %d, divergent = %v", a.Gap.GapBP, a.Gap.Divergent())
 	}
 }

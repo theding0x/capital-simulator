@@ -175,6 +175,9 @@ func ClaimsOnly(moneyAmount, timesLent, interveningPurchases int64) int64 {
 	if timesLent < 1 || interveningPurchases >= timesLent-1 {
 		return 0
 	}
+	if moneyAmount > math.MaxInt64/timesLent {
+		return math.MaxInt64 // saturate rather than overflow the product
+	}
 	return moneyAmount * timesLent
 }
 

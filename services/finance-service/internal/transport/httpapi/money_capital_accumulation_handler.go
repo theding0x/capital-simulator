@@ -52,7 +52,8 @@ func (h *Handler) CreateMoneyCapitalAccumulation(w http.ResponseWriter, r *http.
 	if err != nil {
 		if errors.Is(err, credit.ErrInvalidCyclePhase) ||
 			errors.Is(err, credit.ErrNegativeInterestRate) ||
-			errors.Is(err, credit.ErrNegativeIdleAmount) {
+			errors.Is(err, credit.ErrNegativeIdleAmount) ||
+			errors.Is(err, credit.ErrGrowthOutOfRange) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

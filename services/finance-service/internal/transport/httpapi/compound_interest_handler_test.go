@@ -12,7 +12,7 @@ import (
 // TestCreateCompoundInterestSchedule_PriceStyle_Illustrative tests POST
 // /v1/credit/compound-interest with a scaled illustration of Dr. Price's
 // series: 10000 units at 5% (500 bp) for 100 periods. Marx's own figure is a
-// penny over about 1,770 years, which integer pence cannot carry.
+// penny put out at our Saviour's birth, which integer pence cannot carry.
 func TestCreateCompoundInterestSchedule_PriceStyle_Illustrative(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)

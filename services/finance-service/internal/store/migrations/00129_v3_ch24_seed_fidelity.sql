@@ -3,8 +3,8 @@
 -- Rows 2400 and 2401 are scaled illustrations, not Marx's figures; the table
 -- has no label column, so this header records the reading.
 --   2400 (10000 units, 5%, 100 periods): a scaled stand-in for Dr. Price's
---        series. Marx gives one penny at 5% compound interest, for about 1,770
---        years, which integer pence cannot carry (a penny never grows by
+--        series. Marx gives one penny at 5% compound interest, "put out at our
+--        Saviour's birth", which integer pence cannot carry (a penny never grows by
 --        rounding; carried over the full span the series overflows int64).
 --   2401 (250000, 5%, 10 periods): the £250,000 is Marx's (Pitt's law "ordered
 --        the accumulation of £250,000"); the rate and the ten-year term are

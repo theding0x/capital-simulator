@@ -42,7 +42,14 @@ var (
 	// ErrNegativeIdleAmount is returned when idle_capital.amount < 0 or
 	// loanable_supply.amount < 0.
 	ErrNegativeIdleAmount = errors.New("credit: amount must be >= 0")
+
+	// ErrGrowthOutOfRange is returned when a growth rate lies outside
+	// ±MaxGrowthBP, which would let GapBP subtraction overflow int64.
+	ErrGrowthOutOfRange = errors.New("credit: growth rate must be within +/-1_000_000_000 bp")
 )
+
+// MaxGrowthBP bounds the absolute value of MoneyGrowthBP and RealGrowthBP.
+const MaxGrowthBP int64 = 1_000_000_000
 
 // ── Value objects ─────────────────────────────────────────────────────────────
 
@@ -95,7 +102,8 @@ func NewAccumulationGap(moneyGrowthBP, realGrowthBP int64, description string) A
 // directions (one grows while the other contracts). A zero growth on either
 // side is not a divergence.
 func (g AccumulationGap) Divergent() bool {
-	return g.MoneyGrowthBP*g.RealGrowthBP < 0
+	m, r := g.MoneyGrowthBP, g.RealGrowthBP
+	return (m > 0 && r < 0) || (m < 0 && r > 0)
 }
 
 // RealCapitalExpanding reports whether real (productive) capital is growing.
@@ -153,6 +161,7 @@ type MoneyCapitalAccumulation struct {
 //	cycleObs.InterestRateBP<0 → ErrNegativeInterestRate
 //	idleCapital.Amount<0      → ErrNegativeIdleAmount
 //	loanableSupply.Amount<0   → ErrNegativeIdleAmount
+//	|growth rate| > MaxGrowthBP → ErrGrowthOutOfRange
 func NewMoneyCapitalAccumulation(
 	name string,
 	cycleObs InterestCycleObservation,
@@ -173,6 +182,9 @@ func NewMoneyCapitalAccumulation(
 	if loanableSupply.Amount < 0 {
 		return MoneyCapitalAccumulation{}, ErrNegativeIdleAmount
 	}
+	if absInt64(gap.MoneyGrowthBP) > MaxGrowthBP || absInt64(gap.RealGrowthBP) > MaxGrowthBP {
+		return MoneyCapitalAccumulation{}, ErrGrowthOutOfRange
+	}
 	return MoneyCapitalAccumulation{
 		Name:             name,
 		CycleObservation: cycleObs,
@@ -181,6 +193,13 @@ func NewMoneyCapitalAccumulation(
 		Gap:              NewAccumulationGap(gap.MoneyGrowthBP, gap.RealGrowthBP, gap.Description),
 		Description:      description,
 	}, nil
+}
+
+func absInt64(x int64) int64 {
+	if x < 0 {
+		return -x
+	}
+	return x
 }
 
 // ClassifyAccumulation returns a descriptive string for the accumulation

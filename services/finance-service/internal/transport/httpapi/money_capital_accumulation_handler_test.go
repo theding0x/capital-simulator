@@ -207,6 +207,23 @@ func TestCreateMoneyCapitalAccumulation_NegativeRate(t *testing.T) {
 	}
 }
 
+// TestCreateMoneyCapitalAccumulation_GrowthOutOfRange tests 422 when a growth
+// rate is large enough to overflow the derived gap.
+func TestCreateMoneyCapitalAccumulation_GrowthOutOfRange(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"name":"x","phase":1,"interest_rate_bp":0,"loanable_amount":100,"loanable_abundant":false,"idle_amount":0,"idle_description":"","money_growth_bp":9223372036854775807,"real_growth_bp":-9223372036854775807,"gap_description":"","description":""}`
+	res, err := http.Post(ts.URL+"/v1/credit/money-capital-accumulation", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status: got %d, want 422", res.StatusCode)
+	}
+}
+
 // TestListMoneyCapitalAccumulations_NeverNull verifies the list endpoint returns
 // {"items":[]} rather than null when the store is empty.
 func TestListMoneyCapitalAccumulations_NeverNull(t *testing.T) {

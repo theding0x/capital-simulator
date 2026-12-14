@@ -2528,8 +2528,10 @@ func (m *MySQL) RecordRealisation(ctx context.Context, id circulation.MoneyCircu
 	// One conditional UPDATE accumulates the proceeds and decides the moment
 	// in the database, so two concurrent sales cannot together pass W(C′)
 	// (R-3e7159). MySQL evaluates SET assignments left to right, so moment
-	// is assigned before realised_pence changes. The circuit closes at M′ only when the cumulative total
-	// equals W(C′); until then it stays at C′—M′.
+	// is assigned before realised_pence changes. The circuit closes at M′ only
+	// when the cumulative total equals W(C′); until then it stays at C′—M′.
+	// Do not reorder SET: MySQL assigns left to right, so `moment` must read
+	// the old realised_pence.
 	const q = `
 		UPDATE money_circuits SET
 		    moment = CASE WHEN COALESCE(realised_pence,0) + ? = value_original + value_surplus
