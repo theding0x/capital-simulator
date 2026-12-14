@@ -1,9 +1,12 @@
 package credit_test
 
 import (
+	"errors"
+	"math"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // TestNewFictitiousCapital_ConsolFixture tests Marx's government-bond fixture:
@@ -52,19 +55,21 @@ func TestNewFictitiousCapital_ShareFixture(t *testing.T) {
 }
 
 // TestNewFictitiousCapital_CapitalisedValueInvariant verifies the formula
-// CapitalisedValue == roundHalfUp(AnnualIncome*10000, RateBP).
+// CapitalisedValue == AnnualIncome*10000/RateBP rounded half up (law L-M3,
+// package capitalise). Every wantCV is a pinned literal, not a recomputation.
 func TestNewFictitiousCapital_CapitalisedValueInvariant(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		income   int64
-		rateBP   int64
-		wantCV   int64
+		income decpence.Pence
+		rateBP int64
+		wantCV decpence.Pence
 	}{
-		{500, 500, 10000},    // £5 @ 5% → £100
-		{1000, 1000, 10000},  // £10 @ 10% → £100
-		{300, 500, 6000},     // 300 @ 5% → 6000
-		{1, 10000, 1},        // 1 @ 100% → 1 (roundHalfUp(10000,10000)=1)
+		{500, 500, 10000},   // £5 @ 5% → £100
+		{1000, 1000, 10000}, // £10 @ 10% → £100
+		{300, 500, 6000},    // 300 @ 5% → 6000
+		{1, 10000, 1},       // 1 @ 100% → 1 (roundHalfUp(10000,10000)=1)
+		{1000, 300, 33333},  // 33333.33 rounds down: the other branch from the tie below
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -84,7 +89,7 @@ func TestNewFictitiousCapital_ValidationErrors(t *testing.T) {
 
 	cases := []struct {
 		name    string
-		income  int64
+		income  decpence.Pence
 		rateBP  int64
 		wantErr error
 	}{
@@ -135,7 +140,7 @@ func TestNewBillOfExchange_ValidationErrors(t *testing.T) {
 
 	cases := []struct {
 		name         string
-		faceValue    int64
+		faceValue    decpence.Pence
 		maturityDays int64
 		wantErr      error
 	}{
@@ -186,5 +191,68 @@ func TestNewFictitiousCapitalID_Format(t *testing.T) {
 		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
 			t.Errorf("non-hex character %q in ID %s", c, id)
 		}
+	}
+}
+
+// TestNewFictitiousCapital_HalfwayTieRoundsUp pins the "half up" of law L-M3:
+// an income of 1 capitalised at 800 bp is 10000/800 = 12.5, which rounds to 13.
+// A floor division gives 12, so a regression to floor fails here (R-47e7a5).
+func TestNewFictitiousCapital_HalfwayTieRoundsUp(t *testing.T) {
+	t.Parallel()
+
+	fc, err := credit.NewFictitiousCapital(credit.KindShare, "tie", 1, 800, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fc.CapitalisedValue != 13 {
+		t.Errorf("CapitalisedValue: got %d, want 13 (12.5 rounds up; floor would give 12)", fc.CapitalisedValue)
+	}
+}
+
+// TestNewFictitiousCapital_UsesSharedCapitalisation: the consol of Vol. III
+// Ch. 25, £5 a year at 5%, is £100 through the single capitalisation helper
+// (R-c27726).
+func TestNewFictitiousCapital_UsesSharedCapitalisation(t *testing.T) {
+	t.Parallel()
+
+	fc, err := credit.NewFictitiousCapital(credit.KindPublicDebt, "Consol", 500, 500, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fc.CapitalisedValue != 10000 {
+		t.Errorf("CapitalisedValue: got %d, want 10000 (£5 at 5%% is £100)", fc.CapitalisedValue)
+	}
+}
+
+// TestNewFictitiousCapital_OverflowIsReported: income x 10,000 beyond int64 is
+// an error, never a wrapped value.
+func TestNewFictitiousCapital_OverflowIsReported(t *testing.T) {
+	t.Parallel()
+
+	_, err := credit.NewFictitiousCapital(credit.KindShare, "huge", decpence.Pence(math.MaxInt64/10000+1), 500, "")
+	if !errors.Is(err, credit.ErrCapitalisedOverflow) {
+		t.Errorf("err = %v, want ErrCapitalisedOverflow", err)
+	}
+}
+
+// TestFictitiousCapital_CanonicalBridge shows the typed pence bridge (R-ae1bc1)
+// on Marx's Ch. 25 consol: £5 income is 500 decimal pence, 1,200 canonical
+// pence (240 to the pound); the £100 capital value is 10,000 decimal pence,
+// 24,000 canonical pence and 240,000 labour-minutes at the MELT (£1 = 2,400).
+func TestFictitiousCapital_CanonicalBridge(t *testing.T) {
+	t.Parallel()
+
+	fc, err := credit.NewFictitiousCapital(credit.KindPublicDebt, "Consol", 500, 500, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fc.AnnualIncome.Canonical(); int64(got) != 1200 {
+		t.Errorf("income canonical = %d, want 1200", got)
+	}
+	if got := fc.CapitalisedValue.Canonical(); int64(got) != 24000 {
+		t.Errorf("value canonical = %d, want 24000", got)
+	}
+	if got := fc.CapitalisedValue.LabourMinutes(); int64(got) != 240000 {
+		t.Errorf("value labour-minutes = %d, want 240000", got)
 	}
 }

@@ -5,7 +5,10 @@
 // money-capital (loanable funds) correspond to the accumulation of real capital
 // (productive capital plus commodities)? Marx's answer is: not necessarily. The
 // two can and do diverge — money-capital can swell while real capital stagnates
-// or contracts, and vice versa.
+// or contracts, and vice versa. The phases must not be conflated: in the phase
+// immediately after a crisis loan capital lies idle in great quantities while
+// production is curtailed; in the crisis itself credit suddenly stops and loan
+// capital is almost absolutely absent.
 //
 // Commercial credit — the bills of exchange that producers draw on one another,
 // tied directly to the rhythm of reproduction — is the FOUNDATION of the whole
@@ -50,8 +53,10 @@ var (
 // AccumulationCorrespondence records whether the accumulation of money-capital
 // (loanable funds) tracks the accumulation of real (productive) capital. The two
 // growth rates MAY diverge — there is no equality invariant. A positive
-// money-capital growth alongside a negative real-capital growth is exactly the
-// crisis configuration Marx describes.
+// money-capital growth alongside a negative real-capital growth is the
+// configuration of the stagnation after a crisis (PhaseInactivity), not of the
+// crisis proper: in the crisis both contract (credit stops, loan capital is
+// almost absolutely absent).
 type AccumulationCorrespondence struct {
 	MoneyCapitalGrowthBP int64  `json:"money_capital_growth_bp"` // bp; may be positive or negative
 	RealCapitalGrowthBP  int64  `json:"real_capital_growth_bp"`  // bp; may be positive or negative
@@ -118,7 +123,11 @@ func (id CommercialCreditCircuitID) IsZero() bool { return id == "" }
 // on one another as a commodity passes down the line of production — spinner →
 // weaver → manufacturer → exporter. Each stage advances credit to the next; the
 // whole chain is the foundation of the credit system and is tied directly to the
-// reproduction process. It is a value type, never persisted.
+// reproduction process. The chain is open at both ends: Marx's ascending line
+// begins with the cotton broker, who draws on the spinner, and ends with the
+// importer, on whom the exporter draws; the circuit of claims does not close
+// within the chain but only on the world market. It is a value type, never
+// persisted.
 //
 // Invariant:
 //
@@ -199,8 +208,9 @@ type RealCapitalAccumulation struct {
 // Fixture (Marx, Vol. III Ch. 30):
 //
 //	Crisis 1847: phase PhaseCrisis, commercial credit contracts, cause is NOT
-//	money scarcity (it is blocked returns + lost confidence), money-capital and
-//	real-capital growth diverge (Corresponds=false).
+//	money scarcity (it is blocked returns + lost confidence); loan capital and
+//	real capital both contract. The superabundance of loan capital with
+//	production cut by one-third is the post-crisis PhaseInactivity row.
 func NewRealCapitalAccumulation(
 	name string,
 	phase IndustrialCyclePhase,

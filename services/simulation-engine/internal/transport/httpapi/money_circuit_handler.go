@@ -59,6 +59,12 @@ type realisationResponse struct {
 	SoldAt          string `json:"sold_at"`
 	RealisedPence   int64  `json:"realised_pence"`
 	SurplusRealised int64  `json:"surplus_realised"`
+	// UnrealisedPence is W(C′) less the cumulative realised: the value still
+	// held in commodity-form (commodity-capital), not a loss.
+	UnrealisedPence int64 `json:"unrealised_pence"`
+	// Closed is true once the cumulative proceeds equal W(C′) and the circuit
+	// has returned to money-form at M′.
+	Closed bool `json:"closed"`
 }
 
 type moneyCircuitResponse struct {
@@ -124,6 +130,8 @@ func toMoneyCircuitResponse(mc circulation.MoneyCircuit) moneyCircuitResponse {
 			SoldAt:          rl.SoldAt.UTC().Format(time.RFC3339),
 			RealisedPence:   int64(rl.RealisedPence),
 			SurplusRealised: int64(mc.SurplusRealised()),
+			UnrealisedPence: int64(mc.UnrealisedPence()),
+			Closed:          mc.Moment == circulation.MomentMPrime,
 		}
 	}
 	return resp
@@ -336,6 +344,8 @@ func (h *Handler) RecordMoneyCommodity(w http.ResponseWriter, r *http.Request) {
 }
 
 // RecordMoneyRealise handles POST /v1/money-circuits/{id}/realise.
+// realised_pence is the proceeds of this sale; they accumulate, and the
+// circuit closes at M′ only when the cumulative total equals W(C′).
 func (h *Handler) RecordMoneyRealise(w http.ResponseWriter, r *http.Request) {
 	id := circulation.MoneyCircuitID(r.PathValue("id"))
 	var req struct {

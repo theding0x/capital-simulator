@@ -3,7 +3,10 @@ package credit
 import (
 	"encoding/hex"
 	"errors"
+	"math"
 	"testing"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // --- InterestBearingCapitalID ---
@@ -49,32 +52,39 @@ func TestInterestBearingCapitalID_IsZero(t *testing.T) {
 
 // --- NewInterestBearingCapital ---
 
-// TestNewInterestBearingCapital_Marx1000Pounds covers the canonical Marx
-// fixture (Vol. III Ch. 21):
+// TestNewInterestBearingCapital_MarxMachineHundredAtTwentyPercent covers the
+// Ch. 21 fixture: the average rate of profit is 20%, a machine of £100 yields a
+// profit of £20, and its owner receives "£5 at the close of the year":
 //
-//	£1,000 at 5% for one year:
-//	MoneyAdvanced=100000 pence, InterestRateBP=500, LoanTermDays=365
-//	InterestEarned = roundHalfUp(100000*500, 10000) = 5000
-//	MoneyReturned  = 100000 + 5000 = 105000
+//	MoneyAdvanced=10000 decimal pence (£100), InterestRateBP=500, 365 days,
+//	AverageProfitRateBP=2000
+//	InterestEarned = RoundHalfUp(10000*500*365, 10000*365) = 500
+//	MoneyReturned  = 10500; interest < profit (2000)
 //	NewValueCreated = 0
-func TestNewInterestBearingCapital_Marx1000Pounds(t *testing.T) {
+func TestNewInterestBearingCapital_MarxMachineHundredAtTwentyPercent(t *testing.T) {
 	t.Parallel()
 
-	ibc, err := NewInterestBearingCapital(100000, 500, 365)
+	ibc, err := NewInterestBearingCapital(10000, 500, 365, 2000)
 	if err != nil {
 		t.Fatalf("NewInterestBearingCapital: %v", err)
 	}
-	if ibc.InterestEarned != 5000 {
-		t.Errorf("InterestEarned = %d, want 5000", ibc.InterestEarned)
+	if ibc.InterestEarned != 500 {
+		t.Errorf("InterestEarned = %d, want 500", ibc.InterestEarned)
 	}
-	if ibc.MoneyReturned != 105000 {
-		t.Errorf("MoneyReturned = %d, want 105000", ibc.MoneyReturned)
+	if ibc.MoneyReturned != 10500 {
+		t.Errorf("MoneyReturned = %d, want 10500", ibc.MoneyReturned)
 	}
-	// Invariant 5: interest-bearing capital creates no new value.
+	if ibc.AverageProfitRateBP != 2000 {
+		t.Errorf("AverageProfitRateBP = %d, want 2000", ibc.AverageProfitRateBP)
+	}
+	// The profit the £100 yields is £20 = 2000; interest is a part of it.
+	if profit := ibc.MoneyAdvanced * 2000 / 10000; ibc.InterestEarned >= profit {
+		t.Errorf("InterestEarned %d must be below the profit %d", ibc.InterestEarned, profit)
+	}
+	// Interest-bearing capital creates no new value.
 	if ibc.NewValueCreated != 0 {
 		t.Errorf("NewValueCreated = %d, want 0", ibc.NewValueCreated)
 	}
-	// Invariant 2: MoneyReturned == MoneyAdvanced + InterestEarned.
 	if ibc.MoneyReturned != ibc.MoneyAdvanced+ibc.InterestEarned {
 		t.Errorf("MoneyReturned (%d) != MoneyAdvanced (%d) + InterestEarned (%d)",
 			ibc.MoneyReturned, ibc.MoneyAdvanced, ibc.InterestEarned)
@@ -88,33 +98,92 @@ func TestNewInterestBearingCapital_Marx1000Pounds(t *testing.T) {
 	}
 }
 
-// TestNewInterestBearingCapital_Seed2101 covers seed 2101:
-//
-//	£5,000 at 15% for 180 days:
-//	moneyAdvanced=500000, interestRateBP=1500, loanTermDays=180
-//	InterestEarned = roundHalfUp(500000*1500, 10000)
-//	             = roundHalfUp(750000000, 10000) = 75000
-//	MoneyReturned  = 500000 + 75000 = 575000
-func TestNewInterestBearingCapital_Seed2101(t *testing.T) {
+// TestNewInterestBearingCapital_HatterInterestFromProfit covers the Ch. 21
+// hatter: 100 hats cost £100 and have a price of production of £115, so the
+// profit is £15; with borrowed capital "he may have to give up £5 as interest".
+// Interest is a third of the profit, the rest is profit of enterprise.
+func TestNewInterestBearingCapital_HatterInterestFromProfit(t *testing.T) {
 	t.Parallel()
 
-	ibc, err := NewInterestBearingCapital(500000, 1500, 180)
+	ibc, err := NewInterestBearingCapital(10000, 500, 365, 1500)
 	if err != nil {
 		t.Fatalf("NewInterestBearingCapital: %v", err)
 	}
-	if ibc.InterestEarned != 75000 {
-		t.Errorf("InterestEarned = %d, want 75000", ibc.InterestEarned)
+	profit := ibc.MoneyAdvanced * decpence.Pence(ibc.AverageProfitRateBP) / 10000 // £15
+	if profit != 1500 {
+		t.Fatalf("profit = %d, want 1500", profit)
 	}
-	if ibc.MoneyReturned != 575000 {
-		t.Errorf("MoneyReturned = %d, want 575000", ibc.MoneyReturned)
+	if ibc.InterestEarned*3 != profit {
+		t.Errorf("interest %d must be one third of profit %d", ibc.InterestEarned, profit)
 	}
-	if ibc.NewValueCreated != 0 {
-		t.Errorf("NewValueCreated = %d, want 0", ibc.NewValueCreated)
+}
+
+// TestNewInterestBearingCapital_RejectsInterestAtOrAboveProfit: interest is a
+// part of profit, not profit itself (R-4d5520).
+func TestNewInterestBearingCapital_RejectsInterestAtOrAboveProfit(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name        string
+		rateBP, avg int64
+	}{
+		{"rate equals profit", 2000, 2000},
+		{"rate far above profit", 10000, 2000},
+		{"rate one above profit", 2001, 2000},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := NewInterestBearingCapital(10000, tc.rateBP, 365, tc.avg)
+			if !errors.Is(err, ErrInterestExceedsProfit) {
+				t.Errorf("err = %v, want ErrInterestExceedsProfit", err)
+			}
+		})
+	}
+}
+
+// TestNewInterestBearingCapital_Seed2101_Illustrative: £5,000 at 15% for 180
+// days is a generic loan, not Marx's; under pro rata accrual:
+//
+//	RoundHalfUp(500000*1500*180, 10000*365) = RoundHalfUp(36986.30) = 36986
+func TestNewInterestBearingCapital_Seed2101_Illustrative(t *testing.T) {
+	t.Parallel()
+
+	ibc, err := NewInterestBearingCapital(500000, 1500, 180, 2000)
+	if err != nil {
+		t.Fatalf("NewInterestBearingCapital: %v", err)
+	}
+	if ibc.InterestEarned != 36986 {
+		t.Errorf("InterestEarned = %d, want 36986", ibc.InterestEarned)
+	}
+	if ibc.MoneyReturned != 536986 {
+		t.Errorf("MoneyReturned = %d, want 536986", ibc.MoneyReturned)
+	}
+}
+
+// TestNewInterestBearingCapital_TermScalesInterest: the term counts. A one-day
+// and a 365-day loan no longer earn the same interest (R-6c692b).
+func TestNewInterestBearingCapital_TermScalesInterest(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ term, want int64 }{
+		{1, 205},      // 205.48
+		{180, 36986},  // 36986.30
+		{365, 75000},  // a full year
+		{730, 150000}, // two years, simple interest
+	} {
+		got, err := NewInterestBearingCapital(500000, 1500, tc.term, 2000)
+		if err != nil {
+			t.Fatalf("term %d: %v", tc.term, err)
+		}
+		if int64(got.InterestEarned) != tc.want {
+			t.Errorf("term %d: InterestEarned = %d, want %d", tc.term, got.InterestEarned, tc.want)
+		}
 	}
 }
 
 // TestNewInterestBearingCapital_Invariant1 verifies InterestEarned =
-// roundHalfUp(MoneyAdvanced*InterestRateBP, 10000).
+// RoundHalfUp(MoneyAdvanced*InterestRateBP*LoanTermDays, 10000*365).
 func TestNewInterestBearingCapital_Invariant1(t *testing.T) {
 	t.Parallel()
 
@@ -122,24 +191,46 @@ func TestNewInterestBearingCapital_Invariant1(t *testing.T) {
 		money, rateBP, term int64
 		wantInterest        int64
 	}{
-		{100000, 500, 365, 5000},  // £1,000 @ 5%
-		{200000, 1000, 90, 20000}, // £2,000 @ 10%
-		{300000, 333, 365, 9990},  // 3.33% — tests rounding: 300000*333=99900000; (99900000+5000)/10000=9990
-		{100000, 1, 30, 10},       // minimum rate, 1bp: 100000*1=100000; roundHalfUp(100000, 10000)=(100000+5000)/10000=10
+		{100000, 500, 365, 5000}, // a full year at 5%
+		{200000, 1000, 90, 4932}, // 4931.51: rounds up
+		{300000, 333, 365, 9990}, // exact: 300000*333/10000
+		{100000, 1, 30, 1},       // 0.82: rounds up
+		{1, 1, 1, 0},             // vanishing: 2.7e-7
 	}
 	for _, tc := range cases {
 		tc := tc
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			got, err := NewInterestBearingCapital(tc.money, tc.rateBP, tc.term)
+			got, err := NewInterestBearingCapital(decpence.Pence(tc.money), tc.rateBP, tc.term, 2000)
 			if err != nil {
 				t.Fatalf("NewInterestBearingCapital: %v", err)
 			}
-			if got.InterestEarned != tc.wantInterest {
-				t.Errorf("money=%d rateBP=%d: InterestEarned=%d, want %d",
-					tc.money, tc.rateBP, got.InterestEarned, tc.wantInterest)
+			if int64(got.InterestEarned) != tc.wantInterest {
+				t.Errorf("money=%d rateBP=%d term=%d: InterestEarned=%d, want %d",
+					tc.money, tc.rateBP, tc.term, got.InterestEarned, tc.wantInterest)
 			}
 		})
+	}
+}
+
+// TestNewInterestBearingCapital_CanonicalAndLabourMinutes: Marx's £100 is 10000
+// decimal pence, 24,000 canonical (£sd) pence and 240,000 labour-minutes at the
+// MELT (£1 = 2,400 minutes); the bridge is exact (R-ae1bc1).
+func TestNewInterestBearingCapital_CanonicalAndLabourMinutes(t *testing.T) {
+	t.Parallel()
+
+	ibc, err := NewInterestBearingCapital(10000, 500, 365, 2000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := int64(ibc.MoneyAdvanced.Canonical()); got != 24000 {
+		t.Errorf("Canonical() = %d, want 24000", got)
+	}
+	if got := int64(ibc.MoneyAdvanced.LabourMinutes()); got != 240000 {
+		t.Errorf("LabourMinutes() = %d, want 240000", got)
+	}
+	if got := int64(ibc.InterestEarned.LabourMinutes()); got != 500*24 {
+		t.Errorf("interest LabourMinutes() = %d, want %d", got, 500*24)
 	}
 }
 
@@ -150,22 +241,25 @@ func TestNewInterestBearingCapital_ValidationErrors(t *testing.T) {
 
 	for _, tc := range []struct {
 		name    string
-		money   int64
+		money   decpence.Pence
 		rateBP  int64
 		term    int64
+		avg     int64
 		wantErr error
 	}{
-		{"moneyAdvanced=0", 0, 500, 365, ErrNonPositiveMoney},
-		{"moneyAdvanced<0", -1, 500, 365, ErrNonPositiveMoney},
-		{"interestRateBP=0", 100000, 0, 365, ErrNonPositiveRate},
-		{"interestRateBP<0", 100000, -1, 365, ErrNonPositiveRate},
-		{"loanTermDays=0", 100000, 500, 0, ErrNonPositiveTerm},
-		{"loanTermDays<0", 100000, 500, -1, ErrNonPositiveTerm},
+		{"moneyAdvanced=0", 0, 500, 365, 2000, ErrNonPositiveMoney},
+		{"moneyAdvanced<0", -1, 500, 365, 2000, ErrNonPositiveMoney},
+		{"interestRateBP=0", 100000, 0, 365, 2000, ErrNonPositiveRate},
+		{"interestRateBP<0", 100000, -1, 365, 2000, ErrNonPositiveRate},
+		{"loanTermDays=0", 100000, 500, 0, 2000, ErrNonPositiveTerm},
+		{"loanTermDays<0", 100000, 500, -1, 2000, ErrNonPositiveTerm},
+		{"averageProfit=0", 100000, 500, 365, 0, ErrNonPositiveAverageProfit},
+		{"averageProfit<0", 100000, 500, 365, -1, ErrNonPositiveAverageProfit},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := NewInterestBearingCapital(tc.money, tc.rateBP, tc.term)
+			_, err := NewInterestBearingCapital(tc.money, tc.rateBP, tc.term, tc.avg)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("%s: err = %v, want %v", tc.name, err, tc.wantErr)
 			}
@@ -173,11 +267,36 @@ func TestNewInterestBearingCapital_ValidationErrors(t *testing.T) {
 	}
 }
 
+// TestNewInterestBearingCapital_Overflow: advanced x rate x term beyond int64
+// is an error, not a silent wrap.
+func TestNewInterestBearingCapital_Overflow(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		money decpence.Pence
+		term  int64
+	}{
+		{"advanced x rate", decpence.Pence(math.MaxInt64 / 100), 365},
+		{"times term", decpence.Pence(math.MaxInt64 / 1000), 1 << 40},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := NewInterestBearingCapital(tc.money, 1000, tc.term, 2000)
+			if !errors.Is(err, ErrAmountOverflow) {
+				t.Errorf("err = %v, want ErrAmountOverflow", err)
+			}
+		})
+	}
+}
+
 // --- NewMoneyCapitalCircuit ---
 
-// TestNewMoneyCapitalCircuit_Marx1000Pounds covers the M—M′ circuit
-// round-trip for the canonical Marx fixture.
-func TestNewMoneyCapitalCircuit_Marx1000Pounds(t *testing.T) {
+// TestNewMoneyCapitalCircuit_RoundTrip covers the M—M′ circuit round-trip for
+// £1,000 advanced and £50 interest (Ch. 24's £1,000 at 5% magnitude; the
+// circuit's invariant is arithmetic, not a Ch. 21 figure).
+func TestNewMoneyCapitalCircuit_RoundTrip(t *testing.T) {
 	t.Parallel()
 
 	c, err := NewMoneyCapitalCircuit(100000, 5000, 105000)
@@ -270,7 +389,7 @@ func TestNewLoanableCapital_Valid(t *testing.T) {
 func TestNewLoanableCapital_NonPositive(t *testing.T) {
 	t.Parallel()
 
-	for _, v := range []int64{0, -1} {
+	for _, v := range []decpence.Pence{0, -1} {
 		v := v
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
@@ -343,17 +462,17 @@ func TestNewValueCreated_AlwaysZero(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		money, rateBP, term int64
+		money, rateBP, term, avg int64
 	}{
-		{100000, 500, 365},
-		{500000, 1500, 180},
-		{1, 1, 1},
-		{999999999, 10000, 1000},
+		{10000, 500, 365, 2000},
+		{500000, 1500, 180, 2000},
+		{1, 1, 1, 2},
+		{999999999, 1999, 1000, 2000},
 	} {
 		tc := tc
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			ibc, err := NewInterestBearingCapital(tc.money, tc.rateBP, tc.term)
+			ibc, err := NewInterestBearingCapital(decpence.Pence(tc.money), tc.rateBP, tc.term, tc.avg)
 			if err != nil {
 				t.Fatalf("NewInterestBearingCapital: %v", err)
 			}

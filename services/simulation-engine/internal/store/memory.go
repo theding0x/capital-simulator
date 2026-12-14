@@ -1288,18 +1288,18 @@ func (m *Memory) RecordRealisation(_ context.Context, id circulation.MoneyCircui
 	if !ok {
 		return circulation.MoneyCircuit{}, ErrNotFound
 	}
-	if err := mc.CanTransitionTo(circulation.MomentCMPrime); err != nil {
+	if err := mc.CanRealise(); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
 	if err := mc.CheckRealisation(r); err != nil {
 		return circulation.MoneyCircuit{}, err
 	}
-	r.MoneyCircuitID = id
 	if r.SoldAt.IsZero() {
 		r.SoldAt = m.now().UTC()
 	}
-	mc.Realisation = &r
-	mc.Moment = circulation.MomentMPrime
+	// Proceeds accumulate; the circuit closes at M′ only when the total
+	// reaches W(C′) (R-3e7159).
+	mc = mc.WithRealisation(r)
 	m.moneyCircuits[id] = mc
 	return mc, nil
 }

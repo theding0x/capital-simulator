@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/pnode"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/store"
 )
 
@@ -16,6 +17,10 @@ import (
 type Handler struct {
 	Store  store.Store
 	Logger *slog.Logger
+	// PNode reads the surplus-value produced in a money circuit's P-node from
+	// simulation-engine (#579, R-4a1fcc). Optional: nil switches the feature off,
+	// and a request that names a money_circuit_id then returns 503.
+	PNode pnode.Reader
 }
 
 // New constructs a Handler. Vol. III chapter PRs may extend the signature

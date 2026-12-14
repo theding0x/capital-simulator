@@ -6,11 +6,15 @@
 //     labour-minutes, value 200 → monopoly_rent = 200.
 //   - Capitalised land price: annual rent 10 bp, interest rate 250 bp (2.5%)
 //     → land price = 400 bp; interest rate 500 bp (5%) → land price = 200 bp.
-//   - Zero interest rate → land price = 0 (indeterminate).
+//   - Zero interest rate → an error (the price is indeterminate; formerly a silent 0).
 package rent
 
 import (
+	"errors"
+	"math"
 	"testing"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
 )
 
 // TestLandPriceScenarioKindIsValid covers the full valid range (1–5) and the
@@ -71,7 +75,7 @@ func TestComputeMonopolyRent(t *testing.T) {
 // Marx Ch. 46: rent 10 bp, rate 250 bp (2.5%) → price 400 bp;
 //
 //	rent 10 bp, rate 500 bp (5%)   → price 200 bp;
-//	rate == 0                      → price   0 bp (undefined).
+//	rate == 0                      → error (formerly a silent 0).
 func TestCapitalisedLandPrice(t *testing.T) {
 	t.Parallel()
 
@@ -83,18 +87,47 @@ func TestCapitalisedLandPrice(t *testing.T) {
 	}{
 		{"rent10_rate250bp_price400", 10, 250, 400},
 		{"rent10_rate500bp_price200", 10, 500, 200},
-		{"zero_rate_returns_zero", 10, 0, 0},
 	}
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := CapitalisedLandPrice(tc.annualRent, tc.rateBP)
-			if got != tc.want {
+			got, err := CapitalisedLandPrice(tc.annualRent, tc.rateBP)
+			if err != nil || got != tc.want {
 				t.Errorf("CapitalisedLandPrice(%d, %d) = %d, want %d",
 					tc.annualRent, tc.rateBP, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestCapitalisedLandPrice_NonPositiveRateIsAnError: a zero or negative rate was
+// formerly a silent 0 (R-c27726); it now shares the guard of package capitalise.
+func TestCapitalisedLandPrice_NonPositiveRateIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, rate := range []int64{0, -5} {
+		if _, err := CapitalisedLandPrice(10, rate); !errors.Is(err, capitalise.ErrNonPositiveRate) {
+			t.Errorf("CapitalisedLandPrice(10, %d) err = %v, want capitalise.ErrNonPositiveRate", rate, err)
+		}
+	}
+}
+
+// TestCapitalisedLandPrice_Overflow: rent x 10,000 beyond int64 is reported,
+// not wrapped.
+func TestCapitalisedLandPrice_Overflow(t *testing.T) {
+	t.Parallel()
+	if _, err := CapitalisedLandPrice(math.MaxInt64/10000+1, 250); !errors.Is(err, capitalise.ErrOverflow) {
+		t.Errorf("err = %v, want capitalise.ErrOverflow", err)
+	}
+}
+
+// TestCapitalisedLandPrice_HalfwayTieRoundsUp: rent 1 at 800 bp is 12.5 and
+// rounds to 13; a floor division gives 12 (R-47e7a5).
+func TestCapitalisedLandPrice_HalfwayTieRoundsUp(t *testing.T) {
+	t.Parallel()
+	got, err := CapitalisedLandPrice(1, 800)
+	if err != nil || got != 13 {
+		t.Errorf("CapitalisedLandPrice(1, 800) = %d, %v, want 13 (floor would give 12)", got, err)
 	}
 }
 

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/money"
 )
 
 // PaymentObligationID uniquely identifies a PaymentObligation.
@@ -36,7 +38,7 @@ type PaymentObligation struct {
 	ID         PaymentObligationID `json:"id"`
 	CreditorID OwnerID             `json:"creditor_id"`
 	DebtorID   OwnerID             `json:"debtor_id"`
-	Amount     Pence               `json:"amount"`
+	Amount     money.Pence         `json:"amount"`
 	CreatedAt  time.Time           `json:"created_at"`
 	DueAt      time.Time           `json:"due_at"`
 	PaidAt     *time.Time          `json:"paid_at,omitempty"`

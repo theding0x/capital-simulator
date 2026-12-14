@@ -13,6 +13,12 @@ type compoundInterestRequest struct {
 	RateBP      int64             `json:"rate_bp"`
 	PeriodYears int64             `json:"period_years"`
 	FetishForm  credit.FetishForm `json:"fetish_form"`
+	// ProfitRateBP, when positive, asks that the rate be presupposed by that
+	// rate of profit (Ch. 24 note 1): rate_bp < profit_rate_bp. Not persisted.
+	ProfitRateBP int64 `json:"profit_rate_bp,omitempty"`
+	// WorkdayMinutes, when positive, caps the last period's interest claim by
+	// the surplus-labour a working day can yield. Not persisted.
+	WorkdayMinutes int64 `json:"workday_minutes,omitempty"`
 }
 
 // CreateCompoundInterestSchedule handles POST /v1/credit/compound-interest.
@@ -28,11 +34,16 @@ func (h *Handler) CreateCompoundInterestSchedule(w http.ResponseWriter, r *http.
 	if err != nil {
 		if errors.Is(err, credit.ErrNonPositivePrincipal) ||
 			errors.Is(err, credit.ErrNonPositiveRateBP) ||
-			errors.Is(err, credit.ErrNonPositivePeriodYears) {
+			errors.Is(err, credit.ErrNonPositivePeriodYears) ||
+			errors.Is(err, credit.ErrCompoundOverflow) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := checkCompoundBounds(sched, req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 
@@ -68,4 +79,19 @@ func (h *Handler) GetCompoundInterestSchedule(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, http.StatusOK, sched)
+}
+
+// checkCompoundBounds applies the optional real limits to a schedule: the
+// profit rate that presupposes the interest rate (R-921eee) and the working
+// day that caps the compound claim. Each applies only when its field is sent.
+func checkCompoundBounds(sched credit.CompoundInterestSchedule, req compoundInterestRequest) error {
+	if req.ProfitRateBP > 0 {
+		if err := sched.CheckProfitPresupposed(req.ProfitRateBP); err != nil {
+			return err
+		}
+	}
+	if req.WorkdayMinutes > 0 {
+		return credit.AccumulationLimit{WorkdayMinutes: req.WorkdayMinutes}.CheckClaim(sched)
+	}
+	return nil
 }

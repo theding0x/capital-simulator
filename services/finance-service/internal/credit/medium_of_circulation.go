@@ -22,8 +22,11 @@
 // on credit, but that is a distinction within money, not between money and
 // capital; its need for circulating medium contracts relatively in
 // prosperity and expands in crisis, when credit contracts.  The Bank of
-// England 1844 data illustrates the setting: £20m notes outstanding, £8m
-// held as reserve against convertibility demands.
+// England's reserve is the setting in Marx's quotations (witnesses speak of
+// "the £8 million lying in the coffers of the Bank" in 1847, and Fullarton's
+// returns of 1833 and 1837 show advances moving independently of issues); the
+// chapter gives no currency/capital split of any amount, and the seeds and tests
+// that carry one are illustrative.
 //
 // Key invariants:
 //   - CurrencyObservation.TotalCurrencyOutstanding > 0.

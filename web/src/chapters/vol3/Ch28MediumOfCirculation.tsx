@@ -27,12 +27,12 @@ export function Ch28MediumOfCirculation() {
   const [observations, setObservations] = useState<CurrencyObservation[]>([]);
   const [listError, setListError] = useState<string | null>(null);
 
-  const [name, setName] = useState("Bank of England 1844");
+  const [name, setName] = useState("Illustrative bank of issue");
   const [total, setTotal] = useState(2_000_000_000);
   const [coinAmount, setCoinAmount] = useState(1_400_000_000);
   const [capitalAmount, setCapitalAmount] = useState(400_000_000);
   const [reserveAmount, setReserveAmount] = useState(800_000_000);
-  const [reserveDesc, setReserveDesc] = useState("Banking Department reserve 1844");
+  const [reserveDesc, setReserveDesc] = useState("reserve (cf. the £8 million of the 1847 evidence)");
   const [description, setDescription] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [splitError, setSplitError] = useState<string | null>(null);
@@ -123,34 +123,41 @@ export function Ch28MediumOfCirculation() {
           currency versus capital is the standpoint of a banker issuing his own
           notes. The capital-transfer sphere's need for currency contracts
           relatively in prosperity and expands in crisis, when credit contracts.
-          The Bank of England 1844 data — £20m notes outstanding, £8m reserve —
-          illustrates the setting.
+          Marx has no figure for the split itself, and rejects it as a real
+          distinction between currency and capital. What the chapter does give is
+          witnesses' mention of the £8 million lying in the Bank's coffers (1847)
+          and Fullarton's returns, which show advances of capital moving
+          independently of issues.
         </p>
       </section>
 
-      {/* Seed exemplar card — Bank of England 1844 */}
-      <section className="v3-ch28-section" aria-label="Bank of England 1844 exemplar">
-        <h4>Marx's exemplar: Bank of England 1844</h4>
+      {/* Seed exemplar card — illustrative; Ch. 28 gives no such split */}
+      <section className="v3-ch28-section" aria-label="Illustrative bank-of-issue exemplar">
+        <h4>Illustrative exemplar (not Marx's figures)</h4>
+        <p className="v3-ch28-subintro">
+          Only the £8m reserve echoes the chapter (the 1847 evidence). The £20m total and
+          the £14m / £4m split are invented to exercise the arithmetic.
+        </p>
         <div className="v3-ch28-seed-card">
           <div className="v3-ch28-seed-row">
             <span className="v3-ch28-seed-label">Notes outstanding</span>
-            <span className="v3-ch28-seed-val">£20m (2,000,000,000 pence)</span>
+            <span className="v3-ch28-seed-val">£20m, illustrative (2,000,000,000 pence)</span>
           </div>
           <div className="v3-ch28-seed-row">
-            <span className="v3-ch28-seed-label">Banking Department reserve</span>
+            <span className="v3-ch28-seed-label">Reserve (1847 evidence)</span>
             <span className="v3-ch28-seed-val">£8m (800,000,000 pence)</span>
           </div>
           <div className="v3-ch28-seed-row">
             <span className="v3-ch28-seed-label">Coin function (retail/wages)</span>
-            <span className="v3-ch28-seed-val">~£14m — 70% of total (7000 bp)</span>
+            <span className="v3-ch28-seed-val">£14m, illustrative — 70% of total (7000 bp)</span>
           </div>
           <div className="v3-ch28-seed-row">
             <span className="v3-ch28-seed-label">Capital-transfer function</span>
-            <span className="v3-ch28-seed-val">~£4m — settled via bills/book credit</span>
+            <span className="v3-ch28-seed-val">£4m, illustrative — settled via bills/book credit</span>
           </div>
           <div className="v3-ch28-seed-verdict">
-            Verdict: predominantly <strong>coin function</strong> — currency serves
-            mainly revenue expenditure.
+            On these illustrative figures the <strong>coin function</strong> predominates —
+            currency serves mainly revenue expenditure.
           </div>
         </div>
       </section>

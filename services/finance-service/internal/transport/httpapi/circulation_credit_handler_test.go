@@ -9,9 +9,9 @@ import (
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
 )
 
-// TestCreateClearingHouseSettlement_London tests POST with the London Clearing
-// House 1840s fixture: total_claims=15 000 000 000, money_used=1 000 000 000
-// → net_balance=14 000 000 000, 201 with Location header set.
+// TestCreateClearingHouseSettlement_London tests POST with an illustrative
+// clearing-house settlement (no figures occur in Ch. 33): total_claims=15 000 000 000,
+// money_used=1 000 000 000 → net_balance=1 000 000 000 (settled in money), 201 with Location.
 func TestCreateClearingHouseSettlement_London(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
@@ -36,8 +36,8 @@ func TestCreateClearingHouseSettlement_London(t *testing.T) {
 	if s.ID.IsZero() {
 		t.Error("ID must be set")
 	}
-	if s.NetBalance != 14_000_000_000 {
-		t.Errorf("NetBalance: got %d, want 14000000000", s.NetBalance)
+	if s.NetBalance != 1_000_000_000 {
+		t.Errorf("NetBalance: got %d, want 1000000000 (the balance settled in money)", s.NetBalance)
 	}
 }
 
@@ -160,7 +160,7 @@ func TestGetClearingHouseSettlement_RoundTrip(t *testing.T) {
 	if fetched.MoneyUsed != 100_000 {
 		t.Errorf("MoneyUsed: got %d, want 100000", fetched.MoneyUsed)
 	}
-	if fetched.NetBalance != 800_000 {
-		t.Errorf("NetBalance: got %d, want 800000", fetched.NetBalance)
+	if fetched.NetBalance != 100_000 {
+		t.Errorf("NetBalance: got %d, want 100000 (the balance settled in money)", fetched.NetBalance)
 	}
 }

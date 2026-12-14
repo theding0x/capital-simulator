@@ -11,7 +11,7 @@ import (
 )
 
 // TestCreateRateOfInterest_Created asserts 201 + Location on valid input.
-// Fixture: Prosperity 1843 — avg 2000 bp, interest 150 bp.
+// Fixture: Prosperity 1843, interest 150 bp (Marx, Ch. 22); avg profit 2000 bp is illustrative (the chapter's hypothetical 20%).
 func TestCreateRateOfInterest_Created(t *testing.T) {
 	t.Parallel()
 

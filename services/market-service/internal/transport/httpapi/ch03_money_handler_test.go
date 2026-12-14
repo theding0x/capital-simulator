@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 )
@@ -30,14 +31,15 @@ func postJSON(t *testing.T, route string, body any, fn http.HandlerFunc) *httpte
 }
 
 // TestCreateHoard_Created exercises the happy-path POST /v1/hoards using the
-// Marx fixture from Ch.3 §3.a — a weaver-turned-miser withholding 200 pence
-// of realised sale-money from circulation.
+// fixture from Ch.3 §2.b: the £2 that, after four moves, "come to rest at last
+// in the pocket of the distiller" (here £2 = 480d canonical pence). The owner
+// id is illustrative.
 func TestCreateHoard_Created(t *testing.T) {
 	t.Parallel()
 	h := newCh3Handler()
 	w := postJSON(t, "/v1/hoards", map[string]any{
 		"owner_id": "weaver-001",
-		"amount":   200,
+		"amount":   int64(money.FromLSD(2, 0, 0)),
 	}, h.CreateHoard)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status: want 201, got %d (%s)", w.Code, w.Body.String())
@@ -49,8 +51,8 @@ func TestCreateHoard_Created(t *testing.T) {
 	if got.ID.IsZero() {
 		t.Fatal("expected server-assigned id")
 	}
-	if got.Amount != 200 {
-		t.Errorf("amount: want 200, got %d", got.Amount)
+	if got.Amount != money.FromLSD(2, 0, 0) {
+		t.Errorf("amount: want 480, got %d", got.Amount)
 	}
 }
 
@@ -102,8 +104,9 @@ func TestSettlePaymentObligation_NotFound(t *testing.T) {
 }
 
 // TestCreatePaymentObligation_RoundTrip creates an obligation then settles it.
-// Marx Ch.3 §3.b: a linen-weaver advances cloth to a tailor on 30-day credit;
-// settlement transforms the obligation back into money.
+// Ch.3 §3.b: a sale on credit turns the buyer into a debtor and money into
+// means of payment. The £2 (480d) is Marx's price; the parties and the 30-day
+// term are illustrative.
 func TestCreatePaymentObligation_RoundTrip(t *testing.T) {
 	t.Parallel()
 	h := newCh3Handler()
@@ -111,7 +114,7 @@ func TestCreatePaymentObligation_RoundTrip(t *testing.T) {
 	w := postJSON(t, "/v1/payment-obligations", map[string]any{
 		"creditor_id": "weaver-001",
 		"debtor_id":   "tailor-001",
-		"amount":      4800,
+		"amount":      int64(money.FromLSD(2, 0, 0)),
 		"due_at":      due,
 	}, h.CreatePaymentObligation)
 	if w.Code != http.StatusCreated {
@@ -141,15 +144,15 @@ func TestCreatePaymentObligation_RoundTrip(t *testing.T) {
 	}
 }
 
-// TestMoneyRequired exercises Marx's quantity-of-money formula M = ΣP / V.
-// Fixture from Ch.3 §2.b: if the sum of prices of commodities to be circulated
-// is 2400 pence and each money-unit averages 4 turnovers per period, then
-// 600 pence of currency are required.
+// TestMoneyRequired exercises Marx's quantity-of-money formula M = ΣP / V with
+// his own fixture (Ch.3 §2.b): a quarter of wheat, 20 yards of linen, a Bible
+// and 4 gallons of brandy at £2 each, ΣP = £8; the £2 "make four moves".
+// In canonical pence: £8 = 1920d, V = 4, M = £2 = 480d (R-18e47a).
 func TestMoneyRequired(t *testing.T) {
 	t.Parallel()
 	h := newCh3Handler()
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/v1/circulation/money-required?sum_of_prices=2400&velocity=4", nil)
+	r := httptest.NewRequest(http.MethodGet, "/v1/circulation/money-required?sum_of_prices=1920&velocity=4", nil)
 	h.MoneyRequired(w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: want 200, got %d (%s)", w.Code, w.Body.String())
@@ -160,8 +163,67 @@ func TestMoneyRequired(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if got.MoneyRequired != 600 {
-		t.Errorf("money_required: want 600, got %d", got.MoneyRequired)
+	if want := int64(money.FromLSD(2, 0, 0)); got.MoneyRequired != want {
+		t.Errorf("money_required: want %d (£2), got %d", want, got.MoneyRequired)
+	}
+}
+
+// TestMoneyRequired_Illustrative is an illustrative magnitude, not Marx's:
+// 2400d at velocity 4 gives 600d.
+func TestMoneyRequired_Illustrative(t *testing.T) {
+	t.Parallel()
+	h := newCh3Handler()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/v1/circulation/money-required?sum_of_prices=2400&velocity=4", nil)
+	h.MoneyRequired(w, r)
+	var got struct {
+		MoneyRequired int64 `json:"money_required"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if w.Code != http.StatusOK || got.MoneyRequired != 600 {
+		t.Errorf("want 200/600, got %d/%d", w.Code, got.MoneyRequired)
+	}
+}
+
+// TestSettlePaymentObligation_Twice_StaysClosed: once closed, a repeated settle
+// is a no-op that returns 200 and leaves paid_at at its first value (R-09255e).
+func TestSettlePaymentObligation_Twice_StaysClosed(t *testing.T) {
+	t.Parallel()
+	h := newCh3Handler()
+	w := postJSON(t, "/v1/payment-obligations", map[string]any{
+		"creditor_id": "creditor-001",
+		"debtor_id":   "debtor-001",
+		"amount":      int64(money.FromLSD(2, 0, 0)),
+		"due_at":      time.Now().Add(24 * time.Hour).UTC(),
+	}, h.CreatePaymentObligation)
+	var created market.PaymentObligation
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	settle := func() market.PaymentObligation {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/v1/payment-obligations/"+string(created.ID)+"/settle", nil)
+		req.SetPathValue("id", string(created.ID))
+		h.SettlePaymentObligation(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("settle: want 200, got %d (%s)", rec.Code, rec.Body.String())
+		}
+		var out market.PaymentObligation
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return out
+	}
+	first := settle()
+	time.Sleep(2 * time.Millisecond)
+	second := settle()
+	if first.PaidAt == nil || second.PaidAt == nil {
+		t.Fatal("paid_at must stay set after both settles")
+	}
+	if !second.PaidAt.Equal(*first.PaidAt) {
+		t.Errorf("second settle moved paid_at: %v -> %v", first.PaidAt, second.PaidAt)
 	}
 }
 

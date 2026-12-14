@@ -1,6 +1,7 @@
 package credit
 
 import (
+	"math"
 	"testing"
 )
 
@@ -13,12 +14,19 @@ import (
 // deposits to manufacturing. His arithmetical illustration: the same £20 lent
 // five times performs £100 of loan-capital service. All fixtures here are
 // ch31-prefixed because the whole chapter test-suite shares one package.
+//
+// Provenance (R-d36962). From the text: the £20-lent-five-times arithmetic, the
+// Bank of England reserve (£580,751) and deposits (£22,500,000) of 12 November
+// 1857, the four-fold increase of deposits near Ipswich and the £50 rent of its
+// farmers. The Amounts of the Ipswich and post-crisis parcels, and the reserve
+// savings (50,000 and 2,000,000), are ILLUSTRATIVE: the chapter gives none.
 
 // ch31FixtureVelocity20x5 returns the £20-lent-5-times velocity: money=2000 pence,
-// timesLent=5 → loanCapitalCreated=10000 pence (£100).
+// timesLent=5, with the four intervening purchases the text requires →
+// loanCapitalCreated=10000 pence (£100).
 func ch31FixtureVelocity20x5(t *testing.T) LoanCapitalVelocity {
 	t.Helper()
-	v, err := NewLoanCapitalVelocity(2000, 5)
+	v, err := NewLoanCapitalVelocity(2000, 5, 4)
 	if err != nil {
 		t.Fatalf("ch31FixtureVelocity20x5: %v", err)
 	}
@@ -50,7 +58,7 @@ func ch31FixtureIpswich(t *testing.T) FloatingCapital {
 func ch31FixturePostCrisisIdle(t *testing.T) FloatingCapital {
 	t.Helper()
 	saving := CirculationReserveSaving{Amount: 0, Description: "no economies recorded"}
-	v, err := NewLoanCapitalVelocity(100_000, 1)
+	v, err := NewLoanCapitalVelocity(100_000, 1, 0)
 	if err != nil {
 		t.Fatalf("ch31FixturePostCrisisIdle velocity: %v", err)
 	}
@@ -90,7 +98,7 @@ func TestNewLoanCapitalVelocity_20x5(t *testing.T) {
 
 func TestNewLoanCapitalVelocity_BoundaryOne(t *testing.T) {
 	t.Parallel()
-	v, err := NewLoanCapitalVelocity(2000, 1)
+	v, err := NewLoanCapitalVelocity(2000, 1, 0)
 	if err != nil {
 		t.Fatalf("times_lent=1 must be allowed: %v", err)
 	}
@@ -99,19 +107,82 @@ func TestNewLoanCapitalVelocity_BoundaryOne(t *testing.T) {
 	}
 }
 
+// Marx: £20 loaned five times is £100 of capital only because the £20 served at
+// least four times as a means of purchase or payment in between.
+func TestNewLoanCapitalVelocity_MarxTwentyPoundsFiveTimesFourPurchases(t *testing.T) {
+	t.Parallel()
+	v, err := NewLoanCapitalVelocity(2000, 5, 4)
+	if err != nil {
+		t.Fatalf("2000 x 5 with 4 purchases: %v", err)
+	}
+	if v.LoanCapitalCreated != 10000 || v.InterveningPurchases != 4 {
+		t.Errorf("got created=%d purchases=%d, want 10000 and 4", v.LoanCapitalCreated, v.InterveningPurchases)
+	}
+}
+
+// Without the purchases the repeated lendings are only five claims of £20 each.
+func TestNewLoanCapitalVelocity_LendingAloneCreatesNoCapital(t *testing.T) {
+	t.Parallel()
+	if _, err := NewLoanCapitalVelocity(2000, 5, 0); err != ErrLendingWithoutPurchases {
+		t.Errorf("2000 x 5, no purchases: got %v, want ErrLendingWithoutPurchases", err)
+	}
+	if _, err := NewLoanCapitalVelocity(2000, 5, 3); err != ErrLendingWithoutPurchases {
+		t.Errorf("2000 x 5, 3 purchases: got %v, want ErrLendingWithoutPurchases", err)
+	}
+	if got := ClaimsOnly(2000, 5, 0); got != 10000 {
+		t.Errorf("ClaimsOnly: got %d, want 10000 (five claims of 2000)", got)
+	}
+	if got := ClaimsOnly(2000, 5, 4); got != 0 {
+		t.Errorf("ClaimsOnly with four purchases: got %d, want 0", got)
+	}
+}
+
+func TestNewLoanCapitalVelocity_NegativeMoney(t *testing.T) {
+	t.Parallel()
+	if _, err := NewLoanCapitalVelocity(-1, 1, 0); err != ErrNegativeMoneyAmount {
+		t.Errorf("negative money: got %v, want ErrNegativeMoneyAmount", err)
+	}
+}
+
+func TestNewLoanCapitalVelocity_Overflow(t *testing.T) {
+	t.Parallel()
+	if _, err := NewLoanCapitalVelocity(1<<62, 4, 3); err != ErrLoanCapitalOverflow {
+		t.Errorf("overflowing product: got %v, want ErrLoanCapitalOverflow", err)
+	}
+}
+
+// Bank of England, 12 November 1857 (Ch. 31): reserve £580,751, deposits
+// £22,500,000, in decimal pence.
+func TestBankReserve_November1857_Marx(t *testing.T) {
+	t.Parallel()
+	b, err := NewBankReserve(58_075_100, 2_250_000_000)
+	if err != nil {
+		t.Fatalf("NewBankReserve: %v", err)
+	}
+	if got := b.ReserveRatioBP(); got != 258 {
+		t.Errorf("ReserveRatioBP: got %d, want 258", got)
+	}
+	if _, err := NewBankReserve(-1, 100); err != ErrInvalidBankReserve {
+		t.Errorf("negative reserve: got %v, want ErrInvalidBankReserve", err)
+	}
+	if _, err := NewBankReserve(0, 0); err != ErrInvalidBankReserve {
+		t.Errorf("zero deposits: got %v, want ErrInvalidBankReserve", err)
+	}
+}
+
 func TestNewLoanCapitalVelocity_TimesLentZero(t *testing.T) {
 	t.Parallel()
-	if _, err := NewLoanCapitalVelocity(2000, 0); err != ErrTimesLentTooLow {
+	if _, err := NewLoanCapitalVelocity(2000, 0, 0); err != ErrTimesLentTooLow {
 		t.Errorf("times_lent=0: got %v, want ErrTimesLentTooLow", err)
 	}
-	if _, err := NewLoanCapitalVelocity(2000, -3); err != ErrTimesLentTooLow {
+	if _, err := NewLoanCapitalVelocity(2000, -3, 0); err != ErrTimesLentTooLow {
 		t.Errorf("times_lent=-3: got %v, want ErrTimesLentTooLow", err)
 	}
 }
 
 // ── FloatingCapital constructor ───────────────────────────────────────────────
 
-func TestNewFloatingCapital_Ipswich(t *testing.T) {
+func TestNewFloatingCapital_Ipswich_Illustrative(t *testing.T) {
 	t.Parallel()
 	f := ch31FixtureIpswich(t)
 	if f.Amount != 2_000_000 {
@@ -297,5 +368,14 @@ func TestRediscount_RuralToCentre(t *testing.T) {
 	}
 	if r.BillAmount != 2000 {
 		t.Errorf("BillAmount: got %d, want 2000", r.BillAmount)
+	}
+}
+
+// TestClaimsOnly_SaturatesOnOverflow: the lent total saturates at MaxInt64
+// instead of wrapping when moneyAmount x timesLent overflows.
+func TestClaimsOnly_SaturatesOnOverflow(t *testing.T) {
+	t.Parallel()
+	if got := ClaimsOnly(math.MaxInt64/2+1, 2, 0); got != math.MaxInt64 {
+		t.Errorf("ClaimsOnly overflow: got %d, want MaxInt64", got)
 	}
 }

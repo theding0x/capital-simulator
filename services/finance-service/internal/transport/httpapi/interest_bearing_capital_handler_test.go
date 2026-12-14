@@ -11,19 +11,20 @@ import (
 
 // --- POST /v1/credit/interest-bearing-capital ---
 
-// TestCreateInterestBearingCapital_Marx1000Pounds posts the canonical Marx
-// fixture (Vol. III Ch. 21): £1,000 at 5% for one year.
+// TestCreateInterestBearingCapital_MarxMachineHundred posts the Ch. 21 fixture:
+// with an average rate of profit of 20%, a £100 machine yields £20, and £5 at
+// the close of the year is paid to the owner of the £100.
 //
-//	MoneyAdvanced=100000 pence, InterestRateBP=500, LoanTermDays=365
-//	InterestEarned = roundHalfUp(100000*500, 10000) = 5000
-//	MoneyReturned  = 105000; NewValueCreated = 0
+//	MoneyAdvanced=10000 decimal pence, InterestRateBP=500, LoanTermDays=365,
+//	AverageProfitRateBP=2000
+//	InterestEarned = 500; MoneyReturned = 10500; NewValueCreated = 0
 //
-// Expects 201 + Location header with the assigned ID.
-func TestCreateInterestBearingCapital_Marx1000Pounds(t *testing.T) {
+// Expects 201 + Location header, and the response echoes average_profit_rate_bp.
+func TestCreateInterestBearingCapital_MarxMachineHundred(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"money_advanced":100000,"interest_rate_bp":500,"loan_term_days":365}`
+	body := `{"money_advanced":10000,"interest_rate_bp":500,"loan_term_days":365,"average_profit_rate_bp":2000}`
 	res, err := http.Post(ts.URL+"/v1/credit/interest-bearing-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -47,14 +48,52 @@ func TestCreateInterestBearingCapital_Marx1000Pounds(t *testing.T) {
 	if ibc.CreatedAt.IsZero() {
 		t.Error("CreatedAt not set by store")
 	}
-	if ibc.InterestEarned != 5000 {
-		t.Errorf("interest_earned = %d, want 5000", ibc.InterestEarned)
+	if ibc.InterestEarned != 500 {
+		t.Errorf("interest_earned = %d, want 500", ibc.InterestEarned)
 	}
-	if ibc.MoneyReturned != 105000 {
-		t.Errorf("money_returned = %d, want 105000", ibc.MoneyReturned)
+	if ibc.MoneyReturned != 10500 {
+		t.Errorf("money_returned = %d, want 10500", ibc.MoneyReturned)
+	}
+	if ibc.AverageProfitRateBP != 2000 {
+		t.Errorf("average_profit_rate_bp = %d, want 2000", ibc.AverageProfitRateBP)
 	}
 	if ibc.NewValueCreated != 0 {
 		t.Errorf("new_value_created = %d, want 0", ibc.NewValueCreated)
+	}
+}
+
+// TestCreateInterestBearingCapital_AverageProfitRequired returns 422 when
+// average_profit_rate_bp is missing: interest is a part of profit, so the
+// profit rate that bounds it must be named (R-4d5520).
+func TestCreateInterestBearingCapital_AverageProfitRequired(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"money_advanced":10000,"interest_rate_bp":500,"loan_term_days":365}`
+	res, err := http.Post(ts.URL+"/v1/credit/interest-bearing-capital", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422 when average_profit_rate_bp is missing", res.StatusCode)
+	}
+}
+
+// TestCreateInterestBearingCapital_InterestAtOrAboveProfit returns 422: interest
+// is a part of profit, not profit itself.
+func TestCreateInterestBearingCapital_InterestAtOrAboveProfit(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"money_advanced":10000,"interest_rate_bp":2000,"loan_term_days":365,"average_profit_rate_bp":2000}`
+	res, err := http.Post(ts.URL+"/v1/credit/interest-bearing-capital", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422 for interest = profit", res.StatusCode)
 	}
 }
 
@@ -79,7 +118,7 @@ func TestCreateInterestBearingCapital_ZeroMoneyAdvanced(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"money_advanced":0,"interest_rate_bp":500,"loan_term_days":365}`
+	body := `{"money_advanced":0,"interest_rate_bp":500,"loan_term_days":365,"average_profit_rate_bp":2000}`
 	res, err := http.Post(ts.URL+"/v1/credit/interest-bearing-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -95,7 +134,7 @@ func TestCreateInterestBearingCapital_ZeroRate(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"money_advanced":100000,"interest_rate_bp":0,"loan_term_days":365}`
+	body := `{"money_advanced":100000,"interest_rate_bp":0,"loan_term_days":365,"average_profit_rate_bp":2000}`
 	res, err := http.Post(ts.URL+"/v1/credit/interest-bearing-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -111,7 +150,7 @@ func TestCreateInterestBearingCapital_ZeroTerm(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"money_advanced":100000,"interest_rate_bp":500,"loan_term_days":0}`
+	body := `{"money_advanced":100000,"interest_rate_bp":500,"loan_term_days":0,"average_profit_rate_bp":2000}`
 	res, err := http.Post(ts.URL+"/v1/credit/interest-bearing-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)

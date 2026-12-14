@@ -33,6 +33,7 @@ export function Ch34CurrencyPrinciple() {
     "Peel's Act: notes backed 1:1 by gold above the £14m fiduciary limit",
   );
   const [createError, setCreateError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [lastCreated, setLastCreated] = useState<NoteIssueConstraint | null>(null);
 
   const maxNotes = goldBacking + unbackedLimit;
@@ -51,6 +52,12 @@ export function Ch34CurrencyPrinciple() {
   }, []);
 
   async function handleCreate() {
+    // Since 1844 the circulation has reached the maximum only under suspension.
+    if (notesBeyondMax > 0 && regime !== 3) {
+      setFormError("Notes beyond the maximum require the Suspended regime.");
+      return;
+    }
+    setFormError(null);
     setCreateError(null);
     setLastCreated(null);
     try {
@@ -118,7 +125,11 @@ export function Ch34CurrencyPrinciple() {
         <p className="v3-ch34-subintro">
           Enter the gold backing and the fiduciary (unbacked) limit. The server
           derives Max&nbsp;Notes&nbsp;=&nbsp;GoldBacking&nbsp;+&nbsp;UnbackedLimit.
-          Notes&nbsp;Beyond&nbsp;Max records any excess issued under a suspension.
+          Notes&nbsp;Beyond&nbsp;Max records any excess issued under a suspension
+          and is accepted only for the Suspended regime. In November 1857 the legal
+          maximum was £14,475,000 plus the metal reserve in the vaults of the Bank,
+          and a daily average of £488,830 above it circulated; the gold backing
+          offered here is illustrative, the metal reserve being a variable.
         </p>
         <div className="v3-ch34-form">
           <label>
@@ -178,6 +189,7 @@ export function Ch34CurrencyPrinciple() {
         <button className="v3-ch34-btn" onClick={handleCreate}>
           Save constraint
         </button>
+        {formError && <p className="v3-ch34-error">{formError}</p>}
         {createError && <p className="v3-ch34-error">{createError}</p>}
         {lastCreated && (
           <div className="v3-ch34-preview">

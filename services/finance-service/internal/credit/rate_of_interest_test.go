@@ -81,9 +81,12 @@ func TestIndustrialCyclePhase_IsValid(t *testing.T) {
 
 // --- NewRateOfInterest ---
 
-// TestNewRateOfInterest_Prosperity1843 covers the Marx fixture for Sept. 1843:
-// interest fell to 150 bp (1.5%) during prosperity; avg profit 2000 bp (20%).
-func TestNewRateOfInterest_Prosperity1843(t *testing.T) {
+// TestNewRateOfInterest_Prosperity1843_RateHistorical_ProfitIllustrative covers
+// 1843: the interest rate is Marx's (Ch. 22: "in September it fell as low as
+// 1½%", 150 bp, in a period of prosperity); the average profit rate of 2000 bp
+// is illustrative, the hypothetical 20% of the same chapter's example, since
+// Marx gives no profit rate for those years.
+func TestNewRateOfInterest_Prosperity1843_RateHistorical_ProfitIllustrative(t *testing.T) {
 	t.Parallel()
 
 	r, err := NewRateOfInterest(150, 2000, PhaseProsperity, "1843")
@@ -111,9 +114,11 @@ func TestNewRateOfInterest_Prosperity1843(t *testing.T) {
 	}
 }
 
-// TestNewRateOfInterest_Crisis1847 covers the Marx fixture for the 1847 crisis:
-// interest rose to 800 bp (8%+); avg profit 2000 bp (20%).
-func TestNewRateOfInterest_Crisis1847(t *testing.T) {
+// TestNewRateOfInterest_Crisis1847_RateHistorical_ProfitIllustrative covers the
+// 1847 crisis: the interest rate is Marx's (Ch. 22: it "rose to 8% and higher
+// during the crisis of 1847", 800 bp); the average profit rate of 2000 bp is
+// illustrative (the chapter's hypothetical 20%), not stated for 1847.
+func TestNewRateOfInterest_Crisis1847_RateHistorical_ProfitIllustrative(t *testing.T) {
 	t.Parallel()
 
 	r, err := NewRateOfInterest(800, 2000, PhaseCrisis, "1847 crisis")

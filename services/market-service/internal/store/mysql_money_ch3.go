@@ -45,7 +45,7 @@ func (m *MySQL) GetHoard(ctx context.Context, id market.HoardID) (market.Hoard, 
 	}
 	h.ID = market.HoardID(idStr)
 	h.OwnerID = market.OwnerID(ownerStr)
-	h.Amount = market.Pence(amount)
+	h.Amount = money.Pence(amount)
 	return h, nil
 }
 
@@ -66,7 +66,7 @@ func (m *MySQL) ListHoards(ctx context.Context) ([]market.Hoard, error) {
 		}
 		h.ID = market.HoardID(idStr)
 		h.OwnerID = market.OwnerID(ownerStr)
-		h.Amount = market.Pence(amount)
+		h.Amount = money.Pence(amount)
 		out = append(out, h)
 	}
 	return out, rows.Err()
@@ -131,6 +131,8 @@ func (m *MySQL) ListPaymentObligations(ctx context.Context) ([]market.PaymentObl
 	return out, rows.Err()
 }
 
+// SettlePaymentObligation closes an obligation once; a repeated settle is a
+// no-op that leaves the first paid_at unchanged (R-09255e).
 func (m *MySQL) SettlePaymentObligation(ctx context.Context, id market.PaymentObligationID) (market.PaymentObligation, error) {
 	now := m.now().UTC()
 	const updateQ = `UPDATE payment_obligations SET paid_at = ? WHERE id = ? AND paid_at IS NULL`
@@ -166,7 +168,7 @@ func scanPaymentObligation(r rowScanner) (market.PaymentObligation, error) {
 	p.ID = market.PaymentObligationID(idStr)
 	p.CreditorID = market.OwnerID(creditorStr)
 	p.DebtorID = market.OwnerID(debtorStr)
-	p.Amount = market.Pence(amount)
+	p.Amount = money.Pence(amount)
 	if paidAt.Valid {
 		t := paidAt.Time.UTC()
 		p.PaidAt = &t

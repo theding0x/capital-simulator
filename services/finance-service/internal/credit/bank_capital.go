@@ -14,6 +14,11 @@
 //
 //	MarketValue = AnnualIncome × 10000 / InterestRateBP.
 //
+// This is law L-M3, the same capitalisation as FictitiousCapital (Ch. 25):
+// package capitalise defines it once (see capitalise.Capitalise). Magnitudes
+// here are decpence.Pence, finance-service's decimal-pence unit, bridged to
+// pkg/money by decpence.Pence.Canonical and LabourMinutes (R-ae1bc1).
+//
 // Because the interest rate sits in the denominator, the market value of every
 // security moves INVERSELY with the rate of interest: a fall in the rate
 // inflates paper values, a rise deflates them, while the real capital (where it
@@ -21,7 +26,7 @@
 //
 // Key invariants:
 //   - BankCapital.TotalCapital == CashAmount + SecuritiesAmount.
-//   - FictitiousCapitalValuation.MarketValue == roundHalfUp(AnnualIncome*10000, InterestRateBP).
+//   - FictitiousCapitalValuation.MarketValue == capitalise.Capitalise(AnnualIncome, InterestRateBP).
 //   - InterestRateBP > 0.
 //   - DepositEntry.Amount >= 0 (a book entry can be zero but never negative).
 package credit
@@ -32,6 +37,9 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 29 sentinel errors.
@@ -44,6 +52,9 @@ var (
 
 	// ErrNonPositiveInterestRate is returned when interest_rate_bp <= 0.
 	ErrNonPositiveInterestRate = errors.New("credit: interest_rate_bp must be positive")
+
+	// ErrNegativeValuationIncome is returned when a valuation's annual_income is < 0.
+	ErrNegativeValuationIncome = errors.New("credit: annual_income must be >= 0")
 
 	// ErrNegativeDeposit is returned when a DepositEntry amount is < 0.
 	ErrNegativeDeposit = errors.New("credit: deposit amount must be >= 0")
@@ -166,9 +177,11 @@ func (id FictitiousCapitalValuationID) IsZero() bool { return id == "" }
 // ── FictitiousCapitalValuation ────────────────────────────────────────────────
 
 // FictitiousCapitalValuation capitalises a security's income stream at the
-// prevailing rate of interest (Vol. III Ch. 29). MarketValue is derived:
-// roundHalfUp(AnnualIncome*10000, InterestRateBP). Because InterestRateBP is the
-// denominator, MarketValue moves inversely with the rate of interest.
+// prevailing rate of interest (Vol. III Ch. 29). MarketValue is derived by
+// capitalise.Capitalise(AnnualIncome, InterestRateBP), i.e. AnnualIncome*10000/
+// InterestRateBP rounded half up (law L-M3, shared with FictitiousCapital).
+// Because InterestRateBP is the denominator, MarketValue moves inversely with
+// the rate of interest.
 //
 // For a stock, AnnualIncome is typically NominalValue × DividendRateBP / 10000;
 // DividendRateBP is recorded for reference but does not alter MarketValue, which
@@ -177,23 +190,27 @@ func (id FictitiousCapitalValuationID) IsZero() bool { return id == "" }
 // Invariants:
 //
 //	InterestRateBP > 0
-//	MarketValue == roundHalfUp(AnnualIncome*10000, InterestRateBP)
+//	MarketValue == capitalise.Capitalise(AnnualIncome, InterestRateBP)
 type FictitiousCapitalValuation struct {
 	ID             FictitiousCapitalValuationID `json:"id"`
 	Name           string                       `json:"name"`
-	NominalValue   int64                        `json:"nominal_value"`    // pence; face / par value
-	AnnualIncome   int64                        `json:"annual_income"`    // pence; yearly yield
+	NominalValue   decpence.Pence               `json:"nominal_value"`    // decimal pence; face / par value
+	AnnualIncome   decpence.Pence               `json:"annual_income"`    // decimal pence; yearly yield
 	InterestRateBP int64                        `json:"interest_rate_bp"` // > 0; prevailing rate in bp
 	DividendRateBP int64                        `json:"dividend_rate_bp"` // optional; for stocks, in bp
-	MarketValue    int64                        `json:"market_value"`     // DERIVED: roundHalfUp(income*10000, rate_bp)
+	MarketValue    decpence.Pence               `json:"market_value"`     // DERIVED: capitalise.Capitalise(income, rate_bp)
 	Description    string                       `json:"description"`
-	CreatedAt      time.Time                    `json:"created_at"`
+	// RateOfInterestID is the stored RateOfInterest that InterestRateBP was read from (R-f00b07); optional.
+	RateOfInterestID string    `json:"rate_of_interest_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // NewFictitiousCapitalValuation constructs a FictitiousCapitalValuation,
 // deriving MarketValue so the invariant always holds.
 //
 //	interestRateBP <= 0 → ErrNonPositiveInterestRate
+//	annualIncome < 0    → ErrNegativeValuationIncome
+//	income x 10,000 beyond int64 → ErrCapitalisedOverflow
 //
 // Fixture (Marx, Vol. III Ch. 29 — government bond):
 //
@@ -201,20 +218,26 @@ type FictitiousCapitalValuation struct {
 //	The same income at 250 bp → 20000; at 1000 bp → 5000 (inverse relation).
 func NewFictitiousCapitalValuation(
 	name string,
-	nominalValue, annualIncome, interestRateBP, dividendRateBP int64,
+	nominalValue, annualIncome decpence.Pence,
+	interestRateBP, dividendRateBP int64,
 	description string,
 ) (FictitiousCapitalValuation, error) {
-	if interestRateBP <= 0 {
+	market, err := capitalise.Capitalise(int64(annualIncome), interestRateBP)
+	switch {
+	case errors.Is(err, capitalise.ErrNonPositiveRate):
 		return FictitiousCapitalValuation{}, ErrNonPositiveInterestRate
+	case errors.Is(err, capitalise.ErrNegativeIncome):
+		return FictitiousCapitalValuation{}, ErrNegativeValuationIncome
+	case err != nil:
+		return FictitiousCapitalValuation{}, ErrCapitalisedOverflow
 	}
-	market := roundHalfUp(annualIncome*basisPoints, interestRateBP)
 	return FictitiousCapitalValuation{
 		Name:           name,
 		NominalValue:   nominalValue,
 		AnnualIncome:   annualIncome,
 		InterestRateBP: interestRateBP,
 		DividendRateBP: dividendRateBP,
-		MarketValue:    market,
+		MarketValue:    decpence.Pence(market),
 		Description:    description,
 	}, nil
 }
@@ -240,14 +263,14 @@ func NewDepositEntryID() DepositEntryID {
 // Invariant: Amount >= 0.
 type DepositEntry struct {
 	ID          DepositEntryID `json:"id"`
-	Amount      int64          `json:"amount"` // pence; >= 0
+	Amount      decpence.Pence `json:"amount"` // decimal pence; >= 0
 	Description string         `json:"description"`
 }
 
 // NewDepositEntry constructs a DepositEntry, enforcing Amount >= 0.
 //
 //	amount < 0 → ErrNegativeDeposit
-func NewDepositEntry(amount int64, description string) (DepositEntry, error) {
+func NewDepositEntry(amount decpence.Pence, description string) (DepositEntry, error) {
 	if amount < 0 {
 		return DepositEntry{}, ErrNegativeDeposit
 	}

@@ -23,7 +23,16 @@ function bpToPct(bp: number): string {
 }
 
 // Mirror of (CapitalRelease).AccumulationVerdict() from the Go domain.
-function accumulationVerdict(reinvested: boolean): string {
+function accumulationVerdict(cause: number, reinvested: boolean): string {
+  if (cause === 1) {
+    return (
+      "promotes real accumulation — a formerly tied-up part of productive capital is released, an opportunity to expand reproduction" +
+      (reinvested ? " (opportunity taken)" : " (opportunity not yet taken)")
+    );
+  }
+  if (cause === 2) {
+    return "obstructs real accumulation — merely an interruption in the flow of transactions";
+  }
   return reinvested
     ? "reflects real accumulation — the released capital is reinvested in production"
     : "overstates real accumulation — the released capital swells loan capital but is not reinvested";
@@ -38,12 +47,12 @@ export function Ch32MoneyRealCapitalIII() {
   const [releasedAmount, setReleasedAmount] = useState(5_000_000);
   const [cause, setCause] = useState(1);
   const [reinvested, setReinvested] = useState(false);
-  const [overstatementPct, setOverstatementPct] = useState(2500);
+  const [overstatementPct, setOverstatementPct] = useState(0);
   const [overstatementDesc, setOverstatementDesc] = useState(
-    "freed money lent out but not reinvested",
+    "not applicable to a release by a fall in input prices",
   );
   const [description, setDescription] = useState(
-    "raw-material prices fall; the same reproduction ties up less money; the difference is lent out",
+    "raw-material prices fall; the same reproduction ties up less money; the difference is released",
   );
   const [createError, setCreateError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -70,6 +79,10 @@ export function Ch32MoneyRealCapitalIII() {
       setFormError("Overstatement must be >= 0.");
       return false;
     }
+    if (cause === 1 && overstatementPct !== 0) {
+      setFormError("Overstatement does not apply to a release by a fall in input prices; it must be 0.");
+      return false;
+    }
     setFormError(null);
     return true;
   }
@@ -93,7 +106,7 @@ export function Ch32MoneyRealCapitalIII() {
     }
   }
 
-  const previewVerdict = accumulationVerdict(reinvested);
+  const previewVerdict = accumulationVerdict(cause, reinvested);
 
   return (
     <div className="v3-ch32">
@@ -108,10 +121,14 @@ export function Ch32MoneyRealCapitalIII() {
           loan capital independently of any real expansion.
         </p>
         <p>
-          A release represents real accumulation <em>only when the freed capital is
-          actually reinvested</em> in production. Lent out but idle, it merely
-          inflates the apparent stock of capital while no new productive capital
-          stands behind it.
+          The verdict on a release follows its <em>cause</em>, not a flag. Capital
+          released by a fall in the price of raw materials is an actual release of
+          formerly tied-up capital, an opportunity to expand reproduction: it
+          promotes real accumulation. Merchant money released by interruptions
+          expresses merely an interruption of the flow of transactions: it
+          obstructs it. Rentier savings and passed-through revenue inflate the
+          apparent stock of capital while no new productive capital stands behind
+          them.
         </p>
         <p>
           In a <strong>crisis</strong> the demand for loan capital is a demand for{" "}
@@ -133,11 +150,11 @@ export function Ch32MoneyRealCapitalIII() {
             </div>
             <div className="v3-ch32-exemplar-row">
               <span>Verdict</span>
-              <span>Overstates until reinvested</span>
+              <span>Promotes accumulation (opportunity to expand)</span>
             </div>
             <div className="v3-ch32-exemplar-note">
               Raw-material prices fall; the same reproduction ties up less money; the
-              difference is lent out.
+              difference is released. The stored amount is illustrative.
             </div>
           </div>
           <div className="v3-ch32-exemplar">
@@ -270,7 +287,7 @@ export function Ch32MoneyRealCapitalIII() {
                   <span>{bpToPct(c.loan_capital_overstatement.overstatement_pct)}</span>
                 </div>
               </div>
-              <div className="v3-ch32-verdict">{accumulationVerdict(c.reinvested)}</div>
+              <div className="v3-ch32-verdict">{accumulationVerdict(c.cause, c.reinvested)}</div>
               {c.description && <div className="v3-ch32-desc">{c.description}</div>}
             </div>
           ))}

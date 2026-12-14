@@ -11,14 +11,17 @@ import (
 // The embedded LoanCapitalVelocity and CirculationReserveSaving are flattened
 // into top-level snake_case fields; loan_capital_created is derived server-side.
 type floatingCapitalRequest struct {
-	Name                     string                       `json:"name"`
-	Amount                   int64                        `json:"amount"`
-	Source                   credit.FloatingCapitalSource `json:"source"`
-	VelocityMoneyAmount      int64                        `json:"velocity_money_amount"`
-	VelocityTimesLent        int64                        `json:"velocity_times_lent"`
-	ReserveSavingAmount      int64                        `json:"reserve_saving_amount"`
-	ReserveSavingDescription string                       `json:"reserve_saving_description"`
-	Description              string                       `json:"description"`
+	Name                string                       `json:"name"`
+	Amount              int64                        `json:"amount"`
+	Source              credit.FloatingCapitalSource `json:"source"`
+	VelocityMoneyAmount int64                        `json:"velocity_money_amount"`
+	VelocityTimesLent   int64                        `json:"velocity_times_lent"`
+	// VelocityInterveningPurchases is the number of purchases or payments the
+	// money served between the loans; lending alone creates no loan capital.
+	VelocityInterveningPurchases int64  `json:"velocity_intervening_purchases"`
+	ReserveSavingAmount          int64  `json:"reserve_saving_amount"`
+	ReserveSavingDescription     string `json:"reserve_saving_description"`
+	Description                  string `json:"description"`
 }
 
 // CreateFloatingCapital handles POST /v1/credit/floating-capital.
@@ -30,9 +33,12 @@ func (h *Handler) CreateFloatingCapital(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	velocity, err := credit.NewLoanCapitalVelocity(req.VelocityMoneyAmount, req.VelocityTimesLent)
+	velocity, err := credit.NewLoanCapitalVelocity(req.VelocityMoneyAmount, req.VelocityTimesLent, req.VelocityInterveningPurchases)
 	if err != nil {
-		if errors.Is(err, credit.ErrTimesLentTooLow) {
+		if errors.Is(err, credit.ErrTimesLentTooLow) ||
+			errors.Is(err, credit.ErrNegativeMoneyAmount) ||
+			errors.Is(err, credit.ErrLendingWithoutPurchases) ||
+			errors.Is(err, credit.ErrLoanCapitalOverflow) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

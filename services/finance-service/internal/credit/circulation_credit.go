@@ -3,14 +3,16 @@
 //
 // In a developed credit system the bulk of commercial transactions are settled
 // by the mere crossing-out of claims — bills cancel against bills in the
-// clearing house, and only the net balance requires actual money. The same
+// clearing house, and only the net balance requires actual money: money
+// functions "as a means of payment for merely settling balances". The same
 // banknote circulates many times in a day, so the effective money supply is
 // actual notes × velocity. Currency is needed in full only when credit
 // collapses into crisis, at which point the payment system seizes.
 //
 // Key invariants:
 //   - ClearingHouseSettlement.MoneyUsed <= TotalClaims (clearing always saves money).
-//   - ClearingHouseSettlement.NetBalance == TotalClaims - MoneyUsed.
+//   - ClearingHouseSettlement.NetBalance == MoneyUsed (the balance settled in
+//     money); CancelledClaims() == TotalClaims - MoneyUsed (R-e5fa4d).
 //   - CurrencyVelocity.Velocity >= 1 (notes circulate at least once).
 //   - CreditContraction.Phase.IsValid().
 //   - If Phase == PhaseCrisis, CausesPaymentCrisis is forced true.
@@ -67,19 +69,24 @@ func (id ClearingHouseSettlementID) IsZero() bool { return id == "" }
 // settlement operation (Vol. III Ch. 33). Bills of exchange cancel against one
 // another; only the net balance requires actual money. TotalClaims is the gross
 // sum of mutual claims; MoneyUsed is the coin or notes actually transferred;
-// NetBalance == TotalClaims - MoneyUsed.
+// NetBalance is the balance that remains after the mutual claims have been set
+// off, and is settled in money, so NetBalance == MoneyUsed. What was crossed out
+// is CancelledClaims() == TotalClaims - MoneyUsed, derived and never stored.
+// The text adds that on 8 June 1854 the private bankers of London admitted the
+// joint-stock banks to the clearing house, the final clearing being adjusted at
+// the Bank of England; the figures below are illustrative, none occurs in Ch. 33.
 //
 // Invariants:
 //
 //	MoneyUsed <= TotalClaims
-//	NetBalance == TotalClaims - MoneyUsed
+//	NetBalance == MoneyUsed
 type ClearingHouseSettlement struct {
 	ID          ClearingHouseSettlementID `json:"id"`
 	Name        string                    `json:"name"`
 	Description string                    `json:"description"`
 	TotalClaims int64                     `json:"total_claims"` // pence; gross mutual claims
 	MoneyUsed   int64                     `json:"money_used"`   // pence; actual money transferred
-	NetBalance  int64                     `json:"net_balance"`  // pence; == TotalClaims - MoneyUsed
+	NetBalance  int64                     `json:"net_balance"`  // pence; the balance settled in money == MoneyUsed
 	CreatedAt   time.Time                 `json:"created_at"`
 }
 
@@ -88,8 +95,8 @@ type ClearingHouseSettlement struct {
 //
 //	moneyUsed > totalClaims → ErrMoneyUsedExceedsClaims
 //
-// Fixture (Marx, Vol. III Ch. 33): London Clearing House 1840s — bills worth
-// £300 000 cancel against one another; only £1 000 in actual money crosses.
+// Illustrative fixture (no figures occur in Ch. 33): claims of £150m cancel
+// against one another and only £10m, the balance, is settled in money.
 func NewClearingHouseSettlement(name, description string, totalClaims, moneyUsed int64) (ClearingHouseSettlement, error) {
 	if moneyUsed > totalClaims {
 		return ClearingHouseSettlement{}, ErrMoneyUsedExceedsClaims
@@ -99,8 +106,14 @@ func NewClearingHouseSettlement(name, description string, totalClaims, moneyUsed
 		Description: description,
 		TotalClaims: totalClaims,
 		MoneyUsed:   moneyUsed,
-		NetBalance:  totalClaims - moneyUsed,
+		NetBalance:  moneyUsed,
 	}, nil
+}
+
+// CancelledClaims is the part of TotalClaims that was crossed out against
+// counter-claims and needed no money: TotalClaims - MoneyUsed.
+func (s ClearingHouseSettlement) CancelledClaims() int64 {
+	return s.TotalClaims - s.MoneyUsed
 }
 
 // ── CurrencyVelocityID ───────────────────────────────────────────────────────
@@ -138,8 +151,11 @@ type CurrencyVelocity struct {
 //
 //	velocity < 1 → ErrVelocityTooLow
 //
-// Fixture (Marx, Vol. III Ch. 33): Scotland — a £1 note issued on Monday
-// returns to its bank on Saturday having passed through 9 hands.
+// Fixtures (Marx, Vol. III Ch. 33): a single piece of money can effect only five
+// moves by actual purchases and sales; through four credit operations among
+// A..F (deposit, discounting, deposit, discounting) it performs "five purchases
+// successively in the given period". A £500 note passes from A to B, to B's
+// banker, to C, to C's bank and to the bill-broker within one day.
 func NewCurrencyVelocity(velocity int64, description string) (CurrencyVelocity, error) {
 	if velocity < 1 {
 		return CurrencyVelocity{}, ErrVelocityTooLow
@@ -229,8 +245,10 @@ type EffectiveMoneySupply struct {
 //
 //	velocity < 1 → ErrVelocityTooLow
 //
-// Fixture (Marx, Vol. III Ch. 33): £500 in actual notes circulating 5 times
-// per day → effective supply £2 500.
+// Fixture (Marx, Vol. III Ch. 33): a 500-pound note passes on the same day from
+// A to B, to B's banker, to C, to C's bank and to the bill-broker, and the text
+// breaks off at "etc." Five transfers are listed in that one day; the £2 500
+// (velocity 5 x £500) is this model's derived figure, not one Marx states.
 func NewEffectiveMoneySupply(actualNotesAmount, velocity int64) (EffectiveMoneySupply, error) {
 	if velocity < 1 {
 		return EffectiveMoneySupply{}, ErrVelocityTooLow

@@ -18,29 +18,47 @@ function fetishLabel(form: number): string {
   return FETISH_FORMS.find((f) => f.value === form)?.label ?? String(form);
 }
 
-// Seed exemplars from Capital Vol. III Ch. 24.
+// Exemplars from Capital Vol. III Ch. 24. Marx's own magnitudes are marked as
+// such; every other figure is illustrative.
 const SEED_EXEMPLARS = [
   {
-    label: "Dr. Price — 1 penny at 5% compound for 100 years",
+    label: "Dr. Price: one penny at 5% compound interest from the Saviour's birth (Marx)",
+    detail:
+      "Integer pence cannot carry it: a penny never grows by rounding, and the full span leaves int64. The scaled stand-in below is illustrative.",
     principal: 1,
     rate_bp: 500,
     period_years: 100,
   },
   {
-    label: "Pitt's Sinking Fund — £250,000 at 5% compound for 10 periods",
+    label: "Pitt's sinking fund: £250,000 (Marx); 5% and 10 periods are illustrative",
+    detail:
+      "Marx quotes the fund 'should have grown to £4,000,000 annually' with the expired annuities; that figure is quoted, not computed.",
     principal: 250000,
     rate_bp: 500,
     period_years: 10,
   },
+  {
+    label: "Child: £100 at 10% for 70 years (Marx quotes £102,400)",
+    detail:
+      "Annual compounding gives 1.1^70, about £78,981; Child's £102,400 reckons a doubling every seven years, about 10.4% a year. The model's value is shown; the gap is the point.",
+    principal: 10000,
+    rate_bp: 1000,
+    period_years: 70,
+  },
 ];
 
-// computePreview mirrors the Go integer compound iteration using Math.floor.
-// v_{k+1} = floor(v_k * (10000 + rateBP) / 10000) (simplified, no round-half-up)
-function computePreview(principal: number, rateBP: number, periodYears: number): number | null {
+// computePreview mirrors the Go integer compound iteration: round half up, and
+// overflow (beyond int64) reported as null, where the server answers 422.
+function computePreview(principal: number, rateBP: number, periodYears: number): bigint | null {
   if (principal <= 0 || rateBP <= 0 || periodYears <= 0) return null;
-  let v = principal;
+  const limit = 9223372036854775807n;
+  const scale = 10000n + BigInt(rateBP);
+  let v = BigInt(principal);
   for (let i = 0; i < periodYears; i++) {
-    v = Math.floor((v * (10000 + rateBP)) / 10000);
+    if (v > limit / scale) return null;
+    const next = (v * scale + 5000n) / 10000n;
+    if (next === v) break;
+    v = next;
   }
   return v;
 }
@@ -50,13 +68,16 @@ export function Ch24CompoundInterest() {
   const [listError, setListError] = useState<string | null>(null);
 
   // Create-form state.
-  const [principal, setPrincipal] = useState(1);
+  const [principal, setPrincipal] = useState(10000);
   const [rateBP, setRateBP] = useState(500);
   const [periodYears, setPeriodYears] = useState(100);
   const [fetishForm, setFetishForm] = useState(2);
+  // Optional real limits (0 = not sent).
+  const [profitRateBP, setProfitRateBP] = useState(0);
+  const [workdayMinutes, setWorkdayMinutes] = useState(0);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // Live-preview using Math.floor (approximation of integer iteration).
+  // Live preview of the integer iteration; null when invalid or beyond int64.
   const previewFinal = computePreview(principal, rateBP, periodYears);
 
   async function refreshItems() {
@@ -80,6 +101,8 @@ export function Ch24CompoundInterest() {
         rate_bp: rateBP,
         period_years: periodYears,
         fetish_form: fetishForm,
+        ...(profitRateBP > 0 ? { profit_rate_bp: profitRateBP } : {}),
+        ...(workdayMinutes > 0 ? { workday_minutes: workdayMinutes } : {}),
       });
       await refreshItems();
     } catch (e) {
@@ -97,10 +120,16 @@ export function Ch24CompoundInterest() {
           <code>s = c(1+i)^n</code> captures this fetish mathematically.
         </p>
         <p>
-          Dr. Price's fantasy — 1 penny at 5% compound over 1776 years exceeding the gold
-          value of 150 million earths — illustrates the absurdity of mistaking arithmetic
-          for economic law. The qualitative limit is the working day: surplus-value is
-          bounded by living labour, not by a mathematical formula.
+          Dr. Price's penny, put out at the Saviour's birth at 5% compound interest, would have
+          grown to more than a hundred and fifty millions of earths of solid gold; at simple
+          interest, to a few shillings. The series leaves every representable magnitude, which
+          the model reports as an overflow rather than a result. The qualitative limit is the
+          working day: surplus-value is bounded by living labour, not by a mathematical formula.
+        </p>
+        <p>
+          Price also forgets that interest of 5% presupposes a rate of profit of 15%, a rate that
+          falls as accumulation proceeds, toward 10%, say. Name the rate of profit below and the
+          interest rate must stay under it.
         </p>
         <p>
           Invariant: <code>new_value_created == 0</code> — the fetish form conceals but
@@ -110,14 +139,16 @@ export function Ch24CompoundInterest() {
 
       {/* Canonical Marx exemplars */}
       <section className="v3-ch24-section" aria-label="Compound interest exemplars">
-        <h4>Marx's exemplars (Ch. 24)</h4>
+        <h4>Exemplars (Ch. 24)</h4>
         <p className="v3-ch24-subintro">
-          Dr. Price and Pitt's sinking fund — compound interest as fetish illustration.
+          Dr. Price, Pitt's sinking fund and Child: compound interest as fetish. Marx's
+          magnitudes are marked; the rest is illustrative.
         </p>
         <div className="v3-ch24-cards">
           {SEED_EXEMPLARS.map((ex) => (
             <div className="v3-ch24-card" key={ex.label}>
               <div className="v3-ch24-card-label">{ex.label}</div>
+              <p className="v3-ch24-subintro">{ex.detail}</p>
               <div className="v3-ch24-meta">
                 <span>Principal: {ex.principal}</span>
                 <span>Rate: {bpToPercent(ex.rate_bp)}</span>
@@ -132,12 +163,12 @@ export function Ch24CompoundInterest() {
       <section className="v3-ch24-section" aria-label="Compound interest calculator">
         <h4>Compute a schedule</h4>
         <p className="v3-ch24-subintro">
-          FinalValue is computed by integer iteration on the server (no float64).
-          new_value_created is always 0.
+          FinalValue is computed by integer iteration on the server (no float64), rounded half up;
+          a value beyond int64 is refused. new_value_created is always 0.
         </p>
         <div className="v3-ch24-form">
           <label>
-            Principal (smallest currency unit, &gt; 0)
+            Principal (decimal pence, &gt; 0)
             <input
               type="number"
               min={1}
@@ -167,6 +198,31 @@ export function Ch24CompoundInterest() {
             />
           </label>
           <label>
+            Rate of profit that presupposes the interest (bp, optional)
+            <input
+              type="number"
+              min={0}
+              value={profitRateBP}
+              onChange={(e) => setProfitRateBP(Number(e.target.value))}
+            />
+            <span className="v3-ch24-hint">
+              0 = not checked. Price's 5% presupposes 15% (1500 bp); at or below 500 bp it is refused.
+            </span>
+          </label>
+          <label>
+            Working day (minutes, optional)
+            <input
+              type="number"
+              min={0}
+              value={workdayMinutes}
+              onChange={(e) => setWorkdayMinutes(Number(e.target.value))}
+            />
+            <span className="v3-ch24-hint">
+              0 = not checked. The last period&apos;s claim, in labour-minutes at the MELT, must not
+              exceed the surplus-labour the day can yield.
+            </span>
+          </label>
+          <label>
             Fetish form
             <select value={fetishForm} onChange={(e) => setFetishForm(Number(e.target.value))}>
               {FETISH_FORMS.map((f) => (
@@ -178,6 +234,12 @@ export function Ch24CompoundInterest() {
           </label>
         </div>
 
+        {previewFinal === null && principal > 0 && rateBP > 0 && periodYears > 0 && (
+          <p className="v3-ch24-error">
+            The series leaves int64: the server answers 422 (compound overflow). That is the
+            point of Price&apos;s penny.
+          </p>
+        )}
         {previewFinal !== null && (
           <div className="v3-ch24-preview" aria-label="Preview">
             <div className="v3-ch24-preview-row">
@@ -194,7 +256,7 @@ export function Ch24CompoundInterest() {
             </div>
             <div className="v3-ch24-preview-row">
               <span className="v3-ch24-preview-label">Final Value (preview)</span>
-              <span className="v3-ch24-preview-value v3-ch24-preview-final">{previewFinal}</span>
+              <span className="v3-ch24-preview-value v3-ch24-preview-final">{previewFinal.toString()}</span>
             </div>
             <div className="v3-ch24-preview-row">
               <span className="v3-ch24-preview-label">New Value Created</span>

@@ -17,7 +17,9 @@ type moneyCapitalAccumulationRequest struct {
 	LoanableAbundant bool                        `json:"loanable_abundant"`
 	IdleAmount       int64                       `json:"idle_amount"`
 	IdleDescription  string                      `json:"idle_description"`
-	GapBP            int64                       `json:"gap_bp"`
+	MoneyGrowthBP    int64                       `json:"money_growth_bp"`
+	RealGrowthBP     int64                       `json:"real_growth_bp"`
+	GapBP            int64                       `json:"gap_bp"` // ignored: the gap is derived from the two growth rates
 	GapDescription   string                      `json:"gap_description"`
 	Description      string                      `json:"description"`
 }
@@ -44,16 +46,14 @@ func (h *Handler) CreateMoneyCapitalAccumulation(w http.ResponseWriter, r *http.
 		Amount:      req.IdleAmount,
 		Description: req.IdleDescription,
 	}
-	gap := credit.AccumulationGap{
-		GapBP:       req.GapBP,
-		Description: req.GapDescription,
-	}
+	gap := credit.NewAccumulationGap(req.MoneyGrowthBP, req.RealGrowthBP, req.GapDescription)
 
 	a, err := credit.NewMoneyCapitalAccumulation(req.Name, cycleObs, loanableSupply, idleCapital, gap, req.Description)
 	if err != nil {
 		if errors.Is(err, credit.ErrInvalidCyclePhase) ||
 			errors.Is(err, credit.ErrNegativeInterestRate) ||
-			errors.Is(err, credit.ErrNegativeIdleAmount) {
+			errors.Is(err, credit.ErrNegativeIdleAmount) ||
+			errors.Is(err, credit.ErrGrowthOutOfRange) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

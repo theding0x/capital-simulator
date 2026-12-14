@@ -23,19 +23,19 @@ export function Ch35PreciousMetal() {
   const [rateListError, setRateListError] = useState<string | null>(null);
 
   // Gold Reserve form state
-  const [reserveName, setReserveName] = useState("Bank of England Bullion Reserve 1857");
-  const [reserveAmount, setReserveAmount] = useState(800_000_000);
+  const [reserveName, setReserveName] = useState("Bank of England metal reserve 1 January 1847");
+  const [reserveAmount, setReserveAmount] = useState(1_506_669_100);
   const [reserveDescription, setReserveDescription] = useState(
-    "BoE gold reserve at the peak of the 1857 drain; pivot of the credit system",
+    "£15,066,691 on 1 January 1847, fallen to £11,595,535 by 5 March (Ch. 35)",
   );
   const [reserveCreateError, setReserveCreateError] = useState<string | null>(null);
   const [lastReserve, setLastReserve] = useState<GoldReserve | null>(null);
 
   // Rate of Exchange form state
-  const [rateName, setRateName] = useState("Sterling on Hamburg 1847");
-  const [deviationBp, setDeviationBp] = useState(-250);
+  const [rateName, setRateName] = useState("London-Hamburg 5 March 1847 (13.9¼)");
+  const [deviationBp, setDeviationBp] = useState(-57);
   const [rateDescription, setRateDescription] = useState(
-    "Balance-of-payments deficit → pound below par; gold drain to Hamburg",
+    "13.10 on 1 January, 13.9¼ on 5 March against a par of 13 marks banco 10.5 shillings; about 0.57% below par (mark banco taken as 16 shillings)",
   );
   const [rateCreateError, setRateCreateError] = useState<string | null>(null);
   const [lastRate, setLastRate] = useState<RateOfExchange | null>(null);
@@ -132,13 +132,13 @@ export function Ch35PreciousMetal() {
           repayments are included.
         </p>
         <p>
-          The <strong>gold drains to India and China</strong> in the 1850s
-          illustrated this mechanism. The East India trade produced a
-          persistent payments drain: Britain exported manufactured goods but
-          re-exported silver and gold to settle the trade surplus of the
-          sub-continent. The result was a persistent sub-par exchange on
-          Calcutta and Canton and a corresponding reduction in the BoE bullion
-          reserve — quite independently of any excess note circulation.
+          The <strong>East India drafts</strong> show the converse case. They
+          resolve themselves into a tribute levied on India: in 1855 the balance
+          in India&rsquo;s favour (£2,250,000) was more than liquidated by
+          £3,250,000 of India House drafts, leaving £1,000,000 of surplus. England
+          receives this tribute without an equivalent return, and Marx stresses
+          that the rates of exchange are not affected by it. The flow runs from
+          India to England; it is not an adverse drain on London.
         </p>
       </section>
 

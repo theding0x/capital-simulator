@@ -14,6 +14,7 @@ import (
 	pkgmysql "github.com/theding0x/capital-simulator/pkg/mysql"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/merchant"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/profit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/rent"
@@ -2152,8 +2153,8 @@ func (m *MySQL) CreateMoneyDealingCapital(ctx context.Context, md merchant.Money
 		return merchant.MoneyDealingCapital{}, err
 	}
 	const q = `INSERT INTO money_dealing_capitals
-		(id, money_advanced, general_rate_bp, operation_kinds, money_dealing_profit, new_value_created, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
+		(id, money_advanced, general_rate_bp, operation_kinds, money_dealing_profit, new_value_created, created_at, money_circuit_id, general_rate_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err = m.db.ExecContext(ctx, q,
 		string(md.ID),
 		md.MoneyAdvanced,
@@ -2162,6 +2163,8 @@ func (m *MySQL) CreateMoneyDealingCapital(ctx context.Context, md merchant.Money
 		md.MoneyDealingProfit,
 		md.NewValueCreated,
 		md.CreatedAt,
+		nullableID(md.MoneyCircuitID),
+		nullableID(md.GeneralRateID),
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -2174,14 +2177,14 @@ func (m *MySQL) CreateMoneyDealingCapital(ctx context.Context, md merchant.Money
 
 // GetMoneyDealingCapital returns the money-dealing-capital record with id, or ErrNotFound.
 func (m *MySQL) GetMoneyDealingCapital(ctx context.Context, id merchant.MoneyDealingCapitalID) (merchant.MoneyDealingCapital, error) {
-	const q = `SELECT id, money_advanced, general_rate_bp, operation_kinds, money_dealing_profit, new_value_created, created_at
+	const q = `SELECT id, money_advanced, general_rate_bp, operation_kinds, money_dealing_profit, new_value_created, created_at, money_circuit_id, general_rate_id
 		FROM money_dealing_capitals WHERE id = ?`
 	return scanMoneyDealingCapital(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListMoneyDealingCapitals returns all stored money-dealing-capital records, newest first.
 func (m *MySQL) ListMoneyDealingCapitals(ctx context.Context) ([]merchant.MoneyDealingCapital, error) {
-	const q = `SELECT id, money_advanced, general_rate_bp, operation_kinds, money_dealing_profit, new_value_created, created_at
+	const q = `SELECT id, money_advanced, general_rate_bp, operation_kinds, money_dealing_profit, new_value_created, created_at, money_circuit_id, general_rate_id
 		FROM money_dealing_capitals ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2207,9 +2210,10 @@ func scanMoneyDealingCapital(s rowScanner) (merchant.MoneyDealingCapital, error)
 		operationKindsStr                   string
 		moneyDealingProfit, newValueCreated int64
 		createdAt                           time.Time
+		circuitID, generalRateID            sql.NullString
 	)
 	err := s.Scan(&id, &moneyAdvanced, &generalRateBP, &operationKindsStr,
-		&moneyDealingProfit, &newValueCreated, &createdAt)
+		&moneyDealingProfit, &newValueCreated, &createdAt, &circuitID, &generalRateID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return merchant.MoneyDealingCapital{}, ErrNotFound
@@ -2227,11 +2231,13 @@ func scanMoneyDealingCapital(s rowScanner) (merchant.MoneyDealingCapital, error)
 	}
 	return merchant.MoneyDealingCapital{
 		ID:                 merchant.MoneyDealingCapitalID(id),
-		MoneyAdvanced:      moneyAdvanced,
+		MoneyAdvanced:      merchant.Pence(moneyAdvanced),
 		GeneralRateBP:      generalRateBP,
 		OperationKinds:     kinds,
-		MoneyDealingProfit: moneyDealingProfit,
+		MoneyDealingProfit: merchant.Pence(moneyDealingProfit),
 		NewValueCreated:    newValueCreated,
+		MoneyCircuitID:     idOrEmpty(circuitID),
+		GeneralRateID:      idOrEmpty(generalRateID),
 		CreatedAt:          createdAt,
 	}, nil
 }
@@ -2332,17 +2338,21 @@ func (m *MySQL) CreateInterestBearingCapital(ctx context.Context, ibc credit.Int
 	}
 
 	const q = `INSERT INTO interest_bearing_capitals
-		(id, money_advanced, interest_rate_bp, loan_term_days, interest_earned, money_returned, new_value_created, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, money_advanced, interest_rate_bp, loan_term_days, average_profit_rate_bp, interest_earned, money_returned, new_value_created, created_at, money_circuit_id, general_rate_id, rate_of_interest_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(ibc.ID),
 		ibc.MoneyAdvanced,
 		ibc.InterestRateBP,
 		ibc.LoanTermDays,
+		ibc.AverageProfitRateBP,
 		ibc.InterestEarned,
 		ibc.MoneyReturned,
 		ibc.NewValueCreated,
 		ibc.CreatedAt,
+		nullableID(ibc.MoneyCircuitID),
+		nullableID(ibc.GeneralRateID),
+		nullableID(ibc.RateOfInterestID),
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -2355,14 +2365,14 @@ func (m *MySQL) CreateInterestBearingCapital(ctx context.Context, ibc credit.Int
 
 // GetInterestBearingCapital returns the interest-bearing-capital record with id, or ErrNotFound.
 func (m *MySQL) GetInterestBearingCapital(ctx context.Context, id credit.InterestBearingCapitalID) (credit.InterestBearingCapital, error) {
-	const q = `SELECT id, money_advanced, interest_rate_bp, loan_term_days, interest_earned, money_returned, new_value_created, created_at
+	const q = `SELECT id, money_advanced, interest_rate_bp, loan_term_days, average_profit_rate_bp, interest_earned, money_returned, new_value_created, created_at, money_circuit_id, general_rate_id, rate_of_interest_id
 		FROM interest_bearing_capitals WHERE id = ?`
 	return scanInterestBearingCapital(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListInterestBearingCapitals returns all stored interest-bearing-capital records, newest first.
 func (m *MySQL) ListInterestBearingCapitals(ctx context.Context) ([]credit.InterestBearingCapital, error) {
-	const q = `SELECT id, money_advanced, interest_rate_bp, loan_term_days, interest_earned, money_returned, new_value_created, created_at
+	const q = `SELECT id, money_advanced, interest_rate_bp, loan_term_days, average_profit_rate_bp, interest_earned, money_returned, new_value_created, created_at, money_circuit_id, general_rate_id, rate_of_interest_id
 		FROM interest_bearing_capitals ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2385,11 +2395,13 @@ func scanInterestBearingCapital(s rowScanner) (credit.InterestBearingCapital, er
 	var (
 		id                                             string
 		moneyAdvanced, interestRateBP, loanTermDays    int64
+		averageProfitRateBP                            int64
 		interestEarned, moneyReturned, newValueCreated int64
 		createdAt                                      time.Time
+		circuitID, generalRateID, rateOfInterestID     sql.NullString
 	)
-	err := s.Scan(&id, &moneyAdvanced, &interestRateBP, &loanTermDays,
-		&interestEarned, &moneyReturned, &newValueCreated, &createdAt)
+	err := s.Scan(&id, &moneyAdvanced, &interestRateBP, &loanTermDays, &averageProfitRateBP,
+		&interestEarned, &moneyReturned, &newValueCreated, &createdAt, &circuitID, &generalRateID, &rateOfInterestID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return credit.InterestBearingCapital{}, ErrNotFound
@@ -2397,14 +2409,18 @@ func scanInterestBearingCapital(s rowScanner) (credit.InterestBearingCapital, er
 		return credit.InterestBearingCapital{}, err
 	}
 	return credit.InterestBearingCapital{
-		ID:              credit.InterestBearingCapitalID(id),
-		MoneyAdvanced:   moneyAdvanced,
-		InterestRateBP:  interestRateBP,
-		LoanTermDays:    loanTermDays,
-		InterestEarned:  interestEarned,
-		MoneyReturned:   moneyReturned,
-		NewValueCreated: newValueCreated,
-		CreatedAt:       createdAt,
+		ID:                  credit.InterestBearingCapitalID(id),
+		MoneyAdvanced:       merchant.Pence(moneyAdvanced),
+		InterestRateBP:      interestRateBP,
+		LoanTermDays:        loanTermDays,
+		AverageProfitRateBP: averageProfitRateBP,
+		InterestEarned:      merchant.Pence(interestEarned),
+		MoneyReturned:       merchant.Pence(moneyReturned),
+		NewValueCreated:     newValueCreated,
+		MoneyCircuitID:      idOrEmpty(circuitID),
+		GeneralRateID:       idOrEmpty(generalRateID),
+		RateOfInterestID:    idOrEmpty(rateOfInterestID),
+		CreatedAt:           createdAt,
 	}, nil
 }
 
@@ -2744,7 +2760,7 @@ func scanBillOfExchange(s rowScanner) (credit.BillOfExchange, error) {
 		ID:           credit.BillOfExchangeID(id),
 		Drawer:       drawer,
 		Drawee:       drawee,
-		FaceValue:    faceValue,
+		FaceValue:    decpence.Pence(faceValue),
 		MaturityDays: maturityDays,
 		Description:  description,
 		CreatedAt:    createdAt,
@@ -2760,8 +2776,8 @@ func (m *MySQL) CreateFictitiousCapital(ctx context.Context, fc credit.Fictitiou
 		fc.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO fictitious_capitals (` +
-		"`id`, `kind`, `name`, `annual_income`, `rate_bp`, `capitalised_value`, `real_capital_exists`, `description`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?)`
+		"`id`, `kind`, `name`, `annual_income`, `rate_bp`, `capitalised_value`, `real_capital_exists`, `description`, `created_at`, `rate_of_interest_id`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(fc.ID),
 		int(fc.Kind),
@@ -2772,6 +2788,7 @@ func (m *MySQL) CreateFictitiousCapital(ctx context.Context, fc credit.Fictitiou
 		fc.RealCapitalExists,
 		fc.Description,
 		fc.CreatedAt,
+		nullableID(fc.RateOfInterestID),
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -2785,7 +2802,7 @@ func (m *MySQL) CreateFictitiousCapital(ctx context.Context, fc credit.Fictitiou
 // GetFictitiousCapital returns the record with id, or ErrNotFound.
 func (m *MySQL) GetFictitiousCapital(ctx context.Context, id credit.FictitiousCapitalID) (credit.FictitiousCapital, error) {
 	const q = `SELECT ` +
-		"`id`, `kind`, `name`, `annual_income`, `rate_bp`, `capitalised_value`, `real_capital_exists`, `description`, `created_at` " +
+		"`id`, `kind`, `name`, `annual_income`, `rate_bp`, `capitalised_value`, `real_capital_exists`, `description`, `created_at`, `rate_of_interest_id` " +
 		"FROM `fictitious_capitals` WHERE `id` = ?"
 	return scanFictitiousCapital(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -2793,7 +2810,7 @@ func (m *MySQL) GetFictitiousCapital(ctx context.Context, id credit.FictitiousCa
 // ListFictitiousCapitals returns all stored records, newest first.
 func (m *MySQL) ListFictitiousCapitals(ctx context.Context) ([]credit.FictitiousCapital, error) {
 	const q = `SELECT ` +
-		"`id`, `kind`, `name`, `annual_income`, `rate_bp`, `capitalised_value`, `real_capital_exists`, `description`, `created_at` " +
+		"`id`, `kind`, `name`, `annual_income`, `rate_bp`, `capitalised_value`, `real_capital_exists`, `description`, `created_at`, `rate_of_interest_id` " +
 		"FROM `fictitious_capitals` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2823,8 +2840,9 @@ func scanFictitiousCapital(s rowScanner) (credit.FictitiousCapital, error) {
 		realCapitalExists bool
 		description       string
 		createdAt         time.Time
+		rateOfInterestID  sql.NullString
 	)
-	err := s.Scan(&id, &kind, &name, &annualIncome, &rateBP, &capitalisedValue, &realCapitalExists, &description, &createdAt)
+	err := s.Scan(&id, &kind, &name, &annualIncome, &rateBP, &capitalisedValue, &realCapitalExists, &description, &createdAt, &rateOfInterestID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return credit.FictitiousCapital{}, ErrNotFound
@@ -2835,11 +2853,12 @@ func scanFictitiousCapital(s rowScanner) (credit.FictitiousCapital, error) {
 		ID:                credit.FictitiousCapitalID(id),
 		Kind:              credit.FictitiousKind(kind),
 		Name:              name,
-		AnnualIncome:      annualIncome,
+		AnnualIncome:      decpence.Pence(annualIncome),
 		RateBP:            rateBP,
-		CapitalisedValue:  capitalisedValue,
+		CapitalisedValue:  decpence.Pence(capitalisedValue),
 		RealCapitalExists: realCapitalExists,
 		Description:       description,
+		RateOfInterestID:  idOrEmpty(rateOfInterestID),
 		CreatedAt:         createdAt,
 	}, nil
 }
@@ -2853,8 +2872,8 @@ func (m *MySQL) CreateMoneyCapitalAccumulation(ctx context.Context, a credit.Mon
 		a.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO money_capital_accumulations (` +
-		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `gap_description`, `description`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `money_growth_bp`, `real_growth_bp`, `gap_description`, `description`, `created_at`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(a.ID),
 		a.Name,
@@ -2866,6 +2885,8 @@ func (m *MySQL) CreateMoneyCapitalAccumulation(ctx context.Context, a credit.Mon
 		a.IdleCapital.Amount,
 		a.IdleCapital.Description,
 		a.Gap.GapBP,
+		a.Gap.MoneyGrowthBP,
+		a.Gap.RealGrowthBP,
 		a.Gap.Description,
 		a.Description,
 		a.CreatedAt,
@@ -2882,7 +2903,7 @@ func (m *MySQL) CreateMoneyCapitalAccumulation(ctx context.Context, a credit.Mon
 // GetMoneyCapitalAccumulation returns the record with id, or ErrNotFound.
 func (m *MySQL) GetMoneyCapitalAccumulation(ctx context.Context, id credit.MoneyCapitalAccumulationID) (credit.MoneyCapitalAccumulation, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `gap_description`, `description`, `created_at` " +
+		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `money_growth_bp`, `real_growth_bp`, `gap_description`, `description`, `created_at` " +
 		"FROM `money_capital_accumulations` WHERE `id` = ?"
 	return scanMoneyCapitalAccumulation(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -2890,7 +2911,7 @@ func (m *MySQL) GetMoneyCapitalAccumulation(ctx context.Context, id credit.Money
 // ListMoneyCapitalAccumulations returns all stored records, newest first.
 func (m *MySQL) ListMoneyCapitalAccumulations(ctx context.Context) ([]credit.MoneyCapitalAccumulation, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `gap_description`, `description`, `created_at` " +
+		"`id`, `name`, `phase`, `interest_rate_bp`, `period`, `loanable_amount`, `loanable_abundant`, `idle_amount`, `idle_description`, `gap_bp`, `money_growth_bp`, `real_growth_bp`, `gap_description`, `description`, `created_at` " +
 		"FROM `money_capital_accumulations` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2921,6 +2942,8 @@ func scanMoneyCapitalAccumulation(s rowScanner) (credit.MoneyCapitalAccumulation
 		idleAmount       int64
 		idleDescription  string
 		gapBP            int64
+		moneyGrowthBP    int64
+		realGrowthBP     int64
 		gapDescription   string
 		description      string
 		createdAt        time.Time
@@ -2929,7 +2952,7 @@ func scanMoneyCapitalAccumulation(s rowScanner) (credit.MoneyCapitalAccumulation
 		&id, &name, &phase, &interestRateBP, &period,
 		&loanableAmount, &loanableAbundant,
 		&idleAmount, &idleDescription,
-		&gapBP, &gapDescription,
+		&gapBP, &moneyGrowthBP, &realGrowthBP, &gapDescription,
 		&description, &createdAt,
 	)
 	if err != nil {
@@ -2955,8 +2978,10 @@ func scanMoneyCapitalAccumulation(s rowScanner) (credit.MoneyCapitalAccumulation
 			Description: idleDescription,
 		},
 		Gap: credit.AccumulationGap{
-			GapBP:       gapBP,
-			Description: gapDescription,
+			MoneyGrowthBP: moneyGrowthBP,
+			RealGrowthBP:  realGrowthBP,
+			GapBP:         gapBP,
+			Description:   gapDescription,
 		},
 		Description: description,
 		CreatedAt:   createdAt,
@@ -3386,8 +3411,8 @@ func (m *MySQL) CreateFictitiousCapitalValuation(ctx context.Context, v credit.F
 		v.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO fictitious_capital_valuations (` +
-		"`id`, `name`, `nominal_value`, `annual_income`, `interest_rate_bp`, `dividend_rate_bp`, `market_value`, `description`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?)`
+		"`id`, `name`, `nominal_value`, `annual_income`, `interest_rate_bp`, `dividend_rate_bp`, `market_value`, `description`, `created_at`, `rate_of_interest_id`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(v.ID),
 		v.Name,
@@ -3398,6 +3423,7 @@ func (m *MySQL) CreateFictitiousCapitalValuation(ctx context.Context, v credit.F
 		v.MarketValue,
 		v.Description,
 		v.CreatedAt,
+		nullableID(v.RateOfInterestID),
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -3411,7 +3437,7 @@ func (m *MySQL) CreateFictitiousCapitalValuation(ctx context.Context, v credit.F
 // GetFictitiousCapitalValuation returns the valuation with id, or ErrNotFound.
 func (m *MySQL) GetFictitiousCapitalValuation(ctx context.Context, id credit.FictitiousCapitalValuationID) (credit.FictitiousCapitalValuation, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `nominal_value`, `annual_income`, `interest_rate_bp`, `dividend_rate_bp`, `market_value`, `description`, `created_at` " +
+		"`id`, `name`, `nominal_value`, `annual_income`, `interest_rate_bp`, `dividend_rate_bp`, `market_value`, `description`, `created_at`, `rate_of_interest_id` " +
 		"FROM `fictitious_capital_valuations` WHERE `id` = ?"
 	return scanFictitiousCapitalValuation(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -3419,7 +3445,7 @@ func (m *MySQL) GetFictitiousCapitalValuation(ctx context.Context, id credit.Fic
 // ListFictitiousCapitalValuations returns all stored valuations, newest first.
 func (m *MySQL) ListFictitiousCapitalValuations(ctx context.Context) ([]credit.FictitiousCapitalValuation, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `nominal_value`, `annual_income`, `interest_rate_bp`, `dividend_rate_bp`, `market_value`, `description`, `created_at` " +
+		"`id`, `name`, `nominal_value`, `annual_income`, `interest_rate_bp`, `dividend_rate_bp`, `market_value`, `description`, `created_at`, `rate_of_interest_id` " +
 		"FROM `fictitious_capital_valuations` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -3440,17 +3466,18 @@ func (m *MySQL) ListFictitiousCapitalValuations(ctx context.Context) ([]credit.F
 
 func scanFictitiousCapitalValuation(s rowScanner) (credit.FictitiousCapitalValuation, error) {
 	var (
-		id             string
-		name           string
-		nominalValue   int64
-		annualIncome   int64
-		interestRateBP int64
-		dividendRateBP int64
-		marketValue    int64
-		description    string
-		createdAt      time.Time
+		id               string
+		name             string
+		nominalValue     int64
+		annualIncome     int64
+		interestRateBP   int64
+		dividendRateBP   int64
+		marketValue      int64
+		description      string
+		createdAt        time.Time
+		rateOfInterestID sql.NullString
 	)
-	err := s.Scan(&id, &name, &nominalValue, &annualIncome, &interestRateBP, &dividendRateBP, &marketValue, &description, &createdAt)
+	err := s.Scan(&id, &name, &nominalValue, &annualIncome, &interestRateBP, &dividendRateBP, &marketValue, &description, &createdAt, &rateOfInterestID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return credit.FictitiousCapitalValuation{}, ErrNotFound
@@ -3458,15 +3485,16 @@ func scanFictitiousCapitalValuation(s rowScanner) (credit.FictitiousCapitalValua
 		return credit.FictitiousCapitalValuation{}, err
 	}
 	return credit.FictitiousCapitalValuation{
-		ID:             credit.FictitiousCapitalValuationID(id),
-		Name:           name,
-		NominalValue:   nominalValue,
-		AnnualIncome:   annualIncome,
-		InterestRateBP: interestRateBP,
-		DividendRateBP: dividendRateBP,
-		MarketValue:    marketValue,
-		Description:    description,
-		CreatedAt:      createdAt,
+		ID:               credit.FictitiousCapitalValuationID(id),
+		Name:             name,
+		NominalValue:     decpence.Pence(nominalValue),
+		AnnualIncome:     decpence.Pence(annualIncome),
+		InterestRateBP:   interestRateBP,
+		DividendRateBP:   dividendRateBP,
+		MarketValue:      decpence.Pence(marketValue),
+		Description:      description,
+		RateOfInterestID: idOrEmpty(rateOfInterestID),
+		CreatedAt:        createdAt,
 	}, nil
 }
 
@@ -3598,8 +3626,8 @@ func (m *MySQL) CreateFloatingCapital(ctx context.Context, f credit.FloatingCapi
 		f.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO floating_capitals (` +
-		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_intervening_purchases`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(f.ID),
 		f.Name,
@@ -3607,6 +3635,7 @@ func (m *MySQL) CreateFloatingCapital(ctx context.Context, f credit.FloatingCapi
 		int(f.Source),
 		f.Velocity.MoneyAmount,
 		f.Velocity.TimesLent,
+		f.Velocity.InterveningPurchases,
 		f.Velocity.LoanCapitalCreated,
 		f.ReserveSaving.Amount,
 		f.ReserveSaving.Description,
@@ -3625,7 +3654,7 @@ func (m *MySQL) CreateFloatingCapital(ctx context.Context, f credit.FloatingCapi
 // GetFloatingCapital returns the record with id, or ErrNotFound.
 func (m *MySQL) GetFloatingCapital(ctx context.Context, id credit.FloatingCapitalID) (credit.FloatingCapital, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at` " +
+		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_intervening_purchases`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at` " +
 		"FROM `floating_capitals` WHERE `id` = ?"
 	return scanFloatingCapital(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -3633,7 +3662,7 @@ func (m *MySQL) GetFloatingCapital(ctx context.Context, id credit.FloatingCapita
 // ListFloatingCapitals returns all stored records, newest first.
 func (m *MySQL) ListFloatingCapitals(ctx context.Context) ([]credit.FloatingCapital, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at` " +
+		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_intervening_purchases`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at` " +
 		"FROM `floating_capitals` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -3660,6 +3689,7 @@ func scanFloatingCapital(s rowScanner) (credit.FloatingCapital, error) {
 		source                     int
 		velocityMoneyAmount        int64
 		velocityTimesLent          int64
+		velocityIntervening        int64
 		velocityLoanCapitalCreated int64
 		reserveSavingAmount        int64
 		reserveSavingDescription   string
@@ -3668,7 +3698,7 @@ func scanFloatingCapital(s rowScanner) (credit.FloatingCapital, error) {
 	)
 	err := s.Scan(
 		&id, &name, &amount, &source,
-		&velocityMoneyAmount, &velocityTimesLent, &velocityLoanCapitalCreated,
+		&velocityMoneyAmount, &velocityTimesLent, &velocityIntervening, &velocityLoanCapitalCreated,
 		&reserveSavingAmount, &reserveSavingDescription,
 		&description, &createdAt,
 	)
@@ -3684,9 +3714,10 @@ func scanFloatingCapital(s rowScanner) (credit.FloatingCapital, error) {
 		Amount: amount,
 		Source: credit.FloatingCapitalSource(source),
 		Velocity: credit.LoanCapitalVelocity{
-			MoneyAmount:        velocityMoneyAmount,
-			TimesLent:          velocityTimesLent,
-			LoanCapitalCreated: velocityLoanCapitalCreated,
+			MoneyAmount:          velocityMoneyAmount,
+			TimesLent:            velocityTimesLent,
+			InterveningPurchases: velocityIntervening,
+			LoanCapitalCreated:   velocityLoanCapitalCreated,
 		},
 		ReserveSaving: credit.CirculationReserveSaving{
 			Amount:      reserveSavingAmount,

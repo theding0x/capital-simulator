@@ -12,19 +12,28 @@ import (
 // and mutual confidence evaporates. The revival case is the mirror image, where
 // the two accumulations advance together. The cotton→yarn→cloth chain of bills is
 // his illustration of commercial credit as the foundation of the credit system.
+//
+// Provenance of the magnitudes (R-b0d64d, R-a3d7dc). From the text: production
+// in the English industrial districts "reduced by one-third after the crisis of
+// 1847", hence the -3333 bp post-crisis real-capital figure (10000/3, exact to
+// the basis point). Every other magnitude in this file (the +-800/600/400/450 bp
+// growth rates, the reserve capitals and the TotalBillsAmount) is ILLUSTRATIVE:
+// Ch. 30 states no such figures and none is attributed to Marx.
 
-// fixtureCrisis1847 returns the 1847 crisis observation: commercial credit
-// contracts, the cause is blocked returns + lost confidence (not money scarcity),
-// and money-capital grows while real capital shrinks (no correspondence).
+// fixtureCrisis1847 returns the 1847 crisis observation: credit suddenly stops,
+// commercial credit contracts, the cause is blocked returns + lost confidence
+// (not money scarcity), and loan capital collapses together with real capital:
+// "a superabundance of idle industrial capital appears side by side with an
+// almost absolute absence of loan capital". Magnitudes are illustrative.
 func fixtureCrisis1847(t *testing.T) RealCapitalAccumulation {
 	t.Helper()
 	corr := AccumulationCorrespondence{
-		MoneyCapitalGrowthBP: 800,
-		RealCapitalGrowthBP:  -600,
+		MoneyCapitalGrowthBP: -800, // illustrative
+		RealCapitalGrowthBP:  -600, // illustrative
 		Corresponds:          false,
-		Explanation:          "loanable money piles up in banks while productive capital and stocks contract",
+		Explanation:          "credit stops; idle industrial capital beside an almost absolute absence of loan capital",
 	}
-	limit := CreditLimit{ReserveCapital: 500_000, Description: "Bank of England banking reserve"}
+	limit := CreditLimit{ReserveCapital: 500_000, Description: "Bank of England banking reserve (illustrative magnitude)"}
 	a, err := NewRealCapitalAccumulation(
 		"Crisis 1847",
 		PhaseCrisis,
@@ -36,6 +45,28 @@ func fixtureCrisis1847(t *testing.T) RealCapitalAccumulation {
 	)
 	if err != nil {
 		t.Fatalf("fixtureCrisis1847: %v", err)
+	}
+	return a
+}
+
+// fixturePostCrisis1847 returns the stagnation that follows the crisis: loan
+// capital lies idle in great quantities while production is curtailed by one-third
+// (Ch. 30). Phase is PhaseInactivity, where the text places the superabundance of
+// money. The +800 bp money-capital growth is illustrative; the one-third
+// contraction of production is Marx's.
+func fixturePostCrisis1847(t *testing.T) RealCapitalAccumulation {
+	t.Helper()
+	corr := AccumulationCorrespondence{
+		MoneyCapitalGrowthBP: 800,   // illustrative
+		RealCapitalGrowthBP:  -3333, // production reduced by one-third
+		Corresponds:          false,
+		Explanation:          "loan capital lies idle in great quantities while production is curtailed by one-third",
+	}
+	limit := CreditLimit{ReserveCapital: 50_000_000, Description: "illustrative reserve of the stagnation phase"}
+	a, err := NewRealCapitalAccumulation("Post-crisis stagnation 1847-48", PhaseInactivity, corr, limit,
+		false, false, "great superabundance of money after the crisis; low rate of interest")
+	if err != nil {
+		t.Fatalf("fixturePostCrisis1847: %v", err)
 	}
 	return a
 }
@@ -82,8 +113,8 @@ func TestNewRealCapitalAccumulation_Crisis1847(t *testing.T) {
 	if a.Correspondence.Corresponds {
 		t.Error("Correspondence.Corresponds must be false when money-/real-capital growth diverge")
 	}
-	if a.Correspondence.MoneyCapitalGrowthBP != 800 {
-		t.Errorf("MoneyCapitalGrowthBP: got %d, want 800", a.Correspondence.MoneyCapitalGrowthBP)
+	if a.Correspondence.MoneyCapitalGrowthBP != -800 {
+		t.Errorf("MoneyCapitalGrowthBP: got %d, want -800", a.Correspondence.MoneyCapitalGrowthBP)
 	}
 	if a.Correspondence.RealCapitalGrowthBP != -600 {
 		t.Errorf("RealCapitalGrowthBP: got %d, want -600", a.Correspondence.RealCapitalGrowthBP)
@@ -94,6 +125,35 @@ func TestNewRealCapitalAccumulation_Crisis1847(t *testing.T) {
 	// ID and CreatedAt must be zero — store assigns them.
 	if !a.ID.IsZero() {
 		t.Error("ID must be zero before store persists")
+	}
+}
+
+// TestMoneyRealCapital_CrisisHasNoLoanCapital: in the crisis the loan capital
+// collapses; it does not pile up (R-b0d64d).
+func TestMoneyRealCapital_CrisisHasNoLoanCapital(t *testing.T) {
+	t.Parallel()
+	a := fixtureCrisis1847(t)
+	if a.Correspondence.MoneyCapitalGrowthBP >= 0 {
+		t.Errorf("crisis: loan capital must contract, got %d bp", a.Correspondence.MoneyCapitalGrowthBP)
+	}
+	if a.Correspondence.RealCapitalGrowthBP >= 0 {
+		t.Errorf("crisis: real capital must contract, got %d bp", a.Correspondence.RealCapitalGrowthBP)
+	}
+}
+
+// TestMoneyRealCapital_PostCrisisSuperabundance: the plethora of loan capital
+// belongs to the phase after the crisis, with production cut by one-third.
+func TestMoneyRealCapital_PostCrisisSuperabundance(t *testing.T) {
+	t.Parallel()
+	a := fixturePostCrisis1847(t)
+	if a.Phase != PhaseInactivity {
+		t.Errorf("Phase: got %d, want PhaseInactivity", a.Phase)
+	}
+	if a.Correspondence.MoneyCapitalGrowthBP <= 0 {
+		t.Errorf("post-crisis: loan capital must be superabundant, got %d bp", a.Correspondence.MoneyCapitalGrowthBP)
+	}
+	if a.Correspondence.RealCapitalGrowthBP != -3333 {
+		t.Errorf("RealCapitalGrowthBP: got %d, want -3333 (one-third reduction)", a.Correspondence.RealCapitalGrowthBP)
 	}
 }
 
@@ -165,18 +225,24 @@ func TestNewRealCapitalAccumulation_NegativeReserve(t *testing.T) {
 
 // ── CommercialCreditCircuit ───────────────────────────────────────────────────
 
+// The chain is open at both ends: the cotton broker draws on the spinner, the
+// spinner on the manufacturer of cotton goods, the manufacturer on the exporter,
+// the exporter on the importer (Ch. 30). The 1,000,000 bills amount is illustrative.
 func TestNewCommercialCreditCircuit_CottonChain(t *testing.T) {
 	t.Parallel()
-	stages := []string{"spinner", "weaver", "manufacturer", "exporter"}
-	c, err := NewCommercialCreditCircuit(stages, 1_000_000, "cotton→yarn→cloth chain of bills")
+	stages := []string{"cotton broker", "cotton spinner", "manufacturer of cotton goods", "exporter", "importer"}
+	c, err := NewCommercialCreditCircuit(stages, 1_000_000, "cotton broker to importer: ascending chain of bills (illustrative amount)")
 	if err != nil {
 		t.Fatalf("NewCommercialCreditCircuit: %v", err)
 	}
 	if c.TotalBillsAmount != 1_000_000 {
 		t.Errorf("TotalBillsAmount: got %d, want 1000000", c.TotalBillsAmount)
 	}
-	if c.StageCount() != 4 {
-		t.Errorf("StageCount: got %d, want 4", c.StageCount())
+	if c.StageCount() != 5 {
+		t.Errorf("StageCount: got %d, want 5", c.StageCount())
+	}
+	if c.Stages[0] != "cotton broker" || c.Stages[len(c.Stages)-1] != "importer" {
+		t.Errorf("chain must open with the broker and close with the importer, got %v", c.Stages)
 	}
 }
 

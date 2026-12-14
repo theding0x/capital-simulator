@@ -25,6 +25,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
 )
 
 // basisPoints is the fixed-point scale used throughout the merchant package:
@@ -50,9 +52,10 @@ var (
 )
 
 // roundHalfUp computes (numer + denom/2) / denom — the canonical round-half-up
-// idiom used throughout the simulator for basis-point quantities.
+// idiom used throughout the simulator for basis-point quantities. The body is
+// capitalise.RoundHalfUp, the single definition (R-c27726).
 func roundHalfUp(numer, denom int64) int64 {
-	return (numer + denom/2) / denom
+	return capitalise.RoundHalfUp(numer, denom)
 }
 
 // ── CommercialProfitID ───────────────────────────────────────────────────────

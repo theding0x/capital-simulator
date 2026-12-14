@@ -1,20 +1,20 @@
 package credit_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
 )
 
-// TestNewCompoundInterestSchedule_PriceFixture tests Marx's Dr. Price fixture
-// using a scaled principal (10000 pence = £41.67) so integer compound iteration
-// preserves precision. With principal=10000 at 5% (500 bp) for 100 periods,
-// the integer result is 1313. The conceptual Dr. Price example (1 penny) loses
-// all precision in integer arithmetic — the simulation uses scaled values.
-func TestNewCompoundInterestSchedule_PriceFixture(t *testing.T) {
+// TestNewCompoundInterestSchedule_PriceStyle_Illustrative is a scaled
+// illustration of Dr. Price's series, not Marx's figure: Marx gives a penny put out
+// at our Saviour's birth at 5% compound interest, which no integer pence model
+// can carry (see the next two tests). A principal of 10000 base units at 5% for 100
+// periods stands in for it, to show the series' shape.
+func TestNewCompoundInterestSchedule_PriceStyle_Illustrative(t *testing.T) {
 	t.Parallel()
 
-	// Use 10000 base units (= 100 × the penny, scaled for integer precision).
 	sched, err := credit.NewCompoundInterestSchedule(10000, 500, 100, credit.FormCompoundInterest)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -40,10 +40,63 @@ func TestNewCompoundInterestSchedule_PriceFixture(t *testing.T) {
 	}
 }
 
-// TestNewCompoundInterestSchedule_PittSinkingFund tests Marx's Pitt sinking-fund
-// fixture: £250,000 at compound interest accumulating to £4,000,000.
-// We use a shorter period to verify the formula, checking growth direction.
-func TestNewCompoundInterestSchedule_PittSinkingFund(t *testing.T) {
+// TestNewCompoundInterestSchedule_PricePennyNeverGrowsInIntegerPence: Marx's
+// penny, at 5%, earns 0.05 of a penny a period, which rounds away; in integer
+// pence the penny stays a penny. That is why the Price example is shown by
+// scaled principal and by overflow, not by the literal penny.
+func TestNewCompoundInterestSchedule_PricePennyNeverGrowsInIntegerPence(t *testing.T) {
+	t.Parallel()
+
+	sched, err := credit.NewCompoundInterestSchedule(1, 500, 100, credit.FormCompoundInterest)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sched.FinalValue != 1 {
+		t.Errorf("FinalValue: got %d, want 1", sched.FinalValue)
+	}
+}
+
+// TestNewCompoundInterestSchedule_PriceHorizonOverflows: carried over Price's
+// span of about two thousand years the series leaves every int64 magnitude.
+// Marx's point is that the growth "mocks all the powers of the imagination";
+// the model reports the departure instead of wrapping.
+func TestNewCompoundInterestSchedule_PriceHorizonOverflows(t *testing.T) {
+	t.Parallel()
+
+	_, err := credit.NewCompoundInterestSchedule(10000, 500, 2000, credit.FormCompoundInterest)
+	if !errors.Is(err, credit.ErrCompoundOverflow) {
+		t.Errorf("err = %v, want ErrCompoundOverflow", err)
+	}
+}
+
+// TestNewCompoundInterestSchedule_ChildHundredPoundsAtTenPercent: Ch. 24 quotes
+// Josiah Child, that £100 at 10% would produce in 70 years £102,400. Annual
+// compounding of £100 at 10% for 70 years gives 1.1^70 = about 789.8 times the
+// principal, £78,981.34, not £102,400: Child's figure reckons a doubling every
+// seven years (ten doublings, a factor 1,024), about 10.4% a year. The
+// model's value is pinned here and the gap to Marx's quoted figure is the point.
+func TestNewCompoundInterestSchedule_ChildHundredPoundsAtTenPercent(t *testing.T) {
+	t.Parallel()
+
+	// £100 = 10000 decimal pence.
+	sched, err := credit.NewCompoundInterestSchedule(10000, 1000, 70, credit.FormCompoundInterest)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sched.FinalValue != 7898134 {
+		t.Errorf("FinalValue: got %d, want 7898134 (£78,981.34, annual 10%% compound)", sched.FinalValue)
+	}
+	if sched.FinalValue == 10240000 {
+		t.Error("FinalValue must not equal Child's £102,400 (10,240,000 decimal pence): that is a doubling every seven years, not 10% a year")
+	}
+}
+
+// TestNewCompoundInterestSchedule_PittSinkingFund_Illustrative: the £250,000 is
+// Marx's (Pitt's law "ordered the accumulation of £250,000"); the 5% rate and
+// the ten-year term are illustrative, since Marx gives neither. His target,
+// that with the expired annuities the fund should have grown to £4,000,000
+// annually, is quoted, not computed.
+func TestNewCompoundInterestSchedule_PittSinkingFund_Illustrative(t *testing.T) {
 	t.Parallel()
 
 	// £250,000 at 5% compound for 10 periods — verifying growth direction.
@@ -60,6 +113,68 @@ func TestNewCompoundInterestSchedule_PittSinkingFund(t *testing.T) {
 	// 250000 * 1.05^10 = 407,224 (integer iteration) — verify exact value.
 	if sched.FinalValue != 407224 {
 		t.Errorf("FinalValue: got %d, want 407224 (250000@5%%×10yr integer compound)", sched.FinalValue)
+	}
+}
+
+// TestCheckProfitPresupposed_FivePercentNeedsFifteen: Ch. 24 note 1, "the
+// interest of 5% presupposes a rate of profit of 15%"; as accumulation lowers
+// the rate of profit toward 10% it still holds, and it fails once profit falls
+// to the interest rate.
+func TestCheckProfitPresupposed_FivePercentNeedsFifteen(t *testing.T) {
+	t.Parallel()
+
+	sched, err := credit.NewCompoundInterestSchedule(10000, 500, 10, credit.FormCompoundInterest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		profitBP int64
+		ok       bool
+	}{
+		{1500, true}, // Marx's 15%
+		{1000, true}, // the fallen 10%
+		{501, true},  // just above the interest rate
+		{500, false}, // profit equal to the interest: nothing left for enterprise
+		{400, false}, // below it
+		{0, false},
+	} {
+		err := sched.CheckProfitPresupposed(tc.profitBP)
+		if tc.ok && err != nil {
+			t.Errorf("profit %d bp: unexpected %v", tc.profitBP, err)
+		}
+		if !tc.ok && !errors.Is(err, credit.ErrInterestExceedsProfit) {
+			t.Errorf("profit %d bp: err = %v, want ErrInterestExceedsProfit", tc.profitBP, err)
+		}
+	}
+}
+
+// TestAccumulationLimit_CheckClaim_WorkingDayCapsCompoundClaim: the claim of
+// the last period must be coverable by surplus-labour. A Pitt-style schedule
+// (last-period claim 19,392 decimal pence, 465,408 labour-minutes) passes a
+// large day; the Price-style 100-year schedule (62,625 pence, 1,503,000
+// minutes) fails a 24-hour day of 1,440 minutes.
+func TestAccumulationLimit_CheckClaim_WorkingDayCapsCompoundClaim(t *testing.T) {
+	t.Parallel()
+
+	pitt, err := credit.NewCompoundInterestSchedule(250000, 500, 10, credit.FormMM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	price, err := credit.NewCompoundInterestSchedule(10000, 500, 100, credit.FormCompoundInterest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (credit.AccumulationLimit{WorkdayMinutes: 10_000_000}).CheckClaim(pitt); err != nil {
+		t.Errorf("Pitt-style claim against a large day: %v", err)
+	}
+	if err := (credit.AccumulationLimit{WorkdayMinutes: 465_408}).CheckClaim(pitt); err != nil {
+		t.Errorf("claim equal to the day is within it: %v", err)
+	}
+	if err := (credit.AccumulationLimit{WorkdayMinutes: 465_407}).CheckClaim(pitt); !errors.Is(err, credit.ErrClaimExceedsWorkingDay) {
+		t.Errorf("claim one minute above the day: err = %v, want ErrClaimExceedsWorkingDay", err)
+	}
+	if err := (credit.AccumulationLimit{WorkdayMinutes: 1440}).CheckClaim(price); !errors.Is(err, credit.ErrClaimExceedsWorkingDay) {
+		t.Errorf("Price-style claim against 1,440 minutes: err = %v, want ErrClaimExceedsWorkingDay", err)
 	}
 }
 

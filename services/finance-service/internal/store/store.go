@@ -15,6 +15,7 @@ import (
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/merchant"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/profit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/rent"
@@ -295,6 +296,11 @@ type Store interface {
 	// ListInterestBearingCapitals returns all stored interest-bearing-capital records, newest first
 	// (created_at DESC, id ASC). Never returns nil — an empty store returns an empty slice.
 	ListInterestBearingCapitals(ctx context.Context) ([]credit.InterestBearingCapital, error)
+
+	// ClaimsOnCircuit sums the interest_earned of interest-bearing capitals and the
+	// money_dealing_profit of money-dealing capitals recorded against a
+	// simulation-engine money circuit (#579, R-4a1fcc). Zero when none.
+	ClaimsOnCircuit(ctx context.Context, circuitID string) (decpence.Pence, error)
 
 	// CreateRateOfInterest persists a rate-of-interest observation (Vol. III Ch. 22 —
 	// observed market interest rate in bp, average profit rate in bp, industrial cycle phase;

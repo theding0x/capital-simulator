@@ -12,7 +12,8 @@ function bp(n: number): string {
   return `${(n / 100).toFixed(2)}%`;
 }
 
-// Marx Ch. 19 fixture: capital=£5,000 (500000p), general rate=15% (1500 bp).
+// Illustrative preset (Ch. 19 gives no numerical example): capital=£5,000
+// (500000p), general rate=15% (1500 bp).
 // profit = roundHalfUp(500000*1500, 10000) = £750 (75000p).
 // NewValueCreated = 0. Operations: Receipt, Payment, Exchange (kinds 1,2,3).
 const FIXTURE = {
@@ -54,6 +55,10 @@ export function Ch19MoneyDealingCapital() {
   // Create-form state.
   const [moneyAdvanced, setMoneyAdvanced] = useState(500000);
   const [generalRateBP, setGeneralRateBP] = useState(1500);
+  // Optional sourcing (#579): ids of a stored general rate and of a simulation-engine
+  // money circuit (Vol. II Ch. 1). With a general-rate id the number above is not sent.
+  const [generalRateId, setGeneralRateId] = useState("");
+  const [moneyCircuitId, setMoneyCircuitId] = useState("");
   const [selectedKinds, setSelectedKinds] = useState<Set<MoneyOperationKind>>(
     new Set([1, 2, 3] as MoneyOperationKind[]),
   );
@@ -90,8 +95,10 @@ export function Ch19MoneyDealingCapital() {
     try {
       await financeApi.createMoneyDealingCapital({
         money_advanced: moneyAdvanced,
-        general_rate_bp: generalRateBP,
+        general_rate_bp: generalRateId ? 0 : generalRateBP,
         operation_kinds: kinds,
+        ...(generalRateId ? { general_rate_id: generalRateId } : {}),
+        ...(moneyCircuitId ? { money_circuit_id: moneyCircuitId } : {}),
       });
       await refreshItems();
     } catch (e) {
@@ -114,12 +121,15 @@ export function Ch19MoneyDealingCapital() {
         </p>
       </section>
 
-      {/* Marx Ch. 19 fixture */}
-      <section className="v3-ch19-section" aria-label="Marx Ch. 19 fixture">
-        <h4>Marx Ch. 19 fixture — M—M′, no value created</h4>
+      {/* Illustrative preset: Ch. 19 contains no figures */}
+      <section className="v3-ch19-section" aria-label="Illustrative Ch. 19 preset">
+        <h4>Illustrative preset — M—M′, no value created</h4>
         <p className="v3-ch19-subintro">
           Capital {pence(FIXTURE.money_advanced)} · General rate{" "}
-          {bp(FIXTURE.general_rate_bp)} · Operations: Receipt, Payment, Exchange
+          {bp(FIXTURE.general_rate_bp)} · Operations: Receipt, Payment, Exchange. The chapter
+          gives no numerical example; these magnitudes are illustrative, not Marx&apos;s. What is
+          his is the form: a capital performing just these technical operations, and only these,
+          is money-dealing capital, so at least one must be named.
         </p>
         <div className="v3-ch19-fixture-grid">
           <div className="v3-ch19-fixture-cell">
@@ -159,6 +169,24 @@ export function Ch19MoneyDealingCapital() {
               onChange={(e) => setGeneralRateBP(Number(e.target.value))}
             />
           </label>
+          <label>
+            General rate record (optional id)
+            <input
+              type="text"
+              value={generalRateId}
+              onChange={(e) => setGeneralRateId(e.target.value.trim())}
+              placeholder="stored general-rate id; replaces the rate above"
+            />
+          </label>
+          <label>
+            Money circuit (Vol. II Ch. 1, optional id)
+            <input
+              type="text"
+              value={moneyCircuitId}
+              onChange={(e) => setMoneyCircuitId(e.target.value.trim())}
+              placeholder="profit must not exceed the surplus produced in P"
+            />
+          </label>
           <fieldset className="v3-ch19-kinds-fieldset">
             <legend>Operation kinds</legend>
             <div className="v3-ch19-kinds-grid">
@@ -184,7 +212,13 @@ export function Ch19MoneyDealingCapital() {
               <span className="v3-ch19-preview-figure">£0.00</span>
             </div>
           </div>
-          <button type="button" className="v3-ch19-btn" onClick={handleCreate}>
+          <button
+            type="button"
+            className="v3-ch19-btn"
+            onClick={handleCreate}
+            disabled={selectedKinds.size === 0}
+            title={selectedKinds.size === 0 ? "Tick at least one technical operation" : undefined}
+          >
             Record
           </button>
         </div>

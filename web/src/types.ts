@@ -196,6 +196,7 @@ export interface AgentCircuitLeg {
 export interface Hoard {
   id: string;
   owner_id: string;
+  /** Canonical pence, 240 to the £ (Ch. 3 money magnitudes, R-9a2754). */
   amount: number;
   created_at: string;
 }
@@ -204,6 +205,7 @@ export interface PaymentObligation {
   id: string;
   creditor_id: string;
   debtor_id: string;
+  /** Canonical pence, 240 to the £ (Ch. 3 money magnitudes, R-9a2754). */
   amount: number;
   created_at: string;
   due_at: string;
@@ -2141,8 +2143,14 @@ export interface MoneyCircuitCommodityCapital {
 export interface Realisation {
   money_circuit_id: string;
   sold_at: string;          // RFC3339
+  /** Cumulative proceeds of the C′—M′ sales so far, in pence. */
   realised_pence: number;
+  /** M′ − M: 0 until the circuit closes at M′ (not a loss before then). */
   surplus_realised: number; // Pence
+  /** W(C′) less realised: value still held as commodity-capital. */
+  unrealised_pence: number;
+  /** True once cumulative proceeds equal W(C′) and the circuit is at M′. */
+  closed: boolean;
 }
 
 export interface MoneyCircuit {
@@ -4131,6 +4139,8 @@ export type MoneyOperationKind = 1 | 2 | 3 | 4 | 5;
 // MoneyDealingCapitalResponse mirrors merchant.MoneyDealingCapital (Vol. III Ch. 19).
 // MoneyDealingProfit = roundHalfUp(money_advanced * general_rate_bp, 10000).
 // NewValueCreated is always 0 — money-dealing capital appropriates but does not create surplus-value.
+// operation_kinds must name at least one technical operation (422 otherwise).
+// Magnitudes are decimal pence (100 to the £).
 export interface MoneyDealingCapitalResponse {
   id: string;
   money_advanced: number;       // pence; > 0
@@ -4138,6 +4148,8 @@ export interface MoneyDealingCapitalResponse {
   operation_kinds: MoneyOperationKind[]; // each 1–5
   money_dealing_profit: number; // pence; derived
   new_value_created: number;    // always 0
+  money_circuit_id?: string; // optional provenance: circuit whose P-node surplus bounds the profit
+  general_rate_id?: string;   // optional provenance: stored general rate general_rate_bp was read from
   created_at: string;
 }
 
@@ -4211,17 +4223,23 @@ export type CapitalReleaseCause = 1 | 2 | 3 | 4;
 
 // InterestBearingCapital mirrors credit.InterestBearingCapital (Vol. III Ch. 21).
 // Interest-bearing capital advances money at an interest rate for a loan term.
-// InterestEarned = roundHalfUp(money_advanced * interest_rate_bp, 10000).
+// InterestEarned = roundHalfUp(money_advanced * interest_rate_bp * loan_term_days, 10000 * 365):
+// an annual rate accruing pro rata over the term (actual/365).
 // MoneyReturned = money_advanced + interest_earned.
+// interest_rate_bp < average_profit_rate_bp: interest is a part of profit.
 // new_value_created is always 0 — interest-bearing capital creates no new value.
 export interface InterestBearingCapital {
   id: string;
-  money_advanced: number;    // pence; > 0
-  interest_rate_bp: number;  // bp; > 0
+  money_advanced: number;    // decimal pence (100 to the £); > 0
+  interest_rate_bp: number;  // annual rate, bp; > 0
   loan_term_days: number;    // > 0
-  interest_earned: number;   // pence; derived
+  average_profit_rate_bp: number; // bp; required on create; 0 = unrecorded legacy row
+  interest_earned: number;   // decimal pence; derived
   money_returned: number;    // pence; derived
   new_value_created: number; // always 0
+  money_circuit_id?: string;     // optional: circuit whose P-node surplus bounds interest_earned
+  general_rate_id?: string;      // optional: stored general rate average_profit_rate_bp was read from
+  rate_of_interest_id?: string;  // optional: stored RateOfInterest interest_rate_bp was read from
   created_at: string;
 }
 
@@ -4287,6 +4305,7 @@ export interface ProfitDivision {
 // FinalValue is derived by integer compound iteration (no float64).
 // new_value_created is always 0 — the fetish form.
 // fetish_form: 1=SimpleInterest, 2=CompoundInterest, 3=MM.
+// A series that leaves int64 is refused (422), which is Marx's point about Price's penny.
 export interface CompoundInterestSchedule {
   id: string;
   principal: number;           // > 0; base amount
@@ -4305,7 +4324,7 @@ export interface BillOfExchange {
   id: string;
   drawer: string;              // issuer
   drawee: string;              // debtor
-  face_value: number;          // > 0; pence
+  face_value: number;          // > 0; decimal pence (100 to the £; decpence.Pence server-side)
   maturity_days: number;       // > 0
   description: string;
   created_at: string;
@@ -4313,18 +4332,21 @@ export interface BillOfExchange {
 
 // FictitiousCapital mirrors credit.FictitiousCapital (Vol. III Ch. 25).
 // A capitalised income stream: capitalised_value is DERIVED server-side as
-// roundHalfUp(annual_income * 10000, rate_bp). For public debt (kind=3) the
+// annual_income * 10000 / rate_bp rounded half up, law L-M3 (package capitalise,
+// shared with fictitious-capital-valuation and rent). Magnitudes are decimal
+// pence, 100 to the £ (decpence.Pence server-side). For public debt (kind=3) the
 // original capital is consumed, so real_capital_exists is false.
 // kind: 1=bill, 2=bank-note, 3=public-debt, 4=share.
 export interface FictitiousCapital {
   id: string;
   kind: FictitiousKind;                // 1=bill, 2=bank-note, 3=public-debt, 4=share
   name: string;
-  annual_income: number;       // > 0; pence
+  annual_income: number;       // > 0; decimal pence
   rate_bp: number;             // > 0; prevailing interest rate in basis points
-  capitalised_value: number;   // DERIVED: roundHalfUp(annual_income*10000, rate_bp)
+  capitalised_value: number;   // DERIVED: capitalise(annual_income, rate_bp), decimal pence
   real_capital_exists: boolean; // false for public debt (consumed capital)
   description: string;
+  rate_of_interest_id?: string; // optional: stored RateOfInterest rate_bp was read from
   created_at: string;
 }
 
@@ -4354,10 +4376,13 @@ export interface IdleIndustrialCapital {
 }
 
 // AccumulationGap mirrors credit.AccumulationGap (Vol. III Ch. 26).
-// Signed difference between accumulation rate of money-capital and productive capital.
+// Sets the growth of loanable money-capital against the growth of real capital;
+// gap_bp is DERIVED server-side (money_growth_bp - real_growth_bp).
 export interface AccumulationGap {
-  gap_bp: number;      // bp; may be positive or negative
+  gap_bp: number;      // bp; DERIVED: money_growth_bp - real_growth_bp
   description: string;
+  money_growth_bp: number; // growth of loanable money-capital, bp; signed
+  real_growth_bp: number;  // growth of real (productive) capital, bp; signed
 }
 
 // MoneyCapitalAccumulation mirrors credit.MoneyCapitalAccumulation (Vol. III Ch. 26).
@@ -4386,9 +4411,11 @@ export interface CreateMoneyCapitalAccumulationInput {
   loanable_abundant: boolean;
   idle_amount: number;
   idle_description: string;
-  gap_bp: number;
+  gap_bp?: number; // ignored by the server: the gap is derived from the two growth rates
   gap_description: string;
   description: string;
+  money_growth_bp: number;
+  real_growth_bp: number;
 }
 
 // ── Vol. III Ch. 27 — The Role of Credit in Capitalist Production ─────────────
@@ -4550,6 +4577,9 @@ export interface LoanCapitalVelocity {
   money_amount: number;          // pence
   times_lent: number;            // >= 1
   loan_capital_created: number;  // = money_amount × times_lent
+  // Purchases or payments the money served between the loans; lending alone
+  // creates no loan capital, so intervening_purchases >= times_lent - 1.
+  intervening_purchases: number;
 }
 
 // FloatingCapital mirrors credit.FloatingCapital (Vol. III Ch. 31).
@@ -4581,6 +4611,7 @@ export interface CreateFloatingCapitalInput {
   source: number;
   velocity_money_amount: number;
   velocity_times_lent: number;
+  velocity_intervening_purchases: number; // >= velocity_times_lent - 1
   reserve_saving_amount: number;
   reserve_saving_description: string;
   description: string;
@@ -4611,9 +4642,11 @@ export interface MeansOfPaymentDemand {
 // CapitalRelease mirrors credit.CapitalRelease (Vol. III Ch. 32).
 // cause: 1 = input (raw-material) price fall; 2 = merchants' idle money;
 //   3 = rentier-class savings; 4 = revenue passing through money form.
-// A release reflects real accumulation only when reinvested; otherwise it merely
-// overstates it. Invariants: released_amount >= 0; loan_capital_overstatement.
-//   overstatement_pct >= 0.
+// The verdict follows the cause: a price-fall release promotes real accumulation
+// (reinvested only says whether the opportunity is taken), merchant idle money
+// obstructs it; for rentier savings and revenue it follows reinvested.
+// Invariants: released_amount >= 0; loan_capital_overstatement.overstatement_pct
+//   >= 0, and exactly 0 when cause == 1 (not applicable to a price-fall release).
 export interface CapitalRelease {
   id: string;
   name: string;
@@ -4686,6 +4719,7 @@ export interface FictitiousCapitalValuation {
   dividend_rate_bp: number; // optional; for stocks, in bp
   market_value: number;     // DERIVED: roundHalfUp(income*10000, rate_bp)
   description: string;
+  rate_of_interest_id?: string; // optional: stored RateOfInterest interest_rate_bp was read from
   created_at: string;
 }
 
@@ -4698,6 +4732,7 @@ export interface CreateFictitiousCapitalValuationInput {
   interest_rate_bp: number;
   dividend_rate_bp: number;
   description: string;
+  rate_of_interest_id?: string; // optional; sources interest_rate_bp (send 0 for the number)
 }
 
 // DepositEntry mirrors credit.DepositEntry (Vol. III Ch. 29) — a book-entry
@@ -4709,15 +4744,16 @@ export interface DepositEntry {
 }
 
 // ClearingHouseSettlement mirrors credit.ClearingHouseSettlement (Vol. III Ch. 33).
-// The London Clearing House nets mutual claims among banks; only the net_balance
-// is settled in actual money. money_used <= total_claims always holds.
+// The clearing house nets mutual claims among banks; only the balance is settled
+// in actual money, so net_balance == money_used. The claims crossed out are
+// total_claims - money_used (derived client-side). money_used <= total_claims.
 export interface ClearingHouseSettlement {
   id: string;
   name: string;
   description: string;
   total_claims: number; // pence; > 0
   money_used: number;   // pence; >= 0, <= total_claims
-  net_balance: number;  // pence; = total_claims - money_used
+  net_balance: number;  // pence; the balance settled in money == money_used
   created_at: string;
 }
 

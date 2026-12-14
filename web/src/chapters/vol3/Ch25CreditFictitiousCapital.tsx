@@ -21,8 +21,10 @@ function kindLabel(kind: number): string {
   return FICTITIOUS_KINDS.find((k) => k.value === kind)?.label ?? String(kind);
 }
 
-// capitalisedPreview mirrors the Go roundHalfUp(annual_income*10000, rate_bp).
-// Math.round rounds half up for positive operands, matching the server.
+// capitalisedPreview mirrors the server's capitalise.Capitalise (law L-M3):
+// annual_income*10000/rate_bp rounded half up. Math.round rounds half up for
+// positive operands, so a tie such as income 1 at 800 bp (12.5) gives 13 in
+// both. Magnitudes are decimal pence, 100 to the pound.
 function capitalisedPreview(annualIncome: number, rateBP: number): number | null {
   if (annualIncome <= 0 || rateBP <= 0) return null;
   return Math.round((annualIncome * 10000) / rateBP);
@@ -61,6 +63,8 @@ export function Ch25CreditFictitiousCapital() {
   const [name, setName] = useState("UK Government Consol");
   const [annualIncome, setAnnualIncome] = useState(500);
   const [rateBP, setRateBP] = useState(500);
+  // Optional (#579): a stored RateOfInterest id replaces the rate above, which is then not sent.
+  const [rateOfInterestId, setRateOfInterestId] = useState("");
   const [fcError, setFcError] = useState<string | null>(null);
 
   const previewCapitalised = capitalisedPreview(annualIncome, rateBP);
@@ -106,8 +110,9 @@ export function Ch25CreditFictitiousCapital() {
         kind,
         name,
         annual_income: annualIncome,
-        rate_bp: rateBP,
+        rate_bp: rateOfInterestId ? 0 : rateBP,
         description: "",
+        ...(rateOfInterestId ? { rate_of_interest_id: rateOfInterestId } : {}),
       });
       await refresh();
     } catch (e) {
@@ -179,7 +184,7 @@ export function Ch25CreditFictitiousCapital() {
             <input value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label>
-            Annual income (pence, &gt; 0)
+            Annual income (decimal pence, 100 to the £; &gt; 0)
             <input
               type="number"
               min={1}
@@ -196,6 +201,15 @@ export function Ch25CreditFictitiousCapital() {
               onChange={(e) => setRateBP(Number(e.target.value))}
             />
             <span className="v3-ch25-hint">100 bp = 1%. 5% = 500 bp.</span>
+          </label>
+          <label>
+            Rate-of-interest record (optional id)
+            <input
+              type="text"
+              value={rateOfInterestId}
+              onChange={(e) => setRateOfInterestId(e.target.value.trim())}
+              placeholder="stored rate-of-interest id; replaces the rate above"
+            />
           </label>
         </div>
 
@@ -273,7 +287,7 @@ export function Ch25CreditFictitiousCapital() {
             <input value={drawee} onChange={(e) => setDrawee(e.target.value)} />
           </label>
           <label>
-            Face value (pence, &gt; 0)
+            Face value (decimal pence, 100 to the £; &gt; 0)
             <input
               type="number"
               min={1}

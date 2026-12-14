@@ -10,9 +10,17 @@ import (
 // moneyDealingCapitalRequest is the body for POST /v1/merchant/money-dealing.
 // operation_kinds is an array of int values in range 1–5.
 type moneyDealingCapitalRequest struct {
-	MoneyAdvanced  int64   `json:"money_advanced"`
-	GeneralRateBP  int64   `json:"general_rate_bp"`
-	OperationKinds []int   `json:"operation_kinds"`
+	MoneyAdvanced  int64 `json:"money_advanced"`
+	GeneralRateBP  int64 `json:"general_rate_bp"`
+	OperationKinds []int `json:"operation_kinds"`
+	// Optional (#579). general_rate_id reads general_rate_bp from the stored
+	// general rate (a non-zero explicit value that disagrees is 422; a rate of
+	// 0 means "unset"); money_circuit_id bounds the money-dealer's profit,
+	// jointly with every claim already recorded on it, by the surplus-value
+	// realised (M′ − M) in that simulation-engine circuit: 422 while C′—M′ is
+	// incomplete.
+	GeneralRateID  string `json:"general_rate_id"`
+	MoneyCircuitID string `json:"money_circuit_id"`
 }
 
 // CreateMoneyDealingCapital handles POST /v1/merchant/money-dealing.
@@ -24,15 +32,22 @@ func (h *Handler) CreateMoneyDealingCapital(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	rateBP, err := h.sourceGeneralRate(r.Context(), req.GeneralRateID, req.GeneralRateBP)
+	if err != nil {
+		writeProvenanceError(w, err)
+		return
+	}
+
 	kinds := make([]merchant.MoneyOperationKind, len(req.OperationKinds))
 	for i, k := range req.OperationKinds {
 		kinds[i] = merchant.MoneyOperationKind(k)
 	}
 
-	md, err := merchant.NewMoneyDealingCapital(req.MoneyAdvanced, req.GeneralRateBP, kinds)
+	md, err := merchant.NewMoneyDealingCapital(merchant.Pence(req.MoneyAdvanced), rateBP, kinds)
 	if err != nil {
 		if errors.Is(err, merchant.ErrNonPositiveMoney) ||
 			errors.Is(err, merchant.ErrNonPositiveCapital) ||
+			errors.Is(err, merchant.ErrNoOperationKinds) ||
 			errors.Is(err, merchant.ErrInvalidOperationKind) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
@@ -40,6 +55,13 @@ func (h *Handler) CreateMoneyDealingCapital(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	if err := h.checkClaimAgainstSurplus(r.Context(), req.MoneyCircuitID, md.MoneyDealingProfit); err != nil {
+		writeProvenanceError(w, err)
+		return
+	}
+	md.MoneyCircuitID = req.MoneyCircuitID
+	md.GeneralRateID = req.GeneralRateID
 
 	saved, err := h.Store.CreateMoneyDealingCapital(r.Context(), md)
 	if err != nil {

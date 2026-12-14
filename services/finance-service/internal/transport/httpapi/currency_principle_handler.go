@@ -30,7 +30,9 @@ func (h *Handler) CreateNoteIssueConstraint(w http.ResponseWriter, r *http.Reque
 
 	n, err := credit.NewNoteIssueConstraint(req.Name, req.Regime, req.GoldBacking, req.UnbackedLimit, req.NotesBeyondMax, req.Description)
 	if err != nil {
-		if errors.Is(err, credit.ErrInvalidBankActRegime) {
+		if errors.Is(err, credit.ErrInvalidBankActRegime) ||
+			errors.Is(err, credit.ErrNegativeNotesBeyondMax) ||
+			errors.Is(err, credit.ErrNotesBeyondMaxWithoutSuspension) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

@@ -11,20 +11,22 @@ import (
 
 // ── POST /v1/credit/currency-observations ────────────────────────────────────
 
-// TestCreateCurrencyObservation_BoE1844 tests POST with the Bank of England 1844
-// fixture: £20m outstanding, £8m reserve, £14m coin, £4m capital-transfer.
-func TestCreateCurrencyObservation_BoE1844(t *testing.T) {
+// TestCreateCurrencyObservation_IllustrativeBankSplit tests POST with an
+// illustrative bank-of-issue fixture: £20m outstanding, £8m reserve, £14m coin,
+// £4m capital-transfer. Only the £8m echoes Marx's 1847 evidence ("the £8
+// million lying in the coffers of the Bank"); Ch. 28 gives no split.
+func TestCreateCurrencyObservation_IllustrativeBankSplit(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
 	body := `{
-		"name":"Bank of England 1844",
+		"name":"Illustrative bank of issue",
 		"total_currency_outstanding":2000000000,
 		"coin_function_amount":1400000000,
 		"capital_transfer_amount":400000000,
 		"reserve_amount":800000000,
-		"reserve_description":"Banking Department reserve 1844",
-		"description":"Bank Charter Act 1844"
+		"reserve_description":"reserve (illustrative; cf. the £8 million of the 1847 evidence)",
+		"description":"illustrative magnitudes, not Ch. 28"
 	}`
 	res, err := http.Post(ts.URL+"/v1/credit/currency-observations", "application/json", strings.NewReader(body))
 	if err != nil {
@@ -58,7 +60,7 @@ func TestCreateCurrencyObservation_BoE1844(t *testing.T) {
 	if o.ReserveFund.Amount != 800_000_000 {
 		t.Errorf("ReserveFund.Amount: got %d, want 800000000", o.ReserveFund.Amount)
 	}
-	if o.ReserveFund.Description != "Banking Department reserve 1844" {
+	if o.ReserveFund.Description != "reserve (illustrative; cf. the £8 million of the 1847 evidence)" {
 		t.Errorf("ReserveFund.Description: got %q", o.ReserveFund.Description)
 	}
 }
@@ -68,7 +70,7 @@ func TestGetCurrencyObservation_OK(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Scottish Banking","total_currency_outstanding":1000000000,"coin_function_amount":100000000,"capital_transfer_amount":700000000,"reserve_amount":5000000,"reserve_description":"minimal metallic reserve","description":"credit velocity"}`
+	body := `{"name":"Illustrative capital-transfer-dominant system","total_currency_outstanding":1000000000,"coin_function_amount":100000000,"capital_transfer_amount":700000000,"reserve_amount":5000000,"reserve_description":"minimal metallic reserve","description":"illustrative magnitudes, not Ch. 28"}`
 	res, err := http.Post(ts.URL+"/v1/credit/currency-observations", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)

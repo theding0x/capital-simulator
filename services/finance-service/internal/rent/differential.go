@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
 )
 
 // The Ch. 38 surplus-profit ≙ differential-rent identity bridges money and
@@ -25,10 +26,10 @@ const hundredthsPerPound = 100
 var ErrSurplusProfitRentMismatch = errors.New("rent: surplus-profit does not equal differential rent (the surplus-profit IS the rent)")
 
 // roundHalfUp computes (numer + denom/2) / denom — canonical round-half-up
-// division for basis-point arithmetic. Private to this package (same body as
-// credit.roundHalfUp and merchant.roundHalfUp).
+// division for basis-point arithmetic. Private to this package; the body is
+// capitalise.RoundHalfUp, the single definition (R-c27726).
 func roundHalfUp(numer, denom int64) int64 {
-	return (numer + denom/2) / denom
+	return capitalise.RoundHalfUp(numer, denom)
 }
 
 // PriceOfProductionSurplusProfitID identifies a persisted PoP surplus-profit record.
@@ -171,10 +172,12 @@ type CapitalisedRentPrice struct {
 }
 
 // ComputeCapitalisedPrice returns the capitalised land price in LabourMinutes:
-// roundHalfUp(annualRent × 10000, interestRateBP). Returns 0 if interestRateBP <= 0.
-func ComputeCapitalisedPrice(annualRentLabourMinutes, interestRateBP int64) int64 {
-	if interestRateBP <= 0 {
-		return 0
-	}
-	return roundHalfUp(annualRentLabourMinutes*10000, interestRateBP)
+// annualRent × 10000 ÷ interestRateBP, rounded half up. It is law L-M3 as
+// defined once in package capitalise (R-c27726), with the guards that package
+// states: a non-positive rate is capitalise.ErrNonPositiveRate (it was
+// silently 0), a negative rent capitalise.ErrNegativeIncome, and an income
+// whose product with 10,000 overflows int64 capitalise.ErrOverflow. The units
+// are the caller's: LabourMinutes here, where rent is carried in value form.
+func ComputeCapitalisedPrice(annualRentLabourMinutes, interestRateBP int64) (int64, error) {
+	return capitalise.Capitalise(annualRentLabourMinutes, interestRateBP)
 }

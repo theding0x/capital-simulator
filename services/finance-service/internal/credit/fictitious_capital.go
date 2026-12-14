@@ -5,12 +5,18 @@
 // Bills of exchange circulate as commercial money before their maturity date.
 // Fictitious capital arises when an income stream is capitalised at the
 // prevailing rate of interest: CapitalisedValue = AnnualIncome × 10000 / RateBP.
+// That capitalisation is law L-M3, defined once in package capitalise and
+// shared with FictitiousCapitalValuation (Ch. 29) and rent (Ch. 37-46).
+//
+// Magnitudes are decpence.Pence, finance-service's decimal-pence unit (100 to
+// the pound, the scale of Marx's fixtures): decpence.Pence.Canonical bridges
+// to pkg/money and LabourMinutes to value-magnitude (ADR 0001, R-ae1bc1).
 // Government bonds represent consumed (non-existent) capital — the original
 // loan is spent; only the claim to future tax revenue persists. Stocks
 // represent titles to future surplus-value, not the underlying real capital.
 //
 // Key invariants:
-//   - FictitiousCapital.CapitalisedValue == roundHalfUp(AnnualIncome*10000, RateBP).
+//   - FictitiousCapital.CapitalisedValue == capitalise.Capitalise(AnnualIncome, RateBP).
 //   - KindPublicDebt has RealCapitalExists == false (consumed capital).
 //   - BillOfExchange.FaceValue > 0 and MaturityDays > 0.
 package credit
@@ -21,6 +27,9 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 25 sentinel errors.
@@ -29,6 +38,10 @@ var (
 	ErrNonPositiveMaturityDays = errors.New("credit: maturity_days must be positive")
 	ErrNonPositiveAnnualIncome = errors.New("credit: annual_income must be positive")
 	ErrNonPositiveRateBPFict   = errors.New("credit: rate_bp must be positive")
+
+	// ErrCapitalisedOverflow is returned when annual_income x 10,000 does not
+	// fit in int64, so the capitalised value cannot be represented.
+	ErrCapitalisedOverflow = errors.New("credit: capitalised value overflows int64")
 )
 
 // FictitiousKind classifies the species of fictitious capital.
@@ -76,7 +89,7 @@ type BillOfExchange struct {
 	ID          BillOfExchangeID `json:"id"`
 	Drawer      string           `json:"drawer"`        // name of issuer
 	Drawee      string           `json:"drawee"`        // name of debtor
-	FaceValue   int64            `json:"face_value"`    // > 0; pence
+	FaceValue   decpence.Pence   `json:"face_value"`    // > 0; decimal pence
 	MaturityDays int64           `json:"maturity_days"` // > 0
 	Description string           `json:"description"`
 	CreatedAt   time.Time        `json:"created_at"`
@@ -86,7 +99,7 @@ type BillOfExchange struct {
 //
 //	faceValue <= 0   → ErrNonPositiveFaceValue
 //	maturityDays <= 0 → ErrNonPositiveMaturityDays
-func NewBillOfExchange(drawer, drawee string, faceValue, maturityDays int64, description string) (BillOfExchange, error) {
+func NewBillOfExchange(drawer, drawee string, faceValue decpence.Pence, maturityDays int64, description string) (BillOfExchange, error) {
 	if faceValue <= 0 {
 		return BillOfExchange{}, ErrNonPositiveFaceValue
 	}
@@ -122,51 +135,58 @@ func (id FictitiousCapitalID) IsZero() bool { return id == "" }
 // ── FictitiousCapital ─────────────────────────────────────────────────────────
 
 // FictitiousCapital is a capitalised income stream (Vol. III Ch. 25).
-// CapitalisedValue is derived: roundHalfUp(AnnualIncome*10000, RateBP).
+// CapitalisedValue is derived by capitalise.Capitalise(AnnualIncome, RateBP),
+// i.e. AnnualIncome*10000/RateBP rounded half up (law L-M3).
 // For KindPublicDebt, RealCapitalExists == false — the original loan is spent.
 //
 // Invariants:
 //
 //	AnnualIncome > 0
 //	RateBP > 0
-//	CapitalisedValue == roundHalfUp(AnnualIncome*10000, RateBP)
+//	CapitalisedValue == capitalise.Capitalise(AnnualIncome, RateBP)
 //	KindPublicDebt → RealCapitalExists == false
 type FictitiousCapital struct {
 	ID                 FictitiousCapitalID `json:"id"`
 	Kind               FictitiousKind      `json:"kind"`                 // 1=bill,2=bank-note,3=public-debt,4=share
 	Name               string              `json:"name"`
-	AnnualIncome       int64               `json:"annual_income"`        // > 0; pence
+	AnnualIncome       decpence.Pence      `json:"annual_income"`        // > 0; decimal pence
 	RateBP             int64               `json:"rate_bp"`              // > 0; prevailing interest rate in bp
-	CapitalisedValue   int64               `json:"capitalised_value"`    // DERIVED: roundHalfUp(income*10000, rate_bp)
+	CapitalisedValue   decpence.Pence      `json:"capitalised_value"`    // DERIVED: capitalise.Capitalise(income, rate_bp)
 	RealCapitalExists  bool                `json:"real_capital_exists"`  // false for public-debt (consumed)
 	Description        string              `json:"description"`
-	CreatedAt          time.Time           `json:"created_at"`
+	// RateOfInterestID is the stored RateOfInterest that RateBP was read from (R-f00b07); optional.
+	RateOfInterestID string    `json:"rate_of_interest_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // NewFictitiousCapital constructs a FictitiousCapital, deriving CapitalisedValue.
 //
 //	annualIncome <= 0 → ErrNonPositiveAnnualIncome
 //	rateBP <= 0       → ErrNonPositiveRateBPFict
+//	income x 10,000 beyond int64 → ErrCapitalisedOverflow
 //
 // Fixture (Marx, Vol. III Ch. 25 — government consol):
 //
 //	AnnualIncome=500 p (£5), RateBP=500 (5%) → CapitalisedValue=10000 p (£100).
 //	The original £100 is consumed; real_capital_exists=false.
-func NewFictitiousCapital(kind FictitiousKind, name string, annualIncome, rateBP int64, description string) (FictitiousCapital, error) {
+func NewFictitiousCapital(kind FictitiousKind, name string, annualIncome decpence.Pence, rateBP int64, description string) (FictitiousCapital, error) {
 	if annualIncome <= 0 {
 		return FictitiousCapital{}, ErrNonPositiveAnnualIncome
 	}
-	if rateBP <= 0 {
+	capitalised, err := capitalise.Capitalise(int64(annualIncome), rateBP)
+	switch {
+	case errors.Is(err, capitalise.ErrNonPositiveRate):
 		return FictitiousCapital{}, ErrNonPositiveRateBPFict
+	case err != nil:
+		return FictitiousCapital{}, ErrCapitalisedOverflow
 	}
-	capitalised := roundHalfUp(annualIncome*basisPoints, rateBP)
 	realCapital := kind != KindPublicDebt
 	return FictitiousCapital{
 		Kind:              kind,
 		Name:              name,
 		AnnualIncome:      annualIncome,
 		RateBP:            rateBP,
-		CapitalisedValue:  capitalised,
+		CapitalisedValue:  decpence.Pence(capitalised),
 		RealCapitalExists: realCapital,
 		Description:       description,
 	}, nil

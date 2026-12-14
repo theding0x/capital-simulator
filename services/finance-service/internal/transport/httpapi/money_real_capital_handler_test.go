@@ -16,7 +16,7 @@ func TestCreateRealCapitalAccumulation_Crisis1847(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Crisis 1847","phase":5,"money_capital_growth_bp":800,"real_capital_growth_bp":-600,"corresponds":false,"correspondence_explanation":"loanable money piles up while real capital contracts","reserve_capital":500000,"credit_limit_description":"Bank of England reserve","commercial_credit_contracts":true,"cause_is_money_scarcity":false,"description":"blocked returns and lost confidence"}`
+	body := `{"name":"Crisis 1847","phase":5,"money_capital_growth_bp":-800,"real_capital_growth_bp":-600,"corresponds":false,"correspondence_explanation":"credit stops; idle industrial capital beside an almost absolute absence of loan capital","reserve_capital":500000,"credit_limit_description":"Bank of England reserve","commercial_credit_contracts":true,"cause_is_money_scarcity":false,"description":"blocked returns and lost confidence"}`
 	res, err := http.Post(ts.URL+"/v1/credit/real-capital-accumulation", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -45,8 +45,8 @@ func TestCreateRealCapitalAccumulation_Crisis1847(t *testing.T) {
 	if a.CauseIsMoneyScarcity {
 		t.Error("CauseIsMoneyScarcity must be false")
 	}
-	if a.Correspondence.MoneyCapitalGrowthBP != 800 {
-		t.Errorf("MoneyCapitalGrowthBP: got %d, want 800", a.Correspondence.MoneyCapitalGrowthBP)
+	if a.Correspondence.MoneyCapitalGrowthBP != -800 {
+		t.Errorf("MoneyCapitalGrowthBP: got %d, want -800", a.Correspondence.MoneyCapitalGrowthBP)
 	}
 	if a.Correspondence.RealCapitalGrowthBP != -600 {
 		t.Errorf("RealCapitalGrowthBP: got %d, want -600", a.Correspondence.RealCapitalGrowthBP)

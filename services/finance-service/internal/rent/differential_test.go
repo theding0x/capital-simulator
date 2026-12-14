@@ -4,7 +4,11 @@
 package rent
 
 import (
+	"errors"
+	"math"
 	"testing"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
 )
 
 // TestComputeSurplusProfit verifies the surplus-profit formula
@@ -69,8 +73,8 @@ func TestSurplusProfitEqualsDifferentialRent(t *testing.T) {
 		t.Error("DifferentialRent{2500 hundredths, 24000 LM}.Validate() = nil, want mismatch error")
 	}
 	// And the rent capitalises to the seeded £200 land-price at 5%.
-	if got := ComputeCapitalisedPrice(rentLM, 500); got != 480000 {
-		t.Errorf("ComputeCapitalisedPrice(24000,500) = %d, want 480000 (£200)", got)
+	if got, err := ComputeCapitalisedPrice(rentLM, 500); err != nil || got != 480000 {
+		t.Errorf("ComputeCapitalisedPrice(24000,500) = %d, %v, want 480000 (£200), nil", got, err)
 	}
 }
 
@@ -83,8 +87,8 @@ func TestComputeCapitalisedPrice(t *testing.T) {
 		t.Parallel()
 		// £10 annual rent = 24000 LM; 5% = 500 bp.
 		// Capitalised price = roundHalfUp(24000×10000, 500) = 240 000 000/500 = 480000 LM.
-		got := ComputeCapitalisedPrice(24000, 500)
-		if got != 480000 {
+		got, err := ComputeCapitalisedPrice(24000, 500)
+		if err != nil || got != 480000 {
 			t.Errorf("ComputeCapitalisedPrice(4800,500) = %d, want 96000", got)
 		}
 	})
@@ -93,27 +97,43 @@ func TestComputeCapitalisedPrice(t *testing.T) {
 		t.Parallel()
 		// roundHalfUp(1000×10000, 300) = roundHalfUp(10_000_000, 300)
 		// = (10_000_000 + 150) / 300 = 10_000_150/300 = 33333.
-		got := ComputeCapitalisedPrice(1000, 300)
-		if got != 33333 {
+		got, err := ComputeCapitalisedPrice(1000, 300)
+		if err != nil || got != 33333 {
 			t.Errorf("ComputeCapitalisedPrice(1000,300) = %d, want 33333", got)
 		}
 	})
 
-	t.Run("zero interest rate returns 0", func(t *testing.T) {
+	t.Run("zero interest rate is an error, not a silent 0", func(t *testing.T) {
 		t.Parallel()
-		got := ComputeCapitalisedPrice(4800, 0)
-		if got != 0 {
-			t.Errorf("ComputeCapitalisedPrice(4800,0) = %d, want 0", got)
+		if _, err := ComputeCapitalisedPrice(4800, 0); !errors.Is(err, capitalise.ErrNonPositiveRate) {
+			t.Errorf("ComputeCapitalisedPrice(4800,0) err = %v, want capitalise.ErrNonPositiveRate", err)
 		}
 	})
 
-	t.Run("negative interest rate returns 0", func(t *testing.T) {
+	t.Run("negative interest rate is an error, not a silent 0", func(t *testing.T) {
 		t.Parallel()
-		got := ComputeCapitalisedPrice(4800, -5)
-		if got != 0 {
-			t.Errorf("ComputeCapitalisedPrice(4800,-5) = %d, want 0", got)
+		if _, err := ComputeCapitalisedPrice(4800, -5); !errors.Is(err, capitalise.ErrNonPositiveRate) {
+			t.Errorf("ComputeCapitalisedPrice(4800,-5) err = %v, want capitalise.ErrNonPositiveRate", err)
 		}
 	})
+
+	t.Run("overflow of rent x 10000 is an error", func(t *testing.T) {
+		t.Parallel()
+		if _, err := ComputeCapitalisedPrice(math.MaxInt64/10000+1, 500); !errors.Is(err, capitalise.ErrOverflow) {
+			t.Errorf("err = %v, want capitalise.ErrOverflow", err)
+		}
+	})
+}
+
+// TestComputeCapitalisedPrice_HalfwayTieRoundsUp pins the "half up" of law
+// L-M3: income 1 at 800 bp is 10000/800 = 12.5, which rounds to 13. A floor
+// division would give 12, so a regression to floor fails here (R-47e7a5).
+func TestComputeCapitalisedPrice_HalfwayTieRoundsUp(t *testing.T) {
+	t.Parallel()
+	got, err := ComputeCapitalisedPrice(1, 800)
+	if err != nil || got != 13 {
+		t.Errorf("ComputeCapitalisedPrice(1, 800) = %d, %v, want 13 (12.5 rounds up; floor would give 12)", got, err)
+	}
 }
 
 // TestCh38NewIDsDistinct verifies that each constructor returns a 24-char hex

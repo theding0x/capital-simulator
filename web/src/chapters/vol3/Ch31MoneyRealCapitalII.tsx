@@ -35,7 +35,11 @@ export function Ch31MoneyRealCapitalII() {
   // Velocity calculator state.
   const [velMoney, setVelMoney] = useState(2000);
   const [velTimes, setVelTimes] = useState(5);
-  const loanCapitalCreated = velTimes >= 1 ? velMoney * velTimes : 0;
+  const [velPurchases, setVelPurchases] = useState(4);
+  // Lending alone creates no loan capital: only claims, unless the money also
+  // served as a means of purchase or payment between the loans.
+  const velOk = velTimes >= 1 && velPurchases >= velTimes - 1;
+  const loanCapitalCreated = velOk ? velMoney * velTimes : 0;
 
   // Floating-capital form state.
   const [name, setName] = useState("Ipswich farmers' surplus deposits");
@@ -71,6 +75,10 @@ export function Ch31MoneyRealCapitalII() {
       setFormError("Times lent must be >= 1.");
       return false;
     }
+    if (velPurchases < velTimes - 1) {
+      setFormError("Lending alone creates no loan capital: intervening purchases must be >= times lent - 1.");
+      return false;
+    }
     if (reserveSaving < 0) {
       setFormError("Reserve saving must be >= 0.");
       return false;
@@ -89,6 +97,7 @@ export function Ch31MoneyRealCapitalII() {
         source,
         velocity_money_amount: velMoney,
         velocity_times_lent: velTimes,
+        velocity_intervening_purchases: velPurchases,
         reserve_saving_amount: reserveSaving,
         reserve_saving_description: reserveSavingDesc,
         description,
@@ -136,7 +145,10 @@ export function Ch31MoneyRealCapitalII() {
         <h4>Loan-capital velocity: the same £20 lent five times = £100</h4>
         <p className="v3-ch31-subintro">
           A fixed stock of money, lent and re-lent, performs a multiple of itself as
-          loan capital. loan capital created = money amount × times lent.
+          loan capital, provided it also served as a means of purchase or payment
+          between the loans (at least times lent − 1 times). Otherwise there are only
+          claims: five lendings of £20 without intervening purchases are five claims
+          of £20, not a capital of £100.
         </p>
         <div className="v3-ch31-calc">
           <label>
@@ -159,10 +171,23 @@ export function Ch31MoneyRealCapitalII() {
               onChange={(e) => setVelTimes(Number(e.target.value))}
             />
           </label>
+          <label>
+            Intervening purchases (&ge; times lent − 1)
+            <input
+              type="number"
+              min={0}
+              value={velPurchases}
+              onChange={(e) => setVelPurchases(Number(e.target.value))}
+            />
+          </label>
           <span className="v3-ch31-calc-op">=</span>
           <div className="v3-ch31-calc-result">
-            <span className="v3-ch31-calc-label">Loan capital created</span>
-            <span className="v3-ch31-calc-val">{penceToPounds(loanCapitalCreated)}</span>
+            <span className="v3-ch31-calc-label">
+              {velOk ? "Loan capital created" : "Claims only — no loan capital"}
+            </span>
+            <span className="v3-ch31-calc-val">
+              {velOk ? penceToPounds(loanCapitalCreated) : penceToPounds(0)}
+            </span>
           </div>
         </div>
       </section>
@@ -183,7 +208,8 @@ export function Ch31MoneyRealCapitalII() {
             </div>
             <div className="v3-ch31-exemplar-note">
               Rural surplus rediscounted by Lombard Street bill-brokers to the
-              manufacturing centres.
+              manufacturing centres. Marx: deposits near Ipswich increased four-fold;
+              the stored amount is illustrative.
             </div>
           </div>
           <div className="v3-ch31-exemplar">
@@ -199,6 +225,21 @@ export function Ch31MoneyRealCapitalII() {
             <div className="v3-ch31-exemplar-note">
               Money lying fallow after a crisis, simply transformed into loan capital —
               it swells as production stagnates.
+            </div>
+          </div>
+          <div className="v3-ch31-exemplar">
+            <div className="v3-ch31-exemplar-name">Bank of England, 12 November 1857</div>
+            <div className="v3-ch31-exemplar-row">
+              <span>Entire reserve</span>
+              <span>£580,751</span>
+            </div>
+            <div className="v3-ch31-exemplar-row">
+              <span>Deposits</span>
+              <span>£22,500,000</span>
+            </div>
+            <div className="v3-ch31-exemplar-note">
+              The reserve is a small fraction of the deposits (about 2.6 per cent):
+              the mass of loanable capital rests on claims, not on the metal.
             </div>
           </div>
         </div>
@@ -291,7 +332,8 @@ export function Ch31MoneyRealCapitalII() {
                   <span>Velocity</span>
                   <span>
                     {penceToPounds(f.loan_capital_velocity.money_amount)} ×{" "}
-                    {f.loan_capital_velocity.times_lent} ={" "}
+                    {f.loan_capital_velocity.times_lent} (
+                    {f.loan_capital_velocity.intervening_purchases} purchases) ={" "}
                     {penceToPounds(f.loan_capital_velocity.loan_capital_created)}
                   </span>
                 </div>
