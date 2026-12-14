@@ -63,6 +63,8 @@ export function Ch25CreditFictitiousCapital() {
   const [name, setName] = useState("UK Government Consol");
   const [annualIncome, setAnnualIncome] = useState(500);
   const [rateBP, setRateBP] = useState(500);
+  // Optional (#579): a stored RateOfInterest id replaces the rate above, which is then not sent.
+  const [rateOfInterestId, setRateOfInterestId] = useState("");
   const [fcError, setFcError] = useState<string | null>(null);
 
   const previewCapitalised = capitalisedPreview(annualIncome, rateBP);
@@ -108,8 +110,9 @@ export function Ch25CreditFictitiousCapital() {
         kind,
         name,
         annual_income: annualIncome,
-        rate_bp: rateBP,
+        rate_bp: rateOfInterestId ? 0 : rateBP,
         description: "",
+        ...(rateOfInterestId ? { rate_of_interest_id: rateOfInterestId } : {}),
       });
       await refresh();
     } catch (e) {
@@ -198,6 +201,15 @@ export function Ch25CreditFictitiousCapital() {
               onChange={(e) => setRateBP(Number(e.target.value))}
             />
             <span className="v3-ch25-hint">100 bp = 1%. 5% = 500 bp.</span>
+          </label>
+          <label>
+            Rate-of-interest record (optional id)
+            <input
+              type="text"
+              value={rateOfInterestId}
+              onChange={(e) => setRateOfInterestId(e.target.value.trim())}
+              placeholder="stored rate-of-interest id; replaces the rate above"
+            />
           </label>
         </div>
 

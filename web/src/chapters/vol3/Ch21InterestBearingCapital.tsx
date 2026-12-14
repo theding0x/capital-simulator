@@ -53,6 +53,10 @@ export function Ch21InterestBearingCapital() {
   const [interestRateBP, setInterestRateBP] = useState(500);
   const [loanTermDays, setLoanTermDays] = useState(365);
   const [averageProfitRateBP, setAverageProfitRateBP] = useState(2000);
+  // Optional sourcing (#579). A record id replaces its number, which is then not sent.
+  const [generalRateId, setGeneralRateId] = useState("");
+  const [rateOfInterestId, setRateOfInterestId] = useState("");
+  const [moneyCircuitId, setMoneyCircuitId] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Live-preview derived values.
@@ -84,9 +88,12 @@ export function Ch21InterestBearingCapital() {
     try {
       await financeApi.createInterestBearingCapital({
         money_advanced: moneyAdvanced,
-        interest_rate_bp: interestRateBP,
+        interest_rate_bp: rateOfInterestId ? 0 : interestRateBP,
         loan_term_days: loanTermDays,
-        average_profit_rate_bp: averageProfitRateBP,
+        average_profit_rate_bp: generalRateId ? 0 : averageProfitRateBP,
+        ...(generalRateId ? { general_rate_id: generalRateId } : {}),
+        ...(rateOfInterestId ? { rate_of_interest_id: rateOfInterestId } : {}),
+        ...(moneyCircuitId ? { money_circuit_id: moneyCircuitId } : {}),
       });
       await refreshItems();
     } catch (e) {
@@ -176,6 +183,33 @@ export function Ch21InterestBearingCapital() {
             <span className="v3-ch21-hint">
               {bpToPercent(averageProfitRateBP)} — the average rate of profit that bounds interest
             </span>
+          </label>
+          <label>
+            General rate record (optional id)
+            <input
+              type="text"
+              value={generalRateId}
+              onChange={(e) => setGeneralRateId(e.target.value.trim())}
+              placeholder="stored general-rate id; replaces the average rate above"
+            />
+          </label>
+          <label>
+            Rate-of-interest record (optional id)
+            <input
+              type="text"
+              value={rateOfInterestId}
+              onChange={(e) => setRateOfInterestId(e.target.value.trim())}
+              placeholder="stored rate-of-interest id; replaces the interest rate above"
+            />
+          </label>
+          <label>
+            Money circuit (Vol. II Ch. 1, optional id)
+            <input
+              type="text"
+              value={moneyCircuitId}
+              onChange={(e) => setMoneyCircuitId(e.target.value.trim())}
+              placeholder="interest is a deduction from the surplus produced in P"
+            />
           </label>
           <label>
             Loan term (days)

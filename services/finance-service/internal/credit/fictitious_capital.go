@@ -154,7 +154,9 @@ type FictitiousCapital struct {
 	CapitalisedValue   decpence.Pence      `json:"capitalised_value"`    // DERIVED: capitalise.Capitalise(income, rate_bp)
 	RealCapitalExists  bool                `json:"real_capital_exists"`  // false for public-debt (consumed)
 	Description        string              `json:"description"`
-	CreatedAt          time.Time           `json:"created_at"`
+	// RateOfInterestID is the stored RateOfInterest that RateBP was read from (R-f00b07); optional.
+	RateOfInterestID string    `json:"rate_of_interest_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // NewFictitiousCapital constructs a FictitiousCapital, deriving CapitalisedValue.

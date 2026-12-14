@@ -13,6 +13,12 @@ type moneyDealingCapitalRequest struct {
 	MoneyAdvanced  int64 `json:"money_advanced"`
 	GeneralRateBP  int64 `json:"general_rate_bp"`
 	OperationKinds []int `json:"operation_kinds"`
+	// Optional (#579). general_rate_id reads general_rate_bp from the stored
+	// general rate (a non-zero explicit value that disagrees is 422);
+	// money_circuit_id bounds the money-dealer's profit by the surplus-value
+	// produced in that simulation-engine circuit.
+	GeneralRateID  string `json:"general_rate_id"`
+	MoneyCircuitID string `json:"money_circuit_id"`
 }
 
 // CreateMoneyDealingCapital handles POST /v1/merchant/money-dealing.
@@ -24,12 +30,18 @@ func (h *Handler) CreateMoneyDealingCapital(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	rateBP, err := h.sourceGeneralRate(r.Context(), req.GeneralRateID, req.GeneralRateBP)
+	if err != nil {
+		writeProvenanceError(w, err)
+		return
+	}
+
 	kinds := make([]merchant.MoneyOperationKind, len(req.OperationKinds))
 	for i, k := range req.OperationKinds {
 		kinds[i] = merchant.MoneyOperationKind(k)
 	}
 
-	md, err := merchant.NewMoneyDealingCapital(merchant.Pence(req.MoneyAdvanced), req.GeneralRateBP, kinds)
+	md, err := merchant.NewMoneyDealingCapital(merchant.Pence(req.MoneyAdvanced), rateBP, kinds)
 	if err != nil {
 		if errors.Is(err, merchant.ErrNonPositiveMoney) ||
 			errors.Is(err, merchant.ErrNonPositiveCapital) ||
@@ -41,6 +53,13 @@ func (h *Handler) CreateMoneyDealingCapital(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	if err := h.checkClaimAgainstSurplus(r.Context(), req.MoneyCircuitID, md.MoneyDealingProfit); err != nil {
+		writeProvenanceError(w, err)
+		return
+	}
+	md.MoneyCircuitID = req.MoneyCircuitID
+	md.GeneralRateID = req.GeneralRateID
 
 	saved, err := h.Store.CreateMoneyDealingCapital(r.Context(), md)
 	if err != nil {

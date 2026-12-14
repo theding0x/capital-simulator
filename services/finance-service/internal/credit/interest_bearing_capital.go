@@ -110,7 +110,14 @@ type InterestBearingCapital struct {
 	InterestEarned      decpence.Pence           `json:"interest_earned"`        // decimal pence; derived
 	MoneyReturned       decpence.Pence           `json:"money_returned"`         // decimal pence; derived
 	NewValueCreated     int64                    `json:"new_value_created"`      // always 0
-	CreatedAt           time.Time                `json:"created_at"`
+	// Provenance (R-4a1fcc, R-f00b07), all optional. MoneyCircuitID names the
+	// simulation-engine circuit whose P-node surplus bounds InterestEarned;
+	// GeneralRateID and RateOfInterestID name the stored records the rates were
+	// read from. The handler checks them; the entity only carries them.
+	MoneyCircuitID   string    `json:"money_circuit_id,omitempty"`
+	GeneralRateID    string    `json:"general_rate_id,omitempty"`
+	RateOfInterestID string    `json:"rate_of_interest_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // NewInterestBearingCapital constructs an InterestBearingCapital from the

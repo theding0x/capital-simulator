@@ -78,6 +78,9 @@ type fictitiousCapitalRequest struct {
 	AnnualIncome decpence.Pence        `json:"annual_income"`
 	RateBP       int64                 `json:"rate_bp"`
 	Description  string                `json:"description"`
+	// RateOfInterestID optionally sources rate_bp from a stored RateOfInterest
+	// (#579); a non-zero explicit rate_bp that disagrees is 422.
+	RateOfInterestID string `json:"rate_of_interest_id"`
 }
 
 // CreateFictitiousCapital handles POST /v1/credit/fictitious-capital.
@@ -91,7 +94,13 @@ func (h *Handler) CreateFictitiousCapital(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	fc, err := credit.NewFictitiousCapital(req.Kind, req.Name, req.AnnualIncome, req.RateBP, req.Description)
+	rateBP, err := h.rateOfInterestBP(r.Context(), req.RateOfInterestID, req.RateBP)
+	if err != nil {
+		writeProvenanceError(w, err)
+		return
+	}
+
+	fc, err := credit.NewFictitiousCapital(req.Kind, req.Name, req.AnnualIncome, rateBP, req.Description)
 	if err != nil {
 		if errors.Is(err, credit.ErrNonPositiveAnnualIncome) ||
 			errors.Is(err, credit.ErrNonPositiveRateBPFict) ||
@@ -102,6 +111,8 @@ func (h *Handler) CreateFictitiousCapital(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	fc.RateOfInterestID = req.RateOfInterestID
 
 	saved, err := h.Store.CreateFictitiousCapital(r.Context(), fc)
 	if err != nil {

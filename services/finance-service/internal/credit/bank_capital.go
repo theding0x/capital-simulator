@@ -200,7 +200,9 @@ type FictitiousCapitalValuation struct {
 	DividendRateBP int64                        `json:"dividend_rate_bp"` // optional; for stocks, in bp
 	MarketValue    decpence.Pence               `json:"market_value"`     // DERIVED: capitalise.Capitalise(income, rate_bp)
 	Description    string                       `json:"description"`
-	CreatedAt      time.Time                    `json:"created_at"`
+	// RateOfInterestID is the stored RateOfInterest that InterestRateBP was read from (R-f00b07); optional.
+	RateOfInterestID string    `json:"rate_of_interest_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // NewFictitiousCapitalValuation constructs a FictitiousCapitalValuation,

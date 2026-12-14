@@ -106,7 +106,12 @@ type MoneyDealingCapital struct {
 	OperationKinds     []MoneyOperationKind  `json:"operation_kinds"`      // each validated 1–5; at least one
 	MoneyDealingProfit Pence                 `json:"money_dealing_profit"` // decimal pence; derived
 	NewValueCreated    int64                 `json:"new_value_created"`    // always 0
-	CreatedAt          time.Time             `json:"created_at"`
+	// Provenance (R-4a1fcc, R-f00b07), optional: the circuit whose P-node
+	// surplus bounds MoneyDealingProfit, and the stored general rate that
+	// GeneralRateBP was read from. The handler checks them; the entity carries them.
+	MoneyCircuitID string    `json:"money_circuit_id,omitempty"`
+	GeneralRateID  string    `json:"general_rate_id,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // NewMoneyDealingCapital constructs a MoneyDealingCapital from the money

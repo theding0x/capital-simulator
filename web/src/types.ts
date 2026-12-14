@@ -4148,6 +4148,8 @@ export interface MoneyDealingCapitalResponse {
   operation_kinds: MoneyOperationKind[]; // each 1–5
   money_dealing_profit: number; // pence; derived
   new_value_created: number;    // always 0
+  money_circuit_id?: string; // optional provenance: circuit whose P-node surplus bounds the profit
+  general_rate_id?: string;   // optional provenance: stored general rate general_rate_bp was read from
   created_at: string;
 }
 
@@ -4235,6 +4237,9 @@ export interface InterestBearingCapital {
   interest_earned: number;   // decimal pence; derived
   money_returned: number;    // pence; derived
   new_value_created: number; // always 0
+  money_circuit_id?: string;     // optional: circuit whose P-node surplus bounds interest_earned
+  general_rate_id?: string;      // optional: stored general rate average_profit_rate_bp was read from
+  rate_of_interest_id?: string;  // optional: stored RateOfInterest interest_rate_bp was read from
   created_at: string;
 }
 
@@ -4341,6 +4346,7 @@ export interface FictitiousCapital {
   capitalised_value: number;   // DERIVED: capitalise(annual_income, rate_bp), decimal pence
   real_capital_exists: boolean; // false for public debt (consumed capital)
   description: string;
+  rate_of_interest_id?: string; // optional: stored RateOfInterest rate_bp was read from
   created_at: string;
 }
 
@@ -4713,6 +4719,7 @@ export interface FictitiousCapitalValuation {
   dividend_rate_bp: number; // optional; for stocks, in bp
   market_value: number;     // DERIVED: roundHalfUp(income*10000, rate_bp)
   description: string;
+  rate_of_interest_id?: string; // optional: stored RateOfInterest interest_rate_bp was read from
   created_at: string;
 }
 
@@ -4725,6 +4732,7 @@ export interface CreateFictitiousCapitalValuationInput {
   interest_rate_bp: number;
   dividend_rate_bp: number;
   description: string;
+  rate_of_interest_id?: string; // optional; sources interest_rate_bp (send 0 for the number)
 }
 
 // DepositEntry mirrors credit.DepositEntry (Vol. III Ch. 29) — a book-entry

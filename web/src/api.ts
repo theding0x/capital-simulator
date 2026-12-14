@@ -2597,6 +2597,8 @@ export const financeApi = {
     money_advanced: number;
     general_rate_bp: number;
     operation_kinds: number[];
+    general_rate_id?: string; // optional; sources general_rate_bp (send 0 for the number)
+    money_circuit_id?: string; // optional; bounds profit by the P-node surplus
   }) =>
     http<import("./types").MoneyDealingCapitalResponse>("/v1/merchant/money-dealing", {
       method: "POST",
@@ -2634,6 +2636,9 @@ export const financeApi = {
     interest_rate_bp: number;
     loan_term_days: number;
     average_profit_rate_bp: number; // required: the average rate of profit that bounds interest
+    general_rate_id?: string;     // optional; sources average_profit_rate_bp (send 0 for the number)
+    rate_of_interest_id?: string; // optional; sources interest_rate_bp (send 0 for the number)
+    money_circuit_id?: string;    // optional; bounds interest by the P-node surplus
   }) =>
     http<import("./types").InterestBearingCapital>("/v1/credit/interest-bearing-capital", {
       method: "POST",
@@ -2735,6 +2740,7 @@ export const financeApi = {
     annual_income: number;
     rate_bp: number;
     description: string;
+    rate_of_interest_id?: string; // optional; sources rate_bp (send 0 for the number)
   }) =>
     http<import("./types").FictitiousCapital>("/v1/credit/fictitious-capital", {
       method: "POST",

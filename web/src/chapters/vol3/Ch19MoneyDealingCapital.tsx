@@ -55,6 +55,10 @@ export function Ch19MoneyDealingCapital() {
   // Create-form state.
   const [moneyAdvanced, setMoneyAdvanced] = useState(500000);
   const [generalRateBP, setGeneralRateBP] = useState(1500);
+  // Optional sourcing (#579): ids of a stored general rate and of a simulation-engine
+  // money circuit (Vol. II Ch. 1). With a general-rate id the number above is not sent.
+  const [generalRateId, setGeneralRateId] = useState("");
+  const [moneyCircuitId, setMoneyCircuitId] = useState("");
   const [selectedKinds, setSelectedKinds] = useState<Set<MoneyOperationKind>>(
     new Set([1, 2, 3] as MoneyOperationKind[]),
   );
@@ -91,8 +95,10 @@ export function Ch19MoneyDealingCapital() {
     try {
       await financeApi.createMoneyDealingCapital({
         money_advanced: moneyAdvanced,
-        general_rate_bp: generalRateBP,
+        general_rate_bp: generalRateId ? 0 : generalRateBP,
         operation_kinds: kinds,
+        ...(generalRateId ? { general_rate_id: generalRateId } : {}),
+        ...(moneyCircuitId ? { money_circuit_id: moneyCircuitId } : {}),
       });
       await refreshItems();
     } catch (e) {
@@ -161,6 +167,24 @@ export function Ch19MoneyDealingCapital() {
               min={1}
               value={generalRateBP}
               onChange={(e) => setGeneralRateBP(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            General rate record (optional id)
+            <input
+              type="text"
+              value={generalRateId}
+              onChange={(e) => setGeneralRateId(e.target.value.trim())}
+              placeholder="stored general-rate id; replaces the rate above"
+            />
+          </label>
+          <label>
+            Money circuit (Vol. II Ch. 1, optional id)
+            <input
+              type="text"
+              value={moneyCircuitId}
+              onChange={(e) => setMoneyCircuitId(e.target.value.trim())}
+              placeholder="profit must not exceed the surplus produced in P"
             />
           </label>
           <fieldset className="v3-ch19-kinds-fieldset">

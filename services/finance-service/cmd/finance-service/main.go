@@ -15,6 +15,7 @@ import (
 	"github.com/theding0x/capital-simulator/pkg/httpx"
 	applog "github.com/theding0x/capital-simulator/pkg/log"
 	pmysql "github.com/theding0x/capital-simulator/pkg/mysql"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/pnode"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/store"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/transport/httpapi"
 )
@@ -40,7 +41,9 @@ func main() {
 	addr := getenv("SERVICE_ADDR", ":8085")
 	srv := httpx.New(httpx.Config{Addr: addr}, logger)
 
-	httpapi.Register(srv, httpapi.New(st, logger))
+	h := httpapi.New(st, logger)
+	h.PNode = newPNodeReader(logger)
+	httpapi.Register(srv, h)
 	srv.MarkReady(true)
 
 	if err := srv.Run(ctx); err != nil {
@@ -78,6 +81,20 @@ func openStore(ctx context.Context, logger *slog.Logger) (store.Store, *pmysql.D
 	}
 	logger.Info("mysql store ready", "dsn", cfg.RedactedDSN())
 	return mstore, cli, nil
+}
+
+// newPNodeReader returns the simulation-engine client that lets distribution
+// records be bounded by the surplus-value produced in P (#579, R-4a1fcc). The
+// client dials lazily, so an unreachable simulation-engine never blocks start-up;
+// SIMULATION_ENGINE_URL=off disables the feature (a request naming a
+// money_circuit_id then returns 503).
+func newPNodeReader(logger *slog.Logger) pnode.Reader {
+	url := getenv("SIMULATION_ENGINE_URL", "http://simulation-engine:8084")
+	if strings.EqualFold(url, "off") {
+		logger.Warn("SIMULATION_ENGINE_URL=off; P-node surplus checks disabled")
+		return nil
+	}
+	return pnode.New(url)
 }
 
 func getenv(key, fallback string) string {
