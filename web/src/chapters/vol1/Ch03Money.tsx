@@ -135,7 +135,7 @@ function CirculationPanel() {
       </p>
       <form className="form-grid" onSubmit={compute}>
         <label>
-          <span>Sum of prices</span>
+          <span>Sum of prices (pence, 240 to the £)</span>
           <input
             type="number"
             min={1}
@@ -163,7 +163,7 @@ function CirculationPanel() {
       </form>
       {result !== null && (
         <p className="reveal-note" style={{ marginTop: "0.75rem" }}>
-          Money required: <strong>{result}</strong> units (M = {sum} / {velocity})
+          Money required: <strong>{fmtPounds(result, PENCE_PER_POUND.PRE_DECIMAL)}</strong> (M = {fmtPounds(sum, PENCE_PER_POUND.PRE_DECIMAL)} / {velocity}, rounded up to the next penny)
         </p>
       )}
     </section>
@@ -424,7 +424,7 @@ function HoardPanel({
           </select>
         </label>
         <label>
-          <span>Amount (units)</span>
+          <span>Amount (pence, 240 to the £)</span>
           <input
             type="number"
             min={1}
@@ -452,7 +452,7 @@ function HoardPanel({
             {hoards.map((h) => (
               <tr key={h.id}>
                 <td>{ownerById.get(h.owner_id)?.name ?? h.owner_id.slice(0, 8)}</td>
-                <td className="snlt-cell">{h.amount}</td>
+                <td className="snlt-cell">{fmtPounds(h.amount, PENCE_PER_POUND.PRE_DECIMAL)}</td>
               </tr>
             ))}
           </tbody>
@@ -545,7 +545,7 @@ function PaymentObligationsPanel({
           </select>
         </label>
         <label>
-          <span>Amount (units)</span>
+          <span>Amount (pence, 240 to the £)</span>
           <input
             type="number"
             min={1}
@@ -587,7 +587,7 @@ function PaymentObligationsPanel({
               <tr key={ob.id}>
                 <td>{ownerById.get(ob.creditor_id)?.name ?? ob.creditor_id.slice(0, 8)}</td>
                 <td>{ownerById.get(ob.debtor_id)?.name ?? ob.debtor_id.slice(0, 8)}</td>
-                <td className="snlt-cell">{ob.amount}</td>
+                <td className="snlt-cell">{fmtPounds(ob.amount, PENCE_PER_POUND.PRE_DECIMAL)}</td>
                 <td className="muted small">{ob.due_at.slice(0, 10)}</td>
                 <td>
                   {ob.paid_at ? (

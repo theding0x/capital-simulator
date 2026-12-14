@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 )
@@ -17,13 +18,13 @@ import (
 
 type createHoardRequest struct {
 	OwnerID market.OwnerID `json:"owner_id"`
-	Amount  market.Pence   `json:"amount"`
+	Amount  money.Pence    `json:"amount"`
 }
 
 type createPaymentObligationRequest struct {
 	CreditorID market.OwnerID `json:"creditor_id"`
 	DebtorID   market.OwnerID `json:"debtor_id"`
-	Amount     market.Pence   `json:"amount"`
+	Amount     money.Pence    `json:"amount"`
 	DueAt      time.Time      `json:"due_at"`
 }
 
@@ -122,6 +123,8 @@ func (h *Handler) ListPaymentObligations(w http.ResponseWriter, r *http.Request)
 }
 
 // SettlePaymentObligation handles POST /v1/payment-obligations/{id}/settle.
+// An obligation is closed once; a repeated settle is a no-op that returns the
+// obligation with its original paid_at (R-09255e).
 func (h *Handler) SettlePaymentObligation(w http.ResponseWriter, r *http.Request) {
 	id := market.PaymentObligationID(r.PathValue("id"))
 	settled, err := h.Store.SettlePaymentObligation(r.Context(), id)
@@ -212,7 +215,8 @@ func (h *Handler) ListCircuits(w http.ResponseWriter, r *http.Request) {
 // --- Circulation / MoneyRequired -------------------------------------------
 
 // MoneyRequired handles GET /v1/circulation/money-required?sum_of_prices=&velocity=.
-// Implements Marx Vol. I Ch. 3 §2.b — M = ΣP / V.
+// Implements Marx Vol. I Ch. 3 §2.b — M = ΣP / V. sum_of_prices and the
+// result are canonical pence (240 to the pound); the quotient rounds up.
 func (h *Handler) MoneyRequired(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	sumOfPrices, err := strconv.ParseInt(q.Get("sum_of_prices"), 10, 64)
@@ -225,7 +229,7 @@ func (h *Handler) MoneyRequired(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "velocity must be an integer")
 		return
 	}
-	moneyRequired, err := market.MoneyRequired(sumOfPrices, velocity)
+	moneyRequired, err := market.MoneyRequired(money.Pence(sumOfPrices), velocity)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

@@ -91,6 +91,8 @@ func (m *Memory) ListPaymentObligations(_ context.Context) ([]market.PaymentObli
 	return out, nil
 }
 
+// SettlePaymentObligation closes an obligation once; a repeated settle is a
+// no-op that leaves the first paid_at unchanged (R-09255e).
 func (m *Memory) SettlePaymentObligation(_ context.Context, id market.PaymentObligationID) (market.PaymentObligation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

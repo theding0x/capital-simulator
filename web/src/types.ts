@@ -196,6 +196,7 @@ export interface AgentCircuitLeg {
 export interface Hoard {
   id: string;
   owner_id: string;
+  /** Canonical pence, 240 to the £ (Ch. 3 money magnitudes, R-9a2754). */
   amount: number;
   created_at: string;
 }
@@ -204,6 +205,7 @@ export interface PaymentObligation {
   id: string;
   creditor_id: string;
   debtor_id: string;
+  /** Canonical pence, 240 to the £ (Ch. 3 money magnitudes, R-9a2754). */
   amount: number;
   created_at: string;
   due_at: string;
