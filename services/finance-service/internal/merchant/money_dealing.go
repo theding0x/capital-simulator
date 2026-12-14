@@ -13,7 +13,12 @@
 //   - NewValueCreated == 0 on every money-dealing capital record.
 //   - The M—M′ circuit (MoneyDealingCircuit) is valid only when
 //     MoneyReturned > MoneyAdvanced.
-//   - OperationKinds enumerates the five technical functions; each must be 1–5.
+//   - OperationKinds enumerates the five technical functions; each must be 1–5,
+//     and a money-dealing capital performs at least one of them (R-a17157).
+//   - Magnitudes are Pence (decimal pence); Canonical and LabourMinutes bridge
+//     to pkg/money and the value package (R-ae1bc1).
+//   - Ch. 19 gives no numerical example: every figure in the seeds and tests is
+//     illustrative, never Marx's (R-760f93).
 package merchant
 
 import (
@@ -27,6 +32,17 @@ import (
 // ErrInvalidOperationKind is returned when a MoneyOperationKind value is not
 // in the valid range 1–5.
 var ErrInvalidOperationKind = errors.New("merchant: invalid money_operation_kind — must be 1–5")
+
+// ErrNoOperationKinds is returned when a money-dealing capital names no
+// technical operation. Ch. 19 defines the form by the capital "performing just
+// these, and only these, operations as its specific operations"; without any,
+// the capital is not money-dealing capital at all (R-a17157).
+var ErrNoOperationKinds = errors.New("merchant: a money-dealing capital performs at least one technical money operation")
+
+// ErrPooledReserveExceedsIndividual is returned when the class-wide reserve
+// exceeds the sum of the reserves the capitalists would hold separately.
+// Pooling economises; it does not enlarge (Ch. 19).
+var ErrPooledReserveExceedsIndividual = errors.New("merchant: pooled reserve exceeds the sum of individual reserves")
 
 // MoneyOperationKind enumerates the five technical operations performed by
 // money-dealing capital (Vol. III Ch. 19). None creates new value.
@@ -85,10 +101,10 @@ func (id MoneyDealingCapitalID) IsZero() bool { return id == "" }
 //	NewValueCreated    = 0 always
 type MoneyDealingCapital struct {
 	ID                 MoneyDealingCapitalID `json:"id"`
-	MoneyAdvanced      int64                 `json:"money_advanced"`       // pence; > 0
+	MoneyAdvanced      Pence                 `json:"money_advanced"`       // decimal pence; > 0
 	GeneralRateBP      int64                 `json:"general_rate_bp"`      // bp; > 0
-	OperationKinds     []MoneyOperationKind  `json:"operation_kinds"`      // each validated 1–5
-	MoneyDealingProfit int64                 `json:"money_dealing_profit"` // pence; derived
+	OperationKinds     []MoneyOperationKind  `json:"operation_kinds"`      // each validated 1–5; at least one
+	MoneyDealingProfit Pence                 `json:"money_dealing_profit"` // decimal pence; derived
 	NewValueCreated    int64                 `json:"new_value_created"`    // always 0
 	CreatedAt          time.Time             `json:"created_at"`
 }
@@ -100,25 +116,30 @@ type MoneyDealingCapital struct {
 //
 //	moneyAdvanced ≤ 0   → ErrNonPositiveMoney   (from commercial_capital.go)
 //	generalRateBP ≤ 0   → ErrNonPositiveCapital (from commercial_profit.go)
+//	no operation kind   → ErrNoOperationKinds
 //	any kind !IsValid() → ErrInvalidOperationKind
 //
-// Fixture verification (seed 1901):
+// Fixture verification (seed 1901; the magnitudes are illustrative, Ch. 19
+// gives no figures):
 //
 //	moneyAdvanced=500000, generalRateBP=1500
 //	profit = roundHalfUp(500000*1500, 10000) = roundHalfUp(750000000, 10000) = 75000
-func NewMoneyDealingCapital(moneyAdvanced, generalRateBP int64, operationKinds []MoneyOperationKind) (MoneyDealingCapital, error) {
+func NewMoneyDealingCapital(moneyAdvanced Pence, generalRateBP int64, operationKinds []MoneyOperationKind) (MoneyDealingCapital, error) {
 	if moneyAdvanced <= 0 {
 		return MoneyDealingCapital{}, ErrNonPositiveMoney
 	}
 	if generalRateBP <= 0 {
 		return MoneyDealingCapital{}, ErrNonPositiveCapital
 	}
+	if len(operationKinds) == 0 {
+		return MoneyDealingCapital{}, ErrNoOperationKinds
+	}
 	for _, k := range operationKinds {
 		if !k.IsValid() {
 			return MoneyDealingCapital{}, ErrInvalidOperationKind
 		}
 	}
-	profit := roundHalfUp(moneyAdvanced*generalRateBP, basisPoints)
+	profit := Pence(roundHalfUp(int64(moneyAdvanced)*generalRateBP, basisPoints))
 	kinds := make([]MoneyOperationKind, len(operationKinds))
 	copy(kinds, operationKinds)
 	return MoneyDealingCapital{
@@ -132,20 +153,47 @@ func NewMoneyDealingCapital(moneyAdvanced, generalRateBP int64, operationKinds [
 
 // ── CashReserve ──────────────────────────────────────────────────────────────
 
-// CashReserve is the value object for a cash reserve held by a money-dealer on
-// behalf of clients (KindSafekeeping). The amount must be non-negative.
-// Computed on demand, not persisted.
+// CashReserve is the pooled-reserve value object of Ch. 19. A reserve of means
+// of purchase and payment is capital withdrawn from production. Money-dealing
+// concentrates it: managed "for the capitalist class as a whole", the reserve
+// funds "need not be as large" as if each capitalist managed his own, so the
+// hoard is "reduced to its economic minimum". Pooling therefore shrinks the
+// withdrawal and enlarges the capital effectively at work in production;
+// the money-dealer creates no value by it, he economises a dead expense.
+//
+// Marx gives no figures: every magnitude built on this type in the tests is
+// illustrative. Computed on demand, not persisted.
+//
+//	0 <= PooledReserve <= IndividualReserve <= CirculatingCapital, CirculatingCapital > 0
 type CashReserve struct {
-	Amount int64 `json:"amount"` // pence; >= 0
+	CirculatingCapital Pence `json:"circulating_capital"` // capital the reserves are held against
+	IndividualReserve  Pence `json:"individual_reserve"`  // sum of the reserves each capitalist would hold alone
+	PooledReserve      Pence `json:"pooled_reserve"`      // the money-dealer's reserve for the class as a whole
 }
 
 // NewCashReserve builds and validates a CashReserve.
-// amount < 0 → ErrNegativeMagnitude.
-func NewCashReserve(amount int64) (CashReserve, error) {
-	if amount < 0 {
+//
+//	circulating <= 0 or any magnitude < 0       → ErrNegativeMagnitude
+//	individual > circulating                    → ErrNegativeMagnitude (a reserve is part of the capital)
+//	pooled > individual                         → ErrPooledReserveExceedsIndividual
+func NewCashReserve(circulating, individual, pooled Pence) (CashReserve, error) {
+	if circulating <= 0 || individual < 0 || pooled < 0 || individual > circulating {
 		return CashReserve{}, ErrNegativeMagnitude
 	}
-	return CashReserve{Amount: amount}, nil
+	if pooled > individual {
+		return CashReserve{}, ErrPooledReserveExceedsIndividual
+	}
+	return CashReserve{CirculatingCapital: circulating, IndividualReserve: individual, PooledReserve: pooled}, nil
+}
+
+// Saved is the reserve capital released to production by pooling:
+// IndividualReserve − PooledReserve.
+func (c CashReserve) Saved() Pence { return c.IndividualReserve - c.PooledReserve }
+
+// WithdrawnShareBP is the share of the circulating capital still withdrawn from
+// production as the pooled reserve, in basis points, rounded half up.
+func (c CashReserve) WithdrawnShareBP() int64 {
+	return roundHalfUp(int64(c.PooledReserve)*basisPoints, int64(c.CirculatingCapital))
 }
 
 // ── MoneyDealingCircuit ───────────────────────────────────────────────────────
@@ -162,18 +210,18 @@ func NewCashReserve(amount int64) (CashReserve, error) {
 // money-dealer extracts profit from the general pool of surplus-value.
 // Computed on demand, not persisted.
 type MoneyDealingCircuit struct {
-	MoneyAdvanced int64 `json:"money_advanced"` // pence; > 0
-	MoneyReturned int64 `json:"money_returned"` // pence; > MoneyAdvanced
+	MoneyAdvanced Pence `json:"money_advanced"` // decimal pence; > 0
+	MoneyReturned Pence `json:"money_returned"` // decimal pence; > MoneyAdvanced
 }
 
 // Profit is the money-dealer's gain: MoneyReturned − MoneyAdvanced.
-func (c MoneyDealingCircuit) Profit() int64 { return c.MoneyReturned - c.MoneyAdvanced }
+func (c MoneyDealingCircuit) Profit() Pence { return c.MoneyReturned - c.MoneyAdvanced }
 
 // NewMoneyDealingCircuit builds and validates a MoneyDealingCircuit.
 //
 //	moneyAdvanced ≤ 0                      → ErrNonPositiveMoney
 //	moneyReturned ≤ moneyAdvanced           → ErrNoProfit
-func NewMoneyDealingCircuit(moneyAdvanced, moneyReturned int64) (MoneyDealingCircuit, error) {
+func NewMoneyDealingCircuit(moneyAdvanced, moneyReturned Pence) (MoneyDealingCircuit, error) {
 	if moneyAdvanced <= 0 {
 		return MoneyDealingCircuit{}, ErrNonPositiveMoney
 	}

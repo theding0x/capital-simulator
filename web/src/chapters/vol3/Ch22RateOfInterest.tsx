@@ -26,24 +26,26 @@ function phaseClass(phase: number): string {
   return "v3-ch22-phase-tag";
 }
 
-// Seed fixtures from Capital Vol. III Ch. 22.
+// Seed fixtures from Capital Vol. III Ch. 22. The 20% average rate of profit is
+// the chapter's hypothetical example; for 1843 and 1847 Marx gives the rate of
+// interest only, so the profit rate shown beside those years is illustrative.
 const SEED_EXEMPLARS = [
   {
-    label: "Canonical — avg 20%, interest ¼ of profit",
+    label: "Marx's example — avg 20%, interest ¼ of profit",
     rate_bp: 500,
     average_profit_rate_bp: 2000,
     cycle_phase: 3,
     enterprise_bp: 1500,
   },
   {
-    label: "Prosperity 1843 — interest 1.5%",
+    label: "Prosperity 1843 — interest 1.5% (Marx); profit rate illustrative",
     rate_bp: 150,
     average_profit_rate_bp: 2000,
     cycle_phase: 3,
     enterprise_bp: 1850,
   },
   {
-    label: "Crisis 1847 — interest 8%+",
+    label: "Crisis 1847 — interest 8%+ (Marx); profit rate illustrative",
     rate_bp: 800,
     average_profit_rate_bp: 2000,
     cycle_phase: 5,

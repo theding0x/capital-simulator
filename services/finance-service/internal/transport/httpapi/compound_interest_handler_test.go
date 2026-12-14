@@ -9,10 +9,11 @@ import (
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
 )
 
-// TestCreateCompoundInterestSchedule_DrPrice tests POST /v1/credit/compound-interest
-// using Marx's Dr. Price fixture: 10000 units at 5% (500 bp) for 100 periods
-// (principal scaled for integer precision; conceptual penny example).
-func TestCreateCompoundInterestSchedule_DrPrice(t *testing.T) {
+// TestCreateCompoundInterestSchedule_PriceStyle_Illustrative tests POST
+// /v1/credit/compound-interest with a scaled illustration of Dr. Price's
+// series: 10000 units at 5% (500 bp) for 100 periods. Marx's own figure is a
+// penny over about 1,770 years, which integer pence cannot carry.
+func TestCreateCompoundInterestSchedule_PriceStyle_Illustrative(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
@@ -113,5 +114,58 @@ func TestGetCompoundInterestSchedule_NotFound(t *testing.T) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("status: got %d, want 404", res.StatusCode)
+	}
+}
+
+func postCompound(t *testing.T, url, body string) int {
+	t.Helper()
+	res, err := http.Post(url+"/v1/credit/compound-interest", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	return res.StatusCode
+}
+
+// TestCreateCompoundInterestSchedule_ProfitRatePresupposed: Ch. 24 note 1,
+// "the interest of 5% presupposes a rate of profit of 15%". A profit rate at
+// or below the interest rate is refused (422); 15% is accepted.
+func TestCreateCompoundInterestSchedule_ProfitRatePresupposed(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	base := `"principal":10000,"rate_bp":500,"period_years":10,"fetish_form":2`
+	if got := postCompound(t, ts.URL, `{`+base+`,"profit_rate_bp":1500}`); got != http.StatusCreated {
+		t.Errorf("profit 15%%: status = %d, want 201", got)
+	}
+	if got := postCompound(t, ts.URL, `{`+base+`,"profit_rate_bp":500}`); got != http.StatusUnprocessableEntity {
+		t.Errorf("profit = interest: status = %d, want 422", got)
+	}
+}
+
+// TestCreateCompoundInterestSchedule_WorkdayCapsClaim: the last period's claim
+// of the Price-style series (62,625 pence, 1,503,000 labour-minutes) cannot be
+// met from a 1,440-minute day (422); a day large enough admits it.
+func TestCreateCompoundInterestSchedule_WorkdayCapsClaim(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	base := `"principal":10000,"rate_bp":500,"period_years":100,"fetish_form":2`
+	if got := postCompound(t, ts.URL, `{`+base+`,"workday_minutes":1440}`); got != http.StatusUnprocessableEntity {
+		t.Errorf("1,440-minute day: status = %d, want 422", got)
+	}
+	if got := postCompound(t, ts.URL, `{`+base+`,"workday_minutes":2000000}`); got != http.StatusCreated {
+		t.Errorf("large day: status = %d, want 201", got)
+	}
+}
+
+// TestCreateCompoundInterestSchedule_OverflowIs422: a horizon of two thousand
+// years leaves int64; the series is reported, not wrapped.
+func TestCreateCompoundInterestSchedule_OverflowIs422(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	if got := postCompound(t, ts.URL, `{"principal":10000,"rate_bp":500,"period_years":2000,"fetish_form":2}`); got != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", got)
 	}
 }

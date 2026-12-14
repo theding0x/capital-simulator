@@ -11,25 +11,38 @@ function bpToPercent(bp: number): string {
   return `${(bp / 100).toFixed(2)}%`;
 }
 
-// Seed fixtures illustrating the M—M' circuit (Marx, Vol. III Ch. 21).
+// Exemplars of the M—M' circuit. The first is Marx's (Vol. III Ch. 21): with an
+// average rate of profit of 20%, a £100 machine yields £20, and £5 at the close
+// of the year is paid to the owner of the £100. The second is a generic loan,
+// illustrative: the chapter gives no £5,000 at 15%. (£1,000 at 5% is Ch. 24's.)
 const SEED_EXEMPLARS = [
   {
-    label: "£1,000 at 5% — canonical Marx fixture",
-    money_advanced: 100000,
+    label: "£100, average profit 20%, £5 interest for the year (Marx, Ch. 21)",
+    money_advanced: 10000,
     interest_rate_bp: 500,
+    average_profit_rate_bp: 2000,
     loan_term_days: 365,
-    interest_earned: 5000,
-    money_returned: 105000,
+    interest_earned: 500,
+    money_returned: 10500,
   },
   {
-    label: "£5,000 at 15% for 180 days",
+    label: "£5,000 at 15% for 180 days (illustrative)",
     money_advanced: 500000,
     interest_rate_bp: 1500,
+    average_profit_rate_bp: 2000,
     loan_term_days: 180,
-    interest_earned: 75000,
-    money_returned: 575000,
+    interest_earned: 36986,
+    money_returned: 536986,
   },
 ];
+
+// Interest accrues pro rata over the term on an actual/365 basis, rounded half up.
+// Mirrors credit.NewInterestBearingCapital.
+function accrueInterest(advanced: number, rateBP: number, termDays: number): number {
+  const n = BigInt(advanced) * BigInt(rateBP) * BigInt(termDays);
+  const denom = 10000n * 365n;
+  return Number((n + denom / 2n) / denom);
+}
 
 export function Ch21InterestBearingCapital() {
   const [items, setItems] = useState<InterestBearingCapital[]>([]);
@@ -39,11 +52,19 @@ export function Ch21InterestBearingCapital() {
   const [moneyAdvanced, setMoneyAdvanced] = useState(100000);
   const [interestRateBP, setInterestRateBP] = useState(500);
   const [loanTermDays, setLoanTermDays] = useState(365);
+  const [averageProfitRateBP, setAverageProfitRateBP] = useState(2000);
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Live-preview derived values.
-  const previewInterest = Math.round((moneyAdvanced * interestRateBP + 5000) / 10000);
+  const inputsValid =
+    moneyAdvanced > 0 && interestRateBP > 0 && loanTermDays > 0 && averageProfitRateBP > 0;
+  const interestBelowProfit = interestRateBP < averageProfitRateBP;
+  const previewInterest = inputsValid
+    ? accrueInterest(moneyAdvanced, interestRateBP, loanTermDays)
+    : 0;
   const previewReturned = moneyAdvanced + previewInterest;
+  // Interest as a share of the profit the same capital yields over the same term.
+  const interestShareOfProfit = averageProfitRateBP > 0 ? interestRateBP / averageProfitRateBP : 0;
 
   async function refreshItems() {
     try {
@@ -65,6 +86,7 @@ export function Ch21InterestBearingCapital() {
         money_advanced: moneyAdvanced,
         interest_rate_bp: interestRateBP,
         loan_term_days: loanTermDays,
+        average_profit_rate_bp: averageProfitRateBP,
       });
       await refreshItems();
     } catch (e) {
@@ -88,9 +110,11 @@ export function Ch21InterestBearingCapital() {
 
       {/* Canonical Marx exemplars */}
       <section className="v3-ch21-section" aria-label="M—M′ circuit exemplars">
-        <h4>M—M′ circuit — Marx's exemplars</h4>
+        <h4>M—M′ circuit — exemplars</h4>
         <p className="v3-ch21-subintro">
-          InterestEarned = roundHalfUp(MoneyAdvanced &times; InterestRateBP, 10000).
+          InterestEarned = roundHalfUp(MoneyAdvanced &times; InterestRateBP &times; LoanTermDays,
+          10000 &times; 365): a simple annual rate, accruing pro rata over the term.
+          Interest is a part of profit, so InterestRateBP &lt; AverageProfitRateBP.
           NewValueCreated = 0 always.
         </p>
         <div className="v3-ch21-cards">
@@ -108,6 +132,7 @@ export function Ch21InterestBearingCapital() {
               </div>
               <div className="v3-ch21-meta">
                 <span>Rate: {bpToPercent(ex.interest_rate_bp)}</span>
+                <span>Average profit: {bpToPercent(ex.average_profit_rate_bp)}</span>
                 <span>Term: {ex.loan_term_days} days</span>
                 <span>Interest: {pence(ex.interest_earned)}</span>
               </div>
@@ -141,6 +166,18 @@ export function Ch21InterestBearingCapital() {
             <span className="v3-ch21-hint">{bpToPercent(interestRateBP)}</span>
           </label>
           <label>
+            Average rate of profit (basis points)
+            <input
+              type="number"
+              min={1}
+              value={averageProfitRateBP}
+              onChange={(e) => setAverageProfitRateBP(Number(e.target.value))}
+            />
+            <span className="v3-ch21-hint">
+              {bpToPercent(averageProfitRateBP)} — the average rate of profit that bounds interest
+            </span>
+          </label>
+          <label>
             Loan term (days)
             <input
               type="number"
@@ -162,6 +199,14 @@ export function Ch21InterestBearingCapital() {
             <span className="v3-ch21-preview-value">{pence(previewReturned)}</span>
           </div>
           <div className="v3-ch21-preview-row">
+            <span className="v3-ch21-preview-label">Interest as a share of profit</span>
+            <span className="v3-ch21-preview-value">
+              {interestBelowProfit
+                ? `${(interestShareOfProfit * 100).toFixed(1)}%`
+                : "not below profit — refused"}
+            </span>
+          </div>
+          <div className="v3-ch21-preview-row">
             <span className="v3-ch21-preview-label">New value created</span>
             <span className="v3-ch21-preview-value v3-ch21-preview-zero">£0.00</span>
           </div>
@@ -170,7 +215,7 @@ export function Ch21InterestBearingCapital() {
         <button
           type="button"
           className="v3-ch21-btn"
-          disabled={moneyAdvanced <= 0 || interestRateBP <= 0 || loanTermDays <= 0}
+          disabled={!inputsValid || !interestBelowProfit}
           onClick={handleCreate}
         >
           Record loan
@@ -197,6 +242,10 @@ export function Ch21InterestBearingCapital() {
                 </div>
                 <div className="v3-ch21-meta">
                   <span>Rate: {bpToPercent(ibc.interest_rate_bp)}</span>
+                  <span>
+                    Average profit:{" "}
+                    {ibc.average_profit_rate_bp > 0 ? bpToPercent(ibc.average_profit_rate_bp) : "unrecorded"}
+                  </span>
                   <span>Term: {ibc.loan_term_days} days</span>
                   <span>Interest: {pence(ibc.interest_earned)}</span>
                 </div>

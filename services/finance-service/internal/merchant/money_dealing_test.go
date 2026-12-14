@@ -77,13 +77,13 @@ func TestMoneyOperationKind_IsValid(t *testing.T) {
 
 // --- NewMoneyDealingCapital ---
 
-// TestNewMoneyDealingCapital_Seed1901 covers the generic-dealer seed fixture
-// (Vol. III Ch. 19, seed 1901):
+// TestNewMoneyDealingCapital_Seed1901_Illustrative covers the generic-dealer
+// seed fixture (seed 1901). Ch. 19 gives no figures: illustrative, not Marx's.
 //
 //	moneyAdvanced=500000, generalRateBP=1500, operationKinds=[1,2,3]
 //	profit = roundHalfUp(500000*1500, 10000) = 75000
 //	Invariant: NewValueCreated == 0
-func TestNewMoneyDealingCapital_Seed1901(t *testing.T) {
+func TestNewMoneyDealingCapital_Seed1901_Illustrative(t *testing.T) {
 	t.Parallel()
 
 	kinds := []MoneyOperationKind{KindReceipt, KindPayment, KindExchange}
@@ -110,11 +110,11 @@ func TestNewMoneyDealingCapital_Seed1901(t *testing.T) {
 	}
 }
 
-// TestNewMoneyDealingCapital_Seed1902 covers seed 1902:
+// TestNewMoneyDealingCapital_Seed1902_Illustrative covers seed 1902 (illustrative; Ch. 19 gives no figures):
 //
 //	moneyAdvanced=200000, generalRateBP=1500, operationKinds=[4]
 //	profit = roundHalfUp(200000*1500, 10000) = 30000
-func TestNewMoneyDealingCapital_Seed1902(t *testing.T) {
+func TestNewMoneyDealingCapital_Seed1902_Illustrative(t *testing.T) {
 	t.Parallel()
 
 	md, err := NewMoneyDealingCapital(200000, 1500, []MoneyOperationKind{KindSafekeeping})
@@ -129,11 +129,11 @@ func TestNewMoneyDealingCapital_Seed1902(t *testing.T) {
 	}
 }
 
-// TestNewMoneyDealingCapital_Seed1903 covers seed 1903:
+// TestNewMoneyDealingCapital_Seed1903_Illustrative covers seed 1903 (illustrative; Ch. 19 gives no figures):
 //
 //	moneyAdvanced=300000, generalRateBP=1500, operationKinds=[3,5]
 //	profit = roundHalfUp(300000*1500, 10000) = 45000
-func TestNewMoneyDealingCapital_Seed1903(t *testing.T) {
+func TestNewMoneyDealingCapital_Seed1903_Illustrative(t *testing.T) {
 	t.Parallel()
 
 	md, err := NewMoneyDealingCapital(300000, 1500, []MoneyOperationKind{KindExchange, KindBookkeeping})
@@ -148,18 +148,46 @@ func TestNewMoneyDealingCapital_Seed1903(t *testing.T) {
 	}
 }
 
-// TestNewMoneyDealingCapital_EmptyOperationKinds verifies that an empty
-// operationKinds slice is accepted (the implementation iterates over it
-// without rejecting it).
+// TestNewMoneyDealingCapital_EmptyOperationKinds: Ch. 19 defines the form by a
+// capital "performing just these, and only these, operations"; none is not that.
 func TestNewMoneyDealingCapital_EmptyOperationKinds(t *testing.T) {
 	t.Parallel()
 
-	md, err := NewMoneyDealingCapital(500000, 1500, []MoneyOperationKind{})
-	if err != nil {
-		t.Fatalf("NewMoneyDealingCapital with empty kinds: %v", err)
+	_, err := NewMoneyDealingCapital(500000, 1500, []MoneyOperationKind{})
+	if !errors.Is(err, ErrNoOperationKinds) {
+		t.Fatalf("err = %v, want ErrNoOperationKinds", err)
 	}
-	if len(md.OperationKinds) != 0 {
-		t.Errorf("len(OperationKinds) = %d, want 0", len(md.OperationKinds))
+}
+
+// TestNewMoneyDealingCapital_NilOperationKinds: a nil slice is empty too.
+func TestNewMoneyDealingCapital_NilOperationKinds(t *testing.T) {
+	t.Parallel()
+
+	_, err := NewMoneyDealingCapital(500000, 1500, nil)
+	if !errors.Is(err, ErrNoOperationKinds) {
+		t.Fatalf("err = %v, want ErrNoOperationKinds", err)
+	}
+}
+
+// TestMoneyDealingCapital_LabourMinutesBridge: the decimal-pence profit and
+// advance carry through to labour-time at the MELT. Illustrative magnitudes:
+// £5,000 = 500,000 decimal pence = 1,200,000 canonical pence = 12,000,000
+// labour-minutes.
+func TestMoneyDealingCapital_LabourMinutesBridge(t *testing.T) {
+	t.Parallel()
+
+	md, err := NewMoneyDealingCapital(500000, 1500, []MoneyOperationKind{KindReceipt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := int64(md.MoneyAdvanced.Canonical()); got != 1200000 {
+		t.Errorf("Canonical() = %d, want 1200000", got)
+	}
+	if got := int64(md.MoneyAdvanced.LabourMinutes()); got != 12000000 {
+		t.Errorf("LabourMinutes() = %d, want 12000000", got)
+	}
+	if got := int64(md.MoneyDealingProfit.LabourMinutes()); got != 75000*24 {
+		t.Errorf("profit LabourMinutes() = %d, want %d", got, 75000*24)
 	}
 }
 
@@ -171,7 +199,7 @@ func TestNewMoneyDealingCapital_Boundaries(t *testing.T) {
 
 	for _, tc := range []struct {
 		name    string
-		money   int64
+		money   Pence
 		rateBP  int64
 		kinds   []MoneyOperationKind
 		wantErr error
@@ -180,6 +208,7 @@ func TestNewMoneyDealingCapital_Boundaries(t *testing.T) {
 		{"moneyAdvanced<0", -1, 1500, validKinds, ErrNonPositiveMoney},
 		{"generalRateBP=0", 500000, 0, validKinds, ErrNonPositiveCapital},
 		{"generalRateBP<0", 500000, -1, validKinds, ErrNonPositiveCapital},
+		{"no kinds", 500000, 1500, nil, ErrNoOperationKinds},
 		{"kind=0 invalid", 500000, 1500, []MoneyOperationKind{0}, ErrInvalidOperationKind},
 		{"kind=6 invalid", 500000, 1500, []MoneyOperationKind{6}, ErrInvalidOperationKind},
 		{"mixed valid+invalid", 500000, 1500, []MoneyOperationKind{KindReceipt, 0}, ErrInvalidOperationKind},
@@ -235,41 +264,71 @@ func TestNewMoneyOperation_InvalidKind(t *testing.T) {
 	}
 }
 
-// --- NewCashReserve ---
+// --- NewCashReserve (pooled reserve, Ch. 19) ---
 
-// TestNewCashReserve_Valid asserts positive and zero amounts are accepted.
-func TestNewCashReserve_Valid(t *testing.T) {
+// TestCashReserve_PoolingSavesReserve_Illustrative: three capitalists who would
+// each hold 100,000 alone hold 300,000 in all; the money-dealer's pool for the
+// class is 120,000, so 180,000 is released to production. Ch. 19 gives no
+// figures; the magnitudes are illustrative.
+func TestCashReserve_PoolingSavesReserve_Illustrative(t *testing.T) {
 	t.Parallel()
 
-	cr, err := NewCashReserve(50000)
+	cr, err := NewCashReserve(3000000, 300000, 120000)
 	if err != nil {
-		t.Fatalf("NewCashReserve(50000): %v", err)
+		t.Fatalf("NewCashReserve: %v", err)
 	}
-	if cr.Amount != 50000 {
-		t.Errorf("Amount = %d, want 50000", cr.Amount)
+	if cr.Saved() != 180000 {
+		t.Errorf("Saved() = %d, want 180000", cr.Saved())
 	}
 }
 
-// TestNewCashReserve_Zero asserts amount=0 is valid (invariant 4: amount >= 0).
-func TestNewCashReserve_Zero(t *testing.T) {
+// TestCashReserve_PooledCannotExceedIndividual: pooling economises, it does
+// not enlarge (Ch. 19: the funds "need not be as large").
+func TestCashReserve_PooledCannotExceedIndividual(t *testing.T) {
 	t.Parallel()
 
-	cr, err := NewCashReserve(0)
-	if err != nil {
-		t.Fatalf("NewCashReserve(0): %v", err)
-	}
-	if cr.Amount != 0 {
-		t.Errorf("Amount = %d, want 0", cr.Amount)
+	_, err := NewCashReserve(3000000, 300000, 300001)
+	if !errors.Is(err, ErrPooledReserveExceedsIndividual) {
+		t.Errorf("err = %v, want ErrPooledReserveExceedsIndividual", err)
 	}
 }
 
-// TestNewCashReserve_Negative asserts amount<0 returns ErrNegativeMagnitude.
-func TestNewCashReserve_Negative(t *testing.T) {
+// TestCashReserve_RejectsReserveAboveCirculatingCapital: a reserve is a part of
+// the capital it is held against, never more than the whole; and the
+// capital must be positive, the magnitudes non-negative.
+func TestCashReserve_RejectsReserveAboveCirculatingCapital(t *testing.T) {
 	t.Parallel()
 
-	_, err := NewCashReserve(-1)
-	if !errors.Is(err, ErrNegativeMagnitude) {
-		t.Errorf("err = %v, want ErrNegativeMagnitude", err)
+	for _, tc := range []struct {
+		name                     string
+		circulating, indiv, pool Pence
+	}{
+		{"individual above capital", 100, 101, 50},
+		{"zero capital", 0, 0, 0},
+		{"negative pooled", 100, 50, -1},
+		{"negative individual", 100, -1, -1},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := NewCashReserve(tc.circulating, tc.indiv, tc.pool); !errors.Is(err, ErrNegativeMagnitude) {
+				t.Errorf("err = %v, want ErrNegativeMagnitude", err)
+			}
+		})
+	}
+}
+
+// TestCashReserve_WithdrawnShare: 120,000 of 3,000,000 is 4% (400 bp);
+// illustrative magnitudes.
+func TestCashReserve_WithdrawnShare(t *testing.T) {
+	t.Parallel()
+
+	cr, err := NewCashReserve(3000000, 300000, 120000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cr.WithdrawnShareBP(); got != 400 {
+		t.Errorf("WithdrawnShareBP() = %d, want 400", got)
 	}
 }
 
@@ -301,8 +360,8 @@ func TestNewMoneyDealingCircuit_NoProfit(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name             string
-		advanced, returned int64
+		name               string
+		advanced, returned Pence
 	}{
 		{"equal", 500000, 500000},
 		{"returned less", 500000, 499999},
@@ -325,7 +384,7 @@ func TestNewMoneyDealingCircuit_NonPositiveMoney(t *testing.T) {
 
 	for _, tc := range []struct {
 		name     string
-		advanced int64
+		advanced Pence
 	}{
 		{"zero", 0},
 		{"negative", -1},

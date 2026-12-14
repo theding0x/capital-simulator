@@ -2633,6 +2633,7 @@ export const financeApi = {
     money_advanced: number;
     interest_rate_bp: number;
     loan_term_days: number;
+    average_profit_rate_bp: number; // required: the average rate of profit that bounds interest
   }) =>
     http<import("./types").InterestBearingCapital>("/v1/credit/interest-bearing-capital", {
       method: "POST",
@@ -2696,6 +2697,8 @@ export const financeApi = {
     rate_bp: number;
     period_years: number;
     fetish_form: number;
+    profit_rate_bp?: number;  // optional: the rate of profit that presupposes rate_bp (Ch. 24 note 1)
+    workday_minutes?: number; // optional: the working day that caps the last period's claim
   }) =>
     http<import("./types").CompoundInterestSchedule>("/v1/credit/compound-interest", {
       method: "POST",

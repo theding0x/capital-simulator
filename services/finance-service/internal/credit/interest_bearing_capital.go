@@ -9,12 +9,16 @@
 // it is a redistribution of already-produced surplus-value.
 //
 // Key invariants:
-//   - InterestEarned = roundHalfUp(MoneyAdvanced × InterestRateBP, basisPoints).
+//   - InterestEarned = RoundHalfUp(MoneyAdvanced × InterestRateBP × LoanTermDays,
+//     10,000 × 365): a simple annual rate, accrued pro rata on actual/365.
 //   - MoneyReturned == MoneyAdvanced + InterestEarned.
 //   - NewValueCreated == 0 on every interest-bearing-capital record.
-//   - Interest.Value < averageProfitOnCapital (interest is a portion of profit,
+//   - InterestRateBP < AverageProfitRateBP (interest is a portion of profit,
 //     not profit itself; the functioning capitalist retains profit of enterprise).
+//     The average rate of profit is an input, stored with the record.
 //   - LoanTermDays > 0; MoneyAdvanced > 0; InterestRateBP > 0.
+//   - Money magnitudes are decpence.Pence; Canonical and LabourMinutes bridge
+//     to pkg/money and the value package (R-ae1bc1).
 package credit
 
 import (
@@ -22,12 +26,20 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // basisPoints is the fixed-point scale used throughout the credit package:
 // 1 bp = 0.01%; 10000 bp = 100%.
 const basisPoints = int64(10000)
+
+// daysPerYear is the actual/365 day-count basis: the interest rate is an annual
+// rate, and a loan of LoanTermDays pays that fraction of a year's interest.
+const daysPerYear = int64(365)
 
 // Sentinel errors for the credit package.
 var (
@@ -44,12 +56,15 @@ var (
 	// capital. Marx's invariant: interest is a part of profit, so it must be
 	// strictly less than the total profit available.
 	ErrInterestExceedsProfit = errors.New("credit: interest must be less than average profit on capital")
+
+	// ErrAmountOverflow is returned when advanced × rate × term exceeds int64.
+	ErrAmountOverflow = errors.New("credit: money_advanced x interest_rate_bp x loan_term_days overflows int64")
 )
 
 // roundHalfUp computes (numer + denom/2) / denom — the canonical round-half-up
-// division used throughout the simulator for basis-point arithmetic.
+// division. The arithmetic has one source, package capitalise (R-c27726).
 func roundHalfUp(numer, denom int64) int64 {
-	return (numer + denom/2) / denom
+	return capitalise.RoundHalfUp(numer, denom)
 }
 
 // ── InterestBearingCapitalID ──────────────────────────────────────────────────
@@ -79,35 +94,49 @@ func (id InterestBearingCapitalID) IsZero() bool { return id == "" }
 // capitalist repays MoneyAdvanced + InterestEarned. The lender creates no new
 // value — the interest is a portion of the average profit on the advanced capital.
 //
-//	InterestEarned  = roundHalfUp(MoneyAdvanced × InterestRateBP, basisPoints)
+//	InterestEarned  = RoundHalfUp(MoneyAdvanced × InterestRateBP × LoanTermDays, 10000 × 365)
 //	MoneyReturned   = MoneyAdvanced + InterestEarned
 //	NewValueCreated = 0 always
+//
+// NewValueCreated stays 0 by assertion: sterility is not derived here; what is
+// derived is the bound that makes interest a deduction from profit, which
+// itself arises in production (L-M2).
 type InterestBearingCapital struct {
-	ID              InterestBearingCapitalID `json:"id"`
-	MoneyAdvanced   int64                    `json:"money_advanced"`    // pence; > 0
-	InterestRateBP  int64                    `json:"interest_rate_bp"`  // bp; > 0
-	LoanTermDays    int64                    `json:"loan_term_days"`    // > 0
-	InterestEarned  int64                    `json:"interest_earned"`   // pence; derived
-	MoneyReturned   int64                    `json:"money_returned"`    // pence; derived
-	NewValueCreated int64                    `json:"new_value_created"` // always 0
-	CreatedAt       time.Time                `json:"created_at"`
+	ID                  InterestBearingCapitalID `json:"id"`
+	MoneyAdvanced       decpence.Pence           `json:"money_advanced"`         // decimal pence; > 0
+	InterestRateBP      int64                    `json:"interest_rate_bp"`       // annual rate, bp; > 0
+	LoanTermDays        int64                    `json:"loan_term_days"`         // > 0
+	AverageProfitRateBP int64                    `json:"average_profit_rate_bp"` // bp; > InterestRateBP; 0 = unrecorded legacy row
+	InterestEarned      decpence.Pence           `json:"interest_earned"`        // decimal pence; derived
+	MoneyReturned       decpence.Pence           `json:"money_returned"`         // decimal pence; derived
+	NewValueCreated     int64                    `json:"new_value_created"`      // always 0
+	CreatedAt           time.Time                `json:"created_at"`
 }
 
 // NewInterestBearingCapital constructs an InterestBearingCapital from the
-// money advanced, the annual interest rate in basis points, and the loan term
-// in days. No ID or timestamp is assigned — the store does that on persistence.
+// money advanced, the annual interest rate and the average rate of profit (both
+// in basis points), and the loan term in days. No ID or timestamp is assigned —
+// the store does that on persistence.
 //
-//	moneyAdvanced  ≤ 0 → ErrNonPositiveMoney
-//	interestRateBP ≤ 0 → ErrNonPositiveRate
-//	loanTermDays   ≤ 0 → ErrNonPositiveTerm
+//	moneyAdvanced       ≤ 0                 → ErrNonPositiveMoney
+//	interestRateBP      ≤ 0                 → ErrNonPositiveRate
+//	loanTermDays        ≤ 0                 → ErrNonPositiveTerm
+//	averageProfitRateBP ≤ 0                 → ErrNonPositiveAverageProfit (rate_of_interest.go)
+//	interestRateBP ≥ averageProfitRateBP    → ErrInterestExceedsProfit
+//	advanced × rate × term > MaxInt64       → ErrAmountOverflow
 //
-// Fixture (Marx, Vol. III Ch. 21):
+// Fixture (Marx, Vol. III Ch. 21): the average rate of profit is 20%, so a
+// machine of £100 yields £20; its owner, lending the £100 for a year, receives
+// "£5 at the close of the year" out of that profit:
 //
-//	£1,000 at 5% for one year:
-//	moneyAdvanced=100000 pence, interestRateBP=500, loanTermDays=365
-//	InterestEarned = roundHalfUp(100000*500, 10000) = roundHalfUp(50000000, 10000) = 5000
-//	MoneyReturned  = 100000 + 5000 = 105000
-func NewInterestBearingCapital(moneyAdvanced, interestRateBP, loanTermDays int64) (InterestBearingCapital, error) {
+//	moneyAdvanced=10000 decimal pence, interestRateBP=500, loanTermDays=365,
+//	averageProfitRateBP=2000
+//	InterestEarned = RoundHalfUp(10000*500*365, 10000*365) = 500
+//	MoneyReturned  = 10000 + 500 = 10500
+//
+// (£1,000 at 5% belongs to Ch. 24, where it serves the compound-interest
+// fetish, not here.)
+func NewInterestBearingCapital(moneyAdvanced decpence.Pence, interestRateBP, loanTermDays, averageProfitRateBP int64) (InterestBearingCapital, error) {
 	if moneyAdvanced <= 0 {
 		return InterestBearingCapital{}, ErrNonPositiveMoney
 	}
@@ -117,15 +146,45 @@ func NewInterestBearingCapital(moneyAdvanced, interestRateBP, loanTermDays int64
 	if loanTermDays <= 0 {
 		return InterestBearingCapital{}, ErrNonPositiveTerm
 	}
-	interest := roundHalfUp(moneyAdvanced*interestRateBP, basisPoints)
+	if averageProfitRateBP <= 0 {
+		return InterestBearingCapital{}, ErrNonPositiveAverageProfit
+	}
+	// Interest is a part of profit, not profit itself. Compared on the rates,
+	// where it is exact; the rounded money amounts could tie on tiny loans.
+	if interestRateBP >= averageProfitRateBP {
+		return InterestBearingCapital{}, ErrInterestExceedsProfit
+	}
+	interest, err := accrue(int64(moneyAdvanced), interestRateBP, loanTermDays)
+	if err != nil {
+		return InterestBearingCapital{}, err
+	}
 	return InterestBearingCapital{
-		MoneyAdvanced:   moneyAdvanced,
-		InterestRateBP:  interestRateBP,
-		LoanTermDays:    loanTermDays,
-		InterestEarned:  interest,
-		MoneyReturned:   moneyAdvanced + interest,
-		NewValueCreated: 0,
+		MoneyAdvanced:       moneyAdvanced,
+		InterestRateBP:      interestRateBP,
+		LoanTermDays:        loanTermDays,
+		AverageProfitRateBP: averageProfitRateBP,
+		InterestEarned:      decpence.Pence(interest),
+		MoneyReturned:       moneyAdvanced + decpence.Pence(interest),
+		NewValueCreated:     0,
 	}, nil
+}
+
+// accrue returns RoundHalfUp(advanced × rateBP × termDays, 10000 × 365), or
+// ErrAmountOverflow. Each factor is checked by division before multiplying.
+func accrue(advanced, rateBP, termDays int64) (int64, error) {
+	if advanced > math.MaxInt64/rateBP {
+		return 0, ErrAmountOverflow
+	}
+	n := advanced * rateBP
+	if n > math.MaxInt64/termDays {
+		return 0, ErrAmountOverflow
+	}
+	n *= termDays
+	denom := basisPoints * daysPerYear
+	if n > math.MaxInt64-denom/2 {
+		return 0, ErrAmountOverflow
+	}
+	return roundHalfUp(n, denom), nil
 }
 
 // ── MoneyCapitalCircuit ────────────────────────────────────────────────────────
@@ -137,16 +196,16 @@ func NewInterestBearingCapital(moneyAdvanced, interestRateBP, loanTermDays int64
 //
 //	Invariant: MoneyReturned == MoneyAdvanced + InterestEarned
 type MoneyCapitalCircuit struct {
-	MoneyAdvanced  int64 `json:"money_advanced"`  // pence; > 0
-	InterestEarned int64 `json:"interest_earned"` // pence; >= 0
-	MoneyReturned  int64 `json:"money_returned"`  // pence; = MoneyAdvanced + InterestEarned
+	MoneyAdvanced  decpence.Pence `json:"money_advanced"`  // decimal pence; > 0
+	InterestEarned decpence.Pence `json:"interest_earned"` // decimal pence; >= 0
+	MoneyReturned  decpence.Pence `json:"money_returned"`  // decimal pence; = MoneyAdvanced + InterestEarned
 }
 
 // NewMoneyCapitalCircuit builds and validates a MoneyCapitalCircuit.
 //
 //	moneyAdvanced  ≤ 0                             → ErrNonPositiveMoney
 //	moneyReturned != moneyAdvanced+interestEarned  → error describing the invariant
-func NewMoneyCapitalCircuit(moneyAdvanced, interestEarned, moneyReturned int64) (MoneyCapitalCircuit, error) {
+func NewMoneyCapitalCircuit(moneyAdvanced, interestEarned, moneyReturned decpence.Pence) (MoneyCapitalCircuit, error) {
 	if moneyAdvanced <= 0 {
 		return MoneyCapitalCircuit{}, ErrNonPositiveMoney
 	}
@@ -165,12 +224,12 @@ func NewMoneyCapitalCircuit(moneyAdvanced, interestEarned, moneyReturned int64) 
 // LoanableCapital is the value object for the pool of money-capital available
 // for lending. Computed on demand, not persisted.
 type LoanableCapital struct {
-	Amount int64 `json:"amount"` // pence; > 0
+	Amount decpence.Pence `json:"amount"` // decimal pence; > 0
 }
 
 // NewLoanableCapital builds and validates a LoanableCapital.
 // amount ≤ 0 → ErrNonPositiveMoney.
-func NewLoanableCapital(amount int64) (LoanableCapital, error) {
+func NewLoanableCapital(amount decpence.Pence) (LoanableCapital, error) {
 	if amount <= 0 {
 		return LoanableCapital{}, ErrNonPositiveMoney
 	}
@@ -184,7 +243,7 @@ func NewLoanableCapital(amount int64) (LoanableCapital, error) {
 // capitalist. Interest must be strictly less than average profit; the remainder
 // is the profit of enterprise retained by the borrower.
 type Interest struct {
-	Value int64 `json:"value"` // pence; >= 0
+	Value decpence.Pence `json:"value"` // decimal pence; >= 0
 }
 
 // NewInterest builds and validates an Interest.
@@ -194,7 +253,7 @@ type Interest struct {
 // The invariant reflects Marx: interest is a part (Bruchteil) of profit, not
 // profit itself. The functioning capitalist must retain some profit of enterprise
 // or the separation of ownership from function collapses.
-func NewInterest(value, averageProfitOnCapital int64) (Interest, error) {
+func NewInterest(value, averageProfitOnCapital decpence.Pence) (Interest, error) {
 	if value >= averageProfitOnCapital {
 		return Interest{}, ErrInterestExceedsProfit
 	}

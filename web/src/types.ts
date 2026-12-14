@@ -4139,6 +4139,8 @@ export type MoneyOperationKind = 1 | 2 | 3 | 4 | 5;
 // MoneyDealingCapitalResponse mirrors merchant.MoneyDealingCapital (Vol. III Ch. 19).
 // MoneyDealingProfit = roundHalfUp(money_advanced * general_rate_bp, 10000).
 // NewValueCreated is always 0 — money-dealing capital appropriates but does not create surplus-value.
+// operation_kinds must name at least one technical operation (422 otherwise).
+// Magnitudes are decimal pence (100 to the £).
 export interface MoneyDealingCapitalResponse {
   id: string;
   money_advanced: number;       // pence; > 0
@@ -4219,15 +4221,18 @@ export type CapitalReleaseCause = 1 | 2 | 3 | 4;
 
 // InterestBearingCapital mirrors credit.InterestBearingCapital (Vol. III Ch. 21).
 // Interest-bearing capital advances money at an interest rate for a loan term.
-// InterestEarned = roundHalfUp(money_advanced * interest_rate_bp, 10000).
+// InterestEarned = roundHalfUp(money_advanced * interest_rate_bp * loan_term_days, 10000 * 365):
+// an annual rate accruing pro rata over the term (actual/365).
 // MoneyReturned = money_advanced + interest_earned.
+// interest_rate_bp < average_profit_rate_bp: interest is a part of profit.
 // new_value_created is always 0 — interest-bearing capital creates no new value.
 export interface InterestBearingCapital {
   id: string;
-  money_advanced: number;    // pence; > 0
-  interest_rate_bp: number;  // bp; > 0
+  money_advanced: number;    // decimal pence (100 to the £); > 0
+  interest_rate_bp: number;  // annual rate, bp; > 0
   loan_term_days: number;    // > 0
-  interest_earned: number;   // pence; derived
+  average_profit_rate_bp: number; // bp; required on create; 0 = unrecorded legacy row
+  interest_earned: number;   // decimal pence; derived
   money_returned: number;    // pence; derived
   new_value_created: number; // always 0
   created_at: string;
@@ -4295,6 +4300,7 @@ export interface ProfitDivision {
 // FinalValue is derived by integer compound iteration (no float64).
 // new_value_created is always 0 — the fetish form.
 // fetish_form: 1=SimpleInterest, 2=CompoundInterest, 3=MM.
+// A series that leaves int64 is refused (422), which is Marx's point about Price's penny.
 export interface CompoundInterestSchedule {
   id: string;
   principal: number;           // > 0; base amount

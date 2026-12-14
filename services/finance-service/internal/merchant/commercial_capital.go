@@ -32,29 +32,18 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/pkg/value"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
-// Pence is the merchant package's money unit: decimal pence, 100 per £, the
-// scale its Marx fixtures are written in (the linen merchant's £3,000 is
-// 300,000). It is not the canonical £sd scale of pkg/money; Canonical converts
-// at the boundary (ADR 0001, #449).
-type Pence int64
+// Pence is finance-service's decimal-pence money unit (100 to the £, the scale
+// the Marx fixtures are written in: the linen merchant's £3,000 is 300,000). It
+// is an alias of decpence.Pence, which carries the Canonical and LabourMinutes
+// bridges to pkg/money's £sd scale (ADR 0001, #449, R-ae1bc1).
+type Pence = decpence.Pence
 
-// PencePerPound is the merchant package's legacy scale.
-const PencePerPound = 100
-
-// Canonical converts to pkg/money's £sd pence (240 per £), rounded half away
-// from zero.
-func (p Pence) Canonical() money.Pence { return money.Rescale(int64(p), PencePerPound) }
-
-// LabourMinutes is the labour-time p stands for at the MELT. It goes straight
-// from decimal pence (one is 24 labour-minutes), so it is exact and never
-// rounds through canonical pence; the parts of a form add up to its total.
-func (p Pence) LabourMinutes() value.LabourMinutes {
-	return value.LabourMinutes(int64(p) * (money.LabourMinutesPerPound / PencePerPound))
-}
+// PencePerPound is the decimal scale: 100 pence to the £.
+const PencePerPound = decpence.PerPound
 
 // Sentinel errors for invariant violations in Ch. 16.
 var (

@@ -11,14 +11,14 @@ import (
 
 // --- POST /v1/merchant/money-dealing ---
 
-// TestCreateMoneyDealingCapital_Seed1901 posts the generic-dealer seed fixture
-// (Vol. III Ch. 19, seed 1901): moneyAdvanced=500000, generalRateBP=1500,
+// TestCreateMoneyDealingCapital_Seed1901_Illustrative posts the generic-dealer seed fixture
+// (seed 1901; illustrative, Ch. 19 gives no figures): moneyAdvanced=500000, generalRateBP=1500,
 // operationKinds=[1,2,3].
 //
 //	profit = roundHalfUp(500000*1500, 10000) = 75000; new_value_created = 0
 //
 // Expects 201 + Location header with the assigned ID.
-func TestCreateMoneyDealingCapital_Seed1901(t *testing.T) {
+func TestCreateMoneyDealingCapital_Seed1901_Illustrative(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
@@ -183,5 +183,26 @@ func TestGetMoneyDealingCapital_NotFound(t *testing.T) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", res.StatusCode)
+	}
+}
+
+// TestCreateMoneyDealingCapital_EmptyOperationKinds returns 422: Ch. 19 defines
+// the form by a capital performing "just these, and only these, operations".
+func TestCreateMoneyDealingCapital_EmptyOperationKinds(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	for _, body := range []string{
+		`{"money_advanced":500000,"general_rate_bp":1500,"operation_kinds":[]}`,
+		`{"money_advanced":500000,"general_rate_bp":1500}`,
+	} {
+		res, err := http.Post(ts.URL+"/v1/merchant/money-dealing", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("body %s: status = %d, want 422", body, res.StatusCode)
+		}
 	}
 }

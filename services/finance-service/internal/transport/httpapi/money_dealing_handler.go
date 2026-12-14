@@ -10,9 +10,9 @@ import (
 // moneyDealingCapitalRequest is the body for POST /v1/merchant/money-dealing.
 // operation_kinds is an array of int values in range 1–5.
 type moneyDealingCapitalRequest struct {
-	MoneyAdvanced  int64   `json:"money_advanced"`
-	GeneralRateBP  int64   `json:"general_rate_bp"`
-	OperationKinds []int   `json:"operation_kinds"`
+	MoneyAdvanced  int64 `json:"money_advanced"`
+	GeneralRateBP  int64 `json:"general_rate_bp"`
+	OperationKinds []int `json:"operation_kinds"`
 }
 
 // CreateMoneyDealingCapital handles POST /v1/merchant/money-dealing.
@@ -29,10 +29,11 @@ func (h *Handler) CreateMoneyDealingCapital(w http.ResponseWriter, r *http.Reque
 		kinds[i] = merchant.MoneyOperationKind(k)
 	}
 
-	md, err := merchant.NewMoneyDealingCapital(req.MoneyAdvanced, req.GeneralRateBP, kinds)
+	md, err := merchant.NewMoneyDealingCapital(merchant.Pence(req.MoneyAdvanced), req.GeneralRateBP, kinds)
 	if err != nil {
 		if errors.Is(err, merchant.ErrNonPositiveMoney) ||
 			errors.Is(err, merchant.ErrNonPositiveCapital) ||
+			errors.Is(err, merchant.ErrNoOperationKinds) ||
 			errors.Is(err, merchant.ErrInvalidOperationKind) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return

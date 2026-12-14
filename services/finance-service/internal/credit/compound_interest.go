@@ -5,17 +5,22 @@
 // Interest-bearing capital in the form M—M' is the most fetishised form of
 // capital: money appears to breed money automatically, erasing all trace of
 // production and surplus-labour. The compound-interest formula s=c(1+i)^n
-// captures this fetish mathematically — Dr. Price's fantasy of a penny
-// at 5% compound accumulating over 1776 years to exceed the gold value of
-// 150 million earths illustrates the absurdity of mistaking arithmetic for
-// economic law. The qualitative limit is the working day: surplus-value is
-// bounded by living labour, not by a mathematical formula.
+// captures this fetish mathematically — Dr. Price's penny, put out at 5%
+// compound interest at the birth of Christ, grows into more than "150 millions
+// of earths, all solid gold", where simple interest yields a few shillings.
+// The series leaves every representable magnitude: an integer model meets
+// that as ErrCompoundOverflow, which is Marx's point and not a defect.
+// The qualitative limit is the working day: surplus-value is bounded by living
+// labour, not by a mathematical formula (AccumulationLimit.CheckClaim); and
+// Price "entirely forgets that the interest of 5% presupposes a rate of profit
+// of 15%" (note 1), which CheckProfitPresupposed expresses.
 //
 // Key invariants:
 //   - CompoundInterestSchedule.FinalValue == integer iteration of
 //     v_{k+1} = roundHalfUp(v_k*(10000+RateBP), 10000) for PeriodYears steps.
 //   - CompoundInterestSchedule.NewValueCreated == 0 (fetish form).
 //   - RateBP > 0 and PeriodYears > 0 and Principal > 0.
+//   - The iteration never wraps: a value beyond int64 is ErrCompoundOverflow.
 package credit
 
 import (
@@ -23,7 +28,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 24 sentinel errors.
@@ -36,6 +44,19 @@ var (
 
 	// ErrNonPositivePeriodYears is returned when period_years <= 0.
 	ErrNonPositivePeriodYears = errors.New("credit: period_years must be positive")
+
+	// ErrCompoundOverflow is returned when the compound value leaves int64.
+	// Marx's point about Price's series is exactly that it outgrows any
+	// magnitude that can be represented ("to mock all the powers of the
+	// imagination").
+	ErrCompoundOverflow = errors.New("credit: compound value overflows int64")
+
+	// ErrClaimExceedsWorkingDay is returned when the interest claim of the last
+	// period needs more labour-time than the working day can supply as
+	// surplus-labour: the claim originates in production, so it is capped by it
+	// (L-M2). The Ch. 21 sentinel ErrInterestExceedsProfit is reused for the
+	// profit bound.
+	ErrClaimExceedsWorkingDay = errors.New("credit: compound claim exceeds the surplus-labour the working day can yield")
 )
 
 // ── CompoundInterestID ────────────────────────────────────────────────────────
@@ -82,6 +103,22 @@ type AccumulationLimit struct {
 	WorkdayMinutes int64 `json:"workday_minutes"` // total working day; >= 0
 }
 
+// CheckClaim reports whether the schedule's claim in its last period, the
+// interest that period added, is within what the working day can yield. The
+// claim is read as decimal pence (decpence) and converted to labour-minutes at
+// the MELT; it must not exceed WorkdayMinutes (ErrClaimExceedsWorkingDay).
+func (l AccumulationLimit) CheckClaim(s CompoundInterestSchedule) error {
+	before, err := computeFinalValue(s.Principal, s.RateBP, s.PeriodYears-1)
+	if err != nil {
+		return err
+	}
+	claim := decpence.Pence(s.FinalValue - before)
+	if int64(claim) > math.MaxInt64/24 || int64(claim.LabourMinutes()) > l.WorkdayMinutes {
+		return ErrClaimExceedsWorkingDay
+	}
+	return nil
+}
+
 // ── CompoundInterestSchedule ──────────────────────────────────────────────────
 
 // CompoundInterestSchedule is the persisted entity for a compound-interest
@@ -107,17 +144,40 @@ type CompoundInterestSchedule struct {
 	CreatedAt       time.Time          `json:"created_at"`
 }
 
+// CheckProfitPresupposed reports whether the schedule's rate is sustainable by
+// a rate of profit of profitRateBP: Marx's note 1 to Ch. 24, "the interest of
+// 5% presupposes a rate of profit of 15%". Interest is a part of profit, so
+// the rate must be strictly below it, else ErrInterestExceedsProfit. As
+// accumulation proceeds the rate of profit falls (Marx's "from 15% to, say,
+// 10%"), and the check fails once it falls to the interest rate.
+func (s CompoundInterestSchedule) CheckProfitPresupposed(profitRateBP int64) error {
+	if s.RateBP >= profitRateBP {
+		return ErrInterestExceedsProfit
+	}
+	return nil
+}
+
 // computeFinalValue applies integer fixed-point compound interest:
 // start with v = principal; repeat periodYears times:
 //
 //	v = roundHalfUp(v*(10000+rateBP), 10000)
-func computeFinalValue(principal, rateBP, periodYears int64) int64 {
+//
+// It returns ErrCompoundOverflow instead of wrapping when a step would leave
+// int64.
+func computeFinalValue(principal, rateBP, periodYears int64) (int64, error) {
 	v := principal
 	scale := basisPoints + rateBP
 	for i := int64(0); i < periodYears; i++ {
-		v = roundHalfUp(v*scale, basisPoints)
+		if v > (math.MaxInt64-basisPoints/2)/scale {
+			return 0, ErrCompoundOverflow
+		}
+		next := roundHalfUp(v*scale, basisPoints)
+		if next == v {
+			break // a fixed point of the rounding: no further period changes v
+		}
+		v = next
 	}
-	return v
+	return v, nil
 }
 
 // NewCompoundInterestSchedule constructs a CompoundInterestSchedule,
@@ -127,10 +187,13 @@ func computeFinalValue(principal, rateBP, periodYears int64) int64 {
 //	rateBP <= 0      → ErrNonPositiveRateBP
 //	periodYears <= 0 → ErrNonPositivePeriodYears
 //
-// Fixture (Marx, Vol. III Ch. 24 — Dr. Price):
+//	compound value beyond int64 → ErrCompoundOverflow
 //
-//	Principal=1 pence, RateBP=500 (5%), PeriodYears=100
-//	→ FinalValue=13150 (1 × 1.05^100 ≈ 131.5 pence, integer iteration)
+// Fixtures: Marx's Dr. Price puts out a penny at 5% compound interest, for
+// about 1,770 years; in integer pence that series first shows as 1 (a penny
+// never grows by rounding at these rates) and then as overflow, so the tests
+// use a scaled principal. Child's £100 at 10% for 70 years is quoted by Marx
+// as £102,400; the integer model's value differs from it (see the test).
 func NewCompoundInterestSchedule(principal, rateBP, periodYears int64, form FetishForm) (CompoundInterestSchedule, error) {
 	if principal <= 0 {
 		return CompoundInterestSchedule{}, ErrNonPositivePrincipal
@@ -141,11 +204,15 @@ func NewCompoundInterestSchedule(principal, rateBP, periodYears int64, form Feti
 	if periodYears <= 0 {
 		return CompoundInterestSchedule{}, ErrNonPositivePeriodYears
 	}
+	final, err := computeFinalValue(principal, rateBP, periodYears)
+	if err != nil {
+		return CompoundInterestSchedule{}, err
+	}
 	return CompoundInterestSchedule{
 		Principal:       principal,
 		RateBP:          rateBP,
 		PeriodYears:     periodYears,
-		FinalValue:      computeFinalValue(principal, rateBP, periodYears),
+		FinalValue:      final,
 		NewValueCreated: 0,
 		FetishForm:      form,
 	}, nil

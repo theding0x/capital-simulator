@@ -2228,10 +2228,10 @@ func scanMoneyDealingCapital(s rowScanner) (merchant.MoneyDealingCapital, error)
 	}
 	return merchant.MoneyDealingCapital{
 		ID:                 merchant.MoneyDealingCapitalID(id),
-		MoneyAdvanced:      moneyAdvanced,
+		MoneyAdvanced:      merchant.Pence(moneyAdvanced),
 		GeneralRateBP:      generalRateBP,
 		OperationKinds:     kinds,
-		MoneyDealingProfit: moneyDealingProfit,
+		MoneyDealingProfit: merchant.Pence(moneyDealingProfit),
 		NewValueCreated:    newValueCreated,
 		CreatedAt:          createdAt,
 	}, nil
@@ -2333,13 +2333,14 @@ func (m *MySQL) CreateInterestBearingCapital(ctx context.Context, ibc credit.Int
 	}
 
 	const q = `INSERT INTO interest_bearing_capitals
-		(id, money_advanced, interest_rate_bp, loan_term_days, interest_earned, money_returned, new_value_created, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, money_advanced, interest_rate_bp, loan_term_days, average_profit_rate_bp, interest_earned, money_returned, new_value_created, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(ibc.ID),
 		ibc.MoneyAdvanced,
 		ibc.InterestRateBP,
 		ibc.LoanTermDays,
+		ibc.AverageProfitRateBP,
 		ibc.InterestEarned,
 		ibc.MoneyReturned,
 		ibc.NewValueCreated,
@@ -2356,14 +2357,14 @@ func (m *MySQL) CreateInterestBearingCapital(ctx context.Context, ibc credit.Int
 
 // GetInterestBearingCapital returns the interest-bearing-capital record with id, or ErrNotFound.
 func (m *MySQL) GetInterestBearingCapital(ctx context.Context, id credit.InterestBearingCapitalID) (credit.InterestBearingCapital, error) {
-	const q = `SELECT id, money_advanced, interest_rate_bp, loan_term_days, interest_earned, money_returned, new_value_created, created_at
+	const q = `SELECT id, money_advanced, interest_rate_bp, loan_term_days, average_profit_rate_bp, interest_earned, money_returned, new_value_created, created_at
 		FROM interest_bearing_capitals WHERE id = ?`
 	return scanInterestBearingCapital(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListInterestBearingCapitals returns all stored interest-bearing-capital records, newest first.
 func (m *MySQL) ListInterestBearingCapitals(ctx context.Context) ([]credit.InterestBearingCapital, error) {
-	const q = `SELECT id, money_advanced, interest_rate_bp, loan_term_days, interest_earned, money_returned, new_value_created, created_at
+	const q = `SELECT id, money_advanced, interest_rate_bp, loan_term_days, average_profit_rate_bp, interest_earned, money_returned, new_value_created, created_at
 		FROM interest_bearing_capitals ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2386,10 +2387,11 @@ func scanInterestBearingCapital(s rowScanner) (credit.InterestBearingCapital, er
 	var (
 		id                                             string
 		moneyAdvanced, interestRateBP, loanTermDays    int64
+		averageProfitRateBP                            int64
 		interestEarned, moneyReturned, newValueCreated int64
 		createdAt                                      time.Time
 	)
-	err := s.Scan(&id, &moneyAdvanced, &interestRateBP, &loanTermDays,
+	err := s.Scan(&id, &moneyAdvanced, &interestRateBP, &loanTermDays, &averageProfitRateBP,
 		&interestEarned, &moneyReturned, &newValueCreated, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2398,14 +2400,15 @@ func scanInterestBearingCapital(s rowScanner) (credit.InterestBearingCapital, er
 		return credit.InterestBearingCapital{}, err
 	}
 	return credit.InterestBearingCapital{
-		ID:              credit.InterestBearingCapitalID(id),
-		MoneyAdvanced:   moneyAdvanced,
-		InterestRateBP:  interestRateBP,
-		LoanTermDays:    loanTermDays,
-		InterestEarned:  interestEarned,
-		MoneyReturned:   moneyReturned,
-		NewValueCreated: newValueCreated,
-		CreatedAt:       createdAt,
+		ID:                  credit.InterestBearingCapitalID(id),
+		MoneyAdvanced:       merchant.Pence(moneyAdvanced),
+		InterestRateBP:      interestRateBP,
+		LoanTermDays:        loanTermDays,
+		AverageProfitRateBP: averageProfitRateBP,
+		InterestEarned:      merchant.Pence(interestEarned),
+		MoneyReturned:       merchant.Pence(moneyReturned),
+		NewValueCreated:     newValueCreated,
+		CreatedAt:           createdAt,
 	}, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // interestBearingCapitalRequest is the body for POST /v1/credit/interest-bearing-capital.
@@ -12,6 +13,9 @@ type interestBearingCapitalRequest struct {
 	MoneyAdvanced  int64 `json:"money_advanced"`
 	InterestRateBP int64 `json:"interest_rate_bp"`
 	LoanTermDays   int64 `json:"loan_term_days"`
+	// AverageProfitRateBP is required: interest is a part of profit, so the
+	// average rate of profit that bounds it must be named (R-4d5520).
+	AverageProfitRateBP int64 `json:"average_profit_rate_bp"`
 }
 
 // CreateInterestBearingCapital handles POST /v1/credit/interest-bearing-capital.
@@ -23,11 +27,14 @@ func (h *Handler) CreateInterestBearingCapital(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	ibc, err := credit.NewInterestBearingCapital(req.MoneyAdvanced, req.InterestRateBP, req.LoanTermDays)
+	ibc, err := credit.NewInterestBearingCapital(decpence.Pence(req.MoneyAdvanced), req.InterestRateBP, req.LoanTermDays, req.AverageProfitRateBP)
 	if err != nil {
 		if errors.Is(err, credit.ErrNonPositiveMoney) ||
 			errors.Is(err, credit.ErrNonPositiveRate) ||
-			errors.Is(err, credit.ErrNonPositiveTerm) {
+			errors.Is(err, credit.ErrNonPositiveTerm) ||
+			errors.Is(err, credit.ErrNonPositiveAverageProfit) ||
+			errors.Is(err, credit.ErrInterestExceedsProfit) ||
+			errors.Is(err, credit.ErrAmountOverflow) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
