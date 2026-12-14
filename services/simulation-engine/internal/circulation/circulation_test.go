@@ -82,13 +82,15 @@ func TestVol2Ch03_CommodityAugmented_ExtendedReproduction(t *testing.T) {
 		SurplusPence:  7800,
 		PoundsTotal:   10000,
 	}
-	// Surplus capitalised: new P starts at £500; next C′ reflects extended base.
+	// All £78 capitalised at the opening composition (372:50) and s′ = 156%,
+	// "productivity remaining otherwise constant": c″ = £440.76, v″ = £59.24,
+	// s″ = £92.41, at 5d per lb (#580, R-a7d79d).
 	terminal := CommodityAugmented{
-		ConstantPence:    45000,
-		VariablePence:    5000,
-		SurplusPence:     7800,
+		ConstantPence:    44076,
+		VariablePence:    5924,
+		SurplusPence:     9241,
 		CapitalisedPence: 7800,
-		PoundsTotal:      11560,
+		PoundsTotal:      11848,
 	}
 	if !terminal.IsExtended(opening.Total()) {
 		t.Error("IsExtended() = false for extended reproduction, want true")
@@ -432,7 +434,7 @@ func TestVol2Ch03_CloseExtendedRequiresMaterialAdequacy(t *testing.T) {
 		sellAt(t, &cc, 1560, 7800)
 		return cc
 	}
-	cDoublePrime := CommodityAugmented{ConstantPence: 45000, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: 7800, PoundsTotal: 11560}
+	cDoublePrime := CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7800, PoundsTotal: 11848}
 
 	if _, err := open().Close(cDoublePrime); !errors.Is(err, ErrInsufficientMaterialBase) {
 		t.Errorf("Close without additional means = %v, want ErrInsufficientMaterialBase", err)

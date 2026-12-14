@@ -110,6 +110,26 @@ func TestCreateCommodityCircuit_FirstInvestment(t *testing.T) {
 	}
 }
 
+// TestCreateCommodityCircuit_FirstInvestmentStillNonNegative: the first-
+// investment flag permits s == 0, not a negative s or an opening
+// c + v + s that overflows (#580, R-5a3543, R-b407ed).
+func TestCreateCommodityCircuit_FirstInvestmentStillNonNegative(t *testing.T) {
+	t.Parallel()
+	h := newCCHandler(t)
+	for name, body := range map[string]string{
+		"negative s": `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":-7800,"pounds_total":10000,"mode":"simple","is_first_investment":true}`,
+		"overflow":   `{"constant_pence":9223372036854775807,"variable_pence":0,"surplus_pence":1,"pounds_total":10000,"mode":"simple","is_first_investment":true}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateCommodityCircuit(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400; body: %s", name, w.Code, w.Body.String())
+		}
+	}
+}
+
 // TestCreateCommodityCircuit_BadJSON verifies 400 on malformed body.
 func TestCreateCommodityCircuit_BadJSON(t *testing.T) {
 	t.Parallel()
@@ -503,14 +523,14 @@ func TestCloseCommodityCircuit_SimpleModeMismatch(t *testing.T) {
 	id := createSpinningMill1871(t, h)
 	sellMarxTranches(t, h, id, [3]int64{37200, 5000, 7800})
 
-	body := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7800,"pounds_total":11560}`
+	body := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"capitalised_pence":7800,"pounds_total":11848}`
 	if w := postClose(t, h, id, body); w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
 }
 
 // TestCloseCommodityCircuit_ExtendedReproduction closes the extended Spinning
-// Mill on C″ = £578 with the whole £78 of surplus capitalised (seed 030b), and
+// Mill on C″ = £592.41 with the whole £78 of surplus capitalised (seed 030b), and
 // refuses a terminal no larger than C′ or capitalising more than s.
 func TestCloseCommodityCircuit_ExtendedReproduction(t *testing.T) {
 	t.Parallel()
@@ -531,7 +551,7 @@ func TestCloseCommodityCircuit_ExtendedReproduction(t *testing.T) {
 	if w := postClose(t, h, id, simpleTerminalBody); w.Code != http.StatusBadRequest {
 		t.Errorf("not enlarged: status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
-	enlarged := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7800,"pounds_total":11560}`
+	enlarged := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"capitalised_pence":7800,"pounds_total":11848}`
 	// #559 R-39f5a6: the £78 has no material elements yet (409).
 	if w := postClose(t, h, id, enlarged); w.Code != http.StatusConflict {
 		t.Errorf("no additional means: status = %d, want 409; body: %s", w.Code, w.Body.String())
@@ -540,7 +560,7 @@ func TestCloseCommodityCircuit_ExtendedReproduction(t *testing.T) {
 	if w := postMPSource(h, id, `{"source_kind":"producer_circuit","source_commodity_circuit_id":"`+colliery+`","additional_means_pence":7800}`); w.Code != http.StatusCreated {
 		t.Fatalf("link colliery: status = %d; body: %s", w.Code, w.Body.String())
 	}
-	over := `{"constant_pence":45000,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":7801,"pounds_total":11560}`
+	over := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"capitalised_pence":7801,"pounds_total":11848}`
 	if w := postClose(t, h, id, over); w.Code != http.StatusBadRequest {
 		t.Errorf("capitalised > s: status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}

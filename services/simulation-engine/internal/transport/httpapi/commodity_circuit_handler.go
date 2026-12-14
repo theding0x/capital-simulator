@@ -194,6 +194,10 @@ func (h *Handler) CreateCommodityCircuit(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "variable_pence cannot be negative")
 		return
 	}
+	if req.SurplusPence < 0 {
+		writeError(w, http.StatusBadRequest, "surplus_pence cannot be negative")
+		return
+	}
 
 	cc := circulation.CommodityCircuit{
 		AgentID: req.AgentID,
@@ -426,7 +430,8 @@ func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
-		if errors.Is(err, circulation.ErrTerminalModeMismatch) || errors.Is(err, circulation.ErrCapitalisedExceedsSurplus) || errors.Is(err, circulation.ErrTerminalOverflow) {
+		if errors.Is(err, circulation.ErrTerminalModeMismatch) || errors.Is(err, circulation.ErrCapitalisedExceedsSurplus) || errors.Is(err, circulation.ErrTerminalOverflow) ||
+			errors.Is(err, circulation.ErrTerminalCapitalUntraced) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -468,6 +473,8 @@ func (h *Handler) GetCommodityCircuitAggregate(w http.ResponseWriter, r *http.Re
 
 func isCommodityCircuitValidationError(err error) bool {
 	return errors.Is(err, circulation.ErrNotCommodityCapital) ||
+		errors.Is(err, circulation.ErrNegativeCommodityComponent) ||
+		errors.Is(err, circulation.ErrOpeningOverflow) ||
 		errors.Is(err, circulation.ErrInsufficientMaterialBase) ||
 		errors.Is(err, circulation.ErrUnsourcedMeansOfProduction) ||
 		isValidationError(err)
