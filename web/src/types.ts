@@ -4153,14 +4153,16 @@ export type DevelopmentStage = 1 | 2 | 3;
 
 // HistoricalMerchantCapitalResponse mirrors merchant.HistoricalMerchantCapital (Vol. III Ch. 20).
 // Invariant 1: pre-capitalist forms (stage=1) cannot employ wage-labour.
-// Invariant 2 (inverse-development law): SubordinationIndex rises with Stage.
+// Invariant 2 (inverse-development law): SubordinationIndex (degree of subjection
+// to production, not a share of social capital) rises with Stage, so independence
+// (10000 − subordination_index) falls.
 export interface HistoricalMerchantCapitalResponse {
   id: string;
   name: string;
   stage: DevelopmentStage;
   profit_source: string;
   wage_labour: boolean;
-  subordination_index: number; // bp [0, 10000]
+  subordination_index: number; // bp [0, 10000]: degree of subjection to industrial capital
   created_at: string;
 }
 

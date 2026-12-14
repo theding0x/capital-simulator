@@ -115,8 +115,11 @@ export function Ch20HistoricalMerchantCapital() {
           <strong>transition</strong> stage as industrial capital expands; (3){" "}
           <strong>subordination</strong> under industrial capital, where the merchant
           merely facilitates commodity circulation and participates in the general rate of
-          profit. The <em>inverse-development law</em>: as industrial capitalism advances,
-          the SubordinationIndex of merchant capital rises.
+          profit. The <em>inverse-development law</em>: &ldquo;the independent development
+          of merchant&rsquo;s capital is inversely proportional to the degree of development
+          of capitalist production.&rdquo; The subordination index measures how far merchant
+          capital is subjected to production (not its share of social capital); its
+          complement, independence, is what falls as capitalist production advances.
         </p>
       </section>
 
@@ -124,7 +127,8 @@ export function Ch20HistoricalMerchantCapital() {
       <section className="v3-ch20-section" aria-label="Inverse-development law">
         <h4>Inverse-development law — historical exemplars</h4>
         <p className="v3-ch20-subintro">
-          SubordinationIndex (bp) rises as the stage advances — Marx's concrete forms.
+          Subordination (bp) rises and independence falls as the stage advances — Marx's
+          concrete forms.
         </p>
         <div className="v3-ch20-timeline">
           {SEED_EXEMPLARS.map((ex) => (
@@ -135,6 +139,10 @@ export function Ch20HistoricalMerchantCapital() {
               <div className="v3-ch20-timeline-index">
                 <span className="v3-ch20-index-label">Subordination</span>
                 <span className="v3-ch20-index-value">{bpLabel(ex.subordination_index)}</span>
+              </div>
+              <div className="v3-ch20-timeline-index">
+                <span className="v3-ch20-index-label">Independence</span>
+                <span className="v3-ch20-index-value">{bpLabel(10000 - ex.subordination_index)}</span>
               </div>
               <div className="v3-ch20-timeline-wage">
                 {ex.wage_labour ? "Employs wage-labour" : "No wage-labour"}
@@ -203,7 +211,7 @@ export function Ch20HistoricalMerchantCapital() {
               value={subordinationIndex}
               onChange={(e) => setSubordinationIndex(Number(e.target.value))}
             />
-            <span className="v3-ch20-bp-hint">{bpLabel(subordinationIndex)} of total social capital</span>
+            <span className="v3-ch20-bp-hint">{bpLabel(subordinationIndex)} subjected to production · {bpLabel(10000 - subordinationIndex)} independent</span>
           </label>
           <button
             type="button"
@@ -229,8 +237,12 @@ export function Ch20HistoricalMerchantCapital() {
                 <div className="v3-ch20-timeline-name">{hm.name}</div>
                 <div className="v3-ch20-timeline-source">{profitSourceLabel(hm.profit_source)}</div>
                 <div className="v3-ch20-timeline-index">
-                  <span className="v3-ch20-index-label">Subordination</span>
+                    <span className="v3-ch20-index-label">Subordination</span>
                   <span className="v3-ch20-index-value">{bpLabel(hm.subordination_index)}</span>
+                </div>
+                <div className="v3-ch20-timeline-index">
+                  <span className="v3-ch20-index-label">Independence</span>
+                  <span className="v3-ch20-index-value">{bpLabel(10000 - hm.subordination_index)}</span>
                 </div>
                 <div className="v3-ch20-timeline-wage">
                   {hm.wage_labour ? "Employs wage-labour" : "No wage-labour"}
