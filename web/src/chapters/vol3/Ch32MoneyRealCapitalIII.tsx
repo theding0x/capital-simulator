@@ -287,7 +287,7 @@ export function Ch32MoneyRealCapitalIII() {
                   <span>{bpToPct(c.loan_capital_overstatement.overstatement_pct)}</span>
                 </div>
               </div>
-              <div className="v3-ch32-verdict">{accumulationVerdict(c.reinvested)}</div>
+              <div className="v3-ch32-verdict">{accumulationVerdict(c.cause, c.reinvested)}</div>
               {c.description && <div className="v3-ch32-desc">{c.description}</div>}
             </div>
           ))}
