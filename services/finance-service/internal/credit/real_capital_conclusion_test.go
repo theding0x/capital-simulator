@@ -1,6 +1,7 @@
 package credit
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -15,11 +16,12 @@ import (
 // test-suite shares one package.
 
 // ch32FixtureRelease returns the raw-material-price-fall release: capital freed by
-// a fall in input prices (Cause=CauseInputPriceFall), not reinvested — it merely
-// overstates real accumulation. Overstatement 2500 bp (25%).
+// a fall in input prices (Cause=CauseInputPriceFall), not yet reinvested. It is
+// an actual release of tied-up capital and promotes real accumulation; the
+// overstatement does not apply (0 bp). The 5,000,000 amount is illustrative.
 func ch32FixtureRelease(t *testing.T) CapitalRelease {
 	t.Helper()
-	over := LoanCapitalOverstatement{OverstatementPct: 2500, Description: "freed money lent out, no new productive capital"}
+	over := LoanCapitalOverstatement{OverstatementPct: 0, Description: "not applicable to a release by a fall in input prices"}
 	c, err := NewCapitalRelease(
 		"Capital released by raw-material price fall",
 		5_000_000,
@@ -38,7 +40,7 @@ func ch32FixtureRelease(t *testing.T) CapitalRelease {
 // actually reinvested — it then reflects real accumulation.
 func ch32FixtureReleaseReinvested(t *testing.T) CapitalRelease {
 	t.Helper()
-	over := LoanCapitalOverstatement{OverstatementPct: 0, Description: "freed money reinvested in production"}
+	over := LoanCapitalOverstatement{OverstatementPct: 0, Description: "opportunity taken: reproduction expanded"}
 	c, err := NewCapitalRelease(
 		"Capital released by raw-material price fall (reinvested)",
 		5_000_000,
@@ -49,6 +51,19 @@ func ch32FixtureReleaseReinvested(t *testing.T) CapitalRelease {
 	)
 	if err != nil {
 		t.Fatalf("ch32FixtureReleaseReinvested: %v", err)
+	}
+	return c
+}
+
+// ch32FixtureRentier returns a rentier-savings release (illustrative amount),
+// the cause the chapter does not rule on by itself: the verdict keeps to the
+// reinvestment flag.
+func ch32FixtureRentier(t *testing.T, reinvested bool) CapitalRelease {
+	t.Helper()
+	over := LoanCapitalOverstatement{OverstatementPct: 10000, Description: "illustrative"}
+	c, err := NewCapitalRelease("Rentier-class savings", 2_000_000, CauseRentierSavings, reinvested, over, "")
+	if err != nil {
+		t.Fatalf("ch32FixtureRentier: %v", err)
 	}
 	return c
 }
@@ -67,8 +82,8 @@ func TestNewCapitalRelease_PriceFall(t *testing.T) {
 	if c.Reinvested {
 		t.Error("Reinvested must be false for the unreinvested release")
 	}
-	if c.Overstatement.OverstatementPct != 2500 {
-		t.Errorf("Overstatement.OverstatementPct: got %d, want 2500", c.Overstatement.OverstatementPct)
+	if c.Overstatement.OverstatementPct != 0 {
+		t.Errorf("Overstatement.OverstatementPct: got %d, want 0", c.Overstatement.OverstatementPct)
 	}
 	// ID and CreatedAt must be zero — the store assigns them.
 	if !c.ID.IsZero() {
@@ -110,7 +125,7 @@ func TestNewCapitalRelease_InvalidCause(t *testing.T) {
 func TestNewCapitalRelease_NegativeOverstatement(t *testing.T) {
 	t.Parallel()
 	over := LoanCapitalOverstatement{OverstatementPct: -1}
-	if _, err := NewCapitalRelease("bad", 100, CauseInputPriceFall, false, over, ""); err != ErrNegativeOverstatement {
+	if _, err := NewCapitalRelease("bad", 100, CauseRentierSavings, false, over, ""); err != ErrNegativeOverstatement {
 		t.Errorf("got %v, want ErrNegativeOverstatement", err)
 	}
 }
@@ -136,7 +151,7 @@ func TestCapitalReleaseCause_IsValid(t *testing.T) {
 
 func TestAccumulationVerdict_Overstates(t *testing.T) {
 	t.Parallel()
-	c := ch32FixtureRelease(t)
+	c := ch32FixtureRentier(t, false)
 	got := c.AccumulationVerdict()
 	want := "overstates real accumulation — the released capital swells loan capital but is not reinvested"
 	if got != want {
@@ -146,11 +161,63 @@ func TestAccumulationVerdict_Overstates(t *testing.T) {
 
 func TestAccumulationVerdict_Reflects(t *testing.T) {
 	t.Parallel()
-	c := ch32FixtureReleaseReinvested(t)
+	c := ch32FixtureRentier(t, true)
 	got := c.AccumulationVerdict()
 	want := "reflects real accumulation — the released capital is reinvested in production"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Marx: the fall in the price of raw materials is "an opportunity for expanding
+// the reproduction process"; whether the opportunity is taken does not change
+// the cause, and so not the verdict.
+func TestCapitalRelease_InputPriceFallPromotesAccumulationRegardlessOfReinvestment(t *testing.T) {
+	t.Parallel()
+	for _, c := range []CapitalRelease{ch32FixtureRelease(t), ch32FixtureReleaseReinvested(t)} {
+		got := c.AccumulationVerdict()
+		if !strings.HasPrefix(got, "promotes real accumulation") {
+			t.Errorf("reinvested=%v: got %q, want a promotion", c.Reinvested, got)
+		}
+	}
+	if !strings.HasSuffix(ch32FixtureRelease(t).AccumulationVerdict(), "(opportunity not yet taken)") {
+		t.Error("an unreinvested price-fall release must say the opportunity is not yet taken")
+	}
+	if !strings.HasSuffix(ch32FixtureReleaseReinvested(t).AccumulationVerdict(), "(opportunity taken)") {
+		t.Error("a reinvested price-fall release must say the opportunity is taken")
+	}
+}
+
+// Merchant money released by interruptions "expresses merely an interruption":
+// it obstructs accumulation even when it is lent out (Reinvested = true).
+func TestCapitalRelease_MerchantIdleMoneyObstructsEvenWhenLentOut(t *testing.T) {
+	t.Parallel()
+	for _, reinvested := range []bool{false, true} {
+		c, err := NewCapitalRelease("merchant", 100, CauseMerchantIdleMoney, reinvested, LoanCapitalOverstatement{}, "")
+		if err != nil {
+			t.Fatalf("NewCapitalRelease: %v", err)
+		}
+		if got := c.AccumulationVerdict(); !strings.HasPrefix(got, "obstructs real accumulation") {
+			t.Errorf("reinvested=%v: got %q, want an obstruction", reinvested, got)
+		}
+	}
+}
+
+func TestCapitalRelease_RentierSavingsUnchanged(t *testing.T) {
+	t.Parallel()
+	if got := ch32FixtureRentier(t, false).AccumulationVerdict(); !strings.HasPrefix(got, "overstates real accumulation") {
+		t.Errorf("rentier, not reinvested: got %q", got)
+	}
+	if got := ch32FixtureRentier(t, true).AccumulationVerdict(); !strings.HasPrefix(got, "reflects real accumulation") {
+		t.Errorf("rentier, reinvested: got %q", got)
+	}
+}
+
+func TestNewCapitalRelease_PriceFallHasNoOverstatement(t *testing.T) {
+	t.Parallel()
+	over := LoanCapitalOverstatement{OverstatementPct: 2500}
+	if _, err := NewCapitalRelease("bad", 100, CauseInputPriceFall, false, over, ""); err != ErrOverstatementNotApplicable {
+		t.Errorf("price fall with 2500 bp: got %v, want ErrOverstatementNotApplicable", err)
 	}
 }
 

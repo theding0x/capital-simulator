@@ -3210,8 +3210,8 @@ func TestMemory_ClearingHouseSettlementRoundTrip(t *testing.T) {
 	if created.MoneyUsed != 1_000_000_000 {
 		t.Errorf("MoneyUsed: got %d, want 1000000000", created.MoneyUsed)
 	}
-	if created.NetBalance != 14_000_000_000 {
-		t.Errorf("NetBalance: got %d, want 14000000000", created.NetBalance)
+	if created.NetBalance != 1_000_000_000 {
+		t.Errorf("NetBalance: got %d, want 1000000000 (the balance settled in money)", created.NetBalance)
 	}
 
 	got, err := m.GetClearingHouseSettlement(ctx, created.ID)

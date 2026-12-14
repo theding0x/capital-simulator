@@ -102,6 +102,27 @@ func TestCreateNoteIssueConstraint_InvalidRegime_Zero(t *testing.T) {
 	}
 }
 
+// TestCreateNoteIssueConstraint_ExcessWithoutSuspension tests 422 when notes
+// beyond the maximum are reported while the Act is in force (R-08e46b).
+func TestCreateNoteIssueConstraint_ExcessWithoutSuspension(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	for _, body := range []string{
+		`{"name":"x","regime":2,"gold_backing":1400000000,"unbacked_limit":1400000000,"notes_beyond_max":48883000,"description":""}`,
+		`{"name":"x","regime":3,"gold_backing":1400000000,"unbacked_limit":1400000000,"notes_beyond_max":-1,"description":""}`,
+	} {
+		res, err := http.Post(ts.URL+"/v1/credit/note-issue-constraints", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("body %s: status got %d, want 422", body, res.StatusCode)
+		}
+	}
+}
+
 // ── GET /v1/credit/note-issue-constraints/{id} ───────────────────────────────
 
 // TestGetNoteIssueConstraint_NotFound tests 404 for an unknown ID.
@@ -211,7 +232,7 @@ func TestNoteIssueConstraint_PostThenGetByID(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Crisis of 1857 — Act suspended","regime":3,"gold_backing":1400000000,"unbacked_limit":1400000000,"notes_beyond_max":48883000,"description":"Treasury letter suspends the Bank Act."}`
+	body := `{"name":"Crisis of 1857 — Act suspended","regime":3,"gold_backing":1400000000,"unbacked_limit":1447500000,"notes_beyond_max":48883000,"description":"Treasury letter suspends the Bank Act."}`
 	createRes, err := http.Post(ts.URL+"/v1/credit/note-issue-constraints", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -245,8 +266,8 @@ func TestNoteIssueConstraint_PostThenGetByID(t *testing.T) {
 	if fetched.Regime != created.Regime {
 		t.Errorf("Regime mismatch: got %d, want %d", fetched.Regime, created.Regime)
 	}
-	if fetched.MaxNotes != 2_800_000_000 {
-		t.Errorf("MaxNotes: got %d, want 2800000000", fetched.MaxNotes)
+	if fetched.MaxNotes != 2_847_500_000 {
+		t.Errorf("MaxNotes: got %d, want 2847500000", fetched.MaxNotes)
 	}
 	if fetched.NotesBeyondMax != 48_883_000 {
 		t.Errorf("NotesBeyondMax: got %d, want 48883000", fetched.NotesBeyondMax)

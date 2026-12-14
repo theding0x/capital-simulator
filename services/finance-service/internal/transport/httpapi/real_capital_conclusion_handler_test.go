@@ -11,12 +11,12 @@ import (
 
 // TestCreateCapitalRelease_PriceFall tests POST with the raw-material-price-fall
 // fixture: cause=1 (input price fall), not reinvested → overstates accumulation,
-// overstatement_pct=2500.
+// overstatement_pct=0 (not applicable to a price-fall release).
 func TestCreateCapitalRelease_PriceFall(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Capital released by price fall","released_amount":5000000,"cause":1,"reinvested":false,"overstatement_pct":2500,"overstatement_description":"freed money lent out, not reinvested","description":"raw-material prices fall; the difference is lent out"}`
+	body := `{"name":"Capital released by price fall","released_amount":5000000,"cause":1,"reinvested":false,"overstatement_pct":0,"overstatement_description":"not applicable to a release by a fall in input prices","description":"raw-material prices fall; the difference is lent out"}`
 	res, err := http.Post(ts.URL+"/v1/credit/capital-release", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -39,8 +39,8 @@ func TestCreateCapitalRelease_PriceFall(t *testing.T) {
 	if c.Cause != credit.CauseInputPriceFall {
 		t.Errorf("Cause: got %d, want %d", c.Cause, credit.CauseInputPriceFall)
 	}
-	if c.Overstatement.OverstatementPct != 2500 {
-		t.Errorf("Overstatement.OverstatementPct: got %d, want 2500", c.Overstatement.OverstatementPct)
+	if c.Overstatement.OverstatementPct != 0 {
+		t.Errorf("Overstatement.OverstatementPct: got %d, want 0", c.Overstatement.OverstatementPct)
 	}
 }
 
@@ -160,7 +160,7 @@ func TestCreateCapitalRelease_NegativeOverstatement(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"x","released_amount":100,"cause":1,"reinvested":false,"overstatement_pct":-1,"overstatement_description":"","description":""}`
+	body := `{"name":"x","released_amount":100,"cause":3,"reinvested":false,"overstatement_pct":-1,"overstatement_description":"","description":""}`
 	res, err := http.Post(ts.URL+"/v1/credit/capital-release", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)

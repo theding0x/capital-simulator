@@ -4558,6 +4558,9 @@ export interface LoanCapitalVelocity {
   money_amount: number;          // pence
   times_lent: number;            // >= 1
   loan_capital_created: number;  // = money_amount × times_lent
+  // Purchases or payments the money served between the loans; lending alone
+  // creates no loan capital, so intervening_purchases >= times_lent - 1.
+  intervening_purchases: number;
 }
 
 // FloatingCapital mirrors credit.FloatingCapital (Vol. III Ch. 31).
@@ -4589,6 +4592,7 @@ export interface CreateFloatingCapitalInput {
   source: number;
   velocity_money_amount: number;
   velocity_times_lent: number;
+  velocity_intervening_purchases: number; // >= velocity_times_lent - 1
   reserve_saving_amount: number;
   reserve_saving_description: string;
   description: string;
@@ -4619,9 +4623,11 @@ export interface MeansOfPaymentDemand {
 // CapitalRelease mirrors credit.CapitalRelease (Vol. III Ch. 32).
 // cause: 1 = input (raw-material) price fall; 2 = merchants' idle money;
 //   3 = rentier-class savings; 4 = revenue passing through money form.
-// A release reflects real accumulation only when reinvested; otherwise it merely
-// overstates it. Invariants: released_amount >= 0; loan_capital_overstatement.
-//   overstatement_pct >= 0.
+// The verdict follows the cause: a price-fall release promotes real accumulation
+// (reinvested only says whether the opportunity is taken), merchant idle money
+// obstructs it; for rentier savings and revenue it follows reinvested.
+// Invariants: released_amount >= 0; loan_capital_overstatement.overstatement_pct
+//   >= 0, and exactly 0 when cause == 1 (not applicable to a price-fall release).
 export interface CapitalRelease {
   id: string;
   name: string;
@@ -4717,15 +4723,16 @@ export interface DepositEntry {
 }
 
 // ClearingHouseSettlement mirrors credit.ClearingHouseSettlement (Vol. III Ch. 33).
-// The London Clearing House nets mutual claims among banks; only the net_balance
-// is settled in actual money. money_used <= total_claims always holds.
+// The clearing house nets mutual claims among banks; only the balance is settled
+// in actual money, so net_balance == money_used. The claims crossed out are
+// total_claims - money_used (derived client-side). money_used <= total_claims.
 export interface ClearingHouseSettlement {
   id: string;
   name: string;
   description: string;
   total_claims: number; // pence; > 0
   money_used: number;   // pence; >= 0, <= total_claims
-  net_balance: number;  // pence; = total_claims - money_used
+  net_balance: number;  // pence; the balance settled in money == money_used
   created_at: string;
 }
 

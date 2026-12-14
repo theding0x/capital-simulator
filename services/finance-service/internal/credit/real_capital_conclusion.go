@@ -7,10 +7,18 @@
 //
 //   - Revenue intended for consumption passes temporarily through a money form
 //     and appears as loan capital, though it is no new productive capital.
-//   - Capital released by falling input prices is freed and lent out; it
-//     represents real accumulation ONLY when it is actually reinvested.
-//   - Merchants' idle money and the savings of the growing rentier class swell
-//     loan capital independently of any real expansion.
+//   - Capital released by falling input prices is a repetition of the
+//     reproduction process under more favourable conditions, an actual release
+//     of formerly tied-up capital and an opportunity to expand reproduction: it
+//     promotes real accumulation, whether or not the opportunity is yet taken.
+//   - Merchants' idle money released by interruptions expresses merely an
+//     interruption in the flow of transactions: it obstructs real accumulation.
+//     The savings of the growing rentier class swell loan capital independently
+//     of any real expansion.
+//
+// The verdict follows the cause, not a reinvestment flag: the same accumulation
+// of money-capital is "a promotion of the actual accumulation process in one
+// case and its obstruction in the other" (R-7282fd).
 //
 // In crisis the demand for loan capital is a demand for MEANS OF PAYMENT —
 // convertibility into gold — NOT a demand for productive capital. Banking
@@ -51,6 +59,11 @@ var (
 
 	// ErrNegativeOverstatement is returned when loan_capital_overstatement.overstatement_pct < 0.
 	ErrNegativeOverstatement = errors.New("credit: overstatement_pct must be >= 0")
+
+	// ErrOverstatementNotApplicable is returned when a release caused by a fall in
+	// input prices carries a non-zero overstatement: such a release is a real
+	// release of tied-up capital, not an apparent accumulation.
+	ErrOverstatementNotApplicable = errors.New("credit: overstatement_pct is not applicable to a release by a fall in input prices (must be 0)")
 )
 
 // ── CapitalReleaseCause ─────────────────────────────────────────────────────────
@@ -236,21 +249,24 @@ func (id CapitalReleaseID) IsZero() bool { return id == "" }
 
 // CapitalRelease is the persisted entity for a parcel of money-capital freed onto
 // the loan market (Vol. III Ch. 32). It records the amount, the cause, whether it
-// was reinvested (a release represents real accumulation only when reinvested),
-// and the embedded overstatement — the gap between apparent and real
-// accumulation. The only persisted entity in this chapter.
+// was reinvested (whether the opportunity the release offers has been taken; it
+// does not decide the verdict, which follows the cause), and the embedded
+// overstatement — the gap between apparent and real accumulation, which does not
+// apply to a release by a fall in input prices. The only persisted entity in
+// this chapter.
 //
 // Invariants:
 //
 //	ReleasedAmount >= 0
 //	Cause.IsValid()
 //	Overstatement.OverstatementPct >= 0
+//	Cause == CauseInputPriceFall → Overstatement.OverstatementPct == 0
 type CapitalRelease struct {
 	ID             CapitalReleaseID         `json:"id"`
 	Name           string                   `json:"name"`
 	ReleasedAmount int64                    `json:"released_amount"` // pence; >= 0
 	Cause          CapitalReleaseCause      `json:"cause"`           // 1..4
-	Reinvested     bool                     `json:"reinvested"`      // real accumulation only when true
+	Reinvested     bool                     `json:"reinvested"`      // opportunity taken; the verdict follows the cause
 	Overstatement  LoanCapitalOverstatement `json:"loan_capital_overstatement"`
 	Description    string                   `json:"description"`
 	CreatedAt      time.Time                `json:"created_at"`
@@ -262,10 +278,12 @@ type CapitalRelease struct {
 //	releasedAmount < 0                   → ErrNegativeReleasedAmount
 //	!cause.IsValid()                     → ErrInvalidReleaseCause
 //	overstatement.OverstatementPct < 0   → ErrNegativeOverstatement
+//	cause == CauseInputPriceFall && overstatement.OverstatementPct != 0
+//	                                     → ErrOverstatementNotApplicable
 //
 // Fixture (Marx, Vol. III Ch. 32): capital released by a fall in raw-material
-// prices (Cause=CauseInputPriceFall). Lent out but not reinvested it merely
-// overstates real accumulation; once reinvested it reflects real accumulation.
+// prices (Cause=CauseInputPriceFall) is an actual release of formerly tied-up
+// capital and promotes real accumulation; there is no overstatement.
 func NewCapitalRelease(
 	name string,
 	releasedAmount int64,
@@ -283,6 +301,9 @@ func NewCapitalRelease(
 	if overstatement.OverstatementPct < 0 {
 		return CapitalRelease{}, ErrNegativeOverstatement
 	}
+	if cause == CauseInputPriceFall && overstatement.OverstatementPct != 0 {
+		return CapitalRelease{}, ErrOverstatementNotApplicable
+	}
 	return CapitalRelease{
 		Name:           name,
 		ReleasedAmount: releasedAmount,
@@ -293,11 +314,26 @@ func NewCapitalRelease(
 	}, nil
 }
 
-// AccumulationVerdict returns whether this release reflects real accumulation or
-// merely overstates it. A release is real accumulation only when the freed
-// capital is actually reinvested in production; otherwise it swells loan capital
-// while no new productive capital exists behind it.
+// AccumulationVerdict names the release's bearing on real accumulation, which
+// follows its cause, not the reinvestment flag. A release by a fall in the price
+// of raw materials is "an actual release of a portion of formerly tied-up
+// capital", an opportunity to expand reproduction: it promotes accumulation.
+// Merchant money released by interruptions expresses "merely an interruption":
+// it obstructs it. For rentier savings and passed-through revenue the chapter
+// does not rule by cause, and the verdict keeps to whether the money was
+// reinvested in production. Reinvested only reports, for a price-fall release,
+// whether the opportunity has been taken.
 func (c CapitalRelease) AccumulationVerdict() string {
+	switch c.Cause {
+	case CauseInputPriceFall:
+		v := "promotes real accumulation — a formerly tied-up part of productive capital is released, an opportunity to expand reproduction"
+		if c.Reinvested {
+			return v + " (opportunity taken)"
+		}
+		return v + " (opportunity not yet taken)"
+	case CauseMerchantIdleMoney:
+		return "obstructs real accumulation — merely an interruption in the flow of transactions"
+	}
 	if c.Reinvested {
 		return "reflects real accumulation — the released capital is reinvested in production"
 	}

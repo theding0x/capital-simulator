@@ -124,7 +124,7 @@ func TestMemory_ListNoteIssueConstraints_NewestFirst(t *testing.T) {
 		"Crisis of 1857 — Act suspended",
 		credit.RegimeSuspended,
 		1_400_000_000,
-		1_400_000_000,
+		1_447_500_000,
 		48_883_000,
 		"Treasury letter suspends the Bank Act.",
 	)

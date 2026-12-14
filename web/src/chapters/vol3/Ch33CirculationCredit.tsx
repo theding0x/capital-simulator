@@ -24,9 +24,9 @@ export function Ch33CirculationCredit() {
   const [velocity, setVelocity] = useState(5);
 
   // Settlement form state
-  const [name, setName] = useState("London Clearing House 1839");
+  const [name, setName] = useState("Clearing house (illustrative magnitudes)");
   const [description, setDescription] = useState(
-    "mutual claims among London banks netted daily; only the balance settled in coin",
+    "mutual claims among banks set off against one another; only the balance is settled in money",
   );
   const [totalClaims, setTotalClaims] = useState(100_000_000);
   const [moneyUsed, setMoneyUsed] = useState(20_000_000);
@@ -96,11 +96,13 @@ export function Ch33CirculationCredit() {
           value of commodities being circulated.
         </p>
         <p>
-          The <strong>London Clearing House</strong> makes this most visible. Banks
-          present mutual claims against one another every afternoon; the claims are
-          netted and only the <em>net balance</em> is settled in coin. In Marx's
-          time, claims of £3–4 million were regularly settled with less than
-          £200,000 of actual money — a saving of over 90 per cent.
+          The <strong>clearing house</strong> makes this most visible: the
+          economy in the medium of circulation is most highly developed in the
+          simple exchange of bills falling due, with money serving as means of
+          payment for merely settling balances. In 1854 the private bankers of
+          London admitted the joint-stock banks to the clearing house, the final
+          clearing being adjusted at the Bank of England. The chapter states no
+          clearing-house totals; the magnitudes below are illustrative.
         </p>
         <p>
           The conclusion is that <strong>money as medium of circulation is
@@ -114,8 +116,9 @@ export function Ch33CirculationCredit() {
       <section className="v3-ch33-section" aria-label="Currency velocity calculator">
         <h4>Currency-velocity calculator</h4>
         <p className="v3-ch33-subintro">
-          EffectiveMoneySupply = ActualNotes &times; Velocity. Marx's fixture:
-          £500 of notes circulating 5 times = £2,500 of purchasing power.
+          EffectiveMoneySupply = ActualNotes &times; Velocity. Marx's £500 note
+          passes from A to B, B's banker, C, C's bank and the bill-broker in a
+          single day: five transfers, £2,500 of payments from £500 of note.
         </p>
         <div className="v3-ch33-calc">
           <label>
@@ -154,8 +157,9 @@ export function Ch33CirculationCredit() {
         <h4>Record a clearing-house settlement</h4>
         <p className="v3-ch33-subintro">
           Enter the gross mutual claims presented and the money actually used to
-          settle the net balance. The server computes net_balance = total_claims
-          &minus; money_used and enforces money_used &le; total_claims.
+          settle the balance. The balance settled in money is the net balance
+          (net_balance = money_used); the claims cancelled are total_claims
+          &minus; money_used. The server enforces money_used &le; total_claims.
         </p>
         <div className="v3-ch33-form">
           <label>
@@ -201,7 +205,8 @@ export function Ch33CirculationCredit() {
         {createError && <p className="v3-ch33-error">{createError}</p>}
         {lastCreated && (
           <div className="v3-ch33-preview">
-            Saved — net balance: {penceToPounds(lastCreated.net_balance)} &nbsp;|&nbsp;
+            Saved — settled in money: {penceToPounds(lastCreated.net_balance)} &nbsp;|&nbsp;
+            cancelled: {penceToPounds(lastCreated.total_claims - lastCreated.money_used)} &nbsp;|&nbsp;
             money saved: {moneySavedPct(lastCreated.total_claims, lastCreated.money_used)}
           </div>
         )}
@@ -228,8 +233,12 @@ export function Ch33CirculationCredit() {
                   <span>{penceToPounds(s.money_used)}</span>
                 </div>
                 <div className="v3-ch33-card-row">
-                  <span>Net balance</span>
+                  <span>Net balance (settled in money)</span>
                   <span>{penceToPounds(s.net_balance)}</span>
+                </div>
+                <div className="v3-ch33-card-row">
+                  <span>Cancelled claims</span>
+                  <span>{penceToPounds(s.total_claims - s.money_used)}</span>
                 </div>
               </div>
               <div className="v3-ch33-saving">

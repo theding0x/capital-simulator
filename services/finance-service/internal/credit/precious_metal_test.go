@@ -7,12 +7,20 @@ import (
 
 // ── Ch. 35 fixtures ───────────────────────────────────────────────────────────
 //
-// BoE gold reserve Nov 1857: £800 000 — the reserve that triggered suspension
-// of the Bank Act 1844. London-Hamburg 1847: −150 bp below par (adverse
-// balance). All identifiers carry the ch35 prefix to avoid collisions with
+// Provenance (R-6cf2f9, R-9ea2ab). From the text: the metal reserve of the Bank
+// of England on 1 January 1847 (£15,066,691) and on 5 March 1847 (£11,595,535);
+// the Hamburg rate 13.10 falling to 13.9¼ against the par of 13 marks banco
+// 10.5 shillings; the legal maximum of £14,475,000 and the £488,830 above it in
+// November 1857; and the India figures of 1855 (balance in India's favour
+// £2,250,000, drafts £3,250,000, surplus £1,000,000). ILLUSTRATIVE, not in the
+// text: the £800,000 reserve of November 1857, the £14m "baseline" (the £14m is
+// the fiduciary limit, not a gold stock), the -150 bp deviation, the
+// balance-of-payments figures of 5,000,000 and 3,000,000 and the 200,000,000
+// gold flow. All identifiers carry the ch35 prefix to avoid collisions with
 // ch34/ch33/ch32/… fixtures in the shared package.
 
-// ch35FixtureBoE1857 returns a GoldReserve for the BoE crisis fixture.
+// ch35FixtureBoE1857 returns an ILLUSTRATIVE GoldReserve for the BoE crisis
+// fixture; Ch. 35 gives no metal reserve for November 1857.
 func ch35FixtureBoE1857(t *testing.T) GoldReserve {
 	t.Helper()
 	g, err := NewGoldReserve("BoE Nov 1857", 800_000_000, "Bank of England gold reserve during the 1857 crisis.")
@@ -22,8 +30,9 @@ func ch35FixtureBoE1857(t *testing.T) GoldReserve {
 	return g
 }
 
-// ch35FixtureLondonHamburg1847 returns a RateOfExchange for the London-Hamburg
-// 1847 adverse rate: −150 basis points below par.
+// ch35FixtureLondonHamburg1847 returns an ILLUSTRATIVE RateOfExchange for the
+// London-Hamburg 1847 adverse rate: −150 basis points below par. Marx's own
+// quotations are in TestExchangeRate_Hamburg1847.
 func ch35FixtureLondonHamburg1847() RateOfExchange {
 	return NewRateOfExchange("London-Hamburg 1847", -150, "Adverse balance from corn imports.")
 }
@@ -173,6 +182,68 @@ func TestCh35NewRateOfExchange_PositiveDeviation_Ok(t *testing.T) {
 func TestCh35NewRateOfExchange_ZeroDeviation_Ok(t *testing.T) {
 	t.Parallel()
 	re := NewRateOfExchange("at par", 0, "")
+	if re.DeviationBP != 0 {
+		t.Errorf("DeviationBP: got %d, want 0", re.DeviationBP)
+	}
+}
+
+// ── Fixtures from the text ────────────────────────────────────────────────────
+
+// Metal reserve of the Bank of England: £15,066,691 on 1 January 1847, fallen to
+// £11,595,535 on 5 March 1847 (decimal pence).
+func TestGoldReserve_1847_FallsFifteenToElevenPointSix(t *testing.T) {
+	t.Parallel()
+	jan, err := NewGoldReserve("BoE metal reserve 1 Jan 1847", 1_506_669_100, "£15,066,691")
+	if err != nil {
+		t.Fatalf("NewGoldReserve jan: %v", err)
+	}
+	mar, err := NewGoldReserve("BoE metal reserve 5 Mar 1847", 1_159_553_500, "£11,595,535")
+	if err != nil {
+		t.Fatalf("NewGoldReserve mar: %v", err)
+	}
+	if got := jan.Amount - mar.Amount; got != 347_115_600 {
+		t.Errorf("fall: got %d, want 347115600 (£3,471,156)", got)
+	}
+}
+
+// Hamburg against the par of 13 marks banco 10.5 shillings (Ch. 35): 13.10 on
+// 1 January 1847, 13.9¼ on 5 March. A mark banco is taken as 16 shillings (not
+// stated in the text), so in quarter-shillings the par is 874, the first quote
+// 872 and the second 869; the deviations are -23 and -57 bp.
+func TestExchangeRate_Hamburg1847(t *testing.T) {
+	t.Parallel()
+	const par = 13*64 + 42 // 13 marks banco 10.5 shillings, in quarter-shillings
+	dev := func(quote int64) int64 { return roundHalfUpSigned((quote-par)*10_000, par) }
+	jan := NewRateOfExchange("London-Hamburg 1 Jan 1847 (13.10)", dev(13*64+40), "")
+	mar := NewRateOfExchange("London-Hamburg 5 Mar 1847 (13.9¼)", dev(13*64+37), "")
+	if jan.DeviationBP != -23 || mar.DeviationBP != -57 {
+		t.Errorf("deviations: got %d and %d bp, want -23 and -57", jan.DeviationBP, mar.DeviationBP)
+	}
+	if mar.DeviationBP >= jan.DeviationBP {
+		t.Error("the rate must have moved further against England between January and March")
+	}
+}
+
+// roundHalfUpSigned divides n by d (d > 0), rounding half away from zero.
+func roundHalfUpSigned(n, d int64) int64 {
+	if n < 0 {
+		return -((-n + d/2) / d)
+	}
+	return (n + d/2) / d
+}
+
+// Ch. 35: the East India drafts are a tribute levied on India. In 1855 the
+// balance in India's favour (£2,250,000) was more than liquidated by
+// £3,250,000 of drafts, leaving £1,000,000 of surplus; tribute for which no
+// equivalent is returned does not affect the rates of exchange.
+func TestPreciousMetal_IndiaTribute1855_DoesNotMoveExchange(t *testing.T) {
+	t.Parallel()
+	const tradeInIndiasFavour, drafts = 225_000_000, 325_000_000
+	b := NewBalanceOfPayments(drafts-tradeInIndiasFavour, "India House drafts exceed the balance in India's favour")
+	if b.NetBalance != 100_000_000 || !b.Favourable {
+		t.Errorf("surplus: got %d favourable=%v, want 100000000 and true", b.NetBalance, b.Favourable)
+	}
+	re := NewRateOfExchange("London-India 1855: tribute offsets India's trade surplus", 0, "tribute does not move the rate")
 	if re.DeviationBP != 0 {
 		t.Errorf("DeviationBP: got %d, want 0", re.DeviationBP)
 	}
@@ -329,8 +400,11 @@ func TestCh35SeedIDs(t *testing.T) {
 	ids := []string{
 		"5eed000000000000003500",
 		"5eed000000000000003501",
+		"5eed000000000000003502",
+		"5eed000000000000003503",
 		"5eed000000000000003510",
 		"5eed000000000000003511",
+		"5eed000000000000003512",
 	}
 	const prefix = "5eed00000000000000"
 	seen := make(map[string]struct{}, len(ids))

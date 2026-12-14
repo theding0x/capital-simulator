@@ -12,7 +12,9 @@
 // Key concepts:
 //   - BankActRegime distinguishes Pre-Act-1844, Act-1844-in-force, and Suspended.
 //   - NoteIssueConstraint records the statutory limits: gold backing + fiduciary
-//     limit = MaxNotes; NotesBeyondMax > 0 only when the Act is suspended.
+//     limit = MaxNotes (the fiduciary limit is fixed by statute, the gold
+//     backing is the variable metal reserve); NotesBeyondMax > 0 only when the
+//     Act is suspended.
 //   - CurrencyPrincipleAnalysis captures the empirical refutation: gold drains
 //     correlate with high interest, not with high commodity prices.
 //   - GoldDrain records a gold reserve movement (export or import, amount).
@@ -42,6 +44,14 @@ var (
 	// ErrGoldDrainMustNotCorrelate is returned when gold_drain_correlates_with_prices
 	// is set to true — the empirical record refutes the Currency Principle claim.
 	ErrGoldDrainMustNotCorrelate = errors.New("credit: gold drain must not correlate with commodity prices (empirically refuted)")
+
+	// ErrNegativeNotesBeyondMax is returned when notes_beyond_max < 0.
+	ErrNegativeNotesBeyondMax = errors.New("credit: notes_beyond_max must be >= 0")
+
+	// ErrNotesBeyondMaxWithoutSuspension is returned when notes_beyond_max > 0 under
+	// a regime other than RegimeSuspended: since 1844 the circulation of notes
+	// reached the authorised maximum only under suspension of the Act.
+	ErrNotesBeyondMaxWithoutSuspension = errors.New("credit: notes_beyond_max > 0 requires the suspended regime")
 )
 
 // ── BankActRegime ────────────────────────────────────────────────────────────
@@ -101,12 +111,15 @@ func (id NoteIssueConstraintID) IsZero() bool { return id == "" }
 
 // NoteIssueConstraint is the persisted entity for a statutory note-issue
 // regime (Vol. III Ch. 34). MaxNotes is always derived as GoldBacking +
-// UnbackedLimit; NotesBeyondMax > 0 only when the Act is suspended.
+// UnbackedLimit; NotesBeyondMax > 0 only when the Act is suspended. GoldBacking
+// is the metal reserve in the vaults of the Bank, a variable, not a constant.
 //
 // Invariants:
 //
 //	Regime.IsValid()
 //	MaxNotes == GoldBacking + UnbackedLimit  (set by NewNoteIssueConstraint)
+//	NotesBeyondMax >= 0
+//	NotesBeyondMax > 0 → Regime == RegimeSuspended
 type NoteIssueConstraint struct {
 	ID             NoteIssueConstraintID `json:"id"`
 	Name           string                `json:"name"`
@@ -123,14 +136,25 @@ type NoteIssueConstraint struct {
 // as GoldBacking + UnbackedLimit. ID and CreatedAt are left zero — the store
 // assigns them.
 //
-//	!regime.IsValid() → ErrInvalidBankActRegime
+//	!regime.IsValid()                                   → ErrInvalidBankActRegime
+//	notesBeyondMax < 0                                  → ErrNegativeNotesBeyondMax
+//	notesBeyondMax > 0 && regime != RegimeSuspended     → ErrNotesBeyondMaxWithoutSuspension
 //
-// Fixture (Marx, Vol. III Ch. 34): Bank Act 1844 — fiduciary limit £14m,
-// gold backing £14m → MaxNotes £28m. Crisis of 1857: Act suspended, notes
-// beyond £28m issued (£48 883 in excess).
+// Fixtures (Marx, Vol. III Ch. 35): in November 1857 the legal maximum was
+// £14,475,000 "plus the amount of metal reserve in the vaults of the Bank", and
+// from 13 to 30 November a daily average of £488,830 above it was circulating
+// (unbackedLimit=1 447 500 000, notesBeyondMax=48 883 000 decimal pence). The
+// £14m of the founding Act is the fiduciary limit, not a gold stock; the gold
+// backing of the fixtures is illustrative.
 func NewNoteIssueConstraint(name string, regime BankActRegime, goldBacking, unbackedLimit, notesBeyondMax int64, description string) (NoteIssueConstraint, error) {
 	if !regime.IsValid() {
 		return NoteIssueConstraint{}, ErrInvalidBankActRegime
+	}
+	if notesBeyondMax < 0 {
+		return NoteIssueConstraint{}, ErrNegativeNotesBeyondMax
+	}
+	if notesBeyondMax > 0 && regime != RegimeSuspended {
+		return NoteIssueConstraint{}, ErrNotesBeyondMaxWithoutSuspension
 	}
 	return NoteIssueConstraint{
 		Name:           name,

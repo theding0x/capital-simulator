@@ -20,12 +20,16 @@
 // centres by rediscounting bills. The mass of loanable capital is NOT the same as
 // the quantity of currency: the same £20 lent five times over performs £100 of
 // loan-capital service. Velocity multiplies a fixed mass of money into a far
-// larger mass of loan capital.
+// larger mass of loan capital. Lending alone does not create that mass: the
+// money must also have served, between the loans, as a means of purchase or
+// payment, otherwise the repeated lendings are "only five claims of £20 each".
 //
 // Key invariants:
 //   - FloatingCapital.Amount >= 0 (pence).
 //   - FloatingCapital.Source ∈ {1,2} (FloatingCapitalSource.IsValid()).
 //   - LoanCapitalVelocity.TimesLent >= 1.
+//   - LoanCapitalVelocity.InterveningPurchases >= TimesLent - 1 (lending alone
+//     creates no loan capital; R-5cddf5).
 //   - LoanCapitalVelocity.LoanCapitalCreated == MoneyAmount × TimesLent (the
 //     constructor computes it so the invariant always holds).
 //   - CirculationReserveSaving.Amount >= 0 (pence).
@@ -36,6 +40,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -50,6 +55,17 @@ var (
 
 	// ErrTimesLentTooLow is returned when loan_capital_velocity.times_lent < 1.
 	ErrTimesLentTooLow = errors.New("credit: times_lent must be >= 1")
+
+	// ErrNegativeMoneyAmount is returned when loan_capital_velocity.money_amount < 0.
+	ErrNegativeMoneyAmount = errors.New("credit: velocity money_amount must be >= 0")
+
+	// ErrLendingWithoutPurchases is returned when the repeated lendings are not
+	// interleaved with enough purchases or payments: intervening_purchases <
+	// times_lent - 1. Such lendings are only claims, not loan capital.
+	ErrLendingWithoutPurchases = errors.New("credit: lending alone creates no loan capital; the money must also serve as a means of purchase or payment between the loans (intervening_purchases >= times_lent - 1)")
+
+	// ErrLoanCapitalOverflow is returned when money_amount x times_lent overflows int64.
+	ErrLoanCapitalOverflow = errors.New("credit: money_amount x times_lent overflows int64")
 
 	// ErrNegativeReserveSaving is returned when circulation_reserve_saving.amount < 0.
 	ErrNegativeReserveSaving = errors.New("credit: reserve-saving amount must be >= 0")
@@ -100,34 +116,98 @@ func (id LoanCapitalVelocityID) IsZero() bool { return id == "" }
 // LoanCapitalVelocity captures Marx's point that the mass of loanable capital is
 // not the quantity of currency: the same money, lent repeatedly, performs a far
 // larger mass of loan-capital service. The same £20 lent five times over is £100
-// of loan capital. It is a value type, never persisted independently.
+// of loan capital, but only if the £20 also served "at least four times as a
+// means of purchase or payment" in between; without those purchases there are
+// merely five claims of £20 each, not a capital of £100 (Ch. 31). The form of
+// loan capital thus presupposes the content of reproduction: the lendings are
+// capital only as the converted form of commodity-capital. Persisted as part of
+// FloatingCapital.
 //
 // Invariant:
 //
 //	TimesLent >= 1
+//	InterveningPurchases >= TimesLent - 1
 //	LoanCapitalCreated == MoneyAmount × TimesLent
 type LoanCapitalVelocity struct {
-	MoneyAmount        int64 `json:"money_amount"`         // pence; the stock of money lent
-	TimesLent          int64 `json:"times_lent"`           // >= 1
-	LoanCapitalCreated int64 `json:"loan_capital_created"` // = MoneyAmount × TimesLent
+	MoneyAmount          int64 `json:"money_amount"`          // pence; >= 0; the stock of money lent
+	TimesLent            int64 `json:"times_lent"`            // >= 1
+	InterveningPurchases int64 `json:"intervening_purchases"` // >= TimesLent - 1; purchases or payments between the loans
+	LoanCapitalCreated   int64 `json:"loan_capital_created"`  // = MoneyAmount × TimesLent
 }
 
 // NewLoanCapitalVelocity builds and validates a LoanCapitalVelocity, computing
 // LoanCapitalCreated = moneyAmount × timesLent so the invariant always holds.
 //
-//	timesLent < 1 → ErrTimesLentTooLow
+//	timesLent < 1                          → ErrTimesLentTooLow
+//	moneyAmount < 0                        → ErrNegativeMoneyAmount
+//	interveningPurchases < timesLent - 1   → ErrLendingWithoutPurchases
+//	moneyAmount × timesLent > MaxInt64     → ErrLoanCapitalOverflow
 //
-// Fixture (Marx, Vol. III Ch. 31): £20 lent 5 times → £100 of loan capital
-// (moneyAmount=2000, timesLent=5, LoanCapitalCreated=10000).
-func NewLoanCapitalVelocity(moneyAmount, timesLent int64) (LoanCapitalVelocity, error) {
+// Fixture (Marx, Vol. III Ch. 31): £20 lent 5 times, having served four times
+// as a means of purchase or payment → £100 of loan capital (moneyAmount=2000,
+// timesLent=5, interveningPurchases=4, LoanCapitalCreated=10000).
+func NewLoanCapitalVelocity(moneyAmount, timesLent, interveningPurchases int64) (LoanCapitalVelocity, error) {
 	if timesLent < 1 {
 		return LoanCapitalVelocity{}, ErrTimesLentTooLow
 	}
+	if moneyAmount < 0 {
+		return LoanCapitalVelocity{}, ErrNegativeMoneyAmount
+	}
+	if interveningPurchases < timesLent-1 {
+		return LoanCapitalVelocity{}, ErrLendingWithoutPurchases
+	}
+	if moneyAmount > math.MaxInt64/timesLent {
+		return LoanCapitalVelocity{}, ErrLoanCapitalOverflow
+	}
 	return LoanCapitalVelocity{
-		MoneyAmount:        moneyAmount,
-		TimesLent:          timesLent,
-		LoanCapitalCreated: moneyAmount * timesLent,
+		MoneyAmount:          moneyAmount,
+		TimesLent:            timesLent,
+		InterveningPurchases: interveningPurchases,
+		LoanCapitalCreated:   moneyAmount * timesLent,
 	}, nil
+}
+
+// ClaimsOnly returns the sum of the repeated lendings that are not loan capital
+// because too few purchases intervened: the full lent total when
+// interveningPurchases < timesLent - 1, otherwise zero. It is the amount that
+// remains "only claims" (R-5cddf5); NewLoanCapitalVelocity rejects such input.
+func ClaimsOnly(moneyAmount, timesLent, interveningPurchases int64) int64 {
+	if timesLent < 1 || interveningPurchases >= timesLent-1 {
+		return 0
+	}
+	return moneyAmount * timesLent
+}
+
+// ── BankReserve ────────────────────────────────────────────────────────────────
+
+// BankReserve is the metal reserve of a bank set against its deposits. Marx
+// cites the Bank of England on 12 November 1857, the day the Bank Act of 1844
+// was suspended: "the entire reserve of the Bank of England was only £580,751"
+// against deposits of £22,500,000. A value type, never persisted; the matching
+// seed row records the deposits as a FloatingCapital parcel.
+type BankReserve struct {
+	MetalReserve  int64 `json:"metal_reserve"`  // decimal pence; >= 0
+	TotalDeposits int64 `json:"total_deposits"` // decimal pence; > 0
+}
+
+// ErrInvalidBankReserve is returned when MetalReserve < 0 or TotalDeposits <= 0.
+var ErrInvalidBankReserve = errors.New("credit: bank reserve requires metal_reserve >= 0 and total_deposits > 0")
+
+// NewBankReserve builds and validates a BankReserve.
+func NewBankReserve(metalReserve, totalDeposits int64) (BankReserve, error) {
+	if metalReserve < 0 || totalDeposits <= 0 {
+		return BankReserve{}, ErrInvalidBankReserve
+	}
+	return BankReserve{MetalReserve: metalReserve, TotalDeposits: totalDeposits}, nil
+}
+
+// ReserveRatioBP is the reserve as basis points of deposits, rounded half up.
+// Nov 1857: 58,075,100 / 2,250,000,000 → 258 bp (about 2.6 per cent).
+func (b BankReserve) ReserveRatioBP() int64 {
+	if b.MetalReserve > math.MaxInt64/10000 {
+		return math.MaxInt64
+	}
+	return (b.MetalReserve*10000 + b.TotalDeposits/2) / b.TotalDeposits
 }
 
 // ── CirculationReserveSaving ───────────────────────────────────────────────────

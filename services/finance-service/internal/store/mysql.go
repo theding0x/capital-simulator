@@ -3598,8 +3598,8 @@ func (m *MySQL) CreateFloatingCapital(ctx context.Context, f credit.FloatingCapi
 		f.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO floating_capitals (` +
-		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_intervening_purchases`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(f.ID),
 		f.Name,
@@ -3607,6 +3607,7 @@ func (m *MySQL) CreateFloatingCapital(ctx context.Context, f credit.FloatingCapi
 		int(f.Source),
 		f.Velocity.MoneyAmount,
 		f.Velocity.TimesLent,
+		f.Velocity.InterveningPurchases,
 		f.Velocity.LoanCapitalCreated,
 		f.ReserveSaving.Amount,
 		f.ReserveSaving.Description,
@@ -3625,7 +3626,7 @@ func (m *MySQL) CreateFloatingCapital(ctx context.Context, f credit.FloatingCapi
 // GetFloatingCapital returns the record with id, or ErrNotFound.
 func (m *MySQL) GetFloatingCapital(ctx context.Context, id credit.FloatingCapitalID) (credit.FloatingCapital, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at` " +
+		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_intervening_purchases`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at` " +
 		"FROM `floating_capitals` WHERE `id` = ?"
 	return scanFloatingCapital(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -3633,7 +3634,7 @@ func (m *MySQL) GetFloatingCapital(ctx context.Context, id credit.FloatingCapita
 // ListFloatingCapitals returns all stored records, newest first.
 func (m *MySQL) ListFloatingCapitals(ctx context.Context) ([]credit.FloatingCapital, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at` " +
+		"`id`, `name`, `amount`, `source`, `velocity_money_amount`, `velocity_times_lent`, `velocity_intervening_purchases`, `velocity_loan_capital_created`, `reserve_saving_amount`, `reserve_saving_description`, `description`, `created_at` " +
 		"FROM `floating_capitals` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -3660,6 +3661,7 @@ func scanFloatingCapital(s rowScanner) (credit.FloatingCapital, error) {
 		source                     int
 		velocityMoneyAmount        int64
 		velocityTimesLent          int64
+		velocityIntervening        int64
 		velocityLoanCapitalCreated int64
 		reserveSavingAmount        int64
 		reserveSavingDescription   string
@@ -3668,7 +3670,7 @@ func scanFloatingCapital(s rowScanner) (credit.FloatingCapital, error) {
 	)
 	err := s.Scan(
 		&id, &name, &amount, &source,
-		&velocityMoneyAmount, &velocityTimesLent, &velocityLoanCapitalCreated,
+		&velocityMoneyAmount, &velocityTimesLent, &velocityIntervening, &velocityLoanCapitalCreated,
 		&reserveSavingAmount, &reserveSavingDescription,
 		&description, &createdAt,
 	)
@@ -3684,9 +3686,10 @@ func scanFloatingCapital(s rowScanner) (credit.FloatingCapital, error) {
 		Amount: amount,
 		Source: credit.FloatingCapitalSource(source),
 		Velocity: credit.LoanCapitalVelocity{
-			MoneyAmount:        velocityMoneyAmount,
-			TimesLent:          velocityTimesLent,
-			LoanCapitalCreated: velocityLoanCapitalCreated,
+			MoneyAmount:          velocityMoneyAmount,
+			TimesLent:            velocityTimesLent,
+			InterveningPurchases: velocityIntervening,
+			LoanCapitalCreated:   velocityLoanCapitalCreated,
 		},
 		ReserveSaving: credit.CirculationReserveSaving{
 			Amount:      reserveSavingAmount,

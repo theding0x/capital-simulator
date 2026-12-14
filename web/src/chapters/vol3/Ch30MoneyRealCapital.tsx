@@ -42,11 +42,11 @@ export function Ch30MoneyRealCapital() {
 
   const [name, setName] = useState("Crisis 1847");
   const [phase, setPhase] = useState<IndustrialCyclePhase>(5);
-  const [moneyGrowthBP, setMoneyGrowthBP] = useState(800);
+  const [moneyGrowthBP, setMoneyGrowthBP] = useState(-800);
   const [realGrowthBP, setRealGrowthBP] = useState(-600);
   const [corresponds, setCorresponds] = useState(false);
   const [explanation, setExplanation] = useState(
-    "loanable money piles up in banks while productive capital and stocks contract",
+    "credit stops; idle industrial capital beside an almost absolute absence of loan capital",
   );
   const [reserveCapital, setReserveCapital] = useState(500_000);
   const [creditLimitDesc, setCreditLimitDesc] = useState("Bank of England banking reserve");
@@ -126,14 +126,15 @@ export function Ch30MoneyRealCapital() {
           Part V's closing question: does the accumulation of <strong>money-capital</strong>{" "}
           (loanable funds) correspond to the accumulation of <strong>real capital</strong>{" "}
           (productive capital plus commodities)? Marx's answer is{" "}
-          <em>not necessarily</em>. The two can diverge sharply — loanable money can
-          pile up in the banks at the very moment productive capital and saleable
-          stocks are contracting.
+          <em>not necessarily</em>. The two can diverge sharply — in the stagnation
+          that follows a crisis loanable money lies idle in great quantities while
+          production is curtailed; in the crisis itself credit suddenly stops and
+          loan capital is almost absolutely absent.
         </p>
         <p>
           <strong>Commercial credit</strong> — the bills of exchange that producers
           draw on one another as a commodity passes down the line of production
-          (spinner → weaver → manufacturer → exporter) — is the{" "}
+          (cotton broker → spinner → manufacturer → exporter → importer; the chain is open at both ends) — is the{" "}
           <strong>foundation of the credit system</strong>. It is tied directly to
           the rhythm of reproduction. In a crisis, commercial credit contracts not
           because money is scarce but because <em>returns are blocked</em> (the
@@ -153,11 +154,11 @@ export function Ch30MoneyRealCapital() {
           </div>
           <div className="v3-ch30-seed-row">
             <span className="v3-ch30-seed-label">Money-capital growth</span>
-            <span className="v3-ch30-seed-val">+8.0% — loanable funds swell in the banks</span>
+            <span className="v3-ch30-seed-val">−8.0% (illustrative) — credit stops; loan capital almost absent</span>
           </div>
           <div className="v3-ch30-seed-row">
             <span className="v3-ch30-seed-label">Real-capital growth</span>
-            <span className="v3-ch30-seed-val">−6.0% — productive capital and stocks contract</span>
+            <span className="v3-ch30-seed-val">−6.0% (illustrative) — idle industrial capital, production paralysed</span>
           </div>
           <div className="v3-ch30-seed-row">
             <span className="v3-ch30-seed-label">Commercial credit</span>
@@ -168,8 +169,26 @@ export function Ch30MoneyRealCapital() {
             <span className="v3-ch30-seed-val">Blocked returns + lost confidence — not money scarcity</span>
           </div>
           <div className="v3-ch30-seed-verdict">
+            Verdict: credit contracts on a collapse of confidence, not a coin shortage.
+            The magnitudes are illustrative; Ch. 30 gives none for the crisis itself.
+          </div>
+        </div>
+        <div className="v3-ch30-seed-card">
+          <div className="v3-ch30-seed-row">
+            <span className="v3-ch30-seed-label">Post-crisis stagnation 1847–48</span>
+            <span className="v3-ch30-seed-val">Inactivity phase</span>
+          </div>
+          <div className="v3-ch30-seed-row">
+            <span className="v3-ch30-seed-label">Money-capital growth</span>
+            <span className="v3-ch30-seed-val">+8.0% (illustrative) — loan capital lies idle, the rate of interest is low</span>
+          </div>
+          <div className="v3-ch30-seed-row">
+            <span className="v3-ch30-seed-label">Real-capital growth</span>
+            <span className="v3-ch30-seed-val">−33.33% — production reduced by one-third (Ch. 30)</span>
+          </div>
+          <div className="v3-ch30-seed-verdict">
             Verdict: money- and real-capital accumulation <strong>diverge</strong>;
-            credit contracts on a collapse of confidence, not a coin shortage.
+            the superabundance of loan capital is the reverse of an expansion of reproduction.
           </div>
         </div>
       </section>

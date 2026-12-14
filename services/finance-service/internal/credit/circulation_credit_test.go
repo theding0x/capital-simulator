@@ -7,40 +7,44 @@ import (
 
 // ── Ch. 33 fixtures ──────────────────────────────────────────────────────────
 //
-// London Clearing House 1840s: bills worth £150 000 000 settled with only
-// £1 000 000 in actual coin. Scotland velocity-9: a £1 note passes through
-// 9 hands before returning to its bank. All identifiers carry the ch33 prefix
-// so they don't collide with ch31/ch32 fixtures in the shared package.
+// Provenance (R-158ff7). From the text: the coin that performs "five purchases
+// successively" through four credit operations among A..F, and the £500 note
+// that passes from A to B, B's banker, C, C's bank and the bill-broker in one
+// day. The clearing-house magnitudes (claims £150m, money £10m) and the nine-hand
+// Scottish note are ILLUSTRATIVE: neither occurs in Ch. 33. All identifiers
+// carry the ch33 prefix so they don't collide with ch31/ch32 fixtures in the
+// shared package.
 
-// ch33FixtureLondonClearing returns the London Clearing House 1840s settlement.
-// total_claims=15 000 000 000, money_used=1 000 000 000 → net_balance=14 000 000 000.
-func ch33FixtureLondonClearing(t *testing.T) ClearingHouseSettlement {
+// ch33FixtureClearingIllustrative returns an illustrative clearing-house
+// settlement. total_claims=15 000 000 000, money_used=1 000 000 000: the balance
+// settled in money is 1 000 000 000 and 14 000 000 000 of claims are cancelled.
+func ch33FixtureClearingIllustrative(t *testing.T) ClearingHouseSettlement {
 	t.Helper()
 	s, err := NewClearingHouseSettlement(
-		"London Clearing House 1840s",
+		"Clearing house (illustrative magnitudes)",
 		"Bills of exchange cancel in the clearing house; only the net balance requires actual coin.",
 		15_000_000_000,
 		1_000_000_000,
 	)
 	if err != nil {
-		t.Fatalf("ch33FixtureLondonClearing: %v", err)
+		t.Fatalf("ch33FixtureClearingIllustrative: %v", err)
 	}
 	return s
 }
 
 // ── NewClearingHouseSettlement ────────────────────────────────────────────────
 
-func TestNewClearingHouseSettlement_London(t *testing.T) {
+func TestNewClearingHouseSettlement_Illustrative(t *testing.T) {
 	t.Parallel()
-	s := ch33FixtureLondonClearing(t)
+	s := ch33FixtureClearingIllustrative(t)
 	if s.TotalClaims != 15_000_000_000 {
 		t.Errorf("TotalClaims: got %d, want 15000000000", s.TotalClaims)
 	}
 	if s.MoneyUsed != 1_000_000_000 {
 		t.Errorf("MoneyUsed: got %d, want 1000000000", s.MoneyUsed)
 	}
-	if s.NetBalance != 14_000_000_000 {
-		t.Errorf("NetBalance: got %d, want 14000000000", s.NetBalance)
+	if s.NetBalance != 1_000_000_000 {
+		t.Errorf("NetBalance: got %d, want 1000000000", s.NetBalance)
 	}
 	// ID and CreatedAt are assigned by the store, not the constructor.
 	if !s.ID.IsZero() {
@@ -48,6 +52,22 @@ func TestNewClearingHouseSettlement_London(t *testing.T) {
 	}
 	if !s.CreatedAt.IsZero() {
 		t.Error("CreatedAt must be zero before store persists")
+	}
+}
+
+// In the clearing house mutual claims are balanced and money serves "for merely
+// settling balances": the net balance is what money settles, the rest is cancelled.
+func TestNewClearingHouseSettlement_NetBalanceIsMoneySettled(t *testing.T) {
+	t.Parallel()
+	s := ch33FixtureClearingIllustrative(t)
+	if s.NetBalance != s.MoneyUsed {
+		t.Errorf("NetBalance: got %d, want MoneyUsed %d", s.NetBalance, s.MoneyUsed)
+	}
+	if got := s.CancelledClaims(); got != 14_000_000_000 {
+		t.Errorf("CancelledClaims: got %d, want 14000000000", got)
+	}
+	if s.NetBalance+s.CancelledClaims() != s.TotalClaims {
+		t.Error("NetBalance + CancelledClaims must equal TotalClaims")
 	}
 }
 
@@ -61,29 +81,60 @@ func TestNewClearingHouseSettlement_MoneyUsedExceedsClaims(t *testing.T) {
 
 func TestNewClearingHouseSettlement_ZeroMoneyUsed(t *testing.T) {
 	t.Parallel()
-	// money_used=0 → NetBalance == TotalClaims.
+	// money_used=0 → everything cancels: NetBalance 0, CancelledClaims == TotalClaims.
 	s, err := NewClearingHouseSettlement("zero money", "", 5_000_000, 0)
 	if err != nil {
 		t.Fatalf("zero money_used must be allowed: %v", err)
 	}
-	if s.NetBalance != s.TotalClaims {
-		t.Errorf("NetBalance: got %d, want %d (== TotalClaims)", s.NetBalance, s.TotalClaims)
+	if s.NetBalance != 0 || s.CancelledClaims() != s.TotalClaims {
+		t.Errorf("NetBalance %d, CancelledClaims %d; want 0 and %d", s.NetBalance, s.CancelledClaims(), s.TotalClaims)
 	}
 }
 
 func TestNewClearingHouseSettlement_MoneyUsedEqualsClaims(t *testing.T) {
 	t.Parallel()
-	// money_used == total_claims is the boundary: no clearing benefit, NetBalance==0.
+	// money_used == total_claims is the boundary: no clearing benefit, nothing cancelled.
 	s, err := NewClearingHouseSettlement("full cash", "", 1_000_000, 1_000_000)
 	if err != nil {
 		t.Fatalf("money_used==total_claims must be allowed: %v", err)
 	}
-	if s.NetBalance != 0 {
-		t.Errorf("NetBalance: got %d, want 0", s.NetBalance)
+	if s.CancelledClaims() != 0 || s.NetBalance != 1_000_000 {
+		t.Errorf("CancelledClaims %d, NetBalance %d; want 0 and 1000000", s.CancelledClaims(), s.NetBalance)
 	}
 }
 
 // ── NewCurrencyVelocity ───────────────────────────────────────────────────────
+
+// Marx: without the four credit operations among A..F the same piece of money
+// "would not have performed five purchases successively in the given period".
+func TestCurrencyVelocity_CoinFivePurchases(t *testing.T) {
+	t.Parallel()
+	cv, err := NewCurrencyVelocity(5, "one coin, five purchases A..F through four credit operations")
+	if err != nil {
+		t.Fatalf("NewCurrencyVelocity: %v", err)
+	}
+	if cv.Velocity != 5 {
+		t.Errorf("Velocity: got %d, want 5", cv.Velocity)
+	}
+}
+
+// Marx: the £500 note passes from A to B, to B's banker, to C, to C's bank and
+// to the bill-broker on the very same day (the text breaks off at "etc.").
+func TestCurrencyVelocity_Note500OneDay(t *testing.T) {
+	t.Parallel()
+	transfers := []string{"A to B", "B to banker", "banker to C", "C to bank", "bank to bill-broker"}
+	cv, err := NewCurrencyVelocity(int64(len(transfers)), "£500 note, five transfers in one day")
+	if err != nil {
+		t.Fatalf("NewCurrencyVelocity: %v", err)
+	}
+	supply, err := NewEffectiveMoneySupply(50_000, cv.Velocity)
+	if err != nil {
+		t.Fatalf("NewEffectiveMoneySupply: %v", err)
+	}
+	if supply.Amount != 250_000 {
+		t.Errorf("effective supply: got %d, want 250000 (£500 x 5 in decimal pence)", supply.Amount)
+	}
+}
 
 func TestNewCurrencyVelocity_Five(t *testing.T) {
 	t.Parallel()
@@ -96,9 +147,9 @@ func TestNewCurrencyVelocity_Five(t *testing.T) {
 	}
 }
 
-func TestNewCurrencyVelocity_ScotlandNine(t *testing.T) {
+func TestNewCurrencyVelocity_NineHands_Illustrative(t *testing.T) {
 	t.Parallel()
-	// Scotland fixture: £1 note passes through 9 hands.
+	// Illustrative only: the nine-hand Scottish note is not in Ch. 33.
 	cv, err := NewCurrencyVelocity(9, "Scottish country-bank note; 9 payments in a week")
 	if err != nil {
 		t.Fatalf("velocity=9 must be allowed: %v", err)

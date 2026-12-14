@@ -8,7 +8,8 @@ import (
 )
 
 // clearingHouseSettlementRequest is the body for POST /v1/credit/clearing-house-settlements.
-// net_balance is computed server-side and must not be supplied by the caller.
+// net_balance (the balance settled in money, equal to money_used) is computed
+// server-side and must not be supplied by the caller.
 type clearingHouseSettlementRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`

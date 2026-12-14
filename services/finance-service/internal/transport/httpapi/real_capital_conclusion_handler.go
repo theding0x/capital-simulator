@@ -45,7 +45,8 @@ func (h *Handler) CreateCapitalRelease(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, credit.ErrNegativeReleasedAmount) ||
 			errors.Is(err, credit.ErrInvalidReleaseCause) ||
-			errors.Is(err, credit.ErrNegativeOverstatement) {
+			errors.Is(err, credit.ErrNegativeOverstatement) ||
+			errors.Is(err, credit.ErrOverstatementNotApplicable) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

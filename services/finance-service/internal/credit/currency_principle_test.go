@@ -7,9 +7,11 @@ import (
 
 // ── Ch. 34 fixtures ──────────────────────────────────────────────────────────
 //
-// Bank Charter Act 1844: fiduciary (unbacked) limit £14m, gold backing £14m
-// → MaxNotes £28m. Crisis of 1857: Act suspended; £48,883 in excess notes
-// issued. All identifiers carry the ch34 prefix to avoid collisions with
+// Bank Charter Act 1844: fiduciary (unbacked) limit £14m. The gold backing of
+// £14m is ILLUSTRATIVE (the metal reserve is a variable, not a constant).
+// Crisis of 1857, from Ch. 35: the legal maximum was £14,475,000 plus the metal
+// reserve, and from 13 to 30 November 1857 a daily average of £488,830 above it
+// circulated. All identifiers carry the ch34 prefix to avoid collisions with
 // ch31/ch32/ch33 fixtures in the shared package.
 
 // ch34FixtureBankAct1844 returns the founding Bank Act 1844 NoteIssueConstraint.
@@ -31,16 +33,18 @@ func ch34FixtureBankAct1844(t *testing.T) NoteIssueConstraint {
 }
 
 // ch34FixtureCrisis1857 returns the 1857-crisis suspended-Act constraint.
-// notesBeyondMax=48 883 000 represents £48,883 in excess notes.
+// unbackedLimit=1 447 500 000 is the £14,475,000 of Ch. 35; notesBeyondMax=
+// 48 883 000 is the £488,830 daily average above the maximum. The gold backing
+// is illustrative.
 func ch34FixtureCrisis1857(t *testing.T) NoteIssueConstraint {
 	t.Helper()
 	n, err := NewNoteIssueConstraint(
 		"Crisis of 1857 — Act suspended",
 		RegimeSuspended,
 		1_400_000_000,
-		1_400_000_000,
+		1_447_500_000,
 		48_883_000,
-		"Treasury letter suspends the Bank Act; notes issued beyond £28m maximum.",
+		"Treasury letter suspends the Bank Act; notes issued beyond the legal maximum.",
 	)
 	if err != nil {
 		t.Fatalf("ch34FixtureCrisis1857: %v", err)
@@ -194,6 +198,38 @@ func TestNewNoteIssueConstraint_SuspendedWithNotesBeyondMax(t *testing.T) {
 	if n.MaxNotes != n.GoldBacking+n.UnbackedLimit {
 		t.Errorf("MaxNotes invariant violated: %d != %d + %d",
 			n.MaxNotes, n.GoldBacking, n.UnbackedLimit)
+	}
+}
+
+// Ch. 35: the legal maximum was £14,475,000 plus the metal reserve, and £488,830
+// a day on average circulated above it from 13 to 30 November 1857.
+func TestNewNoteIssueConstraint_Nov1857Suspension_Marx(t *testing.T) {
+	t.Parallel()
+	n := ch34FixtureCrisis1857(t)
+	if n.UnbackedLimit != 1_447_500_000 || n.NotesBeyondMax != 48_883_000 || n.Regime != RegimeSuspended {
+		t.Errorf("got unbacked=%d beyond=%d regime=%d", n.UnbackedLimit, n.NotesBeyondMax, n.Regime)
+	}
+	if n.MaxNotes != n.GoldBacking+1_447_500_000 {
+		t.Errorf("MaxNotes: got %d, want gold backing + 1447500000", n.MaxNotes)
+	}
+}
+
+// Since 1844 the circulation has reached the maximum only under suspension.
+func TestNewNoteIssueConstraint_ExcessOnlyWhenSuspended(t *testing.T) {
+	t.Parallel()
+	if _, err := NewNoteIssueConstraint("act", RegimeAct1844, 1, 1, 1, ""); err != ErrNotesBeyondMaxWithoutSuspension {
+		t.Errorf("Act in force with excess: got %v", err)
+	}
+	if _, err := NewNoteIssueConstraint("pre", RegimePreAct1844, 1, 1, 1, ""); err != ErrNotesBeyondMaxWithoutSuspension {
+		t.Errorf("pre-Act with excess: got %v", err)
+	}
+	if _, err := NewNoteIssueConstraint("susp", RegimeSuspended, 1, 1, 48_883_000, ""); err != nil {
+		t.Errorf("suspended with 48,883,000: got %v, want nil", err)
+	}
+	for _, r := range []BankActRegime{RegimePreAct1844, RegimeAct1844, RegimeSuspended} {
+		if _, err := NewNoteIssueConstraint("neg", r, 1, 1, -1, ""); err != ErrNegativeNotesBeyondMax {
+			t.Errorf("regime %d with negative excess: got %v, want ErrNegativeNotesBeyondMax", r, err)
+		}
 	}
 }
 

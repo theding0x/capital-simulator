@@ -16,7 +16,7 @@ func TestCreateFloatingCapital_Ipswich(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Ipswich farmers","amount":2000000,"source":2,"velocity_money_amount":2000,"velocity_times_lent":5,"reserve_saving_amount":50000,"reserve_saving_description":"country-bank till economies","description":"rural surplus rediscounted to manufacturing"}`
+	body := `{"name":"Ipswich farmers","amount":2000000,"source":2,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":50000,"reserve_saving_description":"country-bank till economies","description":"rural surplus rediscounted to manufacturing"}`
 	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -51,7 +51,7 @@ func TestGetFloatingCapital_OK(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Post-crisis idle","amount":3000000,"source":1,"velocity_money_amount":100000,"velocity_times_lent":1,"reserve_saving_amount":2000000,"reserve_saving_description":"banking economies","description":"money lying fallow after a crisis"}`
+	body := `{"name":"Post-crisis idle","amount":3000000,"source":1,"velocity_money_amount":100000,"velocity_times_lent":1,"velocity_intervening_purchases":0,"reserve_saving_amount":2000000,"reserve_saving_description":"banking economies","description":"money lying fallow after a crisis"}`
 	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -135,7 +135,7 @@ func TestCreateFloatingCapital_InvalidSource(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"x","amount":100,"source":3,"velocity_money_amount":2000,"velocity_times_lent":5,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
+	body := `{"name":"x","amount":100,"source":3,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
 	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -151,7 +151,7 @@ func TestCreateFloatingCapital_NegativeAmount(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"x","amount":-1,"source":1,"velocity_money_amount":2000,"velocity_times_lent":5,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
+	body := `{"name":"x","amount":-1,"source":1,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
 	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -167,7 +167,24 @@ func TestCreateFloatingCapital_TimesLentTooLow(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"x","amount":100,"source":1,"velocity_money_amount":2000,"velocity_times_lent":0,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
+	body := `{"name":"x","amount":100,"source":1,"velocity_money_amount":2000,"velocity_times_lent":0,"velocity_intervening_purchases":0,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
+	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status: got %d, want 422", res.StatusCode)
+	}
+}
+
+// TestCreateFloatingCapital_LendingWithoutPurchases tests 422 when the five
+// lendings of the £20 are not interleaved with four purchases (R-5cddf5).
+func TestCreateFloatingCapital_LendingWithoutPurchases(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"name":"x","amount":100,"source":2,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":0,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
 	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
