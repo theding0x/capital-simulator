@@ -18,8 +18,8 @@ type wageStatuteResponse struct {
 	HistoricalStageID  string `json:"historical_stage_id"`
 	Period             string `json:"period"`
 	Jurisdiction       string `json:"jurisdiction"`
-	MaxWagePence       int64  `json:"max_wage_pence"`
-	MinWagePence       int64  `json:"min_wage_pence"`
+	MaxWageHalfpence   int64  `json:"max_wage_halfpence"`
+	MinWageHalfpence   int64  `json:"min_wage_halfpence"`
 	EnforcementPenalty string `json:"enforcement_penalty"`
 	CreatedAt          string `json:"created_at"`
 }
@@ -27,8 +27,8 @@ type wageStatuteResponse struct {
 type createWageStatuteRequest struct {
 	Period             string `json:"period"`
 	Jurisdiction       string `json:"jurisdiction"`
-	MaxWagePence       int64  `json:"max_wage_pence"`
-	MinWagePence       int64  `json:"min_wage_pence"`
+	MaxWageHalfpence   int64  `json:"max_wage_halfpence"`
+	MinWageHalfpence   int64  `json:"min_wage_halfpence"`
 	EnforcementPenalty string `json:"enforcement_penalty"`
 }
 
@@ -38,8 +38,8 @@ func toWageStatuteResponse(w simulation.WageStatute) wageStatuteResponse {
 		HistoricalStageID:  string(w.HistoricalStageID),
 		Period:             w.Period,
 		Jurisdiction:       w.Jurisdiction,
-		MaxWagePence:       w.MaxWagePence,
-		MinWagePence:       w.MinWagePence,
+		MaxWageHalfpence:   w.MaxWageHalfpence,
+		MinWageHalfpence:   w.MinWageHalfpence,
 		EnforcementPenalty: w.EnforcementPenalty,
 		CreatedAt:          w.CreatedAt.Format(time.RFC3339Nano),
 	}
@@ -88,8 +88,8 @@ type labourDisciplineResponse struct {
 // --- StatutoryWage DTO ---
 
 type compareStatutoryWageRequest struct {
-	ActedWagePence  int64 `json:"acted_wage_pence"`
-	MarketWagePence int64 `json:"market_wage_pence"`
+	ActedWageHalfpence  int64 `json:"acted_wage_halfpence"`
+	MarketWageHalfpence int64 `json:"market_wage_halfpence"`
 }
 
 // CreateWageStatute handles POST /v1/historical-stages/{id}/wage-statutes.
@@ -116,8 +116,8 @@ func (h *Handler) CreateWageStatute(w http.ResponseWriter, r *http.Request) {
 		HistoricalStageID:  stageID,
 		Period:             req.Period,
 		Jurisdiction:       req.Jurisdiction,
-		MaxWagePence:       req.MaxWagePence,
-		MinWagePence:       req.MinWagePence,
+		MaxWageHalfpence:   req.MaxWageHalfpence,
+		MinWageHalfpence:   req.MinWageHalfpence,
 		EnforcementPenalty: req.EnforcementPenalty,
 	}
 	if err := ws.Validate(); err != nil {
@@ -224,7 +224,8 @@ func (h *Handler) GetLabourDiscipline(w http.ResponseWriter, r *http.Request) {
 
 // CompareStatutoryWage handles POST /v1/statutory-wages/compare.
 // Stateless: computes deviation between an acted (legally imposed) wage and
-// the prevailing market wage.
+// the prevailing market wage. The acted wage is the statute ceiling, so an
+// unstated one (0) is refused with ErrStatuteCeilingUnstated.
 func (h *Handler) CompareStatutoryWage(w http.ResponseWriter, r *http.Request) {
 	var req compareStatutoryWageRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -232,7 +233,7 @@ func (h *Handler) CompareStatutoryWage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sw, err := simulation.ComputeStatutoryWage(req.ActedWagePence, req.MarketWagePence)
+	sw, err := simulation.WageStatute{MaxWageHalfpence: req.ActedWageHalfpence}.CompareToMarket(req.MarketWageHalfpence)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

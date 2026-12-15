@@ -157,6 +157,7 @@ import type {
   SeedScenarioResult,
   EnclosureEvent,
   EnclosureEventInput,
+  ExpropriationEpisodes,
   WageStatute,
   WageStatuteInput,
   VagrancyLaw,
@@ -1076,6 +1077,9 @@ export const api = {
   listEnclosureEvents: () =>
     http<EnclosureEvent[]>("/v1/enclosure-events"),
 
+  listExpropriationEpisodes: (stageId: string) =>
+    http<ExpropriationEpisodes>(`/v1/historical-stages/${stageId}/expropriation-episodes`),
+
   // --- simulation-engine (Ch. 28: Bloody Legislation Against the Expropriated) ---
 
   createWageStatute: (stageId: string, input: WageStatuteInput) =>
@@ -1096,7 +1100,7 @@ export const api = {
   compareStatutoryWage: (acted: number, market: number) =>
     http<StatutoryWage>("/v1/statutory-wages/compare", {
       method: "POST",
-      body: JSON.stringify({ acted_wage_pence: acted, market_wage_pence: market }),
+      body: JSON.stringify({ acted_wage_halfpence: acted, market_wage_halfpence: market }),
     }),
 
   // --- simulation-engine (Ch. 29: Genesis of the Capitalist Farmer) ---
@@ -1110,10 +1114,10 @@ export const api = {
   listFarmTenures: (stageId: string) =>
     http<FarmTenure[]>(`/v1/historical-stages/${stageId}/farm-tenures`),
 
-  computeRealRent: (nominalRentPence: number, depreciationFactor: number) =>
+  computeRealRent: (nominalRentPence: number, depreciationFactor: number, wageCostsPence?: number) =>
     http<RealRentResult>("/v1/farm-tenures/real-rent", {
       method: "POST",
-      body: JSON.stringify({ nominal_rent_pence: nominalRentPence, depreciation_factor: depreciationFactor }),
+      body: JSON.stringify({ nominal_rent_pence: nominalRentPence, depreciation_factor: depreciationFactor, wage_costs_pence: wageCostsPence }),
     }),
 
   // --- simulation-engine (Ch. 30: Reaction of the Agricultural Revolution on Industry) ---
@@ -1130,8 +1134,11 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  getHomeMarket: (stageId: string) =>
-    http<HomeMarketSize>(`/v1/historical-stages/${stageId}/home-market`),
+  getHomeMarket: (stageId: string, expropriated?: number) =>
+    http<HomeMarketSize>(
+      `/v1/historical-stages/${stageId}/home-market` +
+        (expropriated === undefined ? "" : `?expropriated=${expropriated}`),
+    ),
 
   // --- simulation-engine (Ch. 31: Genesis of the Industrial Capitalist) ---
 

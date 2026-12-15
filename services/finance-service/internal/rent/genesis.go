@@ -24,6 +24,14 @@ var (
 	// ErrRentTransitionNotProgressive is returned when a transition is not strictly
 	// progressive (FromStage < ToStage). Rent evolves one way through history.
 	ErrRentTransitionNotProgressive = errors.New("rent: rent-form transition must be progressive (from_stage < to_stage)")
+
+	// ErrInvalidOutcomeBranch is returned when a transition's outcome branch is
+	// neither capitalist_tenancy nor peasant_freehold.
+	ErrInvalidOutcomeBranch = errors.New("rent: outcome_branch must be capitalist_tenancy or peasant_freehold")
+
+	// ErrClassesNotSeparated is returned when the landowner, capitalist and
+	// labourer of a capitalist-rent record are not three distinct, named parties.
+	ErrClassesNotSeparated = errors.New("rent: capitalist ground-rent requires landowner, capitalist and labourer to be three distinct classes")
 )
 
 // RentFormStage enumerates the historically ordered stages of rent.
@@ -53,6 +61,35 @@ func NewRentHistoricalFormID() RentHistoricalFormID {
 	return RentHistoricalFormID(hex.EncodeToString(b[:]))
 }
 
+// ThreeClassSeparation names the three parties that capitalist ground-rent
+// presupposes (Vol. III Ch. 47): the landowner who receives the rent, the
+// capitalist farmer who pays it out of surplus profit, and the wage-labourer who
+// works the land. Where one party plays two roles (the small peasant proprietor)
+// the separation does not hold and the income is conflated.
+type ThreeClassSeparation struct {
+	LandownerID  string `json:"landowner_id"`
+	CapitalistID string `json:"capitalist_id"`
+	LabourerID   string `json:"labourer_id"`
+}
+
+// Validate reports ErrClassesNotSeparated unless all three IDs are non-empty and
+// pairwise distinct.
+func (c ThreeClassSeparation) Validate() error {
+	if c.LandownerID == "" || c.CapitalistID == "" || c.LabourerID == "" {
+		return ErrClassesNotSeparated
+	}
+	if c.LandownerID == c.CapitalistID || c.LandownerID == c.LabourerID || c.CapitalistID == c.LabourerID {
+		return ErrClassesNotSeparated
+	}
+	return nil
+}
+
+// ValidateCapitalistRentSeparation checks the three-class precondition of stage 4
+// (spec invariant 5).
+func ValidateCapitalistRentSeparation(sep ThreeClassSeparation) error {
+	return sep.Validate()
+}
+
 // RentHistoricalForm records one stage of rent's historical development.
 type RentHistoricalForm struct {
 	ID            RentHistoricalFormID `json:"id"`
@@ -73,6 +110,21 @@ func (f RentHistoricalForm) Validate() error {
 	return nil
 }
 
+// ValidateWithClasses validates the form and, for the capitalist stage (4),
+// requires a valid ThreeClassSeparation; earlier stages ignore sep.
+func (f RentHistoricalForm) ValidateWithClasses(sep *ThreeClassSeparation) error {
+	if err := f.Validate(); err != nil {
+		return err
+	}
+	if f.Stage != RentFormCapitalist {
+		return nil
+	}
+	if sep == nil {
+		return ErrClassesNotSeparated
+	}
+	return ValidateCapitalistRentSeparation(*sep)
+}
+
 // HistoricalRentTransitionID identifies a historical-rent-transition record.
 type HistoricalRentTransitionID string
 
@@ -85,14 +137,29 @@ func NewHistoricalRentTransitionID() HistoricalRentTransitionID {
 	return HistoricalRentTransitionID(hex.EncodeToString(b[:]))
 }
 
+// Outcome branches of a rent transition (Vol. III Ch. 47 text l.607-615).
+const (
+	// OutcomeCapitalistTenancy: land passes to capitalist farmers renting from
+	// landowners (the English path); the persisted default.
+	OutcomeCapitalistTenancy = "capitalist_tenancy"
+	// OutcomePeasantFreehold: the producer becomes free proprietor of the land.
+	// PARTIAL: this branch, and the metayer form between money-rent and
+	// capitalist rent, are recorded only as an outcome label and in the spec; the
+	// stage model stays 1..4 with one-way progression.
+	OutcomePeasantFreehold = "peasant_freehold"
+)
+
 // HistoricalRentTransition records a progressive movement from one rent form to
-// the next. Transitions are always progressive: FromStage < ToStage.
+// the next. Transitions are always progressive: FromStage < ToStage. OutcomeBranch
+// says which way the dissolution of money-rent went (see OutcomeCapitalistTenancy,
+// OutcomePeasantFreehold); empty means the default, capitalist_tenancy.
 type HistoricalRentTransition struct {
 	ID            HistoricalRentTransitionID `json:"id"`
 	FromStage     RentFormStage              `json:"from_stage"`
 	ToStage       RentFormStage              `json:"to_stage"`
 	Preconditions string                     `json:"preconditions"`
 	DrivingForce  string                     `json:"driving_force"`
+	OutcomeBranch string                     `json:"outcome_branch"`
 	CreatedAt     time.Time                  `json:"created_at"`
 }
 
@@ -107,7 +174,12 @@ func (tr HistoricalRentTransition) Validate() error {
 	if tr.FromStage >= tr.ToStage {
 		return ErrRentTransitionNotProgressive
 	}
-	return nil
+	switch tr.OutcomeBranch {
+	case "", OutcomeCapitalistTenancy, OutcomePeasantFreehold:
+		return nil
+	default:
+		return ErrInvalidOutcomeBranch
+	}
 }
 
 // SmallPeasantProductionID identifies a small-peasant-production record.
@@ -125,6 +197,10 @@ func NewSmallPeasantProductionID() SmallPeasantProductionID {
 // SmallPeasantProduction models the peasant proprietor who is simultaneously
 // labourer, capitalist, and landowner. Rent, profit, and wages are conflated
 // into one undifferentiated income: TotalIncomeBP = Rent + Profit + Wages.
+//
+// Units: the *_bp components are basis points of the peasant's total income and
+// sum to 10000 (100%). Marx gives no peasant figures; the seed split is
+// illustrative.
 type SmallPeasantProduction struct {
 	ID                SmallPeasantProductionID `json:"id"`
 	ParcelID          string                   `json:"parcel_id"`

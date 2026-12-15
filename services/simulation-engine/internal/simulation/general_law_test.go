@@ -1,11 +1,15 @@
 package simulation_test
 
 import (
+	"errors"
 	"math"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
 )
+
+// NOTE: the 8000/2000 fixtures in this file are illustrative; Marx's Ch25 §2 case
+// (50/50 -> 80/20) is TestMarxCase_FiftyFiftyToEightyTwenty.
 
 // §2: ComputeOrganicComposition(ValueComposition{8000,2000}).Ratio == 0.8
 func TestComputeOrganicComposition_InitialComposition(t *testing.T) {
@@ -403,5 +407,110 @@ func TestRunGeneralLaw_CompositionAsymptotesPastLegacyCeiling(t *testing.T) {
 	final := snaps[len(snaps)-1].OrganicComposition
 	if final <= 0.99 {
 		t.Errorf("final OC = %v; with the clamp removed it must climb past the legacy 0.99 ceiling toward full automation", final)
+	}
+}
+
+// Marx Ch25 l.92: a capital of 6,000 pounds at 50% constant / 50% variable
+// grows to 18,000 pounds at 80/20. Amounts are in old pence at 240 pence to
+// the pound (as Ch29): variable rises 3,000 -> 3,600 pounds (720000 -> 864000
+// pence) and a 20% rise in labour demand now needs a tripling.
+func TestMarxCase_FiftyFiftyToEightyTwenty(t *testing.T) {
+	t.Parallel()
+	before := simulation.CapitalStock{ConstantCapital: 720000, VariableCapital: 720000}
+	after := simulation.CapitalStock{ConstantCapital: 3456000, VariableCapital: 864000}
+	if oc := simulation.ComputeOrganicComposition(before).Ratio; oc != 0.5 {
+		t.Errorf("before OC = %v, want 0.5", oc)
+	}
+	if oc := simulation.ComputeOrganicComposition(after).Ratio; oc != 0.8 {
+		t.Errorf("after OC = %v, want 0.8", oc)
+	}
+	if after.VariableCapital != 864000 || after.VariableCapital <= before.VariableCapital {
+		t.Errorf("variable capital must rise absolutely 720000 -> 864000, got %d", after.VariableCapital)
+	}
+	const wage = 3000 // illustrative
+	d0 := simulation.ComputeLabourDemand(1440000, simulation.ComputeOrganicComposition(before), wage)
+	d1 := simulation.ComputeLabourDemand(4320000, simulation.ComputeOrganicComposition(after), wage)
+	if d1.Workers*100 != d0.Workers*120 {
+		t.Errorf("demand %d -> %d, want +20%%", d0.Workers, d1.Workers)
+	}
+	if after.ConstantCapital+after.VariableCapital != 3*(before.ConstantCapital+before.VariableCapital) {
+		t.Errorf("capital must triple")
+	}
+}
+
+// Marx Ch25 l.94: spinning was 1/2 constant, now 7/8 constant. The mass ratio
+// (700 units of means to 100 of labour at equal unit price) is illustrative.
+func TestComputeOrganicCompositionFromTechnical(t *testing.T) {
+	t.Parallel()
+	oc, err := simulation.ComputeOrganicCompositionFromTechnical(
+		simulation.TechnicalComposition{MeansOfProductionUnits: 700, LabourPowerUnits: 100}, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oc.Ratio != 0.875 {
+		t.Errorf("ratio = %v, want 0.875", oc.Ratio)
+	}
+	bad := simulation.TechnicalComposition{MeansOfProductionUnits: 1, LabourPowerUnits: 0}
+	if _, err := simulation.ComputeOrganicCompositionFromTechnical(bad, 1, 1); !errors.Is(err, simulation.ErrCompositionInputInvalid) {
+		t.Errorf("err = %v, want ErrCompositionInputInvalid", err)
+	}
+}
+
+// Shares are illustrative: Marx names the forms but gives none (Ch25 l.172).
+func TestComputeRelativeSurplusPopulation_SumsToArmy(t *testing.T) {
+	t.Parallel()
+	got, err := simulation.ComputeRelativeSurplusPopulation(
+		simulation.IndustrialReserveArmy{Size: 39},
+		simulation.StrataShares{FloatingBP: 5000, LatentBP: 3000, StagnantBP: 2000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total() != 39 || got.Floating != 19 || got.Latent != 12 || got.Stagnant != 8 {
+		t.Errorf("got %+v, want 19/12/8 summing to 39", got)
+	}
+}
+
+func TestComputeRelativeSurplusPopulation_NotWhole(t *testing.T) {
+	t.Parallel()
+	_, err := simulation.ComputeRelativeSurplusPopulation(
+		simulation.IndustrialReserveArmy{Size: 10},
+		simulation.StrataShares{FloatingBP: 5000, LatentBP: 3000, StagnantBP: 1000})
+	if !errors.Is(err, simulation.ErrStrataSharesNotWhole) {
+		t.Errorf("err = %v, want ErrStrataSharesNotWhole", err)
+	}
+}
+
+// Ch25 §2: centralisation changes distribution only. Magnitudes illustrative.
+func TestConcentration_Centralise(t *testing.T) {
+	t.Parallel()
+	c := simulation.Concentration{TotalCapital: 1000000, Firms: 10}
+	got, err := c.Centralise(simulation.Centralisation{AcquiredCapital: 300000, FirmsAbsorbed: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Firms != 6 || got.TotalCapital != c.TotalCapital {
+		t.Errorf("got %+v, want 6 firms, capital unchanged", got)
+	}
+	if got.AverageCapitalPerFirm() <= c.AverageCapitalPerFirm() {
+		t.Errorf("average per firm must rise")
+	}
+}
+
+func TestConcentration_Centralise_Errors(t *testing.T) {
+	t.Parallel()
+	c := simulation.Concentration{TotalCapital: 1000, Firms: 3}
+	if _, err := c.Centralise(simulation.Centralisation{AcquiredCapital: 10, FirmsAbsorbed: 3}); !errors.Is(err, simulation.ErrCentralisationExceedsFirms) {
+		t.Errorf("err = %v, want ErrCentralisationExceedsFirms", err)
+	}
+	if _, err := c.Centralise(simulation.Centralisation{AcquiredCapital: 2000, FirmsAbsorbed: 1}); !errors.Is(err, simulation.ErrCentralisationExceedsCapital) {
+		t.Errorf("err = %v, want ErrCentralisationExceedsCapital", err)
+	}
+}
+
+func TestCentralisation_NegativeFirmsAbsorbed(t *testing.T) {
+	t.Parallel()
+	err := simulation.Centralisation{FirmsAbsorbed: -1}.Validate()
+	if !errors.Is(err, simulation.ErrCentralisationNegative) {
+		t.Errorf("err = %v, want ErrCentralisationNegative", err)
 	}
 }

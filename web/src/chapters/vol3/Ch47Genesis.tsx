@@ -3,6 +3,7 @@ import { financeApi } from "../../api";
 import type {
   RentHistoricalForm,
   HistoricalRentTransition,
+  OutcomeBranch,
   SmallPeasantProduction,
   RentFormStage,
 } from "../../types";
@@ -28,6 +29,9 @@ export function Ch47Genesis() {
   const [fSurplus, setFSurplus] = useState("");
   const [fRegion, setFRegion] = useState("");
   const [fPeriod, setFPeriod] = useState("");
+  const [fLandowner, setFLandowner] = useState("");
+  const [fCapitalist, setFCapitalist] = useState("");
+  const [fLabourer, setFLabourer] = useState("");
   const [fError, setFError] = useState<string | null>(null);
   const [lastF, setLastF] = useState<RentHistoricalForm | null>(null);
 
@@ -36,14 +40,15 @@ export function Ch47Genesis() {
   const [tToStage, setTToStage] = useState<RentFormStage>(2);
   const [tPreconditions, setTPreconditions] = useState("");
   const [tDrivingForce, setTDrivingForce] = useState("");
+  const [tOutcome, setTOutcome] = useState<OutcomeBranch>("capitalist_tenancy");
   const [tError, setTError] = useState<string | null>(null);
   const [lastT, setLastT] = useState<HistoricalRentTransition | null>(null);
 
   // Small peasant production fields
   const [pParcelId, setPParcelId] = useState("5eed000000000000003700");
-  const [pRent, setPRent] = useState(2);
-  const [pProfit, setPProfit] = useState(1);
-  const [pWages, setPWages] = useState(3);
+  const [pRent, setPRent] = useState(3333);
+  const [pProfit, setPProfit] = useState(1667);
+  const [pWages, setPWages] = useState(5000);
   const [pConflated, setPConflated] = useState(true);
   const [pError, setPError] = useState<string | null>(null);
   const [lastP, setLastP] = useState<SmallPeasantProduction | null>(null);
@@ -78,6 +83,9 @@ export function Ch47Genesis() {
         surplus_form: fSurplus,
         example_region: fRegion,
         example_period: fPeriod,
+        ...(fStage === 4 && {
+          classes: { landowner_id: fLandowner, capitalist_id: fCapitalist, labourer_id: fLabourer },
+        }),
       });
       setLastF(result);
       await refreshLists();
@@ -95,6 +103,7 @@ export function Ch47Genesis() {
         to_stage: tToStage,
         preconditions: tPreconditions,
         driving_force: tDrivingForce,
+        outcome_branch: tOutcome,
       });
       setLastT(result);
       await refreshLists();
@@ -159,7 +168,8 @@ export function Ch47Genesis() {
           three class functions are conflated. They are simultaneously labourer (their own wages),
           capitalist (their own profit), and landowner (their own rent). The three revenues — wages,
           profit, rent — cannot be analytically separated; they appear as one undifferentiated income.
-          Marx's example is France: rent&nbsp;2 + profit&nbsp;1 + wages&nbsp;3 = income&nbsp;6.
+          Marx gives no peasant figures; the split shown is illustrative (rent 33.33% + profit
+          16.67% + wages 50% = 100% of income).
         </p>
         <p className="v3-ch47-note">
           Rates in basis points (bp). 10,000&nbsp;bp&nbsp;= 100%.
@@ -207,6 +217,26 @@ export function Ch47Genesis() {
             Example period
             <input value={fPeriod} onChange={(e) => setFPeriod(e.target.value)} placeholder="e.g. 9th–14th century" />
           </label>
+          {fStage === 4 && (
+            <>
+              <label>
+                Landowner ID
+                <input value={fLandowner} onChange={(e) => setFLandowner(e.target.value)} placeholder="who receives the rent" />
+              </label>
+              <label>
+                Capitalist ID
+                <input value={fCapitalist} onChange={(e) => setFCapitalist(e.target.value)} placeholder="farmer who pays it from surplus profit" />
+              </label>
+              <label>
+                Labourer ID
+                <input value={fLabourer} onChange={(e) => setFLabourer(e.target.value)} placeholder="wage-labourer on the land" />
+              </label>
+              <p className="v3-ch47-hint">
+                Capitalist ground-rent presupposes three distinct classes; all three IDs are
+                required and must differ.
+              </p>
+            </>
+          )}
         </div>
         <button className="v3-ch47-btn" onClick={handleCreateForm}>
           Record rent form
@@ -300,6 +330,13 @@ export function Ch47Genesis() {
               placeholder="e.g. development of commodity production"
             />
           </label>
+          <label>
+            Outcome branch
+            <select value={tOutcome} onChange={(e) => setTOutcome(e.target.value as OutcomeBranch)}>
+              <option value="capitalist_tenancy">Capitalist tenancy</option>
+              <option value="peasant_freehold">Peasant freehold</option>
+            </select>
+          </label>
         </div>
         <button className="v3-ch47-btn" onClick={handleCreateTransition}>
           Record transition
@@ -323,6 +360,7 @@ export function Ch47Genesis() {
                   <th>To stage</th>
                   <th>Preconditions</th>
                   <th>Driving force</th>
+                  <th>Outcome</th>
                 </tr>
               </thead>
               <tbody>
@@ -333,6 +371,7 @@ export function Ch47Genesis() {
                     <td>{STAGE_LABELS[t.to_stage]}</td>
                     <td>{t.preconditions}</td>
                     <td>{t.driving_force}</td>
+                    <td>{t.outcome_branch}</td>
                   </tr>
                 ))}
               </tbody>
@@ -347,8 +386,10 @@ export function Ch47Genesis() {
         <p className="v3-ch47-subintro">
           The small peasant proprietor is simultaneously labourer, capitalist, and landowner — rent,
           profit, and wages are conflated into one undifferentiated income. The server computes{" "}
-          <code>total_income_bp = rent + profit + wages</code>. Seed fixture (France): rent&nbsp;2 +
-          profit&nbsp;1 + wages&nbsp;3 = income&nbsp;6, conflated.
+          <code>total_income_bp = rent + profit + wages</code>. The components are basis points of
+          the peasant's total income and sum to 10000. Marx gives no peasant figures: the seed
+          split (rent&nbsp;3333 + profit&nbsp;1667 + wages&nbsp;5000 = 10000, conflated) is
+          illustrative.
         </p>
         <div className="v3-ch47-form">
           <label>

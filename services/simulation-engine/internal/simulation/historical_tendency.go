@@ -26,7 +26,8 @@ import (
 // swallowed by a smaller number, with `CapitalConcentratedPence` value
 // redistributed (not destroyed). Aggregating steps gives an
 // AccumulationTrajectory whose endpoint is the asymptotic limit Marx
-// describes — `FinalFirms == 1` is the logical terminus, never reached.
+// describes. The model stops with at least two firms: monopoly by a single
+// capitalist is the logical terminus Marx names, never reached here.
 
 const (
 	// NegationStagePettyProperty is the dialectical first stage: producers
@@ -146,6 +147,18 @@ var (
 	// ErrCentralisationGrowthRange is returned when capital growth per
 	// step is negative.
 	ErrCentralisationGrowthRange = errors.New("simulation: capital_growth_rate must be >= 0")
+	// ErrCentralisationCompositionRange is returned when an organic
+	// composition ratio is outside [0, 1).
+	ErrCentralisationCompositionRange = errors.New("simulation: organic composition must be in [0, 1)")
+	// ErrCentralisationWageBelowOne is returned when the wage derived for the
+	// reserve army (capital per labourer) is below one penny.
+	ErrCentralisationWageBelowOne = errors.New("simulation: derived wage (variable capital per labourer) is below one penny; the reserve army cannot be derived")
+	// ErrCentralisationStageCapitalZero is returned when a stage-bound
+	// centralisation names a stage with no capital formed.
+	ErrCentralisationStageCapitalZero = errors.New("simulation: the historical stage has no capital formed to centralise")
+	// ErrTrajectoryStageMismatch is returned when explicit capital or
+	// labourers differ from what the referenced historical stage formed.
+	ErrTrajectoryStageMismatch = errors.New("simulation: explicit capital or labourers differ from the historical stage's totals")
 )
 
 // Validate checks that the trajectory has a name and a positive starting
@@ -199,19 +212,81 @@ func DialecticalSequence() []Negation {
 	}
 }
 
-// RunCentralisation simulates progressive absorption of firms over the
-// given number of steps. Each step a fraction `absorptionRate` of the
+// CentralisationComposition is the organic composition c/(c+v) of capital at
+// the start and the end of a centralisation run. When the two are equal the
+// run releases no labour: capital that absorbs another firm still employs
+// that firm's workers. Only a rise in composition (Ch. 25) lets accumulation
+// employ fewer workers than before, which is where the reserve army of
+// Ch. 32 comes from.
+type CentralisationComposition struct {
+	Initial OrganicComposition `json:"initial"`
+	Final   OrganicComposition `json:"final"`
+}
+
+// Validate checks both ratios lie in [0, 1).
+func (c CentralisationComposition) Validate() error {
+	for _, r := range []float64{c.Initial.Ratio, c.Final.Ratio} {
+		if r < 0 || r >= 1 {
+			return ErrCentralisationCompositionRange
+		}
+	}
+	return nil
+}
+
+// CapitalistPropertyFromStage derives the starting CapitalistPrivateProperty
+// from a historical stage (Ch. 26): its capital is the stage's total capital
+// formed and its wage-labourers are the labourers the stage expropriated
+// (#582, R-3b3f9f). The number of firms is not a stage datum and is supplied.
+func CapitalistPropertyFromStage(h HistoricalStage, firms int64) CapitalistPrivateProperty {
+	return CapitalistPrivateProperty{
+		Firms:             firms,
+		TotalCapitalPence: h.TotalCapitalFormed(),
+		WageLabourers:     h.TotalLabourersExpropriated(),
+	}
+}
+
+// CheckTrajectoryAgainstStage rejects explicit (non-zero) capital or
+// labourers that differ from the stage's totals with ErrTrajectoryStageMismatch.
+// Zero means "not given" and defers to the stage.
+func CheckTrajectoryAgainstStage(h HistoricalStage, explicitCapital Pence, explicitLabourers int64) error {
+	if explicitCapital != 0 && explicitCapital != h.TotalCapitalFormed() {
+		return ErrTrajectoryStageMismatch
+	}
+	if explicitLabourers != 0 && explicitLabourers != h.TotalLabourersExpropriated() {
+		return ErrTrajectoryStageMismatch
+	}
+	return nil
+}
+
+// RunCentralisation simulates centralisation with no change in organic
+// composition (see RunCentralisationWithComposition): firms are absorbed and
+// capital concentrated, and the reserve army is zero.
+func RunCentralisation(initial CapitalistPrivateProperty, steps int64, absorptionRate float64, capitalGrowthRate float64) AccumulationTrajectory {
+	traj, _ := RunCentralisationWithComposition(initial, steps, absorptionRate, capitalGrowthRate, CentralisationComposition{})
+	return traj
+}
+
+// RunCentralisationWithComposition simulates progressive absorption of firms
+// over the given number of steps. Each step a fraction `absorptionRate` of the
 // surviving firms is swallowed by competitors; the absorbed capital is
 // added to the survivors and the total capital grows by
 // `capitalGrowthRate` (representing accumulation on top of centralisation).
 //
-// The function never reaches FinalFirms == 0; it floors absorption at one
-// firm taken per step and stops short of complete monopoly. Marx's "knell
-// of capitalist private property" is an asymptote, not a fixed point.
+// Absorption stops while two firms remain: FinalFirms >= 2 whenever the run
+// starts with two or more. Marx's "knell of capitalist private property" is
+// an asymptote, not a fixed point.
+//
+// The reserve army does not come from absorbed firms' workers (they stay
+// employed by the absorbing capital). It comes from Ch. 25's labour-demand
+// function: the wage is K0(1-oc0)/L0, and the final capital KF at final
+// composition ocF demands ComputeLabourDemand(KF, ocF, wage) workers; the
+// reserve is ComputeReserveArmy(L0, demand). Equal compositions give 0.
+// (Ch. 32: accumulation's relative surplus population, "Hand in hand with
+// this centralisation ... " follows the rising organic composition.)
 //
 // FirmsAbsorbed and CapitalConcentratedPence per step are guaranteed to
 // be strictly positive when the trajectory has any steps at all.
-func RunCentralisation(initial CapitalistPrivateProperty, steps int64, absorptionRate float64, capitalGrowthRate float64) AccumulationTrajectory {
+func RunCentralisationWithComposition(initial CapitalistPrivateProperty, steps int64, absorptionRate float64, capitalGrowthRate float64, comp CentralisationComposition) (AccumulationTrajectory, error) {
 	traj := AccumulationTrajectory{
 		InitialFirms:        initial.Firms,
 		InitialCapitalPence: initial.TotalCapitalPence,
@@ -220,34 +295,34 @@ func RunCentralisation(initial CapitalistPrivateProperty, steps int64, absorptio
 		FinalCapitalPence:   initial.TotalCapitalPence,
 		ReserveArmySize:     0,
 	}
-	if steps <= 0 || initial.Firms <= 1 || absorptionRate <= 0 {
-		return traj
+	if err := comp.Validate(); err != nil {
+		return traj, err
+	}
+	if steps <= 0 || initial.Firms <= 2 || absorptionRate <= 0 {
+		return traj, nil
 	}
 
 	firms := initial.Firms
 	capital := initial.TotalCapitalPence
-	labourers := initial.WageLabourers
-
 	for i := int64(0); i < steps; i++ {
-		if firms <= 1 {
+		if firms <= 2 {
 			break
 		}
 		absorbed := int64(math.Floor(float64(firms) * absorptionRate))
 		if absorbed < 1 {
 			absorbed = 1
 		}
-		if absorbed >= firms {
-			absorbed = firms - 1
+		if absorbed > firms-2 {
+			absorbed = firms - 2
 		}
 		// CapitalConcentratedPence is the share of the *initial* capital
 		// pool held by firms absorbed at this step. Apportioning against
-		// the initial pool keeps the invariant Σ(concentrated) ≤ initial
-		// capital, so FinalCapitalPence (initial + growth) is always ≥ the
-		// sum — concentration redistributes value rather than destroying it.
-		// Note: apportioning against the initial firm count (not the
-		// surviving count) means each absorbed firm contributes the same
-		// fixed fraction regardless of step; this trades per-step realism
-		// for a clean value-conservation invariant.
+		// the initial pool keeps the invariant sum(concentrated) <= initial
+		// capital, so FinalCapitalPence (initial + growth) is always >= the
+		// sum: concentration redistributes value rather than destroying it.
+		// Each absorbed firm contributes the same fixed fraction regardless
+		// of step; this trades per-step realism for a clean
+		// value-conservation invariant.
 		concentrated := Pence(int64(math.Round(float64(initial.TotalCapitalPence) * (float64(absorbed) / float64(initial.Firms)))))
 		if concentrated <= 0 {
 			concentrated = 1
@@ -265,9 +340,26 @@ func RunCentralisation(initial CapitalistPrivateProperty, steps int64, absorptio
 
 	traj.FinalFirms = firms
 	traj.FinalCapitalPence = capital
-	if initial.Firms > 0 {
-		avgPerFirm := float64(labourers) / float64(initial.Firms)
-		traj.ReserveArmySize = int64(math.Round(float64(initial.Firms-firms) * avgPerFirm))
+	reserve, err := centralisationReserve(initial, capital, comp)
+	if err != nil {
+		return traj, err
 	}
-	return traj
+	traj.ReserveArmySize = reserve
+	return traj, nil
+}
+
+// centralisationReserve derives the reserve army from the labour-demand
+// function. Unchanged composition releases no labour. A derived wage below one
+// penny cannot price labour-power, so it is ErrCentralisationWageBelowOne
+// rather than a silent zero-wage demand.
+func centralisationReserve(initial CapitalistPrivateProperty, finalCapital Pence, comp CentralisationComposition) (int64, error) {
+	if comp.Final.Ratio == comp.Initial.Ratio || initial.WageLabourers <= 0 {
+		return 0, nil
+	}
+	wage := int64(math.Round(float64(initial.TotalCapitalPence) * (1 - comp.Initial.Ratio) / float64(initial.WageLabourers)))
+	if wage < 1 {
+		return 0, ErrCentralisationWageBelowOne
+	}
+	demand := ComputeLabourDemand(finalCapital, comp.Final, wage)
+	return ComputeReserveArmy(initial.WageLabourers, demand).Size, nil
 }

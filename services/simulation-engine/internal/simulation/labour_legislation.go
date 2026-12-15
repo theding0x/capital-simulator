@@ -52,8 +52,8 @@ var (
 	ErrWageStatutePeriodRequired       = errors.New("simulation: wage statute period is required")
 	ErrWageStatuteJurisdictionRequired = errors.New("simulation: wage statute jurisdiction is required")
 	ErrWageStatutePenaltyRequired      = errors.New("simulation: wage statute enforcement_penalty is required")
-	ErrWageStatuteNegativePence        = errors.New("simulation: wage pence values cannot be negative")
-	ErrWageStatuteBoundsInconsistent   = errors.New("simulation: max_wage_pence must be >= min_wage_pence")
+	ErrWageStatuteNegativeHalfpence    = errors.New("simulation: wage halfpence values cannot be negative")
+	ErrWageStatuteBoundsInconsistent   = errors.New("simulation: max_wage_halfpence must be >= min_wage_halfpence")
 
 	// VagrancyLaw errors
 	ErrVagrancyPeriodRequired       = errors.New("simulation: vagrancy law period is required")
@@ -62,19 +62,20 @@ var (
 	ErrVagrancyTargetRequired       = errors.New("simulation: vagrancy law target_population is required")
 
 	// StatutoryWage errors
-	ErrMarketWageZero = errors.New("simulation: market_wage_pence must be positive to compute deviation")
+	ErrStatuteCeilingUnstated = errors.New("simulation: statute ceiling is unstated (max_wage_halfpence == 0); it cannot be compared with a market wage")
+	ErrMarketWageZero         = errors.New("simulation: market_wage_halfpence must be positive to compute deviation")
 )
 
 // WageStatute is a legal maximum or minimum wage fixed by Act of Parliament.
 // Until the 1813 repeal the state always set a ceiling (max) and no floor;
-// max_wage_pence is the legal cap, min_wage_pence is the legal floor (0 = none).
+// max_wage_halfpence is the legal cap, min_wage_halfpence is the legal floor (0 = none).
 type WageStatute struct {
 	ID                 WageStatuteID     `json:"id"`
 	HistoricalStageID  HistoricalStageID `json:"historical_stage_id"`
 	Period             string            `json:"period"`
 	Jurisdiction       string            `json:"jurisdiction"`
-	MaxWagePence       int64             `json:"max_wage_pence"`
-	MinWagePence       int64             `json:"min_wage_pence"`
+	MaxWageHalfpence   int64             `json:"max_wage_halfpence"`
+	MinWageHalfpence   int64             `json:"min_wage_halfpence"`
 	EnforcementPenalty string            `json:"enforcement_penalty"`
 	CreatedAt          time.Time         `json:"created_at"`
 }
@@ -90,10 +91,10 @@ func (w WageStatute) Validate() error {
 	if w.EnforcementPenalty == "" {
 		return ErrWageStatutePenaltyRequired
 	}
-	if w.MaxWagePence < 0 || w.MinWagePence < 0 {
-		return ErrWageStatuteNegativePence
+	if w.MaxWageHalfpence < 0 || w.MinWageHalfpence < 0 {
+		return ErrWageStatuteNegativeHalfpence
 	}
-	if w.MaxWagePence < w.MinWagePence {
+	if w.MaxWageHalfpence > 0 && w.MaxWageHalfpence < w.MinWageHalfpence {
 		return ErrWageStatuteBoundsInconsistent
 	}
 	return nil
@@ -128,27 +129,41 @@ func (v VagrancyLaw) Validate() error {
 	return nil
 }
 
+// CeilingStated reports whether the statute records a quoted wage ceiling.
+func (w WageStatute) CeilingStated() bool { return w.MaxWageHalfpence > 0 }
+
+// CompareToMarket compares the statute's ceiling with a market wage (halfpence).
+// A statute whose ceiling is unstated cannot be compared: ErrStatuteCeilingUnstated.
+// The market wage is a caller-supplied (illustrative) figure; Marx quotes none.
+func (w WageStatute) CompareToMarket(market int64) (StatutoryWage, error) {
+	if !w.CeilingStated() {
+		return StatutoryWage{}, ErrStatuteCeilingUnstated
+	}
+	return ComputeStatutoryWage(w.MaxWageHalfpence, market)
+}
+
 // StatutoryWage compares a legally imposed wage with the prevailing market
 // rate. Deviation is negative when the statutory cap is below the market wage
 // (wage suppression) and zero when no statute applies.
-// Deviation = (ActedWagePence - MarketWagePence) / MarketWagePence.
+// Deviation = (ActedWageHalfpence - MarketWageHalfpence) / MarketWageHalfpence.
+// Both wages are in halfpence.
 type StatutoryWage struct {
-	ActedWagePence  int64   `json:"acted_wage_pence"`
-	MarketWagePence int64   `json:"market_wage_pence"`
-	Deviation       float64 `json:"deviation"`
+	ActedWageHalfpence  int64   `json:"acted_wage_halfpence"`
+	MarketWageHalfpence int64   `json:"market_wage_halfpence"`
+	Deviation           float64 `json:"deviation"`
 }
 
 // ComputeStatutoryWage returns a StatutoryWage for the given acted and market
-// wages. MarketWagePence must be positive; returns ErrMarketWageZero otherwise.
+// wages. The market wage must be positive; returns ErrMarketWageZero otherwise.
 func ComputeStatutoryWage(acted, market int64) (StatutoryWage, error) {
 	if market <= 0 {
 		return StatutoryWage{}, ErrMarketWageZero
 	}
 	dev := float64(acted-market) / float64(market)
 	return StatutoryWage{
-		ActedWagePence:  acted,
-		MarketWagePence: market,
-		Deviation:       dev,
+		ActedWageHalfpence:  acted,
+		MarketWageHalfpence: market,
+		Deviation:           dev,
 	}, nil
 }
 

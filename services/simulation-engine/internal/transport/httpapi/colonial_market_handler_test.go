@@ -306,3 +306,71 @@ func TestComputeIndependence_RequiresWorkerID(t *testing.T) {
 		t.Fatalf("want 400, got %d", w.Code)
 	}
 }
+
+// Closed land: labour has nowhere to walk off to, so surplus labour is
+// extractable without any scheme (#582, R-fa36e4). The colony and figures are
+// illustrative.
+func TestCreateColonialMarket_ClosedLandIsExtractable(t *testing.T) {
+	t.Parallel()
+	h, _ := newCh33Handler()
+	body := `{"colony":"Closed Colony","free_labourers":300,"annual_wage_pence":4800,"land_available":false}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/colonial-markets", bytes.NewBufferString(body))
+	w := httptest.NewRecorder()
+	h.CreateColonialMarket(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("want 201, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		SurplusLabourExtractable bool `json:"surplus_labour_extractable"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !resp.SurplusLabourExtractable {
+		t.Error("closed land: want surplus_labour_extractable true")
+	}
+}
+
+func TestRegulateColonialMarket_ReplacementYears(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		body string
+		want int
+		ext  bool
+	}{
+		{"one-pence ransom, replacement 5 years", `{"sufficient_price":{"price_per_acre_pence":1,"desired_acres":1},"replacement_years":5}`, http.StatusOK, false},
+		{"one-pence ransom, default replacement", `{"sufficient_price":{"price_per_acre_pence":1,"desired_acres":1}}`, http.StatusOK, true},
+		{"South Australia ransom spans 5-year lag", `{"sufficient_price":{"price_per_acre_pence":240,"desired_acres":50},"replacement_years":5}`, http.StatusOK, true},
+		{"negative replacement years", `{"sufficient_price":{"price_per_acre_pence":1,"desired_acres":1},"replacement_years":-1}`, http.StatusBadRequest, false},
+	}
+	for _, tc := range cases {
+		h, mem := newCh33Handler()
+		stored, err := mem.CreateColonialLabourMarket(context.Background(), simulation.ColonialLabourMarket{
+			Colony: "Swan River", FreeLabourers: 300, AnnualWagePence: 4800, LandAvailable: true,
+		})
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/v1/colonial-markets/"+string(stored.ID)+"/regulate", bytes.NewBufferString(tc.body))
+		req.SetPathValue("id", string(stored.ID))
+		w := httptest.NewRecorder()
+		h.RegulateColonialMarket(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%s: want %d, got %d: %s", tc.name, tc.want, w.Code, w.Body.String())
+			continue
+		}
+		if tc.want != http.StatusOK {
+			continue
+		}
+		var resp struct {
+			SurplusLabourExtractable bool `json:"surplus_labour_extractable"`
+		}
+		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if resp.SurplusLabourExtractable != tc.ext {
+			t.Errorf("%s: surplus_labour_extractable = %v, want %v", tc.name, resp.SurplusLabourExtractable, tc.ext)
+		}
+	}
+}

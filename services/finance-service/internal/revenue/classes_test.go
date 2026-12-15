@@ -1,6 +1,9 @@
 package revenue
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestValidClassTendencyDirection(t *testing.T) {
 	t.Parallel()
@@ -16,28 +19,44 @@ func TestValidClassTendencyDirection(t *testing.T) {
 	}
 }
 
-// TestClassIncomeSourcesPartitionNewValue asserts the Ch. 52 invariant: wages recover
-// variable capital (component 0); profit and rent are portions of surplus-value (>0);
-// together the three sources partition v + s.
+// TestClassIncomeSourcesPartitionNewValue asserts the Ch. 52 invariant through
+// Validate and ValidateClassPartition: wages recover variable capital (component
+// 0); profit and rent are portions of surplus-value (>0) that together partition
+// s. The magnitudes 900 + 600 = 1500 are ILLUSTRATIVE: Marx gives no figures in
+// the unfinished chapter.
 func TestClassIncomeSourcesPartitionNewValue(t *testing.T) {
 	t.Parallel()
-	const v, s = 1500, 1500
+	const s = 1500
 	wages := ClassIncomeSource{RevenueForm: "wages", SurplusValueComponentBP: 0}
 	profit := ClassIncomeSource{RevenueForm: "profit", SurplusValueComponentBP: 900}
 	rent := ClassIncomeSource{RevenueForm: "rent", SurplusValueComponentBP: 600}
 
-	if wages.SurplusValueComponentBP != 0 {
-		t.Errorf("wages surplus component = %d, want 0", wages.SurplusValueComponentBP)
+	if err := ValidateClassPartition([]ClassIncomeSource{wages, profit, rent}, s); err != nil {
+		t.Fatalf("valid partition rejected: %v", err)
 	}
-	if profit.SurplusValueComponentBP <= 0 || rent.SurplusValueComponentBP <= 0 {
-		t.Error("profit and rent must carry a positive surplus-value component")
+	if err := ValidateClassPartition([]ClassIncomeSource{wages, profit, rent}, s+1); !errors.Is(err, ErrClassPartitionMismatch) {
+		t.Errorf("mismatched total: got %v, want ErrClassPartitionMismatch", err)
 	}
-	if got := profit.SurplusValueComponentBP + rent.SurplusValueComponentBP; got != s {
-		t.Errorf("profit + rent = %d, want s = %d", got, s)
+}
+
+func TestClassIncomeSourceValidate(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		src  ClassIncomeSource
+		want error
+	}{
+		{"wages zero", ClassIncomeSource{RevenueForm: "wages"}, nil},
+		{"wages carrying surplus", ClassIncomeSource{RevenueForm: "wages", SurplusValueComponentBP: 100}, ErrWagesCarrySurplus},
+		{"profit positive", ClassIncomeSource{RevenueForm: "profit", SurplusValueComponentBP: 900}, nil},
+		{"profit zero", ClassIncomeSource{RevenueForm: "profit"}, ErrSurplusSourceNotPositive},
+		{"rent negative", ClassIncomeSource{RevenueForm: "rent", SurplusValueComponentBP: -1}, ErrSurplusSourceNotPositive},
+		{"unknown form", ClassIncomeSource{RevenueForm: "interest", SurplusValueComponentBP: 5}, ErrUnknownRevenueForm},
 	}
-	// Wages equal variable capital, which is implicit (component 0 means "= v").
-	if v <= 0 {
-		t.Fatal("fixture variable capital must be positive")
+	for _, tc := range cases {
+		if err := tc.src.Validate(); !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
 	}
 }
 

@@ -27,11 +27,12 @@ const liverpoolSlaveTransferBody = `{
   "method": "slave-trade"
 }`
 
-// § Colonial plunder from the Americas.
-const colonialPlunderOriginBody = `{
-  "source": "colonial-plunder",
-  "amount_pence": 200000,
-  "period": "1500-1800"
+// Usury, an accepted capital origin (illustrative magnitude; the seed's 40,000
+// pence). Colonial plunder is a ColonialTransfer, not an origin.
+const usuryOriginBody = `{
+  "source": "usury",
+  "amount_pence": 40000,
+  "period": "15th-17th c."
 }`
 
 func seedStageForGenesis(t *testing.T, st *store.Memory) simulation.HistoricalStageID {
@@ -59,7 +60,7 @@ func TestCreateCapitalOrigin_Success(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost,
 		"/v1/historical-stages/"+string(stageID)+"/capital-origins",
-		strings.NewReader(colonialPlunderOriginBody))
+		strings.NewReader(usuryOriginBody))
 	req.SetPathValue("id", string(stageID))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -82,11 +83,11 @@ func TestCreateCapitalOrigin_Success(t *testing.T) {
 	if resp.ID == "" {
 		t.Error("response missing id")
 	}
-	if resp.Source != "colonial-plunder" {
-		t.Errorf("source = %q, want colonial-plunder", resp.Source)
+	if resp.Source != "usury" {
+		t.Errorf("source = %q, want usury", resp.Source)
 	}
-	if resp.AmountPence != 200000 {
-		t.Errorf("amount_pence = %d, want 200000", resp.AmountPence)
+	if resp.AmountPence != 40000 {
+		t.Errorf("amount_pence = %d, want 40000", resp.AmountPence)
 	}
 }
 
@@ -129,6 +130,28 @@ func TestCreateCapitalOrigin_BadRequest_MissingSource(t *testing.T) {
 	}
 }
 
+func TestCreateCapitalOrigin_BadRequest_DuplicatesOtherRecords(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{"colonial-plunder", "national-debt", "thrift"} {
+		st := store.NewMemory()
+		stageID := seedStageForGenesis(t, st)
+		h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, CapitalOrigins: st})
+
+		body := `{"source":"` + source + `","amount_pence":1000}`
+		req := httptest.NewRequest(http.MethodPost,
+			"/v1/historical-stages/"+string(stageID)+"/capital-origins",
+			strings.NewReader(body))
+		req.SetPathValue("id", string(stageID))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.CreateCapitalOrigin(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("source %q: want 400, got %d: %s", source, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestCreateCapitalOrigin_NotFound_MissingStage(t *testing.T) {
 	t.Parallel()
 	st := store.NewMemory()
@@ -136,7 +159,7 @@ func TestCreateCapitalOrigin_NotFound_MissingStage(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost,
 		"/v1/historical-stages/ghost/capital-origins",
-		strings.NewReader(colonialPlunderOriginBody))
+		strings.NewReader(usuryOriginBody))
 	req.SetPathValue("id", "ghost")
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -347,9 +370,9 @@ func TestGetIndustrialCapitalGenesis_Success(t *testing.T) {
 
 	_, _ = st.CreateCapitalOrigin(t.Context(), simulation.CapitalOrigin{
 		HistoricalStageID: stageID,
-		Source:            "colonial-plunder",
-		AmountPence:       200000,
-		Period:            "1500-1800",
+		Source:            "usury",
+		AmountPence:       40000,
+		Period:            "15th-17th c.",
 	})
 	_, _ = st.CreateColonialTransfer(t.Context(), simulation.ColonialTransfer{
 		HistoricalStageID: stageID,
@@ -386,15 +409,23 @@ func TestGetIndustrialCapitalGenesis_Success(t *testing.T) {
 		NationalDebts []struct {
 			InterestRateBps int64 `json:"interest_rate_bps"`
 		} `json:"national_debts"`
-		ProtectionSystems []struct{} `json:"protection_systems"`
+		ProtectionSystems       []struct{} `json:"protection_systems"`
+		StageCapitalFormedPence int64      `json:"stage_capital_formed_pence"`
+		UnaccountedPence        int64      `json:"unaccounted_pence"`
+		Reconciled              bool       `json:"reconciled"`
 	}
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	// Invariant: total = sum(origins) + sum(transfers); national debts excluded
-	want := int64(200000 + 15000)
+	want := int64(40000 + 15000)
 	if resp.TotalCapitalFormedPence != want {
 		t.Errorf("total_capital_formed_pence = %d, want %d", resp.TotalCapitalFormedPence, want)
+	}
+	// The seeded stage forms 80,000 pence; genesis 55,000 fits within it.
+	if resp.StageCapitalFormedPence != 80000 || resp.UnaccountedPence != 0 || !resp.Reconciled {
+		t.Errorf("reconciliation = %d/%d/%v, want 80000/0/true",
+			resp.StageCapitalFormedPence, resp.UnaccountedPence, resp.Reconciled)
 	}
 	if len(resp.Origins) != 1 {
 		t.Errorf("origins len = %d, want 1", len(resp.Origins))
@@ -407,6 +438,39 @@ func TestGetIndustrialCapitalGenesis_Success(t *testing.T) {
 	}
 	if resp.ProtectionSystems == nil {
 		t.Error("protection_systems should not be null")
+	}
+}
+
+func TestGetIndustrialCapitalGenesis_ExceedsStageIsNotReconciled(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stageID := seedStageForGenesis(t, st)
+	// Illustrative: a transfer of 130,000 pence against a stage forming 80,000.
+	_, _ = st.CreateColonialTransfer(t.Context(), simulation.ColonialTransfer{
+		HistoricalStageID: stageID,
+		From:              "Americas",
+		To:                "England",
+		ValuePence:        130000,
+		Method:            "colonial-plunder",
+	})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, CapitalOrigins: st, ColonialTransfers: st, NationalDebts: st, ProtectionSystems: st})
+	req := httptest.NewRequest(http.MethodGet, "/v1/historical-stages/"+string(stageID)+"/genesis", nil)
+	req.SetPathValue("id", string(stageID))
+	w := httptest.NewRecorder()
+	h.GetIndustrialCapitalGenesis(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		UnaccountedPence int64 `json:"unaccounted_pence"`
+		Reconciled       bool  `json:"reconciled"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Reconciled || resp.UnaccountedPence != 50000 {
+		t.Errorf("reconciled=%v unaccounted=%d, want false/50000", resp.Reconciled, resp.UnaccountedPence)
 	}
 }
 

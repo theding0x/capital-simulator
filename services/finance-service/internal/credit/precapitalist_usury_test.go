@@ -7,12 +7,14 @@ import (
 
 // ── Ch. 36 fixtures ───────────────────────────────────────────────────────────
 //
-// Ancient Rome (StageAntiquity): rates up to 48% p.a. (4800 bp), borrowers are
-// plebeians, small producers, nobles. No wage labour — surplus extracted via
-// slavery and tribute. Medieval (StageMediaeval): Church-prohibited but
-// ubiquitous; montes pietatis charged ~24% (2400 bp). Subordinated
-// (StageSubordinated): banking system disciplines usury under industrial_capital
-// at ~8% (800 bp); wage labour is universal.
+// Ancient Rome (StageAntiquity): Marx gives no Roman rate (Ch. 36 l.90 only says
+// patrician usury ruined the plebeians), so the rate is 0 = unstated; borrowers
+// are plebeians, small producers, nobles. No wage labour. Medieval
+// (StageMediaeval): the usual rate from the 12th to the 14th century did not
+// exceed 20% (2000 bp; l.183-184). Subordinated (StageSubordinated): the banking
+// system disciplines usury under industrial_capital; 800 bp (8%) is ILLUSTRATIVE
+// (James I's 8% cap, l.680, is the nearest figure in the text); wage labour is
+// universal.
 //
 // All identifiers carry the ch36 prefix to prevent collisions with other
 // chapter fixtures in the shared package.
@@ -24,9 +26,9 @@ func ch36FixtureAncientRome(t *testing.T) UsurersCapital {
 		StageAntiquity,
 		false,
 		[]string{"plebeians", "small producers", "nobles"},
-		4800,
+		0,
 		"",
-		"Usury in ancient Rome at rates of 48% p.a.",
+		"Usury in ancient Rome; rate unstated by Marx.",
 	)
 	if err != nil {
 		t.Fatalf("ch36FixtureAncientRome: %v", err)
@@ -41,9 +43,9 @@ func ch36FixtureMedieval(t *testing.T) UsurersCapital {
 		StageMediaeval,
 		false,
 		[]string{"peasants", "petty producers", "feudal lords"},
-		2400,
+		2000,
 		"",
-		"Medieval usury under feudalism at ~24% p.a.",
+		"Medieval usury under feudalism, usually not above 20% p.a. (Ch. 36 l.183).",
 	)
 	if err != nil {
 		t.Fatalf("ch36FixtureMedieval: %v", err)
@@ -130,8 +132,8 @@ func TestCh36NewUsurersCapital_AncientRome_Ok(t *testing.T) {
 	if len(u.Borrowers) != 3 {
 		t.Errorf("Borrowers length: got %d, want 3", len(u.Borrowers))
 	}
-	if u.InterestRateBP != 4800 {
-		t.Errorf("InterestRateBP: got %d, want 4800", u.InterestRateBP)
+	if u.InterestRateBP != 0 {
+		t.Errorf("InterestRateBP: got %d, want 0 (unstated)", u.InterestRateBP)
 	}
 	if u.SubordinatedTo != "" {
 		t.Errorf("SubordinatedTo: got %q, want empty", u.SubordinatedTo)
@@ -154,8 +156,8 @@ func TestCh36NewUsurersCapital_Medieval_Ok(t *testing.T) {
 	if u.WageLabour {
 		t.Error("WageLabour: got true, want false for StageMediaeval")
 	}
-	if u.InterestRateBP != 2400 {
-		t.Errorf("InterestRateBP: got %d, want 2400", u.InterestRateBP)
+	if u.InterestRateBP != 2000 {
+		t.Errorf("InterestRateBP: got %d, want 2000", u.InterestRateBP)
 	}
 }
 
@@ -360,5 +362,44 @@ func TestCh36SeedIDs(t *testing.T) {
 			t.Errorf("duplicate seed id %q", id)
 		}
 		seen[id] = struct{}{}
+	}
+}
+
+// TestMarxHistoricalInterestRates pins Marx's Ch. 36 rates (l.179-186, l.679-681).
+func TestMarxHistoricalInterestRates(t *testing.T) {
+	t.Parallel()
+	want := map[string]int64{
+		"Charlemagne":                    10000,
+		"Lindau 1348":                    21667,
+		"Zurich":                         4333,
+		"Italy (sometimes)":              4000,
+		"Italy 12th-14th century (usual)": 2000,
+		"Verona":                         1250,
+		"Friedrich II":                   1000,
+		"England, Henry VIII":            1000,
+		"England, James I":               800,
+		"England, Charles II":            600,
+		"England, Queen Anne":            500,
+	}
+	got := make(map[string]int64)
+	for _, r := range MarxHistoricalInterestRates {
+		if _, err := NewHistoricalInterestRate(r.Period, r.RateBP, r.Description); err != nil {
+			t.Errorf("%s: %v", r.Period, err)
+		}
+		got[r.Period] = r.RateBP
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: got %d, want %d", k, got[k], v)
+		}
+	}
+}
+
+// TestUsurersCapital_AntiquityRateUnstated: Marx gives no Roman rate (l.90), so
+// the seed records 0 = unstated, which the constructor accepts.
+func TestUsurersCapital_AntiquityRateUnstated(t *testing.T) {
+	t.Parallel()
+	if _, err := NewUsurersCapital("Ancient Roman Usury", StageAntiquity, false, nil, 0, "", "rate unstated"); err != nil {
+		t.Fatalf("rate 0 must be allowed for antiquity: %v", err)
 	}
 }

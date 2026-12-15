@@ -120,6 +120,10 @@ func (id HistoricalMerchantCapitalID) IsZero() bool { return id == "" }
 // points [0, 10000] (the degree of merchant capital's subjection to industrial
 // capital; see the package doc).
 //
+// SubordinationIndex is ORDINAL-ILLUSTRATIVE: Marx gives no numerical measure
+// of subordination, only the order (the more developed the merchant's capital,
+// the less its independence). Only the ranking across stages is meaningful.
+//
 // Invariant 1: StagePreCapitalist && WageLabour == true is forbidden.
 // Invariant 2: SubordinationIndex rises, and so Independence falls, with
 // advancing Stage (checked across records by InverseDevelopmentRelation).

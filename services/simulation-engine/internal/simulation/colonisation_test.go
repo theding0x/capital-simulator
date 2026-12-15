@@ -101,7 +101,7 @@ func TestSufficientPrice_Ransom(t *testing.T) {
 func TestColonialLabourRegulation_PeelAtSwanRiverWithoutScheme(t *testing.T) {
 	t.Parallel()
 	// A scheme with zero sufficient price is no scheme. The market is
-	// returned unchanged: WakefieldSchemeApplied stays false, the wage
+	// returned with WakefieldSchemeApplied false, the wage
 	// relation cannot extract surplus, labour walks off into
 	// independent production. This is the Peel-fiasco case.
 	market := ColonialLabourMarket{
@@ -189,6 +189,75 @@ func TestColonialLabourRegulation_TenfoldPriceTenfoldDependence(t *testing.T) {
 	}
 	if tenfold.IndependenceYears != 50 {
 		t.Fatalf("tenfold IndependenceYears = %d, want 50", tenfold.IndependenceYears)
+	}
+}
+
+// Ch. 33 l.21: "Mr. Peel ... took with him from England to Swan River ...
+// means of subsistence and of production to the amount of 50,000 pounds. Mr.
+// Peel had the foresight to bring with him, besides, 300 persons of the
+// working class, men, women, and children".
+func TestColonialLabourRegulation_ReplacementYears(t *testing.T) {
+	t.Parallel()
+	open := ColonialLabourMarket{Colony: "Swan River", FreeLabourers: 300, AnnualWagePence: 4800, LandAvailable: true}
+	closed := open
+	closed.LandAvailable = false
+
+	t.Run("Peel at Swan River, no ransom: not extractable", func(t *testing.T) {
+		t.Parallel()
+		if out := ColonialLabourRegulation(open, SystematicColonisation{}); out.SurplusLabourExtractable {
+			t.Fatal("Peel's 300 persons walked off: want false")
+		}
+	})
+	t.Run("one-pence ransom with replacement years 5: false", func(t *testing.T) {
+		t.Parallel()
+		scheme := SystematicColonisation{
+			SufficientPrice:  SufficientPrice{PricePerAcrePence: 1, DesiredAcres: 1},
+			ReplacementYears: 5,
+		}
+		out := ColonialLabourRegulation(open, scheme)
+		if out.IndependenceYears != 1 || !out.WakefieldSchemeApplied {
+			t.Fatalf("want 1 year and scheme applied, got %+v", out)
+		}
+		if out.SurplusLabourExtractable {
+			t.Fatal("a one-year dependence cannot cover a five-year replacement lag")
+		}
+	})
+	t.Run("one-pence ransom with default replacement years: true", func(t *testing.T) {
+		t.Parallel()
+		scheme := SystematicColonisation{SufficientPrice: SufficientPrice{PricePerAcrePence: 1, DesiredAcres: 1}}
+		if out := ColonialLabourRegulation(open, scheme); !out.SurplusLabourExtractable {
+			t.Fatal("replacement years default to the minimum of 1: want true")
+		}
+	})
+	t.Run("sufficient price spanning the replacement lag: true", func(t *testing.T) {
+		t.Parallel()
+		// South Australia fixture: ransom 12,000 / savings 2,400 = 5 years.
+		scheme := SystematicColonisation{
+			SufficientPrice:  SufficientPrice{PricePerAcrePence: 240, DesiredAcres: 50},
+			ReplacementYears: 5,
+		}
+		if out := ColonialLabourRegulation(open, scheme); !out.SurplusLabourExtractable {
+			t.Fatal("IndependenceYears 5 >= ReplacementYears 5: want true")
+		}
+	})
+	t.Run("land closed: extractable with or without a scheme", func(t *testing.T) {
+		t.Parallel()
+		if out := ColonialLabourRegulation(closed, SystematicColonisation{}); !out.SurplusLabourExtractable {
+			t.Fatal("closed land, no scheme: want true")
+		}
+		scheme := SystematicColonisation{SufficientPrice: SufficientPrice{PricePerAcrePence: 1, DesiredAcres: 1}, ReplacementYears: 5}
+		if out := ColonialLabourRegulation(closed, scheme); !out.SurplusLabourExtractable {
+			t.Fatal("closed land, short ransom: want true")
+		}
+	})
+}
+
+func TestSystematicColonisation_EffectiveReplacementYears(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[int64]int64{-3: 1, 0: 1, 1: 1, 7: 7} {
+		if got := (SystematicColonisation{ReplacementYears: in}).EffectiveReplacementYears(); got != want {
+			t.Errorf("ReplacementYears %d: got %d, want %d", in, got, want)
+		}
 	}
 }
 

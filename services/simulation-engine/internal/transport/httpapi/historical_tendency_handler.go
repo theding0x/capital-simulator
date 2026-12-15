@@ -31,6 +31,15 @@ type runCentralisationRequest struct {
 	AbsorptionRate    float64 `json:"absorption_rate"`
 	CapitalGrowthRate float64 `json:"capital_growth_rate"`
 	Persist           bool    `json:"persist,omitempty"`
+	// HistoricalStageID optionally supplies default capital and labourers from
+	// a Ch. 26 stage; explicit non-zero values must match the stage.
+	HistoricalStageID string `json:"historical_stage_id,omitempty"`
+	// InitialOrganicComposition and FinalOrganicComposition are c/(c+v) at the
+	// start and end of the run. FinalOrganicComposition defaults to the
+	// initial one (no labour released); the initial one is required when a
+	// final one is given.
+	InitialOrganicComposition *float64 `json:"initial_organic_composition,omitempty"`
+	FinalOrganicComposition   *float64 `json:"final_organic_composition,omitempty"`
 }
 
 type centralisationStepResponse struct {
@@ -49,6 +58,9 @@ type accumulationTrajectoryResponse struct {
 	FinalCapitalPence   int64                        `json:"final_capital_pence"`
 	ReserveArmySize     int64                        `json:"reserve_army_size"`
 	CreatedAt           string                       `json:"created_at,omitempty"`
+	// HistoricalStageID echoes the stage the run was seeded from (stateless
+	// compute; not persisted).
+	HistoricalStageID string `json:"historical_stage_id,omitempty"`
 }
 
 func toCentralisationStepResponse(s simulation.CentralisationStep) centralisationStepResponse {
@@ -111,37 +123,25 @@ func (h *Handler) RunCentralisation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.Firms <= 0 {
-		writeError(w, http.StatusBadRequest, "firms must be positive")
+	if msg := validateCentralisationParams(req); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
-	if req.TotalCapitalPence <= 0 {
-		writeError(w, http.StatusBadRequest, "total_capital_pence must be positive")
+	initial, err := h.centralisationInitial(r, req)
+	if err != nil {
+		h.writeCentralisationError(w, err)
 		return
 	}
-	if req.WageLabourers < 0 {
-		writeError(w, http.StatusBadRequest, "wage_labourers cannot be negative")
+	comp, err := centralisationComposition(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.Steps <= 0 {
-		writeError(w, http.StatusBadRequest, "steps must be positive")
+	traj, err := simulation.RunCentralisationWithComposition(initial, req.Steps, req.AbsorptionRate, req.CapitalGrowthRate, comp)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.AbsorptionRate <= 0 || req.AbsorptionRate > 1 {
-		writeError(w, http.StatusBadRequest, "absorption_rate must be in (0, 1]")
-		return
-	}
-	if req.CapitalGrowthRate < 0 {
-		writeError(w, http.StatusBadRequest, "capital_growth_rate must be >= 0")
-		return
-	}
-
-	initial := simulation.CapitalistPrivateProperty{
-		Firms:             req.Firms,
-		TotalCapitalPence: simulation.Pence(req.TotalCapitalPence),
-		WageLabourers:     req.WageLabourers,
-	}
-	traj := simulation.RunCentralisation(initial, req.Steps, req.AbsorptionRate, req.CapitalGrowthRate)
 
 	if req.Persist {
 		if req.Name == "" {
@@ -159,11 +159,92 @@ func (h *Handler) RunCentralisation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Location", fmt.Sprintf("/v1/accumulation/trajectories/%s", string(stored.ID)))
-		writeJSON(w, http.StatusCreated, toAccumulationTrajectoryResponse(stored))
+		resp := toAccumulationTrajectoryResponse(stored)
+		resp.HistoricalStageID = req.HistoricalStageID
+		writeJSON(w, http.StatusCreated, resp)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toAccumulationTrajectoryResponse(traj))
+	resp := toAccumulationTrajectoryResponse(traj)
+	resp.HistoricalStageID = req.HistoricalStageID
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// centralisationInitial builds the starting CapitalistPrivateProperty from the
+// request, defaulting capital and labourers from the referenced stage.
+func (h *Handler) centralisationInitial(r *http.Request, req runCentralisationRequest) (simulation.CapitalistPrivateProperty, error) {
+	if req.HistoricalStageID == "" {
+		return simulation.CapitalistPrivateProperty{
+			Firms:             req.Firms,
+			TotalCapitalPence: simulation.Pence(req.TotalCapitalPence),
+			WageLabourers:     req.WageLabourers,
+		}, nil
+	}
+	stage, err := h.HistoricalStages.GetHistoricalStage(r.Context(), simulation.HistoricalStageID(req.HistoricalStageID))
+	if err != nil {
+		return simulation.CapitalistPrivateProperty{}, err
+	}
+	if err := simulation.CheckTrajectoryAgainstStage(stage, simulation.Pence(req.TotalCapitalPence), req.WageLabourers); err != nil {
+		return simulation.CapitalistPrivateProperty{}, err
+	}
+	initial := simulation.CapitalistPropertyFromStage(stage, req.Firms)
+	if initial.TotalCapitalPence <= 0 {
+		return simulation.CapitalistPrivateProperty{}, simulation.ErrCentralisationStageCapitalZero
+	}
+	return initial, nil
+}
+
+func (h *Handler) writeCentralisationError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "historical stage not found")
+	case errors.Is(err, simulation.ErrTrajectoryStageMismatch),
+		errors.Is(err, simulation.ErrCentralisationStageCapitalZero):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		h.writeServerError(w, err)
+	}
+}
+
+// validateCentralisationParams returns a 400 message for an invalid request,
+// or "" when it is acceptable. With a historical_stage_id the capital is
+// resolved from the stage, so total_capital_pence may be omitted.
+func validateCentralisationParams(req runCentralisationRequest) string {
+	switch {
+	case req.Firms <= 0:
+		return "firms must be positive"
+	case req.HistoricalStageID == "" && req.TotalCapitalPence <= 0:
+		return "total_capital_pence must be positive"
+	case req.WageLabourers < 0:
+		return "wage_labourers cannot be negative"
+	case req.Steps <= 0:
+		return "steps must be positive"
+	case req.AbsorptionRate <= 0 || req.AbsorptionRate > 1:
+		return "absorption_rate must be in (0, 1]"
+	case req.CapitalGrowthRate < 0:
+		return "capital_growth_rate must be >= 0"
+	}
+	return ""
+}
+
+// centralisationComposition resolves the optional organic-composition pair:
+// no values means equal (zero) compositions and so no reserve army.
+func centralisationComposition(req runCentralisationRequest) (simulation.CentralisationComposition, error) {
+	if req.InitialOrganicComposition == nil {
+		if req.FinalOrganicComposition != nil {
+			return simulation.CentralisationComposition{}, errors.New("initial_organic_composition is required with final_organic_composition")
+		}
+		return simulation.CentralisationComposition{}, nil
+	}
+	initial := *req.InitialOrganicComposition
+	final := initial
+	if req.FinalOrganicComposition != nil {
+		final = *req.FinalOrganicComposition
+	}
+	return simulation.CentralisationComposition{
+		Initial: simulation.OrganicComposition{Ratio: initial},
+		Final:   simulation.OrganicComposition{Ratio: final},
+	}, nil
 }
 
 // ListAccumulationTrajectories handles GET /v1/accumulation/trajectories.

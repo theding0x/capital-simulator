@@ -81,17 +81,17 @@ const ERROR_DESC: Partial<
     refutation:
       "Refuted by Vol. I Ch. 7: manufacture creates value and surplus-value through the labour-process regardless of sector.",
   },
-  error_quesnay_missing_value_theory: {
-    label: "No Labour-Theory-of-Value Foundation",
-    desc: "The Tableau maps the social circuit without a theory of why the net product arises. Its flows prefigure the two-department scheme (Chs. 20–21) but cannot be made rigorous without the value categories of Vol. I.",
-    refutation:
-      "Completed by Marx's Vol. I value analysis: constant capital c, variable capital v, surplus-value s replace the produit net.",
-  },
   error_smith_revenue_dogma: {
     label: "Revenue Dogma: Annual Product = v + p + r",
     desc: "Smith resolves the entire value of the annual product into wages, profit, and rent. There is no constant-capital term. The equation I(v+s) = II(c) is inexpressible — one side of the balance has no referent.",
     refutation:
       "Refuted by the two-department scheme (Chs. 20–21): Department I must reproduce constant capital, not resolve it into revenue.",
+  },
+  error_smith_value_product_confusion: {
+    label: "Value of the Product Equated to Newly Created Value",
+    desc: "Smith equates the value of the annual product with the newly produced annual value. The latter is only the product of the past year's labour; the former also contains means of production produced in earlier years, whose value merely re-appears.",
+    refutation:
+      "Refuted by the twofold nature of labour (Vol. I Ch. 1): labour creates new value by expending labour-power, while concrete labour transfers the value of the means of production (Vol. II Ch. 19 §II).",
   },
   error_smith_missing_constant_replacement: {
     label: "No Replacement Fund for Means of Production",
@@ -129,14 +129,14 @@ const GENEALOGY: GenealogyNode[] = [
     year: 1758,
     work: "Tableau Économique",
     anticipates: "Reproduction is a social circuit",
-    errorCount: 2,
+    errorCount: 1,
   },
   {
     theorist: "Smith",
     year: 1776,
     work: "Wealth of Nations",
     anticipates: "Fixed/circulating distinction (imperfectly)",
-    errorCount: 6,
+    errorCount: 7,
   },
   {
     theorist: "Ricardo",
@@ -197,6 +197,7 @@ function SmithRevenueDogmaView({
   const smith = attributions.find((a) => a.theorist === "Smith");
   const ch19ErrorCodes: KnownEconomistError[] = [
     "error_smith_revenue_dogma",
+    "error_smith_value_product_confusion",
     "error_smith_missing_constant_replacement",
     "error_smith_labour_regress",
   ];

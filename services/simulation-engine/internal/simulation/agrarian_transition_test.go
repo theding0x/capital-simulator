@@ -125,3 +125,34 @@ func TestAgrarianTransition_TotalIsSumOfEpisodes(t *testing.T) {
 		}
 	})
 }
+
+// Marx's own figures (Ch. 27): 3,511,770 acres stolen 1801-1831 (l.43);
+// Sutherland 15,000 inhabitants on 794,000 acres (l.47).
+func TestEnclosure_MarxAcres(t *testing.T) {
+	t.Parallel()
+	e := simulation.Enclosure{Period: "1801–1831", CommonAcres: 3511770, PrivateAcres: 3511770}
+	if err := e.Validate(); err != nil {
+		t.Fatalf("Marx's 3,511,770 acres rejected: %v", err)
+	}
+	e.PrivateAcres = 3511769
+	if err := e.Validate(); err != simulation.ErrAcresNotConserved {
+		t.Fatalf("want ErrAcresNotConserved, got %v", err)
+	}
+}
+
+func TestAgrarianTransition_SutherlandPlusIllustrative(t *testing.T) {
+	t.Parallel()
+	tr := simulation.AgrarianTransition{
+		Episodes: []simulation.ExpropriationEpisode{
+			{Period: "1814–1820", PeasantsDispossessed: 15000, NewProletarians: 15000},
+			{Period: "illustrative second episode", PeasantsDispossessed: 8000, NewProletarians: 5000},
+		},
+		TotalProletarians: 20000,
+	}
+	if err := tr.Validate(); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := tr.SumPeasantsDispossessed(); got != 23000 {
+		t.Errorf("SumPeasantsDispossessed() = %d, want 23000", got)
+	}
+}

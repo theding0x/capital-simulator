@@ -45,10 +45,11 @@ func TestCreateFarmTenure_Created(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{
 		"form":                   "metayer",
 		"lease_period_years":     1,
-		"rent_pence":             0,
+		"rent_pence":             500,
 		"capital_advanced_pence": 500,
 		"revenue_pence":          1000,
 		"wage_costs_pence":       200,
+		"landlord_share_bp":      5000, // illustrative contract share
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/historical-stages/"+string(stage.ID)+"/farm-tenures", bytes.NewReader(body))
 	req.SetPathValue("id", string(stage.ID))
@@ -237,6 +238,66 @@ func TestComputeRealRent_BadJSON(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ComputeRealRent(w, req)
 
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", w.Code)
+	}
+}
+
+// Ch. 29 l.21 / fn l.27: Harrison's 960-pence old rent with prices doubled
+// loses 960 of real value; the 600-pence wage bill is illustrative.
+func TestComputeRealRent_Windfall(t *testing.T) {
+	t.Parallel()
+	h, _ := newFarmerHandler(t)
+	body, _ := json.Marshal(map[string]any{
+		"nominal_rent_pence": 960, "depreciation_factor": 0.5, "wage_costs_pence": 600,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/farm-tenures/real-rent", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	h.ComputeRealRent(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Windfall struct {
+			RentErosion int64 `json:"rent_erosion"`
+			WageErosion int64 `json:"wage_erosion"`
+			Total       int64 `json:"total"`
+		} `json:"windfall"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Windfall.RentErosion != 960 || resp.Windfall.WageErosion != 600 || resp.Windfall.Total != 1560 {
+		t.Fatalf("want 960/600/1560, got %+v", resp.Windfall)
+	}
+}
+
+func TestComputeRealRent_NegativeWageCosts(t *testing.T) {
+	t.Parallel()
+	h, _ := newFarmerHandler(t)
+	body, _ := json.Marshal(map[string]any{
+		"nominal_rent_pence": 960, "depreciation_factor": 0.5, "wage_costs_pence": -1,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/farm-tenures/real-rent", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	h.ComputeRealRent(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", w.Code)
+	}
+}
+
+func TestCreateFarmTenure_MetayerRentShareMismatch(t *testing.T) {
+	t.Parallel()
+	h, mem := newFarmerHandler(t)
+	stage := seedStageForFarmer(t, mem)
+	body, _ := json.Marshal(map[string]any{
+		"form": "metayer", "lease_period_years": 1, "rent_pence": 100,
+		"revenue_pence": 1000, "landlord_share_bp": 5000,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/historical-stages/"+string(stage.ID)+"/farm-tenures", bytes.NewReader(body))
+	req.SetPathValue("id", string(stage.ID))
+	w := httptest.NewRecorder()
+	h.CreateFarmTenure(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d", w.Code)
 	}

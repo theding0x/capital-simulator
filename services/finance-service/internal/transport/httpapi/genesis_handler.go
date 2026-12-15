@@ -14,6 +14,9 @@ type createRentHistoricalFormRequest struct {
 	SurplusForm   string `json:"surplus_form"`
 	ExampleRegion string `json:"example_region"`
 	ExamplePeriod string `json:"example_period"`
+	// Classes is required for stage 4 (capitalist ground-rent): the landowner,
+	// capitalist and labourer must be three distinct parties (Ch. 47).
+	Classes *rent.ThreeClassSeparation `json:"classes,omitempty"`
 }
 
 // CreateRentHistoricalForm handles POST /v1/rent/historical-forms.
@@ -39,6 +42,10 @@ func (h *Handler) CreateRentHistoricalForm(w http.ResponseWriter, r *http.Reques
 		SurplusForm:   req.SurplusForm,
 		ExampleRegion: req.ExampleRegion,
 		ExamplePeriod: req.ExamplePeriod,
+	}
+	if err := rec.ValidateWithClasses(req.Classes); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	saved, err := h.Store.CreateRentHistoricalForm(r.Context(), rec)
 	if err != nil {
@@ -69,6 +76,8 @@ type createHistoricalRentTransitionRequest struct {
 	ToStage       int    `json:"to_stage"`
 	Preconditions string `json:"preconditions"`
 	DrivingForce  string `json:"driving_force"`
+	// OutcomeBranch is capitalist_tenancy (default) or peasant_freehold.
+	OutcomeBranch string `json:"outcome_branch"`
 }
 
 // CreateHistoricalRentTransition handles POST /v1/rent/historical-transitions.
@@ -96,6 +105,11 @@ func (h *Handler) CreateHistoricalRentTransition(w http.ResponseWriter, r *http.
 		ToStage:       rent.RentFormStage(req.ToStage),
 		Preconditions: req.Preconditions,
 		DrivingForce:  req.DrivingForce,
+		OutcomeBranch: req.OutcomeBranch,
+	}
+	if err := rec.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	saved, err := h.Store.CreateHistoricalRentTransition(r.Context(), rec)
 	if err != nil {

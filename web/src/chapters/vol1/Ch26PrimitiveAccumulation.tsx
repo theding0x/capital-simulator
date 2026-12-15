@@ -1,4 +1,8 @@
 import { useState } from "react";
+import type { FormEvent } from "react";
+import { api } from "../../api";
+import type { SeedScenarioResult } from "../../types";
+import { useHistoricalStages } from "../useHistoricalStages";
 import "./Ch26PrimitiveAccumulation.css";
 
 const MYTHS = [
@@ -51,6 +55,34 @@ const PILLS: { id: PillId; tag: string; label: string }[] = [
 
 export function Ch26PrimitiveAccumulation() {
   const [selectedId, setSelectedId] = useState<PillId>("diligent");
+  const { stages, error: stagesError } = useHistoricalStages();
+  const [stageId, setStageId] = useState("");
+  const [preWorkers, setPreWorkers] = useState(100000);
+  const [wage, setWage] = useState(0);
+  const [ratio, setRatio] = useState(0.8);
+  const [seedRate, setSeedRate] = useState(1.0);
+  const [seedPeriods, setSeedPeriods] = useState(3);
+  const [seeded, setSeeded] = useState<SeedScenarioResult | null>(null);
+  const [seedError, setSeedError] = useState("");
+
+  async function handleSeed(e: FormEvent) {
+    e.preventDefault();
+    setSeedError("");
+    setSeeded(null);
+    try {
+      setSeeded(
+        await api.seedScenarioFromStage(stageId, {
+          pre_capitalist_workers: preWorkers,
+          composition_ratio: ratio,
+          surplus_rate: seedRate,
+          periods: seedPeriods,
+          ...(wage > 0 && { wage_pence: wage }),
+        }),
+      );
+    } catch (err) {
+      setSeedError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   return (
     <>
@@ -68,6 +100,78 @@ export function Ch26PrimitiveAccumulation() {
           fable an account drawn from acts of Parliament, parish registers, ship manifests and the
           gallows.
         </p>
+      </section>
+
+      <section className="card">
+        <h2>Seed a Scenario from a Stage</h2>
+        <p className="description">
+          Seed the production simulation from a persisted stage. With a wage (pence) the variable
+          capital is the stage&#8217;s free proletarians &#215; wage, capped at the capital formed,
+          and the labour market it implies is shown; otherwise the composition ratio applies. The
+          seeded stage&#8217;s capital and labourer magnitudes are illustrative and not
+          commensurable, so variable capital may saturate at the total capital formed.
+        </p>
+        <form className="form-grid" onSubmit={handleSeed}>
+          <label className="span2">
+            <span>Stage</span>
+            <select
+              value={stageId}
+              onChange={(e) => {
+                setStageId(e.target.value);
+                const picked = stages.find((s) => s.id === e.target.value);
+                setPreWorkers(picked?.total_labourers_expropriated || 100000);
+              }}
+              required
+            >
+              <option value="">&#8212; pick a historical stage &#8212;</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Pre-capitalist workers</span>
+            <input type="number" min={1} value={preWorkers} onChange={(e) => setPreWorkers(+e.target.value)} />
+          </label>
+          <label>
+            <span>Wage (pence, optional)</span>
+            <input type="number" min={0} value={wage} onChange={(e) => setWage(+e.target.value)} />
+          </label>
+          <label>
+            <span>Composition ratio (when no wage)</span>
+            <input type="number" min={0} max={1} step={0.05} value={ratio} onChange={(e) => setRatio(+e.target.value)} />
+          </label>
+          <label>
+            <span>Surplus rate</span>
+            <input type="number" min={0} step={0.1} value={seedRate} onChange={(e) => setSeedRate(+e.target.value)} />
+          </label>
+          <label>
+            <span>Periods</span>
+            <input type="number" min={1} value={seedPeriods} onChange={(e) => setSeedPeriods(+e.target.value)} />
+          </label>
+          <div className="form-actions span2">
+            <button type="submit" className="primary" disabled={!stageId}>Seed scenario</button>
+          </div>
+        </form>
+        {(stagesError || seedError) && <p className="error">{seedError || stagesError}</p>}
+        {seeded && (
+          <table className="commodity-table" style={{ marginTop: "1rem" }}>
+            <tbody>
+              <tr><td>Seeded capital (c / v)</td><td className="snlt-cell">{seeded.seeded_capital.constant_capital.toLocaleString()} / {seeded.seeded_capital.variable_capital.toLocaleString()}</td></tr>
+              <tr><td>Free proletarians</td><td className="snlt-cell">{seeded.separation.free_proletarians.toLocaleString()} of {seeded.separation.displaced_workers.toLocaleString()} displaced</td></tr>
+              {seeded.labour_market && (
+                <tr>
+                  <td>Labour market (wage {seeded.labour_market.wage_pence})</td>
+                  <td className="snlt-cell">
+                    supply {seeded.labour_market.supply.toLocaleString()} &middot; demand {seeded.labour_market.demand.toLocaleString()} &middot; reserve army {seeded.labour_market.reserve_army_size.toLocaleString()}
+                  </td>
+                </tr>
+              )}
+              <tr><td>Genesis capital formed (Ch. 31)</td><td className="snlt-cell">{seeded.genesis_capital_formed.toLocaleString()} &middot; {seeded.genesis_reconciled ? "reconciled with stage" : "exceeds stage capital formed"}</td></tr>
+              <tr><td>Displaced by linked enclosures (Ch. 27)</td><td className="snlt-cell">{seeded.enclosure_displaced.toLocaleString()}</td></tr>
+            </tbody>
+          </table>
+        )}
       </section>
 
       <section className="card">

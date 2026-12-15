@@ -6778,11 +6778,14 @@ func (m *MySQL) CreateHistoricalRentTransition(ctx context.Context, t rent.Histo
 		t.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `historical_rent_transitions`" +
-		" (`id`, `from_stage`, `to_stage`, `preconditions`, `driving_force`, `created_at`)" +
-		" VALUES (?,?,?,?,?,?)"
+		" (`id`, `from_stage`, `to_stage`, `preconditions`, `driving_force`, `outcome_branch`, `created_at`)" +
+		" VALUES (?,?,?,?,?,?,?)"
+	if t.OutcomeBranch == "" {
+		t.OutcomeBranch = rent.OutcomeCapitalistTenancy
+	}
 	_, err := m.db.ExecContext(ctx, q,
 		string(t.ID), int(t.FromStage), int(t.ToStage),
-		t.Preconditions, t.DrivingForce, t.CreatedAt,
+		t.Preconditions, t.DrivingForce, t.OutcomeBranch, t.CreatedAt,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -6795,7 +6798,7 @@ func (m *MySQL) CreateHistoricalRentTransition(ctx context.Context, t rent.Histo
 
 // ListHistoricalRentTransitions returns all stored records, newest first (Vol. III Ch. 47).
 func (m *MySQL) ListHistoricalRentTransitions(ctx context.Context) ([]rent.HistoricalRentTransition, error) {
-	const q = "SELECT `id`, `from_stage`, `to_stage`, `preconditions`, `driving_force`, `created_at`" +
+	const q = "SELECT `id`, `from_stage`, `to_stage`, `preconditions`, `driving_force`, `outcome_branch`, `created_at`" +
 		" FROM `historical_rent_transitions` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -6821,9 +6824,10 @@ func scanHistoricalRentTransition(s rowScanner) (rent.HistoricalRentTransition, 
 		toStage       int
 		preconditions string
 		drivingForce  string
+		outcomeBranch string
 		createdAt     time.Time
 	)
-	err := s.Scan(&id, &fromStage, &toStage, &preconditions, &drivingForce, &createdAt)
+	err := s.Scan(&id, &fromStage, &toStage, &preconditions, &drivingForce, &outcomeBranch, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.HistoricalRentTransition{}, ErrNotFound
@@ -6836,6 +6840,7 @@ func scanHistoricalRentTransition(s rowScanner) (rent.HistoricalRentTransition, 
 		ToStage:       rent.RentFormStage(toStage),
 		Preconditions: preconditions,
 		DrivingForce:  drivingForce,
+		OutcomeBranch: outcomeBranch,
 		CreatedAt:     createdAt,
 	}, nil
 }

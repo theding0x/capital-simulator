@@ -114,6 +114,10 @@ func (id NoteIssueConstraintID) IsZero() bool { return id == "" }
 // UnbackedLimit; NotesBeyondMax > 0 only when the Act is suspended. GoldBacking
 // is the metal reserve in the vaults of the Bank, a variable, not a constant.
 //
+// Units: every money field (MaxNotes, GoldBacking, UnbackedLimit,
+// NotesBeyondMax) is decimal pence, 100 per pound sterling (£14,475,000 =
+// 1 447 500 000).
+//
 // Invariants:
 //
 //	Regime.IsValid()

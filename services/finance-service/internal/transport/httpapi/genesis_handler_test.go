@@ -347,3 +347,61 @@ func TestListSmallPeasantProductions_NeverNull(t *testing.T) {
 		t.Error("items must be a non-nil array, not null")
 	}
 }
+
+// TestCreateRentHistoricalForm_Stage4RequiresThreeClasses: capitalist rent needs
+// three distinct classes (Ch. 47); landowner==capitalist is rejected.
+func TestCreateRentHistoricalForm_Stage4RequiresThreeClasses(t *testing.T) {
+	t.Parallel()
+	ts, _ := newGenesisTestServer(t)
+	base := `"stage":4,"name":"capitalist-rent","coercion_kind":"economic","surplus_form":"profit_deduction","example_region":"England","example_period":"18th century onward"`
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"no classes", `{` + base + `}`, http.StatusUnprocessableEntity},
+		{"landowner is capitalist", `{` + base + `,"classes":{"landowner_id":"a","capitalist_id":"a","labourer_id":"c"}}`, http.StatusUnprocessableEntity},
+		{"three classes", `{` + base + `,"classes":{"landowner_id":"a","capitalist_id":"b","labourer_id":"c"}}`, http.StatusCreated},
+	}
+	for _, tc := range cases {
+		res, err := http.Post(ts.URL+"/v1/rent/historical-forms", "application/json", strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != tc.want {
+			t.Errorf("%s: status = %d, want %d", tc.name, res.StatusCode, tc.want)
+		}
+	}
+}
+
+// TestCreateHistoricalRentTransition_OutcomeBranch: default is capitalist_tenancy;
+// peasant_freehold is stored; an unknown branch is 422.
+func TestCreateHistoricalRentTransition_OutcomeBranch(t *testing.T) {
+	t.Parallel()
+	ts, _ := newGenesisTestServer(t)
+	post := func(branch string) (*http.Response, rent.HistoricalRentTransition) {
+		extra := ""
+		if branch != "" {
+			extra = `,"outcome_branch":"` + branch + `"`
+		}
+		body := `{"from_stage":3,"to_stage":4,"preconditions":"p","driving_force":"d"` + extra + `}`
+		res, err := http.Post(ts.URL+"/v1/rent/historical-transitions", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		defer res.Body.Close()
+		var got rent.HistoricalRentTransition
+		_ = json.NewDecoder(res.Body).Decode(&got)
+		return res, got
+	}
+	if res, got := post(""); res.StatusCode != http.StatusCreated || got.OutcomeBranch != rent.OutcomeCapitalistTenancy {
+		t.Errorf("default: status=%d branch=%q", res.StatusCode, got.OutcomeBranch)
+	}
+	if res, got := post("peasant_freehold"); res.StatusCode != http.StatusCreated || got.OutcomeBranch != rent.OutcomePeasantFreehold {
+		t.Errorf("freehold: status=%d branch=%q", res.StatusCode, got.OutcomeBranch)
+	}
+	if res, _ := post("metayer"); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("unknown branch: status=%d, want 422", res.StatusCode)
+	}
+}

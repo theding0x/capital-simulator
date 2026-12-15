@@ -208,12 +208,14 @@ func TestNewHistoricalMerchantCapital_SubordinatedWageLabour(t *testing.T) {
 }
 
 // TestNewHistoricalMerchantCapital_TransitionWageLabour asserts that
-// StageTransition with wageLabour=true is also permitted.
+// StageTransition with wageLabour=true is permitted. The record is a clearly
+// ILLUSTRATIVE "merchant manufacturer in transition" (merchants who put out
+// work to wage-labourers); the index 3000 is ordinal-illustrative, not Marx's.
 func TestNewHistoricalMerchantCapital_TransitionWageLabour(t *testing.T) {
 	t.Parallel()
 
 	_, err := NewHistoricalMerchantCapital(
-		"Dutch carrying trade",
+		"Illustrative merchant manufacturer in transition",
 		StageTransition,
 		"carrying_monopoly",
 		true,
@@ -224,13 +226,32 @@ func TestNewHistoricalMerchantCapital_TransitionWageLabour(t *testing.T) {
 	}
 }
 
+// TestNewHistoricalMerchantCapital_DutchPreCapitalist: Marx's Dutch carrying
+// trade (Ch. 20 l.207-214) is pre-capitalist: wage labour false, stage 1.
+func TestNewHistoricalMerchantCapital_DutchPreCapitalist(t *testing.T) {
+	t.Parallel()
+
+	hm, err := NewHistoricalMerchantCapital("Dutch carrying trade", StagePreCapitalist, "carrying_monopoly", false, 1000)
+	if err != nil {
+		t.Fatalf("Dutch carrying trade: %v", err)
+	}
+	if hm.WageLabour {
+		t.Error("WageLabour = true, want false for the pre-capitalist Dutch case")
+	}
+	if _, err := NewHistoricalMerchantCapital("Dutch carrying trade", StagePreCapitalist, "carrying_monopoly", true, 1000); err == nil {
+		t.Error("pre-capitalist Dutch case with wage labour must be rejected")
+	}
+}
+
 // --- InverseDevelopmentRelation ---
 
 // TestNewInverseDevelopmentRelation_Monotonic builds stage points from Marx's
 // seed fixtures with strictly rising subordination indices and asserts
 // Monotonic==true (invariant 2).
 //
-//	Venice (stage 1, index 500) → Dutch (stage 2, index 3000) → Subordinated (stage 3, index 7000)
+//	Venice (stage 1, index 500) → illustrative transition (stage 2, index 3000) → Subordinated (stage 3, index 7000)
+//
+// The stage points are ordinal-illustrative; Marx gives no subordination measure.
 func TestNewInverseDevelopmentRelation_Monotonic(t *testing.T) {
 	t.Parallel()
 

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"time"
 )
 
@@ -49,9 +50,20 @@ var ErrCapitalFormedNonPositive = errors.New("simulation: primitive accumulation
 // ErrLabourersNegative — labourers_expropriated cannot be negative.
 var ErrLabourersNegative = errors.New("simulation: labourers_expropriated cannot be negative")
 
-// ErrSeparationMismatch — the count of dispossessed must be conserved:
-// every displaced producer reappears as a free proletarian.
-var ErrSeparationMismatch = errors.New("simulation: free_proletarians must equal displaced_workers")
+// ErrSeparationMismatch — the proletariat cannot be larger than the number
+// dispossessed: free_proletarians must not exceed displaced_workers (not
+// every dispossessed producer becomes a free wage-labourer — Ch. 27 l.43ff,
+// Ch. 28 — but no free proletarian appears from nowhere).
+var ErrSeparationMismatch = errors.New("simulation: free_proletarians cannot exceed displaced_workers")
+
+// ErrDisplacedExceedsPreCapitalist — a stage cannot dispossess more
+// producers than the pre-capitalist population contained (#582, R-44f336).
+var ErrDisplacedExceedsPreCapitalist = errors.New("simulation: displaced_workers cannot exceed pre_capitalist_workers")
+
+// ErrCompositionRatioOutOfRange — the organic composition ratio must lie in
+// [0, 1); out-of-range ratios are rejected, never silently clamped
+// (#582, R-8338b1).
+var ErrCompositionRatioOutOfRange = errors.New("simulation: composition_ratio must be in [0, 1)")
 
 // ErrStageEmpty — a historical stage must include at least one episode.
 var ErrStageEmpty = errors.New("simulation: historical stage must include at least one primitive accumulation")
@@ -69,22 +81,29 @@ func (p PrimitiveAccumulation) Validate() error {
 
 // ProducerSeparation records the structural divide on which wage-labour
 // rests: a pre-capitalist population of working producers is reduced by
-// dispossession, and every displaced producer reappears on the labour
-// market as a free proletarian — the invariant
-// FreeProletarians == DisplacedWorkers is the conservation law of
-// primitive accumulation.
+// dispossession, and the dispossessed reappear on the labour market as free
+// proletarians. The invariant is a chain of inequalities,
+//
+//	FreeProletarians <= DisplacedWorkers <= PreCapitalistWorkers
+//
+// (#582, R-29a14e, R-44f336): no more can be dispossessed than existed, and
+// not every dispossessed producer becomes a free wage-labourer — some
+// emigrate, turn vagabond, or perish under the bloody legislation of Ch. 28.
 type ProducerSeparation struct {
 	PreCapitalistWorkers int64 `json:"pre_capitalist_workers"`
 	DisplacedWorkers     int64 `json:"displaced_workers"`
 	FreeProletarians     int64 `json:"free_proletarians"`
 }
 
-// Validate enforces the conservation invariant.
+// Validate enforces FreeProletarians <= DisplacedWorkers <= PreCapitalistWorkers.
 func (s ProducerSeparation) Validate() error {
 	if s.PreCapitalistWorkers < 0 || s.DisplacedWorkers < 0 || s.FreeProletarians < 0 {
 		return ErrLabourersNegative
 	}
-	if s.FreeProletarians != s.DisplacedWorkers {
+	if s.DisplacedWorkers > s.PreCapitalistWorkers {
+		return ErrDisplacedExceedsPreCapitalist
+	}
+	if s.FreeProletarians > s.DisplacedWorkers {
 		return ErrSeparationMismatch
 	}
 	return nil
@@ -139,38 +158,75 @@ func (h HistoricalStage) TotalLabourersExpropriated() int64 {
 }
 
 // SeparationFromStage projects a HistoricalStage onto a ProducerSeparation,
-// given the pre-capitalist working population the stage acts upon.
-// FreeProletarians is set equal to DisplacedWorkers so the invariant holds
-// by construction; if the stage dispossesses more workers than exist in
-// the pre-capitalist population, the count is clamped to the population.
-func SeparationFromStage(h HistoricalStage, preCapitalistWorkers int64) ProducerSeparation {
+// given the pre-capitalist working population the stage acts upon. Every
+// dispossessed producer is taken to become a free proletarian (the stage
+// records labourers expropriated, not those lost on the way — use
+// SeparationFromTransition when the episodes distinguish them). A stage that
+// dispossesses more workers than the pre-capitalist population holds is an
+// error (ErrDisplacedExceedsPreCapitalist), not clamped.
+func SeparationFromStage(h HistoricalStage, preCapitalistWorkers int64) (ProducerSeparation, error) {
 	displaced := h.TotalLabourersExpropriated()
-	if displaced > preCapitalistWorkers {
-		displaced = preCapitalistWorkers
-	}
-	return ProducerSeparation{
+	sep := ProducerSeparation{
 		PreCapitalistWorkers: preCapitalistWorkers,
 		DisplacedWorkers:     displaced,
 		FreeProletarians:     displaced,
 	}
+	if err := sep.Validate(); err != nil {
+		return ProducerSeparation{}, err
+	}
+	return sep, nil
+}
+
+// SeparationFromTransition projects an AgrarianTransition (Ch. 27) onto a
+// ProducerSeparation: the peasants dispossessed across its episodes are the
+// displaced workers, and the proletariat it produced (TotalProletarians) are
+// the free proletarians (#582, R-29a14e).
+func SeparationFromTransition(t AgrarianTransition, preCapitalistWorkers int64) (ProducerSeparation, error) {
+	sep := ProducerSeparation{
+		PreCapitalistWorkers: preCapitalistWorkers,
+		DisplacedWorkers:     t.SumPeasantsDispossessed(),
+		FreeProletarians:     t.TotalProletarians,
+	}
+	if err := sep.Validate(); err != nil {
+		return ProducerSeparation{}, err
+	}
+	return sep, nil
 }
 
 // SeedCapitalStock derives a starting CapitalStock from a historical stage,
 // given the organic composition ratio applied to the aggregate capital
-// formed. Constant capital takes ratio * total; variable capital takes the
-// complement, so constant + variable == total in all cases.
-func SeedCapitalStock(h HistoricalStage, compositionRatio float64) CapitalStock {
+// formed. Constant capital takes round(ratio * total); variable capital takes
+// the complement, so constant + variable == total in all cases. A ratio
+// outside [0, 1) is ErrCompositionRatioOutOfRange.
+func SeedCapitalStock(h HistoricalStage, compositionRatio float64) (CapitalStock, error) {
+	if compositionRatio < 0 || compositionRatio >= 1 || math.IsNaN(compositionRatio) {
+		return CapitalStock{}, ErrCompositionRatioOutOfRange
+	}
 	total := h.TotalCapitalFormed()
 	if total <= 0 {
-		return CapitalStock{}
+		return CapitalStock{}, nil
 	}
-	if compositionRatio < 0 {
-		compositionRatio = 0
+	constant := Pence(math.Round(float64(total) * compositionRatio))
+	return CapitalStock{ConstantCapital: constant, VariableCapital: total - constant}, nil
+}
+
+// SeedCapitalStockByWage derives a starting CapitalStock from the stage when
+// the wage is known: variable capital is the wage bill of the free
+// proletarians, v = min(total, freeProletarians x wagePence), and constant
+// capital is the remainder c = total - v (#582, R-8338b1). The composition
+// is thereby a result of the stage's own labour supply, not an input.
+//
+// The stage's capital and labourer magnitudes are illustrative and are not
+// commensurable with one another, so v may saturate at the total capital
+// (leaving c = 0) when the free proletarians' wage bill exceeds it.
+func SeedCapitalStockByWage(h HistoricalStage, freeProletarians, wagePence int64) CapitalStock {
+	total := h.TotalCapitalFormed()
+	if total <= 0 || freeProletarians <= 0 || wagePence <= 0 {
+		return CapitalStock{ConstantCapital: max(total, 0)}
 	}
-	if compositionRatio >= 1 {
-		compositionRatio = 0.99
+	variable := total
+	if freeProletarians <= int64(total)/wagePence {
+		variable = Pence(freeProletarians * wagePence)
 	}
-	constant := Pence(int64(float64(total) * compositionRatio))
-	variable := total - constant
-	return CapitalStock{ConstantCapital: constant, VariableCapital: variable}
+	return CapitalStock{ConstantCapital: total - variable, VariableCapital: variable}
 }

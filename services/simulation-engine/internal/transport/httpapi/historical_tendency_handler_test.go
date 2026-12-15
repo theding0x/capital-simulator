@@ -63,7 +63,10 @@ func TestGetNegationOfNegation_ReturnsThreeStages(t *testing.T) {
 
 func TestRunCentralisation_HappyPath(t *testing.T) {
 	t.Parallel()
-	body := `{"firms":1000,"total_capital_pence":480000000,"wage_labourers":50000,"steps":6,"absorption_rate":0.2,"capital_growth_rate":0.05}`
+	// Illustrative magnitudes (not Marx's). Composition rising 0.5 -> 0.75
+	// releases labour: wage 4,800, final capital 480M x 1.05^6, demand below
+	// the 50,000 labourers.
+	body := `{"firms":1000,"total_capital_pence":480000000,"wage_labourers":50000,"steps":6,"absorption_rate":0.2,"capital_growth_rate":0.05,"initial_organic_composition":0.5,"final_organic_composition":0.75}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/accumulation/centralisation", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -262,5 +265,106 @@ func TestGetAccumulationTrajectory_MissingID(t *testing.T) {
 	h.GetAccumulationTrajectory(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d", w.Code)
+	}
+}
+
+func TestRunCentralisation_NoCompositionMeansNoReserveArmy(t *testing.T) {
+	t.Parallel()
+	body := `{"firms":1000,"total_capital_pence":480000000,"wage_labourers":50000,"steps":6,"absorption_rate":0.2,"capital_growth_rate":0.05}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/accumulation/centralisation", bytes.NewBufferString(body))
+	w := httptest.NewRecorder()
+	newCh32Handler().RunCentralisation(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		ReserveArmySize int64 `json:"reserve_army_size"`
+		FinalFirms      int64 `json:"final_firms"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.ReserveArmySize != 0 || resp.FinalFirms < 2 {
+		t.Errorf("reserve=%d final_firms=%d, want 0 and >= 2", resp.ReserveArmySize, resp.FinalFirms)
+	}
+}
+
+func TestRunCentralisation_BadRequest_Composition(t *testing.T) {
+	t.Parallel()
+	for _, extra := range []string{
+		`"final_organic_composition":0.5`,
+		`"initial_organic_composition":0.5,"final_organic_composition":1`,
+		`"initial_organic_composition":-0.1`,
+	} {
+		body := `{"firms":10,"total_capital_pence":1000,"wage_labourers":10,"steps":3,"absorption_rate":0.2,` + extra + `}`
+		req := httptest.NewRequest(http.MethodPost, "/v1/accumulation/centralisation", bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+		newCh32Handler().RunCentralisation(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: want 400, got %d: %s", extra, w.Code, w.Body.String())
+		}
+	}
+}
+
+func newCh32StageHandler(t *testing.T) (*httpapi.Handler, simulation.HistoricalStageID) {
+	t.Helper()
+	mem := store.NewMemory()
+	// Illustrative stage: 200,000 pence formed, 60,000 labourers expropriated.
+	stage, err := mem.CreateHistoricalStage(t.Context(), simulation.HistoricalStage{
+		Name: "England 15th-18th c.",
+		PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
+			{Period: "1450-1640", Method: "enclosure", LabourersExpropriated: 40000, CapitalFormed: 80000},
+			{Period: "1500-1640", Method: "church property", LabourersExpropriated: 15000, CapitalFormed: 30000},
+			{Period: "1500-1800", Method: "colonial plunder", LabourersExpropriated: 5000, CapitalFormed: 90000},
+		},
+	})
+	if err != nil {
+		t.Fatalf("seed stage: %v", err)
+	}
+	return httpapi.New(nil, httpapi.Deps{Trajectories: mem, HistoricalStages: mem}), stage.ID
+}
+
+func TestRunCentralisation_FromStageDefaultsCapitalAndLabourers(t *testing.T) {
+	t.Parallel()
+	h, stageID := newCh32StageHandler(t)
+	body := `{"historical_stage_id":"` + string(stageID) + `","firms":100,"steps":4,"absorption_rate":0.2}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/accumulation/centralisation", bytes.NewBufferString(body))
+	w := httptest.NewRecorder()
+	h.RunCentralisation(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		HistoricalStageID   string `json:"historical_stage_id"`
+		InitialCapitalPence int64  `json:"initial_capital_pence"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.HistoricalStageID != string(stageID) || resp.InitialCapitalPence != 200000 {
+		t.Errorf("got stage %q capital %d, want %q / 200000", resp.HistoricalStageID, resp.InitialCapitalPence, stageID)
+	}
+}
+
+func TestRunCentralisation_FromStageRejectsMismatchAndUnknown(t *testing.T) {
+	t.Parallel()
+	h, stageID := newCh32StageHandler(t)
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"capital mismatch", `{"historical_stage_id":"` + string(stageID) + `","firms":100,"total_capital_pence":999,"steps":4,"absorption_rate":0.2}`, http.StatusBadRequest},
+		{"labourer mismatch", `{"historical_stage_id":"` + string(stageID) + `","firms":100,"wage_labourers":5,"steps":4,"absorption_rate":0.2}`, http.StatusBadRequest},
+		{"matching explicit values", `{"historical_stage_id":"` + string(stageID) + `","firms":100,"total_capital_pence":200000,"wage_labourers":60000,"steps":4,"absorption_rate":0.2}`, http.StatusOK},
+		{"unknown stage", `{"historical_stage_id":"ghost","firms":100,"steps":4,"absorption_rate":0.2}`, http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/v1/accumulation/centralisation", bytes.NewBufferString(tc.body))
+		w := httptest.NewRecorder()
+		h.RunCentralisation(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%s: want %d, got %d: %s", tc.name, tc.want, w.Code, w.Body.String())
+		}
 	}
 }

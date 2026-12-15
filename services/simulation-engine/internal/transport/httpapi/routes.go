@@ -124,6 +124,7 @@ func Register(s *httpx.Server, h *Handler) {
 	// Ch. 27 — Expropriation of the Agricultural Population
 	s.HandleFunc("POST /v1/enclosure-events", h.CreateEnclosureEvent)
 	s.HandleFunc("GET /v1/enclosure-events", h.ListEnclosureEvents)
+	s.HandleFunc("GET /v1/historical-stages/{id}/expropriation-episodes", h.ListExpropriationEpisodes)
 
 	// Ch. 28 — Bloody Legislation Against the Expropriated
 	s.HandleFunc("POST /v1/historical-stages/{id}/wage-statutes", h.CreateWageStatute)

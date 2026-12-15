@@ -119,6 +119,19 @@ type SystematicColonisation struct {
 	LandSalesCompleted int64           `json:"land_sales_completed"`
 	LandFundPence      Pence           `json:"land_fund_pence"`
 	ImportedLabourers  int64           `json:"imported_labourers"`
+	// ReplacementYears is how many years it takes the land fund to ship in
+	// replacement labourers once a labourer buys himself out. The scheme
+	// keeps the wage market supplied only while labourers stay dependent at
+	// least this long; the effective minimum is 1 (#582, R-fa36e4).
+	ReplacementYears int64 `json:"replacement_years"`
+}
+
+// EffectiveReplacementYears returns ReplacementYears with the minimum of 1.
+func (s SystematicColonisation) EffectiveReplacementYears() int64 {
+	if s.ReplacementYears < 1 {
+		return 1
+	}
+	return s.ReplacementYears
 }
 
 var (
@@ -186,23 +199,36 @@ func AnnualSavingsPence(market ColonialLabourMarket) Pence {
 //     immigrants are in the colony, only how long they remain
 //     wage-workers before exiting.
 //   - A scheme with zero sufficient price is no scheme: the market is
-//     returned unchanged (WakefieldSchemeApplied stays false). This is
-//     the Peel-at-Swan-River case, where capital meets producers who
-//     can walk off into independent production unimpeded.
+//     returned with SurplusLabourExtractable = !LandAvailable (a market
+//     that already had a scheme applied is returned unchanged). This is the
+//     Peel-at-Swan-River case, where capital meets producers who can walk
+//     off into independent production unimpeded.
 //   - Otherwise IndependenceYears is set to the integer ceiling of
 //     ransom / annualSavings, using AnnualSavingsPence(market) as the
-//     savings rate assumption (half the colonial wage),
-//     WakefieldSchemeApplied is set to true, and
-//     SurplusLabourExtractable becomes true when IndependenceYears > 0:
-//     by extending the dependence period the scheme makes the wage
-//     relation reproducible.
+//     savings rate assumption (half the colonial wage), and
+//     WakefieldSchemeApplied is set to true.
+//   - SurplusLabourExtractable is true when land is closed (!LandAvailable:
+//     labour has nowhere to walk off to), or when the scheme is applied and
+//     IndependenceYears >= scheme.EffectiveReplacementYears(): labourers
+//     stay dependent at least as long as replacements take to arrive. A
+//     one-pence ransom delays independence by a year at most, so it cannot
+//     keep the wage market supplied if replacements take five (Peel at Swan
+//     River, Ch. 33: 50,000 pounds of capital and 300 persons, all of whom
+//     left, is the case with no ransom at all).
 //
 // The function is pure: no I/O, no state outside the returned struct.
 func ColonialLabourRegulation(market ColonialLabourMarket, scheme SystematicColonisation) ColonialLabourMarket {
 	annualSavings := AnnualSavingsPence(market)
 	ransom := scheme.SufficientPrice.Ransom()
 	if annualSavings <= 0 || ransom <= 0 {
-		return market
+		// No real scheme. An already-regulated market keeps its state; an
+		// unregulated one is extractable only where land is closed.
+		if market.WakefieldSchemeApplied {
+			return market
+		}
+		out := market
+		out.SurplusLabourExtractable = !market.LandAvailable
+		return out
 	}
 	out := market
 	out.WakefieldSchemeApplied = true
@@ -211,7 +237,8 @@ func ColonialLabourRegulation(market ColonialLabourMarket, scheme SystematicColo
 		years++
 	}
 	out.IndependenceYears = years
-	out.SurplusLabourExtractable = years > 0
+	out.SurplusLabourExtractable = !market.LandAvailable ||
+		years >= scheme.EffectiveReplacementYears()
 	return out
 }
 

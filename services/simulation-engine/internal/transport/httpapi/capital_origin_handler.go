@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -83,6 +84,10 @@ type industrialCapitalGenesisResponse struct {
 	NationalDebts           []nationalDebtResponse     `json:"national_debts"`
 	ProtectionSystems       []protectionSystemResponse `json:"protection_systems"`
 	TotalCapitalFormedPence int64                      `json:"total_capital_formed_pence"`
+	// Reconciliation against the stage's own capital formed (#582, R-818496).
+	StageCapitalFormedPence int64 `json:"stage_capital_formed_pence"`
+	UnaccountedPence        int64 `json:"unaccounted_pence"`
+	Reconciled              bool  `json:"reconciled"`
 }
 
 func toCapitalOriginResponse(c simulation.CapitalOrigin) capitalOriginResponse {
@@ -330,7 +335,7 @@ func (h *Handler) GetIndustrialCapitalGenesis(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	_, err := h.HistoricalStages.GetHistoricalStage(r.Context(), stageID)
+	stage, err := h.HistoricalStages.GetHistoricalStage(r.Context(), stageID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "historical stage not found")
@@ -340,28 +345,12 @@ func (h *Handler) GetIndustrialCapitalGenesis(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	origins, err := h.CapitalOrigins.ListCapitalOriginsByStage(r.Context(), stageID)
+	genesis, err := h.loadGenesis(r.Context(), stageID)
 	if err != nil {
 		h.writeServerError(w, err)
 		return
 	}
-	transfers, err := h.ColonialTransfers.ListColonialTransfersByStage(r.Context(), stageID)
-	if err != nil {
-		h.writeServerError(w, err)
-		return
-	}
-	debts, err := h.NationalDebts.ListNationalDebtsByStage(r.Context(), stageID)
-	if err != nil {
-		h.writeServerError(w, err)
-		return
-	}
-	systems, err := h.ProtectionSystems.ListProtectionSystemsByStage(r.Context(), stageID)
-	if err != nil {
-		h.writeServerError(w, err)
-		return
-	}
-
-	genesis := simulation.ComputeGenesis(stageID, origins, transfers, debts, systems)
+	rec := simulation.ReconcileGenesis(stage, genesis)
 
 	originResps := make([]capitalOriginResponse, len(genesis.Origins))
 	for i, o := range genesis.Origins {
@@ -387,5 +376,41 @@ func (h *Handler) GetIndustrialCapitalGenesis(w http.ResponseWriter, r *http.Req
 		NationalDebts:           debtResps,
 		ProtectionSystems:       systemResps,
 		TotalCapitalFormedPence: int64(genesis.TotalCapitalFormedPence),
+		StageCapitalFormedPence: int64(rec.StageTotal),
+		UnaccountedPence:        int64(rec.Unaccounted),
+		Reconciled:              rec.Reconciled,
 	})
+}
+
+// loadGenesis assembles the IndustrialCapitalGenesis for a stage from the
+// four genesis stores.
+func (h *Handler) loadGenesis(ctx context.Context, stageID simulation.HistoricalStageID) (simulation.IndustrialCapitalGenesis, error) {
+	origins, err := h.CapitalOrigins.ListCapitalOriginsByStage(ctx, stageID)
+	if err != nil {
+		return simulation.IndustrialCapitalGenesis{}, err
+	}
+	transfers, err := h.ColonialTransfers.ListColonialTransfersByStage(ctx, stageID)
+	if err != nil {
+		return simulation.IndustrialCapitalGenesis{}, err
+	}
+	debts, err := h.NationalDebts.ListNationalDebtsByStage(ctx, stageID)
+	if err != nil {
+		return simulation.IndustrialCapitalGenesis{}, err
+	}
+	systems, err := h.ProtectionSystems.ListProtectionSystemsByStage(ctx, stageID)
+	if err != nil {
+		return simulation.IndustrialCapitalGenesis{}, err
+	}
+	return simulation.ComputeGenesis(stageID, origins, transfers, debts, systems), nil
+}
+
+// stageGenesisReconciliation reconciles the genesis recorded for a stage with
+// the stage's own capital formed. Used by the Ch. 31 genesis endpoint and by
+// the Ch. 26 seed-scenario handler.
+func (h *Handler) stageGenesisReconciliation(ctx context.Context, stage simulation.HistoricalStage) (simulation.GenesisReconciliation, error) {
+	genesis, err := h.loadGenesis(ctx, stage.ID)
+	if err != nil {
+		return simulation.GenesisReconciliation{}, err
+	}
+	return simulation.ReconcileGenesis(stage, genesis), nil
 }

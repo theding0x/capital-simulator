@@ -246,3 +246,98 @@ func TestGetHomeMarket_EmptyReturnsZero(t *testing.T) {
 		t.Errorf("empty stage should yield zero home market size, got %+v", resp)
 	}
 }
+
+func postFormation(h *httpapi.Handler, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/v1/market-formation", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ComputeMarketFormation(w, req)
+	return w
+}
+
+// R-a69baf: bound by the stage's free proletarians. The seeded stage frees
+// 40,000 (illustrative); the flax industry (2,000 households) defaults to all
+// of its households expropriated.
+func TestComputeMarketFormation_BoundByStage(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stageID := seedStageForMarket(t, st)
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st})
+	base := `"name":"Westphalian flax spinning","households_engaged":2000,"annual_output_pence":48000,"historical_stage_id":"` + string(stageID) + `"`
+
+	w := postFormation(h, `{`+base+`}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		NewWageLabourers      int64 `json:"new_wage_labourers"`
+		MarketSizePence       int64 `json:"market_size_pence"`
+		StageFreeProletarians int64 `json:"stage_free_proletarians"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.NewWageLabourers != 2000 || resp.MarketSizePence != 48000 || resp.StageFreeProletarians != 40000 {
+		t.Errorf("got %+v, want 2000 / 48000 / 40000", resp)
+	}
+
+	if w := postFormation(h, `{`+base+`,"expropriated":40001}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400 above the stage's free proletarians, got %d: %s", w.Code, w.Body.String())
+	}
+	if w := postFormation(h, `{`+base+`,"expropriated":1500}`); w.Code != http.StatusOK {
+		t.Fatalf("want 200 within the stage, got %d: %s", w.Code, w.Body.String())
+	}
+	missing := strings.Replace(base, string(stageID), "missing", 1)
+	if w := postFormation(h, `{`+missing+`}`); w.Code != http.StatusNotFound {
+		t.Fatalf("want 404 for unknown stage, got %d", w.Code)
+	}
+}
+
+// R-6722aa: home market defaults to the stage's expropriated labourers; the
+// ?expropriated= query narrows it. Households 2,000 + 1,000 are illustrative
+// beside Marx's Westphalian flax.
+func TestGetHomeMarket_ExpropriatedQuery(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stageID := seedStageForMarket(t, st) // 40,000 expropriated
+	for _, di := range []simulation.DomesticIndustry{
+		{HistoricalStageID: stageID, Name: "flax", HouseholdsEngaged: 2000, AnnualOutputPence: 48000},
+		{HistoricalStageID: stageID, Name: "weaving", HouseholdsEngaged: 1000, AnnualOutputPence: 24000},
+	} {
+		if _, err := st.CreateDomesticIndustry(t.Context(), di); err != nil {
+			t.Fatalf("seed industry: %v", err)
+		}
+	}
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st})
+	get := func(query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/v1/historical-stages/"+string(stageID)+"/home-market"+query, nil)
+		req.SetPathValue("id", string(stageID))
+		w := httptest.NewRecorder()
+		h.GetHomeMarket(w, req)
+		return w
+	}
+	decode := func(w *httptest.ResponseRecorder) (out struct {
+		CommoditisedOutputPence int64 `json:"commoditised_output_pence"`
+		ExpropriatedAllocated   int64 `json:"expropriated_allocated"`
+	}) {
+		if err := json.NewDecoder(w.Body).Decode(&out); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return out
+	}
+
+	if got := decode(get("")); got.CommoditisedOutputPence != 72000 || got.ExpropriatedAllocated != 3000 {
+		t.Errorf("default: got %+v, want 72000 / 3000", got)
+	}
+	if got := decode(get("?expropriated=2500")); got.CommoditisedOutputPence != 60000 || got.ExpropriatedAllocated != 2500 {
+		t.Errorf("?expropriated=2500: got %+v, want 60000 / 2500", got)
+	}
+	if got := decode(get("?expropriated=0")); got.CommoditisedOutputPence != 0 {
+		t.Errorf("?expropriated=0: want no market, got %+v", got)
+	}
+	for _, q := range []string{"?expropriated=-1", "?expropriated=abc"} {
+		if w := get(q); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: want 400, got %d", q, w.Code)
+		}
+	}
+}
