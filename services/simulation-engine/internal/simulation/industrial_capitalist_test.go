@@ -1,6 +1,7 @@
 package simulation_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
@@ -39,15 +40,30 @@ func TestCapitalOriginValidate(t *testing.T) {
 
 	t.Run("all valid sources accepted", func(t *testing.T) {
 		t.Parallel()
-		sources := []string{
-			"usury", "commerce", "colonial-plunder",
-			"national-debt", "taxation", "guild-master-accumulation",
-		}
+		sources := []string{"usury", "commerce", "taxation", "guild-master-accumulation"}
 		for _, s := range sources {
 			o := simulation.CapitalOrigin{Source: s, AmountPence: 1000}
 			if err := o.Validate(); err != nil {
 				t.Errorf("source %q should be valid: %v", s, err)
 			}
+		}
+	})
+
+	t.Run("colonial plunder and national debt duplicate other records", func(t *testing.T) {
+		t.Parallel()
+		for _, s := range []string{"colonial-plunder", "national-debt"} {
+			o := simulation.CapitalOrigin{Source: s, AmountPence: 1000}
+			if err := o.Validate(); !errors.Is(err, simulation.ErrCapitalOriginSourceDuplicatesRecord) {
+				t.Errorf("source %q: got %v, want ErrCapitalOriginSourceDuplicatesRecord", s, err)
+			}
+		}
+	})
+
+	t.Run("unknown source rejected", func(t *testing.T) {
+		t.Parallel()
+		o := simulation.CapitalOrigin{Source: "thrift", AmountPence: 1000}
+		if err := o.Validate(); !errors.Is(err, simulation.ErrCapitalOriginSourceUnknown) {
+			t.Fatalf("got %v, want ErrCapitalOriginSourceUnknown", err)
 		}
 	})
 }
@@ -256,5 +272,39 @@ func TestNewNationalDebtID(t *testing.T) {
 	id2 := simulation.NewNationalDebtID()
 	if id1 == id2 {
 		t.Error("NewNationalDebtID should produce unique IDs")
+	}
+}
+
+// Ch. 31: "Liverpool employed in the slave-trade, in 1730, 15 ships; in 1751,
+// 53; in 1760, 74; in 1770, 96; and in 1792, 132." Ship counts, not values.
+func TestSlaveTradeFleet_LiverpoolSeries(t *testing.T) {
+	t.Parallel()
+	series := []simulation.SlaveTradeFleet{
+		{Year: 1730, Ships: 15},
+		{Year: 1751, Ships: 53},
+		{Year: 1760, Ships: 74},
+		{Year: 1770, Ships: 96},
+		{Year: 1792, Ships: 132},
+	}
+	if err := simulation.ValidateSlaveTradeSeries(series); err != nil {
+		t.Fatalf("Marx's Liverpool series must validate: %v", err)
+	}
+}
+
+func TestSlaveTradeFleet_Invalid(t *testing.T) {
+	t.Parallel()
+	if err := (simulation.SlaveTradeFleet{Year: 0, Ships: 5}).Validate(); !errors.Is(err, simulation.ErrSlaveTradeFleetInvalid) {
+		t.Errorf("year 0: got %v", err)
+	}
+	if err := (simulation.SlaveTradeFleet{Year: 1730, Ships: -1}).Validate(); !errors.Is(err, simulation.ErrSlaveTradeFleetInvalid) {
+		t.Errorf("negative ships: got %v", err)
+	}
+	shrinking := []simulation.SlaveTradeFleet{{Year: 1751, Ships: 53}, {Year: 1760, Ships: 40}}
+	if err := simulation.ValidateSlaveTradeSeries(shrinking); !errors.Is(err, simulation.ErrSlaveTradeSeriesOrder) {
+		t.Errorf("decreasing ships: got %v", err)
+	}
+	backwards := []simulation.SlaveTradeFleet{{Year: 1760, Ships: 40}, {Year: 1751, Ships: 53}}
+	if err := simulation.ValidateSlaveTradeSeries(backwards); !errors.Is(err, simulation.ErrSlaveTradeSeriesOrder) {
+		t.Errorf("non-increasing years: got %v", err)
 	}
 }

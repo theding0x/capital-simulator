@@ -13,12 +13,13 @@ import (
 // Ch. 29 — Genesis of the Capitalist Farmer.
 
 type createFarmTenureRequest struct {
-	Form                 string  `json:"form"`
-	LeasePeriodYears     int64   `json:"lease_period_years"`
-	RentPence            int64   `json:"rent_pence"`
-	CapitalAdvancedPence int64   `json:"capital_advanced_pence"`
-	RevenuePence         int64   `json:"revenue_pence"`
-	WageCostsPence       int64   `json:"wage_costs_pence"`
+	Form                 string `json:"form"`
+	LeasePeriodYears     int64  `json:"lease_period_years"`
+	RentPence            int64  `json:"rent_pence"`
+	CapitalAdvancedPence int64  `json:"capital_advanced_pence"`
+	RevenuePence         int64  `json:"revenue_pence"`
+	WageCostsPence       int64  `json:"wage_costs_pence"`
+	LandlordShareBP      int64  `json:"landlord_share_bp"`
 }
 
 type farmingSurplusDTO struct {
@@ -37,6 +38,7 @@ type farmTenureResponse struct {
 	CapitalAdvancedPence int64             `json:"capital_advanced_pence"`
 	RevenuePence         int64             `json:"revenue_pence"`
 	WageCostsPence       int64             `json:"wage_costs_pence"`
+	LandlordShareBP      int64             `json:"landlord_share_bp"`
 	Surplus              farmingSurplusDTO `json:"surplus"`
 	CreatedAt            string            `json:"created_at"`
 }
@@ -44,12 +46,22 @@ type farmTenureResponse struct {
 type realRentRequest struct {
 	NominalRentPence   int64   `json:"nominal_rent_pence"`
 	DepreciationFactor float64 `json:"depreciation_factor"`
+	// WageCostsPence is optional: the farmer's wage bill, whose erosion joins
+	// the rent erosion in the windfall (Ch. 29 l.21).
+	WageCostsPence int64 `json:"wage_costs_pence"`
+}
+
+type farmersWindfallDTO struct {
+	RentErosion int64 `json:"rent_erosion"`
+	WageErosion int64 `json:"wage_erosion"`
+	Total       int64 `json:"total"`
 }
 
 type realRentResponse struct {
-	NominalRentPence   int64   `json:"nominal_rent_pence"`
-	RealRentPence      int64   `json:"real_rent_pence"`
-	DepreciationFactor float64 `json:"depreciation_factor"`
+	NominalRentPence   int64              `json:"nominal_rent_pence"`
+	RealRentPence      int64              `json:"real_rent_pence"`
+	DepreciationFactor float64            `json:"depreciation_factor"`
+	Windfall           farmersWindfallDTO `json:"windfall"`
 }
 
 func toFarmTenureResponse(f simulation.FarmTenure) farmTenureResponse {
@@ -63,6 +75,7 @@ func toFarmTenureResponse(f simulation.FarmTenure) farmTenureResponse {
 		CapitalAdvancedPence: int64(f.CapitalAdvancedPence),
 		RevenuePence:         int64(f.RevenuePence),
 		WageCostsPence:       int64(f.WageCostsPence),
+		LandlordShareBP:      f.LandlordShareBP,
 		Surplus: farmingSurplusDTO{
 			Revenue:     int64(surplus.Revenue),
 			NominalRent: int64(surplus.NominalRent),
@@ -101,6 +114,7 @@ func (h *Handler) CreateFarmTenure(w http.ResponseWriter, r *http.Request) {
 		CapitalAdvancedPence: simulation.Pence(req.CapitalAdvancedPence),
 		RevenuePence:         simulation.Pence(req.RevenuePence),
 		WageCostsPence:       simulation.Pence(req.WageCostsPence),
+		LandlordShareBP:      req.LandlordShareBP,
 	}
 	if err := ft.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -168,10 +182,20 @@ func (h *Handler) ComputeRealRent(w http.ResponseWriter, r *http.Request) {
 
 	md := simulation.MoneyDepreciation{DepreciationFactor: req.DepreciationFactor}
 	realRent := simulation.ComputeRealRent(simulation.Pence(req.NominalRentPence), md)
+	windfall, err := simulation.ComputeFarmersWindfall(simulation.Pence(req.NominalRentPence), simulation.Pence(req.WageCostsPence), md)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	writeJSON(w, http.StatusOK, realRentResponse{
 		NominalRentPence:   req.NominalRentPence,
 		RealRentPence:      int64(realRent),
 		DepreciationFactor: req.DepreciationFactor,
+		Windfall: farmersWindfallDTO{
+			RentErosion: int64(windfall.RentErosion),
+			WageErosion: int64(windfall.WageErosion),
+			Total:       int64(windfall.Total),
+		},
 	})
 }

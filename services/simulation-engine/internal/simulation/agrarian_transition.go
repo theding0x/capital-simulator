@@ -106,6 +106,15 @@ func (t AgrarianTransition) SumNewProletarians() int64 {
 	return sum
 }
 
+// SumPeasantsDispossessed returns the peasants dispossessed across all episodes.
+func (t AgrarianTransition) SumPeasantsDispossessed() int64 {
+	var sum int64
+	for _, e := range t.Episodes {
+		sum += e.PeasantsDispossessed
+	}
+	return sum
+}
+
 // Validate enforces each episode's own invariant and then the aggregation
 // invariant: TotalProletarians == Σ NewProletarians.
 func (t AgrarianTransition) Validate() error {

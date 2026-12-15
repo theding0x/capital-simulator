@@ -104,6 +104,9 @@ func (h *Handler) ComputeLabourDemandEndpoint(w http.ResponseWriter, r *http.Req
 type reserveArmyRequest struct {
 	WorkerSupply    int64 `json:"worker_supply"`
 	WorkersDemanded int64 `json:"workers_demanded"`
+	// StrataShares optionally splits the reserve army into its three forms;
+	// illustrative, as Marx gives no shares (Vol. I Ch. 25 §4).
+	StrataShares *simulation.StrataShares `json:"strata_shares,omitempty"`
 }
 
 type reserveArmyResponse struct {
@@ -111,6 +114,8 @@ type reserveArmyResponse struct {
 	WorkersDemanded    int64   `json:"workers_demanded"`
 	ReserveArmySize    int64   `json:"reserve_army_size"`
 	RelativeProportion float64 `json:"relative_proportion"`
+	// Strata is present only when strata_shares was supplied.
+	Strata *simulation.RelativeSurplusPopulation `json:"strata,omitempty"`
 }
 
 // ComputeReserveArmyEndpoint handles POST /v1/accumulation/reserve-army.
@@ -132,12 +137,21 @@ func (h *Handler) ComputeReserveArmyEndpoint(w http.ResponseWriter, r *http.Requ
 	demand := simulation.LabourDemand{Workers: req.WorkersDemanded}
 	army := simulation.ComputeReserveArmy(req.WorkerSupply, demand)
 
-	writeJSON(w, http.StatusOK, reserveArmyResponse{
+	resp := reserveArmyResponse{
 		WorkerSupply:       req.WorkerSupply,
 		WorkersDemanded:    req.WorkersDemanded,
 		ReserveArmySize:    army.Size,
 		RelativeProportion: army.RelativeProportion,
-	})
+	}
+	if req.StrataShares != nil {
+		strata, err := simulation.ComputeRelativeSurplusPopulation(army, *req.StrataShares)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		resp.Strata = &strata
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // --- scenarios ---

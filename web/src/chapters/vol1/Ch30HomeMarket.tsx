@@ -1,4 +1,8 @@
 import { useState } from "react";
+import type { FormEvent } from "react";
+import { api } from "../../api";
+import type { HomeMarketSize, MarketFormation } from "../../types";
+import { useHistoricalStages } from "../useHistoricalStages";
 import "./Ch30HomeMarket.css";
 
 function Stat({
@@ -30,6 +34,39 @@ export function Ch30HomeMarket() {
   const [annualSubsist, setSubsist]  = useState(720);
   const [factorySpend,  setSpend]    = useState(540);
   const [householdSize, setHH]       = useState(4.5);
+
+  // Server-backed formation, optionally bound to a historical stage.
+  const { stages } = useHistoricalStages();
+  const [stageId,    setStageId]    = useState("");
+  const [industry,   setIndustry]   = useState("Handloom spinning");
+  const [hhEngaged,  setHhEngaged]  = useState(1000);
+  const [output,     setOutput]     = useState(500000);
+  const [expropriated, setExpropriated] = useState("");
+  const [formation,  setFormation]  = useState<MarketFormation | null>(null);
+  const [market,     setMarket]     = useState<HomeMarketSize | null>(null);
+  const [apiError,   setApiError]   = useState("");
+
+  async function handleFormation(e: FormEvent) {
+    e.preventDefault();
+    setApiError("");
+    setFormation(null);
+    setMarket(null);
+    const override = expropriated === "" ? undefined : Number(expropriated);
+    try {
+      setFormation(
+        await api.computeMarketFormation({
+          name: industry,
+          households_engaged: hhEngaged,
+          annual_output_pence: output,
+          ...(override !== undefined && { expropriated: override }),
+          ...(stageId && { historical_stage_id: stageId }),
+        }),
+      );
+      if (stageId) setMarket(await api.getHomeMarket(stageId, override));
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   const households   = Math.round(released / Math.max(householdSize, 1));
   const proletarians = Math.round(released * absorb);
@@ -121,6 +158,70 @@ export function Ch30HomeMarket() {
           unconnected with the corporate guilds and unfettered by them; a fortunate circumstance
           that makes old A. Anderson believe in direct intervention of providence.&#8221;
         </p>
+      </section>
+
+      <section className="card">
+        <h2>Market Formation on a Stage</h2>
+        <p className="description">
+          Compute the market formed when one domestic industry is destroyed. Bound to a stage, the
+          households expropriated default to, and may not exceed, the stage&#8217;s free
+          proletarians; the stage&#8217;s home market is then shown for the same override.
+        </p>
+        <form className="form-grid" onSubmit={handleFormation}>
+          <label className="span2">
+            <span>Historical stage (optional)</span>
+            <select value={stageId} onChange={(e) => setStageId(e.target.value)}>
+              <option value="">&#8212; unbound &#8212;</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Industry</span>
+            <input type="text" value={industry} onChange={(e) => setIndustry(e.target.value)} />
+          </label>
+          <label>
+            <span>Households engaged</span>
+            <input type="number" min={1} value={hhEngaged} onChange={(e) => setHhEngaged(+e.target.value)} />
+          </label>
+          <label>
+            <span>Annual output (pence)</span>
+            <input type="number" min={0} value={output} onChange={(e) => setOutput(+e.target.value)} />
+          </label>
+          <label>
+            <span>Expropriated households{stageId ? " (optional)" : ""}</span>
+            <input
+              type="number"
+              min={0}
+              value={expropriated}
+              placeholder={stageId ? "stage default" : "0"}
+              onChange={(e) => setExpropriated(e.target.value)}
+            />
+          </label>
+          <div className="form-actions span2">
+            <button type="submit" className="primary">Compute</button>
+            {apiError && <span className="error">{apiError}</span>}
+          </div>
+        </form>
+        {formation && (
+          <div className="ch30-stats" style={{ marginTop: "1.25rem" }}>
+            <Stat label="Proletarianised"   value={formation.labourers_proletarianised.toLocaleString()} tone="lead" />
+            <Stat label="New wage-labourers" value={formation.new_wage_labourers.toLocaleString()}        tone="red" />
+            <Stat label="Market size (pence)" value={formation.market_size_pence.toLocaleString()}        tone="gold" />
+            {formation.stage_free_proletarians !== undefined && (
+              <Stat label="Stage free proletarians" value={formation.stage_free_proletarians.toLocaleString()} tone="muted" />
+            )}
+          </div>
+        )}
+        {market && (
+          <div className="ch30-stats" style={{ marginTop: "1rem" }}>
+            <Stat label="Stage home market (pence)" value={market.commoditised_output_pence.toLocaleString()} tone="gold" />
+            <Stat label="Wage-labourers"            value={market.wage_labourers.toLocaleString()}            tone="lead" />
+            <Stat label="Households engaged"        value={market.households_engaged.toLocaleString()}        tone="muted" />
+            <Stat label="Expropriated allocated"    value={market.expropriated_allocated.toLocaleString()}    tone="red" />
+          </div>
+        )}
       </section>
 
       <section className="card">

@@ -46,24 +46,25 @@ func TestPrimitiveAccumulation_ValidateAcceptsCanonical(t *testing.T) {
 	}
 }
 
-func TestProducerSeparation_FreeProletariansEqualDisplaced(t *testing.T) {
+// Invariant (#582, R-29a14e/R-44f336): Free <= Displaced <= PreCapitalist.
+func TestProducerSeparation_ChainOfInequalities(t *testing.T) {
 	t.Parallel()
-	good := simulation.ProducerSeparation{
-		PreCapitalistWorkers: 100000,
-		DisplacedWorkers:     40000,
-		FreeProletarians:     40000,
-	}
+	good := simulation.ProducerSeparation{PreCapitalistWorkers: 100000, DisplacedWorkers: 40000, FreeProletarians: 40000}
 	if err := good.Validate(); err != nil {
 		t.Fatalf("conservation case rejected: %v", err)
 	}
-
-	bad := simulation.ProducerSeparation{
-		PreCapitalistWorkers: 100000,
-		DisplacedWorkers:     40000,
-		FreeProletarians:     30000,
+	// Not every dispossessed producer becomes a free proletarian (Ch. 27/28).
+	fewerFree := simulation.ProducerSeparation{PreCapitalistWorkers: 100000, DisplacedWorkers: 40000, FreeProletarians: 30000}
+	if err := fewerFree.Validate(); err != nil {
+		t.Fatalf("Free < Displaced must be valid: %v", err)
 	}
-	if err := bad.Validate(); !errors.Is(err, simulation.ErrSeparationMismatch) {
+	moreFree := simulation.ProducerSeparation{PreCapitalistWorkers: 100000, DisplacedWorkers: 40000, FreeProletarians: 50000}
+	if err := moreFree.Validate(); !errors.Is(err, simulation.ErrSeparationMismatch) {
 		t.Fatalf("want ErrSeparationMismatch, got %v", err)
+	}
+	tooMany := simulation.ProducerSeparation{PreCapitalistWorkers: 30000, DisplacedWorkers: 40000, FreeProletarians: 40000}
+	if err := tooMany.Validate(); !errors.Is(err, simulation.ErrDisplacedExceedsPreCapitalist) {
+		t.Fatalf("want ErrDisplacedExceedsPreCapitalist, got %v", err)
 	}
 }
 
@@ -115,37 +116,58 @@ func TestHistoricalStage_Totals(t *testing.T) {
 
 func TestSeparationFromStage_ConservesDispossessed(t *testing.T) {
 	t.Parallel()
-	stage := englandStage() // 60_000 total dispossessed
-	sep := simulation.SeparationFromStage(stage, 100000)
+	stage := englandStage() // 60_000 total dispossessed (illustrative magnitudes)
+	sep, err := simulation.SeparationFromStage(stage, 100000)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if sep.DisplacedWorkers != 60000 {
 		t.Errorf("DisplacedWorkers = %d, want 60000", sep.DisplacedWorkers)
 	}
 	if sep.FreeProletarians != sep.DisplacedWorkers {
 		t.Errorf("FreeProletarians = %d, want == DisplacedWorkers (%d)", sep.FreeProletarians, sep.DisplacedWorkers)
 	}
-	if err := sep.Validate(); err != nil {
-		t.Errorf("returned separation fails Validate: %v", err)
+}
+
+func TestSeparationFromStage_RejectsMoreThanPopulation(t *testing.T) {
+	t.Parallel()
+	stage := englandStage() // 60_000 total dispossessed
+	if _, err := simulation.SeparationFromStage(stage, 50000); !errors.Is(err, simulation.ErrDisplacedExceedsPreCapitalist) {
+		t.Fatalf("want ErrDisplacedExceedsPreCapitalist, got %v", err)
 	}
 }
 
-func TestSeparationFromStage_ClampsToPopulation(t *testing.T) {
+// Sutherland (Ch. 27 l.47): 15,000 inhabitants driven out; the second episode
+// is ILLUSTRATIVE (Marx gives no peasant count for it).
+func TestSeparationFromTransition_FreeNeverExceedsDisplaced(t *testing.T) {
 	t.Parallel()
-	stage := englandStage() // 60_000 total dispossessed
-	sep := simulation.SeparationFromStage(stage, 50000)
-	if sep.DisplacedWorkers != 50000 {
-		t.Errorf("DisplacedWorkers = %d, want 50000 (clamped)", sep.DisplacedWorkers)
+	tr := simulation.AgrarianTransition{
+		Episodes: []simulation.ExpropriationEpisode{
+			{Period: "1814-1820", PeasantsDispossessed: 15000, NewProletarians: 15000},
+			{Period: "illustrative", PeasantsDispossessed: 10000, NewProletarians: 7000},
+		},
+		TotalProletarians: 22000,
 	}
-	if sep.FreeProletarians != sep.DisplacedWorkers {
-		t.Errorf("invariant broken after clamping: FP=%d, DW=%d", sep.FreeProletarians, sep.DisplacedWorkers)
+	sep, err := simulation.SeparationFromTransition(tr, 30000)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sep.DisplacedWorkers != 25000 || sep.FreeProletarians != 22000 || sep.PreCapitalistWorkers != 30000 {
+		t.Errorf("got %+v, want pre 30000 / displaced 25000 / free 22000", sep)
+	}
+	if _, err := simulation.SeparationFromTransition(tr, 20000); !errors.Is(err, simulation.ErrDisplacedExceedsPreCapitalist) {
+		t.Errorf("want ErrDisplacedExceedsPreCapitalist, got %v", err)
 	}
 }
 
 func TestSeedCapitalStock_PartitionsTotal(t *testing.T) {
 	t.Parallel()
 	stage := englandStage() // total = 200_000
-	cs := simulation.SeedCapitalStock(stage, 0.8)
-	total := cs.ConstantCapital + cs.VariableCapital
-	if total != simulation.Pence(200000) {
+	cs, err := simulation.SeedCapitalStock(stage, 0.8)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if total := cs.ConstantCapital + cs.VariableCapital; total != simulation.Pence(200000) {
 		t.Errorf("partition broken: c+v = %d, want 200000", total)
 	}
 	if cs.ConstantCapital != simulation.Pence(160000) {
@@ -153,41 +175,55 @@ func TestSeedCapitalStock_PartitionsTotal(t *testing.T) {
 	}
 }
 
-func TestSeedCapitalStock_ClampsRatio(t *testing.T) {
+func TestSeedCapitalStock_RoundsRatherThanTruncates(t *testing.T) {
 	t.Parallel()
-	stage := englandStage()
-	cs := simulation.SeedCapitalStock(stage, 1.5)
-	if cs.ConstantCapital+cs.VariableCapital != stage.TotalCapitalFormed() {
-		t.Errorf("partition broken after clamp: got c=%d v=%d", cs.ConstantCapital, cs.VariableCapital)
+	stage := simulation.HistoricalStage{Name: "r", PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
+		{Period: "p", Method: "m", LabourersExpropriated: 1, CapitalFormed: 7},
+	}}
+	cs, err := simulation.SeedCapitalStock(stage, 0.5) // 3.5 rounds to 4, truncation would give 3
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if cs.VariableCapital <= 0 {
-		t.Error("clamping must leave positive variable capital")
+	if cs.ConstantCapital != 4 || cs.VariableCapital != 3 {
+		t.Errorf("got c=%d v=%d, want c=4 v=3", cs.ConstantCapital, cs.VariableCapital)
+	}
+}
+
+func TestSeedCapitalStock_RejectsRatioOutOfRange(t *testing.T) {
+	t.Parallel()
+	for _, r := range []float64{-0.1, 1.0, 1.5} {
+		if _, err := simulation.SeedCapitalStock(englandStage(), r); !errors.Is(err, simulation.ErrCompositionRatioOutOfRange) {
+			t.Errorf("ratio %v: want ErrCompositionRatioOutOfRange, got %v", r, err)
+		}
 	}
 }
 
 func TestSeedCapitalStock_EmptyTotalYieldsZero(t *testing.T) {
 	t.Parallel()
 	stage := simulation.HistoricalStage{Name: "empty"}
-	cs := simulation.SeedCapitalStock(stage, 0.5)
+	cs, err := simulation.SeedCapitalStock(stage, 0.5)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if cs.ConstantCapital != 0 || cs.VariableCapital != 0 {
 		t.Errorf("empty stage must yield zero capital, got c=%d v=%d", cs.ConstantCapital, cs.VariableCapital)
 	}
 }
 
-func TestNewHistoricalStageID_Unique(t *testing.T) {
+// v = min(total, free x wage); c = total - v. Illustrative wage 2500 pence.
+func TestSeedCapitalStockByWage(t *testing.T) {
 	t.Parallel()
-	seen := make(map[simulation.HistoricalStageID]struct{})
-	for i := 0; i < 64; i++ {
-		id := simulation.NewHistoricalStageID()
-		if id.IsZero() {
-			t.Fatal("generated zero id")
-		}
-		if _, dup := seen[id]; dup {
-			t.Fatalf("duplicate id generated: %s", id)
-		}
-		seen[id] = struct{}{}
-		if len(string(id)) != 24 {
-			t.Fatalf("id length = %d, want 24 hex chars", len(string(id)))
-		}
+	stage := englandStage() // total 200_000
+	cs := simulation.SeedCapitalStockByWage(stage, 40, 2500)
+	if cs.VariableCapital != 100000 || cs.ConstantCapital != 100000 {
+		t.Errorf("40 x 2500: got c=%d v=%d, want 100000/100000", cs.ConstantCapital, cs.VariableCapital)
+	}
+	all := simulation.SeedCapitalStockByWage(stage, 1000, 2500) // wage bill 2.5m > total
+	if all.VariableCapital != 200000 || all.ConstantCapital != 0 {
+		t.Errorf("wage bill above total: got c=%d v=%d, want 0/200000", all.ConstantCapital, all.VariableCapital)
+	}
+	none := simulation.SeedCapitalStockByWage(stage, 0, 2500)
+	if none.VariableCapital != 0 || none.ConstantCapital != 200000 {
+		t.Errorf("no labourers: got c=%d v=%d, want 200000/0", none.ConstantCapital, none.VariableCapital)
 	}
 }

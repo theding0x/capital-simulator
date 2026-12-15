@@ -6,23 +6,24 @@ import (
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
 )
 
-// Statute of Labourers 1349 — Marx's paradigm of state wage-fixing:
-// maximum wage set, minimum zero, enforced by imprisonment.
+// Statute of Labourers 1349 — Marx's paradigm of state wage-fixing: a maximum
+// but no minimum, enforced by imprisonment. Marx quotes no figure for the 1349
+// tariff, so the ceiling is recorded as unstated (0), never invented.
 var statuteOfLabourers = simulation.WageStatute{
 	Period:             "1349",
 	Jurisdiction:       "England",
-	MaxWagePence:       12,
-	MinWagePence:       0,
+	MaxWageHalfpence:   0,
+	MinWageHalfpence:   0,
 	EnforcementPenalty: "imprisonment",
 }
 
-// 8 George II 1740 — forbidden a higher day's wage than 2s. 7¾d for
-// journeymen tailors in and around London (31 halfpennies = 2s 7½d).
+// 8 George II — forbade a higher day's wage than 2s. 7½d. for journeymen
+// tailors in and around London (Ch. 28): 2s. 7½d. = 31½d. = 63 halfpence.
 var georgeIITailors = simulation.WageStatute{
 	Period:             "1740s",
 	Jurisdiction:       "London tailors",
-	MaxWagePence:       31,
-	MinWagePence:       0,
+	MaxWageHalfpence:   63,
+	MinWageHalfpence:   0,
 	EnforcementPenalty: "fine and imprisonment",
 }
 
@@ -79,18 +80,18 @@ func TestWageStatute_MissingPenalty(t *testing.T) {
 func TestWageStatute_NegativeMaxWage(t *testing.T) {
 	t.Parallel()
 	w := statuteOfLabourers
-	w.MaxWagePence = -1
-	if err := w.Validate(); err != simulation.ErrWageStatuteNegativePence {
-		t.Fatalf("want ErrWageStatuteNegativePence, got %v", err)
+	w.MaxWageHalfpence = -1
+	if err := w.Validate(); err != simulation.ErrWageStatuteNegativeHalfpence {
+		t.Fatalf("want ErrWageStatuteNegativeHalfpence, got %v", err)
 	}
 }
 
 func TestWageStatute_NegativeMinWage(t *testing.T) {
 	t.Parallel()
 	w := statuteOfLabourers
-	w.MinWagePence = -1
-	if err := w.Validate(); err != simulation.ErrWageStatuteNegativePence {
-		t.Fatalf("want ErrWageStatuteNegativePence, got %v", err)
+	w.MinWageHalfpence = -1
+	if err := w.Validate(); err != simulation.ErrWageStatuteNegativeHalfpence {
+		t.Fatalf("want ErrWageStatuteNegativeHalfpence, got %v", err)
 	}
 }
 
@@ -99,8 +100,8 @@ func TestWageStatute_MaxLessThanMin(t *testing.T) {
 	w := simulation.WageStatute{
 		Period:             "1600",
 		Jurisdiction:       "England",
-		MaxWagePence:       5,
-		MinWagePence:       10,
+		MaxWageHalfpence:   5,
+		MinWageHalfpence:   10,
 		EnforcementPenalty: "fine",
 	}
 	if err := w.Validate(); err != simulation.ErrWageStatuteBoundsInconsistent {
@@ -114,8 +115,8 @@ func TestWageStatute_EqualMaxMin(t *testing.T) {
 	w := simulation.WageStatute{
 		Period:             "1750",
 		Jurisdiction:       "England",
-		MaxWagePence:       20,
-		MinWagePence:       20,
+		MaxWageHalfpence:   20,
+		MinWageHalfpence:   20,
 		EnforcementPenalty: "fine",
 	}
 	if err := w.Validate(); err != nil {
@@ -192,21 +193,22 @@ func TestVagrancyLawID_Uniqueness(t *testing.T) {
 
 func TestComputeStatutoryWage_WageSuppression(t *testing.T) {
 	t.Parallel()
-	// George II cap: 31 halfpennies max when market rate is 35 → suppression
-	sw, err := simulation.ComputeStatutoryWage(31, 35)
+	// George II cap: 63 halfpence (2s. 7½d.) against an ILLUSTRATIVE market rate
+	// of 70 halfpence (Marx quotes no market wage) → suppression.
+	sw, err := simulation.ComputeStatutoryWage(63, 70)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if sw.ActedWagePence != 31 {
-		t.Errorf("acted: want 31, got %d", sw.ActedWagePence)
+	if sw.ActedWageHalfpence != 63 {
+		t.Errorf("acted: want 63, got %d", sw.ActedWageHalfpence)
 	}
-	if sw.MarketWagePence != 35 {
-		t.Errorf("market: want 35, got %d", sw.MarketWagePence)
+	if sw.MarketWageHalfpence != 70 {
+		t.Errorf("market: want 70, got %d", sw.MarketWageHalfpence)
 	}
 	if sw.Deviation >= 0 {
 		t.Errorf("deviation should be negative (wage suppression), got %f", sw.Deviation)
 	}
-	want := float64(31-35) / float64(35)
+	want := float64(63-70) / float64(70)
 	if sw.Deviation != want {
 		t.Errorf("deviation: want %f, got %f", want, sw.Deviation)
 	}
@@ -266,5 +268,34 @@ func TestAssembleRegime_EmptyIsPostCapitalist(t *testing.T) {
 	}
 	if regime.VagrancyLaws == nil {
 		t.Error("VagrancyLaws should be non-nil empty slice, not nil")
+	}
+}
+
+func TestWageStatute_CompareToMarket_GeorgeII(t *testing.T) {
+	t.Parallel()
+	// Market rate 70 halfpence is illustrative, not Marx's.
+	sw, err := georgeIITailors.CompareToMarket(70)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sw.ActedWageHalfpence != 63 || sw.Deviation >= 0 {
+		t.Fatalf("want acted 63 with negative deviation, got %+v", sw)
+	}
+}
+
+func TestWageStatute_CompareToMarket_UnstatedCeilingRefused(t *testing.T) {
+	t.Parallel()
+	// Statute of Labourers 1349: ceiling unstated, so no comparison is computed.
+	if _, err := statuteOfLabourers.CompareToMarket(24); err != simulation.ErrStatuteCeilingUnstated {
+		t.Fatalf("want ErrStatuteCeilingUnstated, got %v", err)
+	}
+}
+
+func TestWageStatute_UnstatedCeilingWithFloorValid(t *testing.T) {
+	t.Parallel()
+	w := statuteOfLabourers
+	w.MinWageHalfpence = 0
+	if err := w.Validate(); err != nil {
+		t.Fatalf("unstated ceiling should validate: %v", err)
 	}
 }

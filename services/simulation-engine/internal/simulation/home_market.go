@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"time"
 )
 
@@ -36,6 +37,14 @@ var (
 
 	// ErrHouseholdsNonPositive — there must be at least one household engaged.
 	ErrHouseholdsNonPositive = errors.New("simulation: households_engaged must be positive")
+
+	// ErrExpropriatedExceedsSeparation — more households cannot be turned out
+	// than the stage's separation freed as proletarians (#582, R-a69baf).
+	ErrExpropriatedExceedsSeparation = errors.New("simulation: expropriated exceeds the stage's free proletarians")
+
+	// ErrConcentrationGainNegative — concentration under one master cannot
+	// reduce output below that of the same workers working apart.
+	ErrConcentrationGainNegative = errors.New("simulation: concentration_gain_bp cannot be negative")
 
 	// ErrAnnualOutputNonPositive — the annual output value must be positive.
 	ErrAnnualOutputNonPositive = errors.New("simulation: annual_output_pence must be positive")
@@ -100,6 +109,8 @@ type HomeMarketFormation struct {
 type HomeMarketSize struct {
 	CommoditisedOutputPence Pence `json:"commoditised_output_pence"`
 	WageLabourers           int64 `json:"wage_labourers"`
+	HouseholdsEngaged       int64 `json:"households_engaged"`
+	ExpropriatedAllocated   int64 `json:"expropriated_allocated"`
 }
 
 // ComputeMarketFormation converts domestic producers into wage workers and
@@ -148,18 +159,71 @@ func commoditisedShare(di DomesticIndustry, expropriated int64) Pence {
 	return per*Pence(expropriated) + rem*Pence(expropriated)/Pence(households)
 }
 
-// AggregateHomeMarket sums the home market contribution of all domestic
-// industries in a historical stage. Each household becomes a potential wage
-// worker; each unit of annual output becomes a commoditised good.
-func AggregateHomeMarket(industries []DomesticIndustry) HomeMarketSize {
-	var total Pence
-	var workers int64
+// ComputeMarketFormationWithinSeparation is ComputeMarketFormation bound by a
+// Ch. 26 ProducerSeparation: the households turned out of domestic industry
+// are proletarians the stage freed, so their number cannot exceed
+// sep.FreeProletarians (ErrExpropriatedExceedsSeparation). The separation
+// itself must be valid.
+func ComputeMarketFormationWithinSeparation(di DomesticIndustry, expropriated int64, sep ProducerSeparation) (HomeMarketFormation, error) {
+	if err := sep.Validate(); err != nil {
+		return HomeMarketFormation{}, err
+	}
+	if expropriated > sep.FreeProletarians {
+		return HomeMarketFormation{}, ErrExpropriatedExceedsSeparation
+	}
+	return ComputeMarketFormation(di, expropriated), nil
+}
+
+// AggregateHomeMarket sums the home market created across the domestic
+// industries of a historical stage by `expropriated` households turned out.
+// Expropriated households are allocated across industries in registration
+// order, each industry taking at most its HouseholdsEngaged, and each
+// allocation goes through ComputeMarketFormation, so an industry's market is
+// its output share in proportion to the households expropriated from it.
+//
+// One expropriated household is taken as one proletarianised labourer (a
+// household supplies one wage-labourer to the market; Ch. 30 gives no
+// ratio) — the equivalence the stage's labourers_expropriated is compared
+// against. Marx's further split of the market into the v and c materials of
+// the new capitalist (Ch. 30 passim) is not modelled: the text gives no
+// magnitudes (PARTIAL, #582 R-6722aa).
+func AggregateHomeMarket(industries []DomesticIndustry, expropriated int64) HomeMarketSize {
+	remaining := max(expropriated, 0)
+	var size HomeMarketSize
 	for _, d := range industries {
-		total += d.AnnualOutputPence
-		workers += d.HouseholdsEngaged
+		size.HouseholdsEngaged += d.HouseholdsEngaged
+		take := min(remaining, max(d.HouseholdsEngaged, 0))
+		remaining -= take
+		f := ComputeMarketFormation(d, take)
+		size.CommoditisedOutputPence += f.MarketSizePence
+		size.WageLabourers += f.NewWageLabourers
 	}
-	return HomeMarketSize{
-		CommoditisedOutputPence: total,
-		WageLabourers:           workers,
+	size.ExpropriatedAllocated = size.WageLabourers
+	return size
+}
+
+// ManufactureOutputs compares the same workers brought under one roof
+// (ManufactureReunie, Mirabeau's "manufacture réunie") with the same workers
+// working apart (ManufactureSeparee). Separate output is workers x
+// perWorkerOutput; concentrated output adds concentrationGainBP basis points
+// of gain: workers x perWorkerOutput x (10000 + gain) / 10000, rounded.
+//
+// The gain is the model's own parameter. Marx's Ch. 30 footnote (l.35) reports
+// Mirabeau as in fact favouring the separate workshops, so the direction
+// reunie >= separee at gain >= 0 is the simulation's claim about capitalist
+// concentration, not Marx's quotation (PARTIAL, #582 R-6cba5c).
+func ManufactureOutputs(workers int64, perWorkerOutput Pence, concentrationGainBP int64) (ManufactureReunie, ManufactureSeparee, error) {
+	if workers <= 0 {
+		return ManufactureReunie{}, ManufactureSeparee{}, ErrHouseholdsNonPositive
 	}
+	if perWorkerOutput <= 0 {
+		return ManufactureReunie{}, ManufactureSeparee{}, ErrAnnualOutputNonPositive
+	}
+	if concentrationGainBP < 0 {
+		return ManufactureReunie{}, ManufactureSeparee{}, ErrConcentrationGainNegative
+	}
+	apart := Pence(workers) * perWorkerOutput
+	together := Pence(math.Round(float64(apart) * float64(10000+concentrationGainBP) / 10000))
+	return ManufactureReunie{Workers: workers, OutputPence: together},
+		ManufactureSeparee{IndependentProducers: workers, OutputPence: apart}, nil
 }

@@ -319,7 +319,7 @@ func (h *Handler) ComputeCircuit(w http.ResponseWriter, r *http.Request) {
 		surplusValue = mc.SurplusValue()
 		origin = mc.Origin()
 	} else {
-		uc := agent.UsurersCapital{M: req.M, MPrime: req.MPrime}
+		uc := agent.UsuryCircuit{M: req.M, MPrime: req.MPrime}
 		surplusValue = uc.SurplusValue()
 		origin = uc.Origin()
 	}

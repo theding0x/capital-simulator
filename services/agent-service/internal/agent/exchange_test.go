@@ -95,11 +95,11 @@ func TestMerchantsCapital_ScalingInvariant(t *testing.T) {
 	}
 }
 
-// §6: M-M' (UsurersCapital) — SurplusValue=10; no commodity field to locate
+// §6: M-M' (UsuryCircuit) — SurplusValue=10; no commodity field to locate
 // the source.
-func TestUsurersCapital_SurplusValue(t *testing.T) {
+func TestUsuryCircuit_SurplusValue(t *testing.T) {
 	t.Parallel()
-	uc := agent.UsurersCapital{M: 100, MPrime: 110}
+	uc := agent.UsuryCircuit{M: 100, MPrime: 110}
 	if uc.SurplusValue() != 10 {
 		t.Errorf("surplus: want 10, got %d", uc.SurplusValue())
 	}

@@ -221,3 +221,22 @@ func NewHistoricalInterestRate(period string, rateBP int64, description string) 
 		Description: description,
 	}, nil
 }
+
+// MarxHistoricalInterestRates are the rates Marx reports in Vol. III Ch. 36
+// (text l.179-186, l.679-681; Hullmann and the 1787 Parliamentary evidence he
+// cites). Rates are basis points (100 bp = 1%). Marx gives no Roman rate, so
+// antiquity has no entry here.
+var MarxHistoricalInterestRates = []HistoricalInterestRate{
+	{Period: "Charlemagne", RateBP: 10000, Description: "Considered usurious to charge 100% (l.179)."},
+	{Period: "Lindau 1348", RateBP: 21667, Description: "Some local burghers took 216 2/3% (l.180)."},
+	{Period: "Zurich", RateBP: 4333, Description: "City Council decreed 43 1/3% the legal rate (l.181-182)."},
+	{Period: "Italy (sometimes)", RateBP: 4000, Description: "40% had to be paid sometimes (l.183)."},
+	{Period: "Italy 12th-14th century (usual)", RateBP: 2000, Description: "The usual rate did not exceed 20% (l.183-184)."},
+	{Period: "Verona", RateBP: 1250, Description: "Ordered 12 1/2% the legal rate (l.184)."},
+	{Period: "Friedrich II", RateBP: 1000, Description: "Fixed at 10%, for Jews only (l.185)."},
+	{Period: "Rhine provinces 13th century", RateBP: 1000, Description: "10% the rule (l.186)."},
+	{Period: "England, Henry VIII", RateBP: 1000, Description: "Interest limited to 10% (l.679)."},
+	{Period: "England, James I", RateBP: 800, Description: "Reduced to 8% (l.680)."},
+	{Period: "England, Charles II", RateBP: 600, Description: "Reduced to 6% (l.680)."},
+	{Period: "England, Queen Anne", RateBP: 500, Description: "Reduced to 5% (l.680-681)."},
+}

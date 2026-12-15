@@ -36,19 +36,19 @@ func (mc MerchantsCapital) Origin() string {
 	return "redistribution"
 }
 
-// UsurersCapital is the degenerate M-M' circuit: money exchanged for more
+// UsuryCircuit is the degenerate M-M' circuit: money exchanged for more
 // money without a commodity intermediary. The source of the surplus cannot be
 // located within the circuit.
-type UsurersCapital struct {
+type UsuryCircuit struct {
 	M      Pence `json:"m"`
 	MPrime Pence `json:"m_prime"`
 }
 
 // SurplusValue returns MPrime - M.
-func (uc UsurersCapital) SurplusValue() Pence { return uc.MPrime - uc.M }
+func (uc UsuryCircuit) SurplusValue() Pence { return uc.MPrime - uc.M }
 
 // Origin returns "equivalent" when SurplusValue is zero, "redistribution" otherwise.
-func (uc UsurersCapital) Origin() string {
+func (uc UsuryCircuit) Origin() string {
 	if uc.SurplusValue() == 0 {
 		return "equivalent"
 	}

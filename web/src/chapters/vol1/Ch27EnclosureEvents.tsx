@@ -1,5 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { api } from "../../api";
+import type { ExpropriationEpisodes } from "../../types";
+import { useHistoricalStages } from "../useHistoricalStages";
 import "./Ch27EnclosureEvents.css";
 
 interface RegistryEntry {
@@ -63,6 +66,52 @@ export function Ch27EnclosureEvents() {
   const [householdSize, setHouseholdSize] = useState(5);
   const [commonAcres,   setCommonAcres]   = useState(400);
   const [registry, setRegistry] = useState<RegistryEntry[]>(INITIAL_REGISTRY);
+
+  // Server-backed, stage-linked enclosure events (optional stage link).
+  const { stages } = useHistoricalStages();
+  const [evStageId, setEvStageId] = useState("");
+  const [evPeriod, setEvPeriod] = useState("1814-1820");
+  const [evAcres, setEvAcres] = useState(794000);
+  const [evDisplaced, setEvDisplaced] = useState(15000);
+  const [evProletarians, setEvProletarians] = useState(0);
+  const [evBeneficiary, setEvBeneficiary] = useState("Duchess of Sutherland");
+  const [evMsg, setEvMsg] = useState("");
+  const [evError, setEvError] = useState("");
+  const [episodes, setEpisodes] = useState<ExpropriationEpisodes | null>(null);
+
+  async function loadEpisodes(stageId: string) {
+    setEpisodes(stageId ? await api.listExpropriationEpisodes(stageId) : null);
+  }
+
+  async function handlePostEvent(e: FormEvent) {
+    e.preventDefault();
+    setEvError("");
+    setEvMsg("");
+    try {
+      await api.createEnclosureEvent({
+        ...(evStageId && { historical_stage_id: evStageId }),
+        period: evPeriod,
+        acres_enclosed: evAcres,
+        population_displaced: evDisplaced,
+        new_proletarians: evProletarians,
+        beneficiary: evBeneficiary,
+      });
+      setEvMsg("Enclosure event saved.");
+      await loadEpisodes(evStageId);
+    } catch (err) {
+      setEvError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleStageChange(id: string) {
+    setEvStageId(id);
+    setEvError("");
+    try {
+      await loadEpisodes(id);
+    } catch (err) {
+      setEvError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   const displaced   = Math.round((acresEnclosed / Math.max(holdingAcres, 0.01)) * householdSize);
   const commonsLost = Math.max(0, Math.round(commonAcres * (acresEnclosed / Math.max(acresEnclosed + commonAcres, 1))));
@@ -182,6 +231,79 @@ export function Ch27EnclosureEvents() {
           <Stat label="Total displaced"     value={registry.reduce((a, r) => a + r.displaced, 0).toLocaleString()} tone="red" />
           <Stat label="Mean household lost" value={householdSize.toFixed(1)} tone="muted" />
         </div>
+      </section>
+
+      <section className="card">
+        <h2>Enclosure Events on a Stage</h2>
+        <p className="description">
+          Post an enclosure event, optionally linked to a historical stage. Linked events cannot
+          displace more than the stage&#8217;s labourers expropriated. Defaults are Marx&#8217;s
+          Sutherland clearances (15,000 inhabitants, 794,000 acres, 1814&#8211;1820).
+        </p>
+        <form className="form-grid" onSubmit={handlePostEvent}>
+          <label className="span2">
+            <span>Historical stage (optional)</span>
+            <select value={evStageId} onChange={(e) => handleStageChange(e.target.value)}>
+              <option value="">&#8212; unlinked &#8212;</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Period</span>
+            <input type="text" value={evPeriod} onChange={(e) => setEvPeriod(e.target.value)} />
+          </label>
+          <label>
+            <span>Beneficiary</span>
+            <input type="text" value={evBeneficiary} onChange={(e) => setEvBeneficiary(e.target.value)} />
+          </label>
+          <label>
+            <span>Acres enclosed</span>
+            <input type="number" min={1} value={evAcres} onChange={(e) => setEvAcres(+e.target.value)} />
+          </label>
+          <label>
+            <span>Population displaced</span>
+            <input type="number" min={0} value={evDisplaced} onChange={(e) => setEvDisplaced(+e.target.value)} />
+          </label>
+          <label>
+            <span>New proletarians</span>
+            <input type="number" min={0} value={evProletarians} onChange={(e) => setEvProletarians(+e.target.value)} />
+          </label>
+          <div className="form-actions span2">
+            <button type="submit" className="primary">Save event</button>
+            {evMsg && <span className="muted small">{evMsg}</span>}
+            {evError && <span className="error">{evError}</span>}
+          </div>
+        </form>
+        {episodes && (
+          <>
+            <div className="ch32-stats" style={{ marginTop: "1.5rem" }}>
+              <Stat label="Stage labourers expropriated" value={episodes.stage_labourers_expropriated.toLocaleString()} tone="muted" />
+              <Stat label="Peasants dispossessed" value={episodes.total_peasants_dispossessed.toLocaleString()} tone="red" />
+              <Stat label="New proletarians" value={episodes.total_proletarians.toLocaleString()} tone="lead" />
+              <Stat label="Acres enclosed" value={episodes.total_acres_enclosed.toLocaleString()} />
+            </div>
+            <table className="commodity-table" style={{ marginTop: "1rem" }}>
+              <thead>
+                <tr>
+                  <th>Period</th>
+                  <th style={{ textAlign: "right" }}>Dispossessed</th>
+                  <th style={{ textAlign: "right" }}>Proletarians</th>
+                </tr>
+              </thead>
+              <tbody>
+                {episodes.episodes.map((ep, i) => (
+                  <tr key={ep.period + i}>
+                    <td>{ep.period}</td>
+                    <td className="snlt-cell" style={{ textAlign: "right" }}>{ep.peasants_dispossessed.toLocaleString()}</td>
+                    <td className="snlt-cell" style={{ textAlign: "right" }}>{ep.new_proletarians.toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
       </section>
 
       <section className="card">

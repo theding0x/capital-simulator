@@ -3604,6 +3604,9 @@ func (m *Memory) CreateHistoricalRentTransition(_ context.Context, t rent.Histor
 	if t.ID == "" {
 		t.ID = rent.NewHistoricalRentTransitionID()
 	}
+	if t.OutcomeBranch == "" {
+		t.OutcomeBranch = rent.OutcomeCapitalistTenancy
+	}
 	if _, exists := m.historicalRentTransitions[t.ID]; exists {
 		return rent.HistoricalRentTransition{}, ErrAlreadyExists
 	}

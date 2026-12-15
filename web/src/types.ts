@@ -1496,9 +1496,24 @@ export interface LabourDemandResult {
   workers: number;
 }
 
+/** Illustrative split of the reserve army into its three forms (Marx names
+ *  the forms, Vol. I Ch. 25 §4, but gives no shares). Must sum to 10000 bp. */
+export interface StrataShares {
+  floating_bp: number;
+  latent_bp: number;
+  stagnant_bp: number;
+}
+
+export interface RelativeSurplusPopulation {
+  floating: number;
+  latent: number;
+  stagnant: number;
+}
+
 export interface ReserveArmyInput {
   worker_supply: number;
   workers_demanded: number;
+  strata_shares?: StrataShares;
 }
 
 export interface ReserveArmyResult {
@@ -1506,6 +1521,8 @@ export interface ReserveArmyResult {
   workers_demanded: number;
   reserve_army_size: number;
   relative_proportion: number;
+  /** Present only when strata_shares was supplied. */
+  strata?: RelativeSurplusPopulation;
 }
 
 export interface GeneralLawSnapshot {
@@ -1576,6 +1593,16 @@ export interface SeedScenarioInput {
   composition_ratio: number;
   surplus_rate: number;
   periods: number;
+  /** When positive, v = min(total, free proletarians x wage) replaces composition_ratio. */
+  wage_pence?: number;
+}
+
+export interface SeedLabourMarket {
+  wage_pence: number;
+  supply: number;
+  demand: number;
+  reserve_army_size: number;
+  relative_proportion: number;
 }
 
 export interface SeededCapitalStock {
@@ -1605,6 +1632,11 @@ export interface SeedScenarioResult {
   stage_name: string;
   seeded_capital: SeededCapitalStock;
   separation: ProducerSeparation;
+  /** Present only when wage_pence was given. */
+  labour_market?: SeedLabourMarket;
+  genesis_capital_formed: number;
+  genesis_reconciled: boolean;
+  enclosure_displaced: number;
   surplus_rate: number;
   periods: number;
   cycles: SeededReproductionCycle[];
@@ -1613,6 +1645,8 @@ export interface SeedScenarioResult {
 // Ch. 27 — Expropriation of the Agricultural Population
 
 export interface EnclosureEventInput {
+  historical_stage_id?: string;
+  new_proletarians?: number;
   period: string;
   acres_enclosed: number;
   population_displaced: number;
@@ -1621,11 +1655,36 @@ export interface EnclosureEventInput {
 
 export interface EnclosureEvent {
   id: string;
+  historical_stage_id?: string;
   period: string;
   acres_enclosed: number;
   population_displaced: number;
+  new_proletarians: number;
   beneficiary: string;
   created_at: string;
+}
+
+export interface ExpropriationEpisode {
+  period: string;
+  peasants_dispossessed: number;
+  new_proletarians: number;
+}
+
+export interface EnclosureAcres {
+  period: string;
+  common_acres: number;
+  private_acres: number;
+}
+
+export interface ExpropriationEpisodes {
+  stage_id: string;
+  stage_labourers_expropriated: number;
+  episodes: ExpropriationEpisode[];
+  transition: { episodes: ExpropriationEpisode[]; total_proletarians: number };
+  enclosures: EnclosureAcres[];
+  total_peasants_dispossessed: number;
+  total_proletarians: number;
+  total_acres_enclosed: number;
 }
 
 // Ch. 28 — Bloody Legislation Against the Expropriated
@@ -1633,8 +1692,8 @@ export interface EnclosureEvent {
 export interface WageStatuteInput {
   period: string;
   jurisdiction: string;
-  max_wage_pence: number;
-  min_wage_pence: number;
+  max_wage_halfpence: number;
+  min_wage_halfpence: number;
   enforcement_penalty: string;
 }
 
@@ -1643,8 +1702,8 @@ export interface WageStatute {
   historical_stage_id: string;
   period: string;
   jurisdiction: string;
-  max_wage_pence: number;
-  min_wage_pence: number;
+  max_wage_halfpence: number;
+  min_wage_halfpence: number;
   enforcement_penalty: string;
   created_at: string;
 }
@@ -1667,8 +1726,8 @@ export interface VagrancyLaw {
 }
 
 export interface StatutoryWage {
-  acted_wage_pence: number;
-  market_wage_pence: number;
+  acted_wage_halfpence: number;
+  market_wage_halfpence: number;
   deviation: number;
 }
 
@@ -1690,6 +1749,8 @@ export interface FarmTenureInput {
   capital_advanced_pence: number;
   revenue_pence: number;
   wage_costs_pence: number;
+  /** Metayer: 1..9999 and rent = round(revenue x share / 10000). Capitalist farmer: 0. */
+  landlord_share_bp: number;
 }
 
 export interface FarmingSurplus {
@@ -1708,6 +1769,7 @@ export interface FarmTenure {
   capital_advanced_pence: number;
   revenue_pence: number;
   wage_costs_pence: number;
+  landlord_share_bp: number;
   surplus: FarmingSurplus;
   created_at: string;
 }
@@ -1715,12 +1777,20 @@ export interface FarmTenure {
 export interface RealRentInput {
   nominal_rent_pence: number;
   depreciation_factor: number;
+  wage_costs_pence?: number;
+}
+
+export interface FarmersWindfall {
+  rent_erosion: number;
+  wage_erosion: number;
+  total: number;
 }
 
 export interface RealRentResult {
   nominal_rent_pence: number;
   real_rent_pence: number;
   depreciation_factor: number;
+  windfall: FarmersWindfall;
 }
 
 // Ch. 30 — Reaction of the Agricultural Revolution on Industry
@@ -1744,7 +1814,9 @@ export interface MarketFormationInput {
   name: string;
   households_engaged: number;
   annual_output_pence: number;
-  expropriated: number;
+  /** Optional with historical_stage_id: defaults to min(stage free proletarians, households). */
+  expropriated?: number;
+  historical_stage_id?: string;
 }
 
 export interface MarketFormation {
@@ -1753,11 +1825,14 @@ export interface MarketFormation {
   domestic_industry_destroyed: boolean;
   new_wage_labourers: number;
   market_size_pence: number;
+  stage_free_proletarians?: number;
 }
 
 export interface HomeMarketSize {
   commoditised_output_pence: number;
   wage_labourers: number;
+  households_engaged: number;
+  expropriated_allocated: number;
 }
 
 // Ch. 31 — Genesis of the Industrial Capitalist
@@ -1826,6 +1901,9 @@ export interface IndustrialCapitalGenesis {
   national_debts: NationalDebt[];
   protection_systems: ProtectionSystem[];
   total_capital_formed_pence: number;
+  stage_capital_formed_pence: number;
+  unaccounted_pence: number;
+  reconciled: boolean;
 }
 
 // Ch. 32 — The Historical Tendency of Capitalist Accumulation.
@@ -1856,6 +1934,8 @@ export interface AccumulationTrajectory {
   final_capital_pence: number;
   reserve_army_size: number;
   created_at?: string;
+  /** Echoes the stage the run was seeded from (stateless; not persisted). */
+  historical_stage_id?: string;
 }
 
 export interface RunCentralisationInput {
@@ -1867,6 +1947,11 @@ export interface RunCentralisationInput {
   absorption_rate: number;
   capital_growth_rate: number;
   persist?: boolean;
+  /** Supplies default capital and labourers; explicit non-zero values must match the stage. */
+  historical_stage_id?: string;
+  /** c/(c+v) at start and end; final defaults to initial (no labour released). */
+  initial_organic_composition?: number;
+  final_organic_composition?: number;
 }
 
 // Ch. 33 — The Modern Theory of Colonisation.
@@ -1897,6 +1982,8 @@ export interface SufficientPriceInput {
 
 export interface RegulateColonialMarketInput {
   sufficient_price: SufficientPriceInput;
+  /** Lag before the land fund ships in replacement labourers; effective minimum 1. */
+  replacement_years?: number;
 }
 
 export interface ComputeIndependenceInput {
@@ -2695,8 +2782,8 @@ export type KnownEconomistError =
   | "error_ricardo_no_value_revolution"
   // Ch. 19: former presentations of reproduction
   | "error_quesnay_productive_sterile_division"
-  | "error_quesnay_missing_value_theory"
   | "error_smith_revenue_dogma"
+  | "error_smith_value_product_confusion"
   | "error_smith_missing_constant_replacement"
   | "error_smith_labour_regress"
   | "error_ricardo_incomplete_reproduction";
@@ -5287,9 +5374,12 @@ export interface CreateLandPriceScenarioInput { kind: LandPriceScenarioKind; par
 // Vol. III Ch. 47 — Genesis of Capitalist Ground-Rent
 export type RentFormStage = 1 | 2 | 3 | 4;
 export interface RentHistoricalForm { id: string; stage: RentFormStage; name: string; coercion_kind: string; surplus_form: string; example_region: string; example_period: string; created_at: string; }
-export interface CreateRentHistoricalFormInput { stage: RentFormStage; name: string; coercion_kind: string; surplus_form: string; example_region: string; example_period: string; }
-export interface HistoricalRentTransition { id: string; from_stage: RentFormStage; to_stage: RentFormStage; preconditions: string; driving_force: string; created_at: string; }
-export interface CreateHistoricalRentTransitionInput { from_stage: RentFormStage; to_stage: RentFormStage; preconditions: string; driving_force: string; }
+/** The three distinct parties capitalist ground-rent (stage 4) presupposes; required for stage 4. */
+export interface ThreeClassSeparation { landowner_id: string; capitalist_id: string; labourer_id: string; }
+export interface CreateRentHistoricalFormInput { stage: RentFormStage; name: string; coercion_kind: string; surplus_form: string; example_region: string; example_period: string; classes?: ThreeClassSeparation; }
+export type OutcomeBranch = "capitalist_tenancy" | "peasant_freehold";
+export interface HistoricalRentTransition { id: string; from_stage: RentFormStage; to_stage: RentFormStage; preconditions: string; driving_force: string; outcome_branch: OutcomeBranch; created_at: string; }
+export interface CreateHistoricalRentTransitionInput { from_stage: RentFormStage; to_stage: RentFormStage; preconditions: string; driving_force: string; outcome_branch?: OutcomeBranch; }
 export interface SmallPeasantProduction { id: string; parcel_id: string; total_income_bp: number; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; is_conflated: boolean; created_at: string; }
 export interface CreateSmallPeasantProductionInput { parcel_id: string; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; is_conflated: boolean; }
 

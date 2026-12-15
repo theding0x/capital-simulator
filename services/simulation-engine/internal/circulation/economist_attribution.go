@@ -82,14 +82,6 @@ const (
 	// sterile divide must be replaced by the constant/variable decomposition.
 	ErrorQuesnayProductiveSterileDivision KnownEconomistError = "error_quesnay_productive_sterile_division"
 
-	// ErrorQuesnayMissingValueTheory: Quesnay's Tableau Économique maps the
-	// circuit of the annual product without a labour-theory-of-value foundation.
-	// He cannot derive why the net product arises, only that it arises in
-	// agriculture. The Tableau's flows prefigure the two-department reproduction
-	// scheme (Chs. 20–21) but cannot be made rigorous without the value categories
-	// of Vol. I (constant capital, variable capital, surplus-value).
-	ErrorQuesnayMissingValueTheory KnownEconomistError = "error_quesnay_missing_value_theory"
-
 	// ErrorSmithRevenueDogma: Smith resolves the entire annual product into wages,
 	// profit, and rent — the "revenue dogma" (V. II, Ch. 19). He omits constant
 	// capital entirely: the component of value that merely replaces the means of
@@ -100,11 +92,10 @@ const (
 	// ErrorSmithMissingConstantReplacement: Consequence of the revenue dogma. If
 	// the entire product resolves into revenue, there is no fund for replacing the
 	// means of production consumed during the year. Smith cannot explain how
-	// constant capital reproduces itself — it appears to dissolve into air. Marx
-	// traces the error to Smith's conflation of individual capital with total
-	// social capital: for an individual capitalist, bought inputs are the seller's
-	// revenue, but for total social capital, constant capital must be reproduced
-	// in kind from Department I output.
+	// constant capital reproduces itself: it appears to dissolve into air.
+	// The attribution of this to a conflation of individual capital with total
+	// social capital belongs to Say (Vol. II Ch. 19 §III, text l.1353), not to
+	// Smith; for Smith the error is the missing replacement fund itself.
 	ErrorSmithMissingConstantReplacement KnownEconomistError = "error_smith_missing_constant_replacement"
 
 	// ErrorSmithLabourRegress: Smith attempts to escape the revenue-dogma impasse
@@ -115,6 +106,14 @@ const (
 	// infinite historical decomposition; it is a present, synchronic component of
 	// every act of production.
 	ErrorSmithLabourRegress KnownEconomistError = "error_smith_labour_regress"
+
+	// ErrorSmithValueProductConfusion: Smith equates the value of the annual
+	// product with the newly produced annual value. The latter is only the
+	// product of the past year's labour; the former also contains the value of
+	// means of production produced in earlier years, which merely re-appears
+	// (Vol. II Ch. 19 §II, text l.762-776). The confusion rests on failing to
+	// distinguish the twofold nature of labour.
+	ErrorSmithValueProductConfusion KnownEconomistError = "error_smith_value_product_confusion"
 
 	// ErrorRicardoIncompleteReproduction: Ricardo does not overcome Smith's
 	// revenue dogma; he inherits it. Marx (Ch. 19 §III): "Ricardo reproduces the
@@ -145,11 +144,31 @@ var AllKnownEconomistErrors = []KnownEconomistError{
 	ErrorRicardoNoValueRevolution,
 	// Ch. 19: former presentations of reproduction
 	ErrorQuesnayProductiveSterileDivision,
-	ErrorQuesnayMissingValueTheory,
 	ErrorSmithRevenueDogma,
+	ErrorSmithValueProductConfusion,
 	ErrorSmithMissingConstantReplacement,
 	ErrorSmithLabourRegress,
 	ErrorRicardoIncompleteReproduction,
+}
+
+// EconomistErrorCitations locates each documented error in Marx's text
+// (section and line of Vol. II, texts/10-*, 11-*, 19-35-former-presentations).
+// Tests assert every KnownEconomistError has a citation and a seeded row.
+var EconomistErrorCitations = map[KnownEconomistError]string{
+	ErrorSmithConflation:                     "Vol. II Ch. 10 §II (Smith, fixed/circulating vs constant/variable)",
+	ErrorSmithCirculationCapitalConflation:   "Vol. II Ch. 10 §II (Smith, circulation-forms as circulating capital)",
+	ErrorSmithRevenueInCapital:               "Vol. II Ch. 10 §II (Smith, revenue in capital)",
+	ErrorRicardoDurabilityCollapse:           "Vol. II Ch. 11 (Ricardo, durability)",
+	ErrorRicardoConflation:                   "Vol. II Ch. 11 (Ricardo, conflation)",
+	ErrorRicardoFixedCapitalPriceExplanation: "Vol. II Ch. 11 (Ricardo, fixed capital and prices)",
+	ErrorRicardoNoAggregateTurnover:          "Vol. II Ch. 11 (Ricardo, turnover)",
+	ErrorRicardoNoValueRevolution:            "Vol. II Ch. 11 (Ricardo, value revolution)",
+	ErrorQuesnayProductiveSterileDivision:    "Vol. II Ch. 19 §II (Quesnay, productive/sterile)",
+	ErrorSmithRevenueDogma:                   "Vol. II Ch. 19 §III (Smith, revenue dogma)",
+	ErrorSmithValueProductConfusion:          "Vol. II Ch. 19 §II, l.762-776 (value of product vs new value)",
+	ErrorSmithMissingConstantReplacement:     "Vol. II Ch. 19 §III (Smith, replacement of constant capital)",
+	ErrorSmithLabourRegress:                  "Vol. II Ch. 19 §III (Smith, regress)",
+	ErrorRicardoIncompleteReproduction:       "Vol. II Ch. 19 §III (Ricardo, Ramsay's criticism)",
 }
 
 // EconomistAttributionID is a 96-bit hex identifier for an EconomistAttribution.

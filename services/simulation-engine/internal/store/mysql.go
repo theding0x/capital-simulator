@@ -622,8 +622,12 @@ func (m *MySQL) CreateEnclosureEvent(ctx context.Context, e simulation.Enclosure
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = m.now()
 	}
-	const q = `INSERT INTO enclosure_events (id, period, acres_enclosed, population_displaced, beneficiary, created_at) VALUES (?, ?, ?, ?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q, string(e.ID), e.Period, e.AcresEnclosed, e.PopulationDisplaced, e.Beneficiary, e.CreatedAt)
+	const q = `INSERT INTO enclosure_events (id, period, acres_enclosed, population_displaced, beneficiary, historical_stage_id, new_proletarians, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	var stageID sql.NullString
+	if e.HistoricalStageID != "" {
+		stageID = sql.NullString{String: string(e.HistoricalStageID), Valid: true}
+	}
+	_, err := m.db.ExecContext(ctx, q, string(e.ID), e.Period, e.AcresEnclosed, e.PopulationDisplaced, e.Beneficiary, stageID, e.NewProletarians, e.CreatedAt)
 	if err != nil {
 		return simulation.EnclosureEvent{}, err
 	}
@@ -631,7 +635,7 @@ func (m *MySQL) CreateEnclosureEvent(ctx context.Context, e simulation.Enclosure
 }
 
 func (m *MySQL) ListEnclosureEvents(ctx context.Context) ([]simulation.EnclosureEvent, error) {
-	const q = `SELECT id, period, acres_enclosed, population_displaced, beneficiary, created_at FROM enclosure_events ORDER BY created_at ASC`
+	const q = `SELECT id, period, acres_enclosed, population_displaced, beneficiary, historical_stage_id, new_proletarians, created_at FROM enclosure_events ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -641,10 +645,12 @@ func (m *MySQL) ListEnclosureEvents(ctx context.Context) ([]simulation.Enclosure
 	for rows.Next() {
 		var e simulation.EnclosureEvent
 		var id string
-		if err := rows.Scan(&id, &e.Period, &e.AcresEnclosed, &e.PopulationDisplaced, &e.Beneficiary, &e.CreatedAt); err != nil {
+		var stageID sql.NullString
+		if err := rows.Scan(&id, &e.Period, &e.AcresEnclosed, &e.PopulationDisplaced, &e.Beneficiary, &stageID, &e.NewProletarians, &e.CreatedAt); err != nil {
 			return nil, err
 		}
 		e.ID = simulation.EnclosureEventID(id)
+		e.HistoricalStageID = simulation.HistoricalStageID(stageID.String)
 		out = append(out, e)
 	}
 	if out == nil {
@@ -664,11 +670,11 @@ func (m *MySQL) CreateWageStatute(ctx context.Context, w simulation.WageStatute)
 		w.CreatedAt = m.now()
 	}
 	const q = `INSERT INTO wage_statutes
-		(id, historical_stage_id, period, jurisdiction, max_wage_pence, min_wage_pence, enforcement_penalty, created_at)
+		(id, historical_stage_id, period, jurisdiction, max_wage_halfpence, min_wage_halfpence, enforcement_penalty, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(w.ID), string(w.HistoricalStageID),
-		w.Period, w.Jurisdiction, w.MaxWagePence, w.MinWagePence, w.EnforcementPenalty, w.CreatedAt)
+		w.Period, w.Jurisdiction, w.MaxWageHalfpence, w.MinWageHalfpence, w.EnforcementPenalty, w.CreatedAt)
 	if err != nil {
 		return simulation.WageStatute{}, err
 	}
@@ -676,7 +682,7 @@ func (m *MySQL) CreateWageStatute(ctx context.Context, w simulation.WageStatute)
 }
 
 func (m *MySQL) ListWageStatutesByStage(ctx context.Context, stageID simulation.HistoricalStageID) ([]simulation.WageStatute, error) {
-	const q = `SELECT id, historical_stage_id, period, jurisdiction, max_wage_pence, min_wage_pence, enforcement_penalty, created_at
+	const q = `SELECT id, historical_stage_id, period, jurisdiction, max_wage_halfpence, min_wage_halfpence, enforcement_penalty, created_at
 		FROM wage_statutes WHERE historical_stage_id = ? ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q, string(stageID))
 	if err != nil {
@@ -687,7 +693,7 @@ func (m *MySQL) ListWageStatutesByStage(ctx context.Context, stageID simulation.
 	for rows.Next() {
 		var w simulation.WageStatute
 		var id, sid string
-		if err := rows.Scan(&id, &sid, &w.Period, &w.Jurisdiction, &w.MaxWagePence, &w.MinWagePence, &w.EnforcementPenalty, &w.CreatedAt); err != nil {
+		if err := rows.Scan(&id, &sid, &w.Period, &w.Jurisdiction, &w.MaxWageHalfpence, &w.MinWageHalfpence, &w.EnforcementPenalty, &w.CreatedAt); err != nil {
 			return nil, err
 		}
 		w.ID = simulation.WageStatuteID(id)
@@ -785,14 +791,14 @@ func (m *MySQL) CreateFarmTenure(ctx context.Context, f simulation.FarmTenure) (
 	}
 
 	const q = `INSERT INTO farm_tenures
-		(id, historical_stage_id, form, lease_period_years, rent_pence, capital_advanced_pence, revenue_pence, wage_costs_pence, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, historical_stage_id, form, lease_period_years, rent_pence, capital_advanced_pence, revenue_pence, wage_costs_pence, landlord_share_bp, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if _, err := tx.ExecContext(ctx, q,
 		string(f.ID), string(f.HistoricalStageID),
 		string(f.Form), f.LeasePeriodYears,
 		int64(f.RentPence), int64(f.CapitalAdvancedPence),
 		int64(f.RevenuePence), int64(f.WageCostsPence),
-		f.CreatedAt); err != nil {
+		f.LandlordShareBP, f.CreatedAt); err != nil {
 		return simulation.FarmTenure{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -802,7 +808,7 @@ func (m *MySQL) CreateFarmTenure(ctx context.Context, f simulation.FarmTenure) (
 }
 
 func (m *MySQL) ListFarmTenuresByStage(ctx context.Context, stageID simulation.HistoricalStageID) ([]simulation.FarmTenure, error) {
-	const q = `SELECT id, historical_stage_id, form, lease_period_years, rent_pence, capital_advanced_pence, revenue_pence, wage_costs_pence, created_at
+	const q = `SELECT id, historical_stage_id, form, lease_period_years, rent_pence, capital_advanced_pence, revenue_pence, wage_costs_pence, landlord_share_bp, created_at
 		FROM farm_tenures WHERE historical_stage_id = ? ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q, string(stageID))
 	if err != nil {
@@ -814,7 +820,7 @@ func (m *MySQL) ListFarmTenuresByStage(ctx context.Context, stageID simulation.H
 		var f simulation.FarmTenure
 		var id, sid, form string
 		var rent, capital, revenue, wages int64
-		if err := rows.Scan(&id, &sid, &form, &f.LeasePeriodYears, &rent, &capital, &revenue, &wages, &f.CreatedAt); err != nil {
+		if err := rows.Scan(&id, &sid, &form, &f.LeasePeriodYears, &rent, &capital, &revenue, &wages, &f.LandlordShareBP, &f.CreatedAt); err != nil {
 			return nil, err
 		}
 		f.ID = simulation.FarmTenureID(id)

@@ -27,9 +27,21 @@ func NewCapitalOriginID() CapitalOriginID {
 	return CapitalOriginID(hex.EncodeToString(b))
 }
 
+// Capital origin sources. Colonial plunder and the national debt are NOT
+// origins: they are recorded as ColonialTransfer and NationalDebt, and
+// counting them again as origins would double-count the same capital (#582,
+// R-e5dfbf).
+const (
+	CapitalOriginUsury                   = "usury"
+	CapitalOriginCommerce                = "commerce"
+	CapitalOriginTaxation                = "taxation"
+	CapitalOriginGuildMasterAccumulation = "guild-master-accumulation"
+)
+
 // CapitalOrigin records a single mechanism through which initial industrial
-// capital was formed. Source is one of: "usury", "commerce", "colonial-plunder",
-// "national-debt", "taxation", "guild-master-accumulation".
+// capital was formed. Source is one of: "usury", "commerce", "taxation",
+// "guild-master-accumulation". "colonial-plunder" is a ColonialTransfer and
+// "national-debt" is a NationalDebt, so both are rejected here.
 type CapitalOrigin struct {
 	ID                CapitalOriginID   `json:"id"`
 	HistoricalStageID HistoricalStageID `json:"historical_stage_id"`
@@ -42,11 +54,25 @@ type CapitalOrigin struct {
 var (
 	ErrCapitalOriginSourceRequired = errors.New("simulation: capital origin source is required")
 	ErrCapitalOriginAmountPositive = errors.New("simulation: amount_pence must be positive")
+	// ErrCapitalOriginSourceUnknown is returned for a source outside the four
+	// permitted origin kinds.
+	ErrCapitalOriginSourceUnknown = errors.New("simulation: capital origin source must be usury, commerce, taxation or guild-master-accumulation")
+	// ErrCapitalOriginSourceDuplicatesRecord is returned for "colonial-plunder"
+	// and "national-debt", which are already recorded as ColonialTransfer and
+	// NationalDebt.
+	ErrCapitalOriginSourceDuplicatesRecord = errors.New("simulation: colonial-plunder is a colonial transfer and national-debt is a national debt record, not a capital origin")
 )
 
 func (c CapitalOrigin) Validate() error {
 	if c.Source == "" {
 		return ErrCapitalOriginSourceRequired
+	}
+	switch c.Source {
+	case CapitalOriginUsury, CapitalOriginCommerce, CapitalOriginTaxation, CapitalOriginGuildMasterAccumulation:
+	case "colonial-plunder", "national-debt":
+		return ErrCapitalOriginSourceDuplicatesRecord
+	default:
+		return ErrCapitalOriginSourceUnknown
 	}
 	if c.AmountPence <= 0 {
 		return ErrCapitalOriginAmountPositive
@@ -98,6 +124,47 @@ func (t ColonialTransfer) Validate() error {
 	}
 	if t.Method == "" {
 		return ErrColonialTransferMethodRequired
+	}
+	return nil
+}
+
+// SlaveTradeFleet is one point of the Liverpool slave-trade series Marx gives
+// in Ch. 31: the number of ships Liverpool employed in the slave trade in a
+// given year (1730: 15, 1751: 53, 1760: 74, 1770: 96, 1792: 132). Ships are
+// a count of vessels, not a value in pence, so the series is never a
+// ColonialTransfer (#582, R-dde489).
+type SlaveTradeFleet struct {
+	Year  int64 `json:"year"`
+	Ships int64 `json:"ships"`
+}
+
+var (
+	// ErrSlaveTradeFleetInvalid is returned when a point has a non-positive
+	// year or a negative ship count.
+	ErrSlaveTradeFleetInvalid = errors.New("simulation: slave trade fleet needs a positive year and non-negative ships")
+	// ErrSlaveTradeSeriesOrder is returned when years do not strictly
+	// increase or ships decrease between consecutive points.
+	ErrSlaveTradeSeriesOrder = errors.New("simulation: slave trade series needs strictly increasing years and non-decreasing ships")
+)
+
+// Validate checks a single point of the series.
+func (f SlaveTradeFleet) Validate() error {
+	if f.Year <= 0 || f.Ships < 0 {
+		return ErrSlaveTradeFleetInvalid
+	}
+	return nil
+}
+
+// ValidateSlaveTradeSeries checks every point and that the series grows: the
+// text's series is non-decreasing in ships over strictly increasing years.
+func ValidateSlaveTradeSeries(series []SlaveTradeFleet) error {
+	for i, f := range series {
+		if err := f.Validate(); err != nil {
+			return err
+		}
+		if i > 0 && (f.Year <= series[i-1].Year || f.Ships < series[i-1].Ships) {
+			return ErrSlaveTradeSeriesOrder
+		}
 	}
 	return nil
 }

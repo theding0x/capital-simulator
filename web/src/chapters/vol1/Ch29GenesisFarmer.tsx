@@ -27,6 +27,7 @@ const TENURE_PRESETS: TenurePreset[] = [
       capital_advanced_pence: 0,
       revenue_pence: 400,
       wage_costs_pence: 320,
+      landlord_share_bp: 0,
     },
   },
   {
@@ -35,10 +36,11 @@ const TENURE_PRESETS: TenurePreset[] = [
     input: {
       form: "metayer",
       lease_period_years: 7,
-      rent_pence: 600,
+      rent_pence: 1000,
       capital_advanced_pence: 1200,
       revenue_pence: 2000,
       wage_costs_pence: 800,
+      landlord_share_bp: 5000, // ILLUSTRATIVE (Marx gives no share); rent = 50% of revenue, as seed 00095
     },
   },
   {
@@ -51,6 +53,7 @@ const TENURE_PRESETS: TenurePreset[] = [
       capital_advanced_pence: 50000,
       revenue_pence: 60000,
       wage_costs_pence: 12000,
+      landlord_share_bp: 0,
     },
   },
 ];
@@ -60,6 +63,12 @@ const TENURE_FORMS: { value: TenantForm; label: string }[] = [
   { value: "metayer", label: "Métayer" },
   { value: "capitalist-farmer", label: "Capitalist farmer" },
 ];
+
+/** A metayer's rent is derived from the contract share: round(revenue x share / 10000). */
+function withMetayerRent(t: FarmTenureInput): FarmTenureInput {
+  if (t.form !== "metayer") return t;
+  return { ...t, rent_pence: Math.round((t.revenue_pence * t.landlord_share_bp) / 10000) };
+}
 
 function fmtPence(p: number): string {
   const pounds = p / 100;
@@ -427,7 +436,7 @@ function FarmTenuresPanel() {
           <select
             value={draft.form}
             onChange={(e) =>
-              setDraft({ ...draft, form: e.target.value as TenantForm })
+              setDraft(withMetayerRent({ ...draft, form: e.target.value as TenantForm }))
             }
           >
             {TENURE_FORMS.map((f) => (
@@ -447,13 +456,25 @@ function FarmTenuresPanel() {
           />
         </label>
         <label>
-          <span>Rent (pence)</span>
+          <span>Rent (pence; derived for a m&eacute;tayer)</span>
           <input
             type="number"
             min={0}
             value={draft.rent_pence}
             onChange={(e) =>
               setDraft({ ...draft, rent_pence: Number(e.target.value) })
+            }
+          />
+        </label>
+        <label>
+          <span>Landlord share (bp, m&eacute;tayer only)</span>
+          <input
+            type="number"
+            min={0}
+            max={9999}
+            value={draft.landlord_share_bp}
+            onChange={(e) =>
+              setDraft(withMetayerRent({ ...draft, landlord_share_bp: Number(e.target.value) }))
             }
           />
         </label>
@@ -478,7 +499,7 @@ function FarmTenuresPanel() {
             min={0}
             value={draft.revenue_pence}
             onChange={(e) =>
-              setDraft({ ...draft, revenue_pence: Number(e.target.value) })
+              setDraft(withMetayerRent({ ...draft, revenue_pence: Number(e.target.value) }))
             }
           />
         </label>
@@ -546,19 +567,20 @@ function FarmTenuresPanel() {
 function RealRentPanel() {
   const [nominal, setNominal] = useState(2400);
   const [factor, setFactor] = useState(0.45);
+  const [wages, setWages] = useState(600); // illustrative wage bill
   const [result, setResult] = useState<RealRentResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const recompute = useCallback(async () => {
     setErr(null);
     try {
-      const r = await api.computeRealRent(nominal, factor);
+      const r = await api.computeRealRent(nominal, factor, wages);
       setResult(r);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
       setResult(null);
     }
-  }, [nominal, factor]);
+  }, [nominal, factor, wages]);
 
   useEffect(() => {
     void recompute();
@@ -604,6 +626,15 @@ function RealRentPanel() {
             onChange={(e) => setFactor(Number(e.target.value))}
           />
         </label>
+        <label>
+          <span>Farmer&#8217;s wage bill (pence, illustrative)</span>
+          <input
+            type="number"
+            min={0}
+            value={wages}
+            onChange={(e) => setWages(Number(e.target.value))}
+          />
+        </label>
       </form>
       {err && <p className="error">{err}</p>}
       {result && (
@@ -614,6 +645,9 @@ function RealRentPanel() {
           </span>
           <span className="v1-ch29-rent-chip-meta">
             · windfall {fmtPence(windfallPence)} (×{result.depreciation_factor.toFixed(2)})
+            {result.windfall && (
+              <> · rent erosion {fmtPence(result.windfall.rent_erosion)} + wage erosion {fmtPence(result.windfall.wage_erosion)} = {fmtPence(result.windfall.total)}</>
+            )}
           </span>
         </div>
       )}

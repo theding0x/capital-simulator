@@ -1,6 +1,9 @@
 package circulation_test
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -38,7 +41,7 @@ func TestNewEconomistAttributionID_Unique(t *testing.T) {
 
 // TestAllKnownEconomistErrors_Count verifies the enum is complete (fourteen
 // entries: three from Ch. 10 — Smith — five from Ch. 11 — Ricardo — and six
-// added in Ch. 19 — Quesnay×2, Smith×3, Ricardo×1).
+// from Ch. 19 — Quesnay×1, Smith×4, Ricardo×1).
 func TestAllKnownEconomistErrors_Count(t *testing.T) {
 	t.Parallel()
 	if len(circulation.AllKnownEconomistErrors) != 14 {
@@ -180,7 +183,6 @@ func TestEconomistAttribution_Quesnay_TableauReproduction(t *testing.T) {
 	t.Parallel()
 	quesnayErrors := []circulation.KnownEconomistError{
 		circulation.ErrorQuesnayProductiveSterileDivision,
-		circulation.ErrorQuesnayMissingValueTheory,
 	}
 	attr := circulation.EconomistAttribution{
 		ID:          circulation.EconomistAttributionID("5eed000000000000001901"),
@@ -199,8 +201,8 @@ func TestEconomistAttribution_Quesnay_TableauReproduction(t *testing.T) {
 	if attr.Anticipates != "reproduction_as_social" {
 		t.Errorf("expected anticipates reproduction_as_social, got %q", attr.Anticipates)
 	}
-	if len(attr.Errors) != 2 {
-		t.Fatalf("Quesnay reproduction attribution must carry 2 errors, got %d", len(attr.Errors))
+	if len(attr.Errors) != 1 {
+		t.Fatalf("Quesnay reproduction attribution must carry 1 error, got %d", len(attr.Errors))
 	}
 	present := make(map[circulation.KnownEconomistError]bool)
 	for _, e := range attr.Errors {
@@ -272,93 +274,70 @@ func TestEconomistAttribution_Smith_Ch19Errors(t *testing.T) {
 	}
 }
 
+// seededErrorCodes parses the store migrations and returns every error code
+// inserted into economist_attribution_errors in the Up sections.
+func seededErrorCodes(t *testing.T) map[string]bool {
+	t.Helper()
+	dir := filepath.Join("..", "store", "migrations")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read migrations: %v", err)
+	}
+	codeRe := regexp.MustCompile(`'(error_[a-z_]+)'`)
+	codes := make(map[string]bool)
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".sql") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatalf("read %s: %v", e.Name(), err)
+		}
+		up := string(raw)
+		if i := strings.Index(up, "-- +goose Down"); i >= 0 {
+			up = up[:i]
+		}
+		for _, stmt := range strings.Split(up, ";") {
+			if !strings.Contains(stmt, "INSERT INTO economist_attribution_errors") {
+				continue
+			}
+			for _, m := range codeRe.FindAllStringSubmatch(stmt, -1) {
+				codes[m[1]] = true
+			}
+		}
+	}
+	return codes
+}
+
 // TestEconomistAttribution_EveryErrorHasAttribution verifies the build-time
-// invariant: every KnownEconomistError value appears in at least one seed
-// attribution. This is the constructive proof that the enum is grounded in the
-// chapter text.
+// invariant: every KnownEconomistError value is inserted by a seed migration
+// (00042, 00043, 00056, 00104 ...) and has a citation into Marx's text.
 func TestEconomistAttribution_EveryErrorHasAttribution(t *testing.T) {
 	t.Parallel()
-
-	seedAttributions := []circulation.EconomistAttribution{
-		{
-			ID:          "5eed000000000000001001",
-			Concept:     "avances primitives",
-			Theorist:    "Quesnay",
-			EditionYear: 1758,
-			Anticipates: "fixed_capital_item",
-			Errors:      nil,
-		},
-		{
-			ID:          "5eed000000000000001002",
-			Concept:     "avances annuelles",
-			Theorist:    "Quesnay",
-			EditionYear: 1758,
-			Anticipates: "circulating",
-			Errors:      nil,
-		},
-		{
-			ID:          "5eed000000000000001003",
-			Concept:     "fixed and circulating stock",
-			Theorist:    "Smith",
-			EditionYear: 1776,
-			Anticipates: "fixed_capital_item",
-			Errors: []circulation.KnownEconomistError{
-				circulation.ErrorSmithConflation,
-				circulation.ErrorSmithCirculationCapitalConflation,
-				circulation.ErrorSmithRevenueInCapital,
-				// Ch. 19 extensions to the Smith row
-				circulation.ErrorSmithRevenueDogma,
-				circulation.ErrorSmithMissingConstantReplacement,
-				circulation.ErrorSmithLabourRegress,
-			},
-		},
-		{
-			ID:          "5eed000000000000001101",
-			Concept:     "fixed and circulating capital",
-			Theorist:    "Ricardo",
-			EditionYear: 1817,
-			Anticipates: "prices_of_production",
-			Errors: []circulation.KnownEconomistError{
-				circulation.ErrorRicardoDurabilityCollapse,
-				circulation.ErrorRicardoConflation,
-				circulation.ErrorRicardoFixedCapitalPriceExplanation,
-				circulation.ErrorRicardoNoAggregateTurnover,
-				circulation.ErrorRicardoNoValueRevolution,
-			},
-		},
-		// Ch. 19 new rows
-		{
-			ID:          "5eed000000000000001901",
-			Concept:     "Tableau Économique",
-			Theorist:    "Quesnay",
-			EditionYear: 1758,
-			Anticipates: "reproduction_as_social",
-			Errors: []circulation.KnownEconomistError{
-				circulation.ErrorQuesnayProductiveSterileDivision,
-				circulation.ErrorQuesnayMissingValueTheory,
-			},
-		},
-		{
-			ID:          "5eed000000000000001902",
-			Concept:     "reproduction and net revenue",
-			Theorist:    "Ricardo",
-			EditionYear: 1817,
-			Anticipates: "reproduction_incomplete",
-			Errors: []circulation.KnownEconomistError{
-				circulation.ErrorRicardoIncompleteReproduction,
-			},
-		},
-	}
-
-	cited := make(map[circulation.KnownEconomistError]bool)
-	for _, a := range seedAttributions {
-		for _, e := range a.Errors {
-			cited[e] = true
-		}
-	}
+	seeded := seededErrorCodes(t)
 	for _, e := range circulation.AllKnownEconomistErrors {
-		if !cited[e] {
-			t.Errorf("KnownEconomistError %q has no seed attribution row", e)
+		if !seeded[string(e)] {
+			t.Errorf("KnownEconomistError %q is not inserted by any seed migration", e)
 		}
+		if circulation.EconomistErrorCitations[e] == "" {
+			t.Errorf("KnownEconomistError %q has no Marx citation", e)
+		}
+	}
+	if len(circulation.EconomistErrorCitations) != len(circulation.AllKnownEconomistErrors) {
+		t.Errorf("citations (%d) must match errors (%d)",
+			len(circulation.EconomistErrorCitations), len(circulation.AllKnownEconomistErrors))
+	}
+}
+
+// TestSmithValueProductConfusion_Distinct: Ch. 19 §II l.762-776 error is a
+// separate code from the revenue dogma and the replacement-fund error.
+func TestSmithValueProductConfusion_Distinct(t *testing.T) {
+	t.Parallel()
+	e := circulation.ErrorSmithValueProductConfusion
+	if e == circulation.ErrorSmithRevenueDogma || e == circulation.ErrorSmithMissingConstantReplacement {
+		t.Fatalf("value-product confusion must be distinct, got %q", e)
+	}
+	if string(e) != "error_smith_value_product_confusion" {
+		t.Errorf("wrong code %q", e)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"time"
 )
 
@@ -71,13 +72,19 @@ func CheckTenantFormProgression(existing []TenantForm, next TenantForm) error {
 }
 
 var (
-	ErrFarmTenureFormRequired        = errors.New("simulation: farm tenure form is required")
-	ErrFarmTenureFormInvalid         = errors.New("simulation: form must be bailiff, metayer, or capitalist-farmer")
-	ErrFarmTenureLeasePeriodRequired = errors.New("simulation: lease_period_years must be positive")
-	ErrFarmTenureRentNegative        = errors.New("simulation: rent_pence cannot be negative")
-	ErrFarmTenureCapitalNegative     = errors.New("simulation: capital_advanced_pence cannot be negative")
-	ErrDepreciationFactorInvalid     = errors.New("simulation: depreciation_factor must be in (0, 1]")
-	ErrFarmTenureFormRegression      = errors.New("simulation: farm tenure form cannot regress below an existing form for the stage (L-H2 is one-way)")
+	ErrFarmTenureFormRequired         = errors.New("simulation: farm tenure form is required")
+	ErrFarmTenureFormInvalid          = errors.New("simulation: form must be bailiff, metayer, or capitalist-farmer")
+	ErrFarmTenureLeasePeriodRequired  = errors.New("simulation: lease_period_years must be positive")
+	ErrFarmTenureRentNegative         = errors.New("simulation: rent_pence cannot be negative")
+	ErrFarmTenureCapitalNegative      = errors.New("simulation: capital_advanced_pence cannot be negative")
+	ErrFarmTenureLandlordShareInvalid = errors.New("simulation: a metayer tenure needs landlord_share_bp in 1..9999")
+	ErrFarmTenureRentShareMismatch    = errors.New("simulation: a metayer's rent_pence must equal round(revenue_pence x landlord_share_bp / 10000)")
+	ErrFarmTenureCapitalistCapital    = errors.New("simulation: a capitalist farmer must advance capital (capital_advanced_pence > 0)")
+	ErrFarmTenureCapitalistShare      = errors.New("simulation: a capitalist farmer pays a money rent, so landlord_share_bp must be 0")
+	ErrFarmTenureShareOutOfRange      = errors.New("simulation: landlord_share_bp must be in 0..9999")
+	ErrFarmingWageCostsNegative       = errors.New("simulation: wage_costs_pence cannot be negative")
+	ErrDepreciationFactorInvalid      = errors.New("simulation: depreciation_factor must be in (0, 1]")
+	ErrFarmTenureFormRegression       = errors.New("simulation: farm tenure form cannot regress below an existing form for the stage (L-H2 is one-way)")
 )
 
 // FarmTenureID is a 96-bit hex identifier for a persisted farm tenure record.
@@ -108,7 +115,19 @@ type FarmTenure struct {
 	CapitalAdvancedPence Pence             `json:"capital_advanced_pence"`
 	RevenuePence         Pence             `json:"revenue_pence"`
 	WageCostsPence       Pence             `json:"wage_costs_pence"`
-	CreatedAt            time.Time         `json:"created_at"`
+	// LandlordShareBP is the landlord's share of the product in basis points of
+	// RevenuePence. A metayer divides the product with the landlord "in
+	// proportions determined by contract" (Ch. 29 l.19), so the share is a
+	// contract term (1..9999) and RentPence is derived from it. A capitalist
+	// farmer pays a fixed money rent instead, so the share is 0.
+	LandlordShareBP int64     `json:"landlord_share_bp"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// MetayerRent returns the landlord's rent under a share contract:
+// round(revenue x shareBP / 10000).
+func MetayerRent(revenue Pence, shareBP int64) Pence {
+	return Pence(math.Round(float64(revenue) * float64(shareBP) / 10000))
 }
 
 // Validate enforces invariants on a farm tenure record.
@@ -127,6 +146,30 @@ func (f FarmTenure) Validate() error {
 	}
 	if f.CapitalAdvancedPence < 0 {
 		return ErrFarmTenureCapitalNegative
+	}
+	return f.validateForm()
+}
+
+// validateForm applies the tenant-form specific invariants (R-a3d935).
+func (f FarmTenure) validateForm() error {
+	if f.LandlordShareBP < 0 || f.LandlordShareBP > 9999 {
+		return ErrFarmTenureShareOutOfRange
+	}
+	switch f.Form {
+	case TenantFormMetayer:
+		if f.LandlordShareBP < 1 {
+			return ErrFarmTenureLandlordShareInvalid
+		}
+		if f.RentPence != MetayerRent(f.RevenuePence, f.LandlordShareBP) {
+			return ErrFarmTenureRentShareMismatch
+		}
+	case TenantFormCapitalistFarmer:
+		if f.CapitalAdvancedPence <= 0 {
+			return ErrFarmTenureCapitalistCapital
+		}
+		if f.LandlordShareBP != 0 {
+			return ErrFarmTenureCapitalistShare
+		}
 	}
 	return nil
 }
@@ -168,4 +211,35 @@ func ComputeFarmingSurplus(revenue, nominalRent, wageCosts Pence) FarmingSurplus
 		WageCosts:   wageCosts,
 		Profit:      revenue - nominalRent - wageCosts,
 	}
+}
+
+// FarmersWindfall is what the capitalist farmer kept because money lost value
+// during a long lease: the fixed nominal rent and the wages both shrank in real
+// terms while corn prices rose (Ch. 29 l.21).
+type FarmersWindfall struct {
+	RentErosion Pence `json:"rent_erosion"`
+	WageErosion Pence `json:"wage_erosion"`
+	Total       Pence `json:"total"`
+}
+
+// ComputeFarmersWindfall returns the erosion of the nominal rent and of the wage
+// bill under money depreciation. With a DepreciationFactor f (0.5 = prices
+// doubled), a nominal sum N is worth N x f in the old money, so the erosion
+// measured in the farmer's favour is N/f - N (math.Round). It returns
+// ErrDepreciationFactorInvalid unless f is in (0, 1], and rejects negative
+// amounts.
+func ComputeFarmersWindfall(nominalRent, wageCosts Pence, md MoneyDepreciation) (FarmersWindfall, error) {
+	f := md.DepreciationFactor
+	if f <= 0 || f > 1 {
+		return FarmersWindfall{}, ErrDepreciationFactorInvalid
+	}
+	if nominalRent < 0 {
+		return FarmersWindfall{}, ErrFarmTenureRentNegative
+	}
+	if wageCosts < 0 {
+		return FarmersWindfall{}, ErrFarmingWageCostsNegative
+	}
+	rent := Pence(math.Round(float64(nominalRent)/f)) - nominalRent
+	wage := Pence(math.Round(float64(wageCosts)/f)) - wageCosts
+	return FarmersWindfall{RentErosion: rent, WageErosion: wage, Total: rent + wage}, nil
 }

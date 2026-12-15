@@ -38,7 +38,7 @@ type AbodeState struct {
 	SurplusRateBaseBP     int64 `json:"surplus_rate_base_bp"`    // s′ at full employment (10000 = 100%)
 	AccumulationRateBP    int64 `json:"accumulation_rate_bp"`    // α — share of surplus capitalised
 	MarginalCompositionBP int64 `json:"marginal_composition_bp"` // composition c/(c+v) of NEW capital
-	DisplacementRateBP    int64 `json:"displacement_rate_bp"`    // share of v repelled to c each period
+	DisplacementRateBP    int64 `json:"displacement_rate_bp"`    // r — share of old capital (c+v) renewed at the marginal composition each period (repulsion)
 	ProductivityGrowthBP  int64 `json:"productivity_growth_bp"`  // gap to full automation closed per period
 	PopulationGrowthBP    int64 `json:"population_growth_bp"`    // worker-supply growth per period
 }
@@ -57,7 +57,7 @@ func NewAbodeState() AbodeState {
 		SurplusRateBaseBP:     10000,  // 100% rate of surplus-value
 		AccumulationRateBP:    5000,   // reinvest 50% of surplus
 		MarginalCompositionBP: 8000,   // new capital more machine-heavy than the 2:1 stock → composition rises from period 0
-		DisplacementRateBP:    1800,   // legacy; no longer drives the law (kept for the persisted column)
+		DisplacementRateBP:    1800,   // r — share of old capital repelled and renewed at the marginal composition each period
 		ProductivityGrowthBP:  500,    // marginal composition closes 5% of its gap to full automation per period
 		PopulationGrowthBP:    150,    // legacy; supply now grows with the scale of capital (kept for the persisted column)
 	}
@@ -182,6 +182,12 @@ func AdvanceGeneralLaw(s AbodeState) (AbodeState, GeneralLawPeriod) {
 	next := s
 	next.Period = s.Period + 1
 
+	// Repulsion (Vol. I Ch. 25 §2): a share r of the old capital is renewed each
+	// period at the marginal composition m — the splitting-up of old capital
+	// into new, more machine-heavy capitals. v' = v(1-r) + r(c+v)(1-m);
+	// c' = total - v', so repulsion never changes the total (rounding half up).
+	baseC, baseV := repel(s.ConstantPence, s.VariablePence, s.DisplacementRateBP, s.MarginalCompositionBP)
+
 	// Re-accumulate α·s as NEW capital at the marginal (machine-heavier)
 	// composition. Both c and v grow in absolute magnitude; because new capital
 	// is more constant-heavy than the existing stock, the organic composition
@@ -191,8 +197,8 @@ func AdvanceGeneralLaw(s AbodeState) (AbodeState, GeneralLawPeriod) {
 	capitalised := r.TotalSurplusPence * s.AccumulationRateBP / 10000
 	dc := capitalised * s.MarginalCompositionBP / 10000
 	dv := capitalised - dc
-	next.ConstantPence = s.ConstantPence + Pence(dc)
-	next.VariablePence = s.VariablePence + Pence(dv)
+	next.ConstantPence = baseC + Pence(dc)
+	next.VariablePence = baseV + Pence(dv)
 
 	// The labouring population grows with the scale of accumulating capital
 	// (capital draws population into its orbit). Because the rising composition
@@ -223,6 +229,27 @@ func AdvanceGeneralLaw(s AbodeState) (AbodeState, GeneralLawPeriod) {
 	}
 
 	return next, period
+}
+
+// repel renews a share rBP of the old capital c+v at marginal composition mBP,
+// returning the repelled stock. The total c+v is conserved exactly.
+func repel(c, v Pence, rBP, mBP int64) (Pence, Pence) {
+	if rBP <= 0 {
+		return c, v
+	}
+	if rBP > 10000 {
+		rBP = 10000
+	}
+	total := int64(c + v)
+	renewed := roundBP(total, rBP)
+	keptV := int64(v) - roundBP(int64(v), rBP)
+	newV := keptV + renewed - roundBP(renewed, mBP)
+	return Pence(total - newV), Pence(newV)
+}
+
+// roundBP returns x*bp/10000 rounded half up (non-negative inputs).
+func roundBP(x, bp int64) int64 {
+	return (x*bp + 5000) / 10000
 }
 
 // LeverUpdate is a partial perturbation of the live abode's law parameters

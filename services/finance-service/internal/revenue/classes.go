@@ -6,7 +6,28 @@
 // form of income alone — the answer Marx never wrote.
 package revenue
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// Ch. 52 sentinel errors.
+var (
+	// ErrWagesCarrySurplus is returned when a wages source has a non-zero
+	// surplus-value component: wages recover variable capital.
+	ErrWagesCarrySurplus = errors.New("revenue: wages must carry no surplus-value component")
+
+	// ErrSurplusSourceNotPositive is returned when a profit or rent source has a
+	// surplus-value component <= 0.
+	ErrSurplusSourceNotPositive = errors.New("revenue: profit and rent must carry a positive surplus-value component")
+
+	// ErrUnknownRevenueForm is returned for a revenue form other than wages,
+	// profit or rent.
+	ErrUnknownRevenueForm = errors.New("revenue: revenue form must be wages, profit or rent")
+
+	// ErrClassPartitionMismatch is returned when profit + rent != surplus-value.
+	ErrClassPartitionMismatch = errors.New("revenue: profit + rent must equal the surplus-value")
+)
 
 // SocialClassID identifies a social-class record.
 type SocialClassID string
@@ -44,6 +65,42 @@ type ClassIncomeSource struct {
 	RevenueForm             string              `json:"revenue_form"`
 	SurplusValueComponentBP int64               `json:"surplus_value_component_bp"`
 	CreatedAt               time.Time           `json:"created_at"`
+}
+
+// Validate enforces the Ch. 52 income-form invariant: wages carry no
+// surplus-value component; profit and rent carry a positive one.
+func (c ClassIncomeSource) Validate() error {
+	switch c.RevenueForm {
+	case "wages":
+		if c.SurplusValueComponentBP != 0 {
+			return ErrWagesCarrySurplus
+		}
+	case "profit", "rent":
+		if c.SurplusValueComponentBP <= 0 {
+			return ErrSurplusSourceNotPositive
+		}
+	default:
+		return ErrUnknownRevenueForm
+	}
+	return nil
+}
+
+// ValidateClassPartition checks that every source is individually valid and
+// that the surplus-value components of profit and rent partition surplusValue
+// exactly (the wages source recovers v and contributes nothing). The component
+// is in the same unit as surplusValue (the seeds are illustrative magnitudes).
+func ValidateClassPartition(sources []ClassIncomeSource, surplusValue int64) error {
+	var sum int64
+	for _, src := range sources {
+		if err := src.Validate(); err != nil {
+			return err
+		}
+		sum += src.SurplusValueComponentBP
+	}
+	if sum != surplusValue {
+		return ErrClassPartitionMismatch
+	}
+	return nil
 }
 
 // ClassTendencyID identifies a class-tendency record.

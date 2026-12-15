@@ -11,6 +11,7 @@
 package rent
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -50,8 +51,8 @@ func TestComputeTotalIncome(t *testing.T) {
 		rent, profit, wages int64
 		want                int64
 	}{
-		{2, 1, 3, 6},   // Normandy small-peasant, normalised to 6 bp
-		{0, 0, 0, 0},   // degenerate: zero income
+		{2, 1, 3, 6},     // Normandy small-peasant, normalised to 6 bp
+		{0, 0, 0, 0},     // degenerate: zero income
 		{10, 20, 30, 60}, // proportional scaling
 	}
 
@@ -144,5 +145,74 @@ func TestCh47NewIDsDistinct(t *testing.T) {
 	}
 	if pid1 == pid2 {
 		t.Error("NewSmallPeasantProductionID: two consecutive calls returned identical IDs")
+	}
+}
+
+// ── ThreeClassSeparation (Ch. 47: capitalist rent presupposes three classes) ──
+
+// TestThreeClassSeparation: distinct landowner, capitalist and labourer pass;
+// the small peasant proprietor, who is all three, does not.
+func TestThreeClassSeparation(t *testing.T) {
+	t.Parallel()
+	ok := ThreeClassSeparation{LandownerID: "landlord", CapitalistID: "farmer", LabourerID: "labourer"}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("separated classes rejected: %v", err)
+	}
+	bad := []ThreeClassSeparation{
+		{LandownerID: "same", CapitalistID: "same", LabourerID: "labourer"},
+		{LandownerID: "peasant", CapitalistID: "peasant", LabourerID: "peasant"},
+		{LandownerID: "a", CapitalistID: "b", LabourerID: "a"},
+		{LandownerID: "a", CapitalistID: "", LabourerID: "c"},
+	}
+	for _, sep := range bad {
+		if err := sep.Validate(); !errors.Is(err, ErrClassesNotSeparated) {
+			t.Errorf("%+v: got %v, want ErrClassesNotSeparated", sep, err)
+		}
+	}
+}
+
+// TestRentHistoricalForm_CapitalistStageRequiresSeparation: only stage 4 needs
+// the three-class check.
+func TestRentHistoricalForm_CapitalistStageRequiresSeparation(t *testing.T) {
+	t.Parallel()
+	sep := &ThreeClassSeparation{LandownerID: "landlord", CapitalistID: "farmer", LabourerID: "labourer"}
+	same := &ThreeClassSeparation{LandownerID: "x", CapitalistID: "x", LabourerID: "labourer"}
+	cap4 := RentHistoricalForm{Stage: RentFormCapitalist}
+	if err := cap4.ValidateWithClasses(sep); err != nil {
+		t.Errorf("separated stage 4: %v", err)
+	}
+	if err := cap4.ValidateWithClasses(same); !errors.Is(err, ErrClassesNotSeparated) {
+		t.Errorf("landowner==capitalist: got %v", err)
+	}
+	if err := cap4.ValidateWithClasses(nil); !errors.Is(err, ErrClassesNotSeparated) {
+		t.Errorf("missing classes: got %v", err)
+	}
+	if err := (RentHistoricalForm{Stage: RentFormLabour}).ValidateWithClasses(nil); err != nil {
+		t.Errorf("stage 1 needs no classes: %v", err)
+	}
+}
+
+// TestHistoricalRentTransition_OutcomeBranch: both branches of Ch. 47 l.607-615
+// validate; an unknown branch does not; empty means the default.
+func TestHistoricalRentTransition_OutcomeBranch(t *testing.T) {
+	t.Parallel()
+	for _, b := range []string{"", OutcomeCapitalistTenancy, OutcomePeasantFreehold} {
+		tr := HistoricalRentTransition{FromStage: RentFormMoney, ToStage: RentFormCapitalist, OutcomeBranch: b}
+		if err := tr.Validate(); err != nil {
+			t.Errorf("branch %q: %v", b, err)
+		}
+	}
+	bad := HistoricalRentTransition{FromStage: RentFormMoney, ToStage: RentFormCapitalist, OutcomeBranch: "metayer"}
+	if err := bad.Validate(); !errors.Is(err, ErrInvalidOutcomeBranch) {
+		t.Errorf("got %v, want ErrInvalidOutcomeBranch", err)
+	}
+}
+
+// TestSmallPeasantIncomeSumsToWhole: the seed split (illustrative; Marx gives no
+// peasant figures) is basis points of total income and sums to 10000.
+func TestSmallPeasantIncomeSumsToWhole(t *testing.T) {
+	t.Parallel()
+	if got := ComputeTotalIncome(3333, 1667, 5000); got != 10000 {
+		t.Errorf("total = %d, want 10000", got)
 	}
 }

@@ -301,3 +301,43 @@ func TestGetGeneralLawScenario_RoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// R-6ea556: Marx names floating/latent/stagnant (Ch25 §4) but gives no shares;
+// 5000/3000/2000 is illustrative. Army 39 = 19+12+8 by largest remainder.
+func TestComputeReserveArmy_Strata(t *testing.T) {
+	t.Parallel()
+	body := `{"worker_supply":150,"workers_demanded":111,"strata_shares":{"floating_bp":5000,"latent_bp":3000,"stagnant_bp":2000}}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/accumulation/reserve-army", bytes.NewBufferString(body))
+	w := httptest.NewRecorder()
+	h := httpapi.New(nil, httpapi.Deps{GeneralLaw: store.NewMemory(), HistoricalStages: store.NewMemory(), EnclosureEvents: store.NewMemory()})
+	h.ComputeReserveArmyEndpoint(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		ReserveArmySize int64 `json:"reserve_army_size"`
+		Strata          struct {
+			Floating int64 `json:"floating"`
+			Latent   int64 `json:"latent"`
+			Stagnant int64 `json:"stagnant"`
+		} `json:"strata"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.ReserveArmySize != 39 || resp.Strata.Floating != 19 || resp.Strata.Latent != 12 || resp.Strata.Stagnant != 8 {
+		t.Errorf("got size %d strata %+v, want 39 = 19/12/8", resp.ReserveArmySize, resp.Strata)
+	}
+}
+
+func TestComputeReserveArmy_StrataNotWhole_400(t *testing.T) {
+	t.Parallel()
+	body := `{"worker_supply":150,"workers_demanded":111,"strata_shares":{"floating_bp":5000,"latent_bp":3000,"stagnant_bp":1000}}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/accumulation/reserve-army", bytes.NewBufferString(body))
+	w := httptest.NewRecorder()
+	h := httpapi.New(nil, httpapi.Deps{GeneralLaw: store.NewMemory(), HistoricalStages: store.NewMemory(), EnclosureEvents: store.NewMemory()})
+	h.ComputeReserveArmyEndpoint(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", w.Code)
+	}
+}

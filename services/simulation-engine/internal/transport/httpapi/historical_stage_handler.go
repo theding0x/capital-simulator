@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -46,6 +47,10 @@ type seedScenarioRequest struct {
 	CompositionRatio     float64 `json:"composition_ratio"`
 	SurplusRate          float64 `json:"surplus_rate"`
 	Periods              int64   `json:"periods"`
+	// WagePence, when positive, seeds the capital from the stage's labour
+	// supply (v = min(total, free proletarians x wage), c = total - v) in
+	// place of composition_ratio, and enables labour_market in the response.
+	WagePence int64 `json:"wage_pence"`
 }
 
 type seededReproductionCycleDTO struct {
@@ -66,14 +71,31 @@ type seededSurplusValueFundDTO struct {
 	Accumulated int64 `json:"accumulated"`
 }
 
+type labourMarketDTO struct {
+	WagePence          int64   `json:"wage_pence"`
+	Supply             int64   `json:"supply"`
+	Demand             int64   `json:"demand"`
+	ReserveArmySize    int64   `json:"reserve_army_size"`
+	RelativeProportion float64 `json:"relative_proportion"`
+}
+
 type seedScenarioResponse struct {
-	StageID       string                       `json:"stage_id"`
-	StageName     string                       `json:"stage_name"`
-	SeededCapital seededCapitalStockDTO        `json:"seeded_capital"`
-	Separation    producerSeparationDTO        `json:"separation"`
-	SurplusRate   float64                      `json:"surplus_rate"`
-	Periods       int64                        `json:"periods"`
-	Cycles        []seededReproductionCycleDTO `json:"cycles"`
+	StageID       string                `json:"stage_id"`
+	StageName     string                `json:"stage_name"`
+	SeededCapital seededCapitalStockDTO `json:"seeded_capital"`
+	Separation    producerSeparationDTO `json:"separation"`
+	// LabourMarket is present only when wage_pence was given (#582, R-8338b1).
+	LabourMarket *labourMarketDTO `json:"labour_market,omitempty"`
+	// GenesisCapitalFormed and GenesisReconciled report whether the Ch. 31
+	// genesis records for this stage fit within its capital formed.
+	GenesisCapitalFormed int64 `json:"genesis_capital_formed"`
+	GenesisReconciled    bool  `json:"genesis_reconciled"`
+	// EnclosureDisplaced is the population displaced by the Ch. 27 enclosure
+	// events linked to this stage.
+	EnclosureDisplaced int64                        `json:"enclosure_displaced"`
+	SurplusRate        float64                      `json:"surplus_rate"`
+	Periods            int64                        `json:"periods"`
+	Cycles             []seededReproductionCycleDTO `json:"cycles"`
 }
 
 func episodesFromDTO(in []primitiveAccumulationDTO) []simulation.PrimitiveAccumulation {
@@ -211,8 +233,30 @@ func (h *Handler) SeedScenarioFromStage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	separation := simulation.SeparationFromStage(stage, req.PreCapitalistWorkers)
-	seeded := simulation.SeedCapitalStock(stage, req.CompositionRatio)
+	if req.WagePence < 0 {
+		writeError(w, http.StatusBadRequest, "wage_pence cannot be negative")
+		return
+	}
+	separation, err := simulation.SeparationFromStage(stage, req.PreCapitalistWorkers)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	seeded, labour, err := seedStageCapital(stage, separation, req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	reconciliation, err := h.stageGenesisReconciliation(r.Context(), stage)
+	if err != nil {
+		h.writeServerError(w, err)
+		return
+	}
+	enclosures, err := h.enclosureEventsForStage(r.Context(), stage.ID)
+	if err != nil {
+		h.writeServerError(w, err)
+		return
+	}
 	cycles := simulation.RunSimpleReproduction(seeded, req.SurplusRate, req.Periods)
 
 	dto := make([]seededReproductionCycleDTO, len(cycles))
@@ -244,8 +288,56 @@ func (h *Handler) SeedScenarioFromStage(w http.ResponseWriter, r *http.Request) 
 			DisplacedWorkers:     separation.DisplacedWorkers,
 			FreeProletarians:     separation.FreeProletarians,
 		},
-		SurplusRate: req.SurplusRate,
-		Periods:     req.Periods,
-		Cycles:      dto,
+		LabourMarket:         labour,
+		GenesisCapitalFormed: int64(reconciliation.GenesisTotal),
+		GenesisReconciled:    reconciliation.Reconciled,
+		EnclosureDisplaced:   displacedBy(enclosures),
+		SurplusRate:          req.SurplusRate,
+		Periods:              req.Periods,
+		Cycles:               dto,
 	})
+}
+
+// seedStageCapital seeds the starting capital: from the wage bill of the
+// stage's free proletarians when wage_pence is given (also returning the
+// resulting labour market), otherwise from composition_ratio.
+func seedStageCapital(stage simulation.HistoricalStage, sep simulation.ProducerSeparation, req seedScenarioRequest) (simulation.CapitalStock, *labourMarketDTO, error) {
+	if req.WagePence <= 0 {
+		seeded, err := simulation.SeedCapitalStock(stage, req.CompositionRatio)
+		return seeded, nil, err
+	}
+	seeded := simulation.SeedCapitalStockByWage(stage, sep.FreeProletarians, req.WagePence)
+	total := seeded.ConstantCapital + seeded.VariableCapital
+	demand := simulation.ComputeLabourDemand(total, simulation.ComputeOrganicComposition(seeded), req.WagePence)
+	army := simulation.ComputeReserveArmy(sep.FreeProletarians, demand)
+	return seeded, &labourMarketDTO{
+		WagePence:          req.WagePence,
+		Supply:             sep.FreeProletarians,
+		Demand:             demand.Workers,
+		ReserveArmySize:    army.Size,
+		RelativeProportion: army.RelativeProportion,
+	}, nil
+}
+
+// enclosureEventsForStage lists the enclosure events linked to a stage.
+func (h *Handler) enclosureEventsForStage(ctx context.Context, stageID simulation.HistoricalStageID) ([]simulation.EnclosureEvent, error) {
+	all, err := h.EnclosureEvents.ListEnclosureEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	linked := make([]simulation.EnclosureEvent, 0, len(all))
+	for _, e := range all {
+		if e.HistoricalStageID == stageID {
+			linked = append(linked, e)
+		}
+	}
+	return linked, nil
+}
+
+func displacedBy(events []simulation.EnclosureEvent) int64 {
+	var total int64
+	for _, e := range events {
+		total += e.PopulationDisplaced
+	}
+	return total
 }

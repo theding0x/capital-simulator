@@ -38,6 +38,9 @@ type sufficientPriceRequest struct {
 
 type regulateRequest struct {
 	SufficientPrice sufficientPriceRequest `json:"sufficient_price"`
+	// ReplacementYears is the lag before the land fund ships in replacement
+	// labourers; the effective minimum is 1 (#582, R-fa36e4).
+	ReplacementYears int64 `json:"replacement_years,omitempty"`
 }
 
 type independenceRequest struct {
@@ -73,7 +76,8 @@ func toColonialMarketResponse(m simulation.ColonialLabourMarket) colonialMarketR
 }
 
 // CreateColonialMarket handles POST /v1/colonial-markets. Persists a new
-// colonial labour market in its unregulated state.
+// colonial labour market in its unregulated state: surplus_labour_extractable
+// is true only when no land is available.
 func (h *Handler) CreateColonialMarket(w http.ResponseWriter, r *http.Request) {
 	var req colonialMarketRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -85,6 +89,9 @@ func (h *Handler) CreateColonialMarket(w http.ResponseWriter, r *http.Request) {
 		FreeLabourers:   req.FreeLabourers,
 		AnnualWagePence: simulation.Pence(req.AnnualWagePence),
 		LandAvailable:   req.LandAvailable,
+		// Unregulated: surplus labour is extractable only where land is
+		// closed and labour has nowhere to walk off to.
+		SurplusLabourExtractable: !req.LandAvailable,
 	}
 	stored, err := h.ColonialMarkets.CreateColonialLabourMarket(r.Context(), market)
 	if err != nil {
@@ -160,8 +167,13 @@ func (h *Handler) RegulateColonialMarket(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if req.ReplacementYears < 0 {
+		writeError(w, http.StatusBadRequest, "replacement_years cannot be negative")
+		return
+	}
 	scheme := simulation.SystematicColonisation{
-		SufficientPrice: price,
+		SufficientPrice:  price,
+		ReplacementYears: req.ReplacementYears,
 	}
 	updated, err := h.ColonialMarkets.RegulateColonialLabourMarket(r.Context(), id, scheme)
 	if err != nil {

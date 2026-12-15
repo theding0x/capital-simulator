@@ -3,16 +3,36 @@ package simulation
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"math"
+	"sort"
 	"time"
 )
 
+var (
+	// ErrStrataSharesNotWhole is returned when the floating, latent and
+	// stagnant shares are negative or do not sum to 10000 basis points.
+	ErrStrataSharesNotWhole = errors.New("simulation: strata shares must be non-negative and sum to 10000 bp")
+	// ErrCentralisationExceedsFirms is returned when a centralisation absorbs
+	// at least as many firms as exist (the absorber itself must survive).
+	ErrCentralisationExceedsFirms = errors.New("simulation: centralisation absorbs more firms than exist")
+	// ErrCentralisationExceedsCapital is returned when the acquired capital
+	// exceeds the total capital of the concentration.
+	ErrCentralisationExceedsCapital = errors.New("simulation: centralisation acquires more capital than exists")
+	// ErrCentralisationNegative is returned when a centralisation's acquired
+	// capital or absorbed firm count is negative.
+	ErrCentralisationNegative = errors.New("simulation: centralisation acquired_capital and firms_absorbed cannot be negative")
+	// ErrCompositionInputInvalid is returned when a technical composition or
+	// means-of-production price cannot yield a value composition.
+	ErrCompositionInputInvalid = errors.New("simulation: technical composition inputs must be positive")
+)
+
 // TechnicalComposition is the material ratio of means of production to labour-power.
-// TODO(Vol.I Ch.15): activated when machinery chapters extend the organic composition
-// with quantified material input ratios (spindles per operative, etc.).
+// The value composition follows from it via ComputeOrganicCompositionFromTechnical
+// (Vol. I Ch. 25 §1).
 type TechnicalComposition struct {
 	MeansOfProductionUnits int64 `json:"means_of_production_units"`
-	LabourPowerUnits        int64 `json:"labour_power_units"`
+	LabourPowerUnits       int64 `json:"labour_power_units"`
 }
 
 // OrganicComposition is the value composition determined by the technical
@@ -22,8 +42,8 @@ type OrganicComposition struct {
 }
 
 // Concentration records the average capital per firm as accumulation proceeds.
-// TODO(Vol.III Ch.15/27): activated when credit and concentration chapters model
-// the growing average scale of capitals alongside centralisation.
+// Centralise (Vol. I Ch. 25 §2) changes the distribution of capital already to
+// hand: firms fall, total capital is unchanged, the average per firm rises.
 type Concentration struct {
 	TotalCapital Pence `json:"total_capital"`
 	Firms        int64 `json:"firms"`
@@ -39,8 +59,8 @@ func (c Concentration) AverageCapitalPerFirm() Pence {
 
 // Centralisation records capital absorbed by merger or takeover rather than by
 // surplus-value accumulation.
-// TODO(Vol.III Ch.27): activated when the credit system chapter models joint-stock
-// centralisation as a mechanism distinct from Ch.32's expropriation narrative.
+// "Expropriation of capitalist by capitalist, transformation of many small into
+// few large capitals" (Vol. I Ch. 25 §2).
 type Centralisation struct {
 	AcquiredCapital Pence `json:"acquired_capital"`
 	FirmsAbsorbed   int64 `json:"firms_absorbed"`
@@ -49,8 +69,7 @@ type Centralisation struct {
 // RelativeSurplusPopulation is the reserve army divided into its three strata:
 // floating (factory workers displaced by machinery), latent (agricultural
 // workers ready to enter industry), and stagnant (irregular casual labour).
-// TODO(Vol.I Ch.25 extension): activated when RunGeneralLaw is extended to
-// partition IndustrialReserveArmy.Size across the three strata by sector.
+// ComputeRelativeSurplusPopulation partitions IndustrialReserveArmy.Size.
 type RelativeSurplusPopulation struct {
 	Floating int64 `json:"floating"`
 	Latent   int64 `json:"latent"`
@@ -157,6 +176,11 @@ type GeneralLawSnapshot struct {
 }
 
 // RunGeneralLaw simulates the general law of capitalist accumulation.
+//
+// The series is attraction-only: it models accumulation (new capital at the
+// marginal composition) but not repulsion (Vol. I Ch. 25 §2, the splitting-up
+// of old capital). Repulsion is modelled only in the single-step
+// AdvanceGeneralLaw (abode.go). PARTIAL.
 // Each period: the organic composition is computed from the current stock;
 // labour demand and the reserve army are derived from it; then surplus-value
 // is produced and reinvested.
@@ -237,4 +261,75 @@ func proletariatAt(initial int64, initialTotal, total Pence) int64 {
 		return initial
 	}
 	return int64(math.Round(float64(initial) * float64(total) / float64(initialTotal)))
+}
+
+// Validate reports whether the centralisation is well-formed.
+func (cz Centralisation) Validate() error {
+	if cz.AcquiredCapital < 0 || cz.FirmsAbsorbed < 0 {
+		return ErrCentralisationNegative
+	}
+	return nil
+}
+
+// Centralise applies a centralisation to the concentration: the absorbed firms
+// disappear, total capital is unchanged (only its distribution alters, Vol. I
+// Ch. 25 §2), so the average capital per firm rises. At least one firm must
+// survive, and no more capital can change hands than exists.
+func (c Concentration) Centralise(cz Centralisation) (Concentration, error) {
+	if err := cz.Validate(); err != nil {
+		return Concentration{}, err
+	}
+	if cz.FirmsAbsorbed >= c.Firms {
+		return Concentration{}, ErrCentralisationExceedsFirms
+	}
+	if cz.AcquiredCapital > c.TotalCapital {
+		return Concentration{}, ErrCentralisationExceedsCapital
+	}
+	return Concentration{TotalCapital: c.TotalCapital, Firms: c.Firms - cz.FirmsAbsorbed}, nil
+}
+
+// ComputeOrganicCompositionFromTechnical derives the value composition from the
+// technical composition: c = means-of-production units x unit price, v =
+// labour-power units x wage, ratio = c/(c+v) (Vol. I Ch. 25 §1: the value
+// composition reflects the technical one, though only approximately because
+// the unit value of the means of production falls).
+func ComputeOrganicCompositionFromTechnical(tc TechnicalComposition, meansUnitPrice Pence, wagePence int64) (OrganicComposition, error) {
+	if tc.MeansOfProductionUnits < 0 || tc.LabourPowerUnits <= 0 || meansUnitPrice <= 0 || wagePence <= 0 {
+		return OrganicComposition{}, ErrCompositionInputInvalid
+	}
+	c := float64(tc.MeansOfProductionUnits) * float64(meansUnitPrice)
+	v := float64(tc.LabourPowerUnits) * float64(wagePence)
+	return OrganicComposition{Ratio: c / (c + v)}, nil
+}
+
+// StrataShares apportions the reserve army across its three forms in basis
+// points. Marx names the forms (Vol. I Ch. 25 §4) but gives no shares, so any
+// shares supplied are illustrative.
+type StrataShares struct {
+	FloatingBP int64 `json:"floating_bp"`
+	LatentBP   int64 `json:"latent_bp"`
+	StagnantBP int64 `json:"stagnant_bp"`
+}
+
+// ComputeRelativeSurplusPopulation partitions the reserve army into floating,
+// latent and stagnant strata by largest remainder, so the strata always sum to
+// army.Size exactly. Ties go to floating, then latent, then stagnant.
+func ComputeRelativeSurplusPopulation(army IndustrialReserveArmy, shares StrataShares) (RelativeSurplusPopulation, error) {
+	bps := [3]int64{shares.FloatingBP, shares.LatentBP, shares.StagnantBP}
+	if bps[0] < 0 || bps[1] < 0 || bps[2] < 0 || bps[0]+bps[1]+bps[2] != 10000 {
+		return RelativeSurplusPopulation{}, ErrStrataSharesNotWhole
+	}
+	var parts, rem [3]int64
+	var assigned int64
+	for i, bp := range bps {
+		parts[i] = army.Size * bp / 10000
+		rem[i] = army.Size * bp % 10000
+		assigned += parts[i]
+	}
+	order := []int{0, 1, 2}
+	sort.SliceStable(order, func(a, b int) bool { return rem[order[a]] > rem[order[b]] })
+	for k := int64(0); k < army.Size-assigned; k++ {
+		parts[order[k]]++
+	}
+	return RelativeSurplusPopulation{Floating: parts[0], Latent: parts[1], Stagnant: parts[2]}, nil
 }

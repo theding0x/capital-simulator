@@ -206,7 +206,7 @@ func TestSeedScenarioFromStage_Success(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, EnclosureEvents: st})
+	h := seedScenarioHandler(st)
 	body := `{"pre_capitalist_workers":100000,"composition_ratio":0.8,"surplus_rate":1.0,"periods":3}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/historical-stages/"+string(created.ID)+"/seed-scenario", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -274,5 +274,125 @@ func TestSeedScenarioFromStage_BadRequest_BadInputs(t *testing.T) {
 				t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+// seedScenarioHandler wires every store the seed-scenario handler reads.
+func seedScenarioHandler(st *store.Memory) *httpapi.Handler {
+	return httpapi.New(nil, httpapi.Deps{
+		HistoricalStages: st, EnclosureEvents: st,
+		CapitalOrigins: st, ColonialTransfers: st, NationalDebts: st, ProtectionSystems: st,
+	})
+}
+
+func seedEngland(t *testing.T, st *store.Memory) simulation.HistoricalStage {
+	t.Helper()
+	created, err := st.CreateHistoricalStage(context.Background(), simulation.HistoricalStage{
+		Name: "England 15th-18th c.",
+		PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
+			{Period: "1450-1640", Method: "enclosure", LabourersExpropriated: 40000, CapitalFormed: 80000},
+			{Period: "1500-1640", Method: "church", LabourersExpropriated: 15000, CapitalFormed: 30000},
+			{Period: "1500-1800", Method: "plunder", LabourersExpropriated: 0, CapitalFormed: 90000},
+		},
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	return created
+}
+
+func postSeed(h *httpapi.Handler, id simulation.HistoricalStageID, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/v1/historical-stages/"+string(id)+"/seed-scenario", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", string(id))
+	w := httptest.NewRecorder()
+	h.SeedScenarioFromStage(w, req)
+	return w
+}
+
+// R-8338b1: with a wage, v = min(total, free proletarians x wage) and the
+// response carries the labour market, genesis reconciliation and the
+// displaced population of linked enclosure events. Wage 2,500 pence is
+// ILLUSTRATIVE; stage magnitudes follow the seed (not Marx's).
+func TestSeedScenarioFromStage_WageSeedsLabourMarket(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stage := seedEngland(t, st) // 55,000 free proletarians, 200,000 pence capital
+	_, _ = st.CreateEnclosureEvent(t.Context(), simulation.EnclosureEvent{
+		HistoricalStageID: stage.ID, Period: "1814-1820", AcresEnclosed: 794000,
+		PopulationDisplaced: 15000, NewProletarians: 15000, Beneficiary: "Countess of Sutherland",
+	})
+	_, _ = st.CreateColonialTransfer(t.Context(), simulation.ColonialTransfer{
+		HistoricalStageID: stage.ID, From: "Americas", To: "England", ValuePence: 90000, Method: "colonial-plunder",
+	})
+
+	w := postSeed(seedScenarioHandler(st), stage.ID,
+		`{"pre_capitalist_workers":100000,"wage_pence":2500,"surplus_rate":1.0,"periods":2}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		SeededCapital struct {
+			ConstantCapital int64 `json:"constant_capital"`
+			VariableCapital int64 `json:"variable_capital"`
+		} `json:"seeded_capital"`
+		LabourMarket *struct {
+			Supply          int64 `json:"supply"`
+			Demand          int64 `json:"demand"`
+			ReserveArmySize int64 `json:"reserve_army_size"`
+		} `json:"labour_market"`
+		GenesisCapitalFormed int64 `json:"genesis_capital_formed"`
+		GenesisReconciled    bool  `json:"genesis_reconciled"`
+		EnclosureDisplaced   int64 `json:"enclosure_displaced"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	// 55,000 x 2,500 exceeds the 200,000 total, so v takes the whole total.
+	if resp.SeededCapital.VariableCapital != 200000 || resp.SeededCapital.ConstantCapital != 0 {
+		t.Errorf("seeded = %+v, want v=200000 c=0", resp.SeededCapital)
+	}
+	if resp.LabourMarket == nil {
+		t.Fatal("labour_market missing")
+	}
+	if resp.LabourMarket.Supply != 55000 || resp.LabourMarket.Demand != 80 || resp.LabourMarket.ReserveArmySize != 54920 {
+		t.Errorf("labour_market = %+v, want supply 55000 / demand 80 / reserve 54920", *resp.LabourMarket)
+	}
+	if resp.GenesisCapitalFormed != 90000 || !resp.GenesisReconciled {
+		t.Errorf("genesis = %d reconciled=%v, want 90000/true", resp.GenesisCapitalFormed, resp.GenesisReconciled)
+	}
+	if resp.EnclosureDisplaced != 15000 {
+		t.Errorf("enclosure_displaced = %d, want 15000", resp.EnclosureDisplaced)
+	}
+}
+
+func TestSeedScenarioFromStage_WithoutWageOmitsLabourMarket(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stage := seedEngland(t, st)
+	w := postSeed(seedScenarioHandler(st), stage.ID,
+		`{"pre_capitalist_workers":100000,"composition_ratio":0.8,"surplus_rate":1.0,"periods":1}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(w.Body).Decode(&raw); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if _, ok := raw["labour_market"]; ok {
+		t.Error("labour_market must be omitted without wage_pence")
+	}
+}
+
+// R-44f336: a stage that dispossesses more than the pre-capitalist population
+// is rejected, not clamped.
+func TestSeedScenarioFromStage_BadRequest_DisplacedExceedsPopulation(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stage := seedEngland(t, st) // 55,000 displaced
+	w := postSeed(seedScenarioHandler(st), stage.ID,
+		`{"pre_capitalist_workers":50000,"composition_ratio":0.5,"surplus_rate":1.0,"periods":1}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
 	}
 }

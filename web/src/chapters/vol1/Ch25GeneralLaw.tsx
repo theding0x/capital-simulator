@@ -28,6 +28,10 @@ export function Ch25GeneralLaw() {
   // Reserve army calculator
   const [raSupply, setRaSupply] = useState(50);
   const [raDemanded, setRaDemanded] = useState(40);
+  const [raStrata, setRaStrata] = useState(false);
+  const [raFloatingBP, setRaFloatingBP] = useState(5000);
+  const [raLatentBP, setRaLatentBP] = useState(3000);
+  const [raStagnantBP, setRaStagnantBP] = useState(2000);
   const [raResult, setRaResult] = useState<ReserveArmyResult | null>(null);
   const [raLoading, setRaLoading] = useState(false);
   const [raError, setRaError] = useState("");
@@ -111,6 +115,9 @@ export function Ch25GeneralLaw() {
       const r = await api.computeReserveArmy({
         worker_supply: raSupply,
         workers_demanded: raDemanded,
+        ...(raStrata && {
+          strata_shares: { floating_bp: raFloatingBP, latent_bp: raLatentBP, stagnant_bp: raStagnantBP },
+        }),
       });
       setRaResult(r);
     } catch (err) {
@@ -295,6 +302,31 @@ export function Ch25GeneralLaw() {
               />
             </label>
           </div>
+          <label className="form-label">
+            <input type="checkbox" checked={raStrata} onChange={e => setRaStrata(e.target.checked)} />
+            {" "}Split into strata (shares illustrative; Marx names the forms but gives no shares)
+          </label>
+          {raStrata && (
+            <div className="form-row">
+              {([
+                ["Floating (bp)", raFloatingBP, setRaFloatingBP],
+                ["Latent (bp)", raLatentBP, setRaLatentBP],
+                ["Stagnant (bp)", raStagnantBP, setRaStagnantBP],
+              ] as const).map(([label, value, set]) => (
+                <label className="form-label" key={label}>
+                  {label}
+                  <input
+                    type="number"
+                    className="form-input"
+                    value={value}
+                    onChange={e => set(Number(e.target.value))}
+                    min={0}
+                    max={10000}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
           <button type="submit" className="ch-btn" disabled={raLoading}>
             {raLoading ? "Computing…" : "Compute"}
           </button>
@@ -310,6 +342,22 @@ export function Ch25GeneralLaw() {
               <div className="rates-label">Relative Proportion</div>
               <div className="rates-value">{(raResult.relative_proportion * 100).toFixed(1)}%</div>
             </div>
+            {raResult.strata && (
+              <>
+                <div className="rates-card">
+                  <div className="rates-label">Floating</div>
+                  <div className="rates-value">{raResult.strata.floating.toLocaleString()}</div>
+                </div>
+                <div className="rates-card">
+                  <div className="rates-label">Latent</div>
+                  <div className="rates-value">{raResult.strata.latent.toLocaleString()}</div>
+                </div>
+                <div className="rates-card">
+                  <div className="rates-label">Stagnant</div>
+                  <div className="rates-value">{raResult.strata.stagnant.toLocaleString()}</div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </section>

@@ -45,20 +45,48 @@ var (
 	ErrPeriodRequired = errors.New("simulation: period is required")
 )
 
+// ErrEnclosureExceedsStage — the population displaced by the enclosure events
+// linked to a historical stage cannot exceed the labourers that stage records
+// as expropriated (#582, R-f5a6f0).
+var ErrEnclosureExceedsStage = errors.New("simulation: displaced population of linked enclosure events exceeds the stage's labourers_expropriated")
+
 // EnclosureEvent records a single wave of agricultural expropriation: the
 // period in which it occurred, the acreage of common or peasant land seized,
 // the population of producers driven from the land, and the class of
 // beneficiaries who appropriated it.
+//
+// HistoricalStageID optionally links the wave to the Ch. 26 stage it forms
+// part of (R-f5a6f0); NewProletarians is the number of those displaced who
+// became free wage-labourers (R-50f24d) — never more than PopulationDisplaced.
 type EnclosureEvent struct {
-	ID                  EnclosureEventID `json:"id"`
-	Period              string           `json:"period"`
-	AcresEnclosed       int64            `json:"acres_enclosed"`
-	PopulationDisplaced int64            `json:"population_displaced"`
-	Beneficiary         string           `json:"beneficiary"`
-	CreatedAt           time.Time        `json:"created_at"`
+	ID                  EnclosureEventID  `json:"id"`
+	HistoricalStageID   HistoricalStageID `json:"historical_stage_id,omitempty"`
+	Period              string            `json:"period"`
+	AcresEnclosed       int64             `json:"acres_enclosed"`
+	PopulationDisplaced int64             `json:"population_displaced"`
+	NewProletarians     int64             `json:"new_proletarians"`
+	Beneficiary         string            `json:"beneficiary"`
+	CreatedAt           time.Time         `json:"created_at"`
 }
 
-// Validate enforces invariants on an enclosure event.
+// Enclosure projects the event onto the Ch. 27 acre-conservation record: the
+// acres enclosed from the commons reappear, acre for acre, as private land.
+func (e EnclosureEvent) Enclosure() Enclosure {
+	return Enclosure{Period: e.Period, CommonAcres: e.AcresEnclosed, PrivateAcres: e.AcresEnclosed}
+}
+
+// Episode projects the event onto an ExpropriationEpisode: the population
+// displaced are the peasants dispossessed.
+func (e EnclosureEvent) Episode() ExpropriationEpisode {
+	return ExpropriationEpisode{
+		Period:               e.Period,
+		PeasantsDispossessed: e.PopulationDisplaced,
+		NewProletarians:      e.NewProletarians,
+	}
+}
+
+// Validate enforces invariants on an enclosure event, including those of its
+// Enclosure and ExpropriationEpisode projections.
 func (e EnclosureEvent) Validate() error {
 	if e.Period == "" {
 		return ErrPeriodRequired
@@ -71,6 +99,38 @@ func (e EnclosureEvent) Validate() error {
 	}
 	if e.Beneficiary == "" {
 		return ErrBeneficiaryRequired
+	}
+	if err := e.Enclosure().Validate(); err != nil {
+		return err
+	}
+	return e.Episode().Validate()
+}
+
+// TransitionFromEvents folds enclosure events into the AgrarianTransition they
+// jointly make: one episode per event, TotalProletarians their sum.
+func TransitionFromEvents(events []EnclosureEvent) (AgrarianTransition, error) {
+	t := AgrarianTransition{Episodes: make([]ExpropriationEpisode, 0, len(events))}
+	for _, e := range events {
+		ep := e.Episode()
+		t.Episodes = append(t.Episodes, ep)
+		t.TotalProletarians += ep.NewProletarians
+	}
+	if err := t.Validate(); err != nil {
+		return AgrarianTransition{}, err
+	}
+	return t, nil
+}
+
+// CheckEnclosureWithinStage verifies that adding `next` to the events already
+// linked to the stage keeps the total displaced population within
+// stage.TotalLabourersExpropriated() (ErrEnclosureExceedsStage otherwise).
+func CheckEnclosureWithinStage(stage HistoricalStage, linked []EnclosureEvent, next EnclosureEvent) error {
+	displaced := next.PopulationDisplaced
+	for _, e := range linked {
+		displaced += e.PopulationDisplaced
+	}
+	if displaced > stage.TotalLabourersExpropriated() {
+		return ErrEnclosureExceedsStage
 	}
 	return nil
 }

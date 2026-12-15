@@ -110,3 +110,79 @@ func TestNewEnclosureEventID(t *testing.T) {
 		t.Fatalf("expected 24-char hex ID, got %d chars", len(string(id1)))
 	}
 }
+// Marx, Ch. 27: 3,511,770 acres of common land stolen 1801-1831 (l.43);
+// Sutherland, 15,000 inhabitants, 794,000 acres, 1814-1820 (l.47).
+func TestEnclosureEvent_Projections(t *testing.T) {
+	t.Parallel()
+	parliamentary := simulation.EnclosureEvent{
+		Period: "1801–1831", AcresEnclosed: 3511770, Beneficiary: "landlords (Parliamentary enclosures)",
+	}
+	if got, want := parliamentary.Enclosure(), (simulation.Enclosure{Period: "1801–1831", CommonAcres: 3511770, PrivateAcres: 3511770}); got != want {
+		t.Errorf("Enclosure() = %+v, want %+v", got, want)
+	}
+	if err := parliamentary.Validate(); err != nil {
+		t.Fatalf("Parliamentary enclosures rejected: %v", err)
+	}
+
+	sutherland := simulation.EnclosureEvent{
+		Period: "1814–1820", AcresEnclosed: 794000, PopulationDisplaced: 15000,
+		NewProletarians: 15000, Beneficiary: "Countess of Sutherland",
+	}
+	if got := sutherland.Episode(); got.PeasantsDispossessed != 15000 || got.NewProletarians != 15000 || got.Period != "1814–1820" {
+		t.Errorf("Episode() = %+v", got)
+	}
+}
+
+func TestEnclosureEvent_ValidateRejectsMoreProletariansThanDisplaced(t *testing.T) {
+	t.Parallel()
+	e := simulation.EnclosureEvent{
+		Period: "1814–1820", AcresEnclosed: 794000, PopulationDisplaced: 15000,
+		NewProletarians: 15001, Beneficiary: "Countess of Sutherland",
+	}
+	if err := e.Validate(); err != simulation.ErrNewProletariansExceedDispossessed {
+		t.Fatalf("want ErrNewProletariansExceedDispossessed, got %v", err)
+	}
+	e.NewProletarians = -1
+	if err := e.Validate(); err != simulation.ErrDispossessedNegative {
+		t.Fatalf("want ErrDispossessedNegative, got %v", err)
+	}
+}
+
+// Sutherland plus a second, ILLUSTRATIVE episode fold into one AgrarianTransition.
+func TestTransitionFromEvents(t *testing.T) {
+	t.Parallel()
+	events := []simulation.EnclosureEvent{
+		{Period: "1814–1820", AcresEnclosed: 794000, PopulationDisplaced: 15000, NewProletarians: 15000, Beneficiary: "Countess of Sutherland"},
+		{Period: "illustrative", AcresEnclosed: 1000, PopulationDisplaced: 400, NewProletarians: 300, Beneficiary: "illustrative landlord"},
+	}
+	tr, err := simulation.TransitionFromEvents(events)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tr.TotalProletarians != 15300 || tr.SumPeasantsDispossessed() != 15400 || len(tr.Episodes) != 2 {
+		t.Errorf("got %+v, want 15300 proletarians / 15400 dispossessed / 2 episodes", tr)
+	}
+	empty, err := simulation.TransitionFromEvents(nil)
+	if err != nil || empty.Episodes == nil || empty.TotalProletarians != 0 {
+		t.Errorf("empty must yield non-nil episodes and zero total, got %+v (%v)", empty, err)
+	}
+}
+
+func TestCheckEnclosureWithinStage(t *testing.T) {
+	t.Parallel()
+	stage := simulation.HistoricalStage{Name: "s", PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
+		{Period: "p", Method: "enclosure", LabourersExpropriated: 20000, CapitalFormed: 1},
+	}}
+	sutherland := simulation.EnclosureEvent{PopulationDisplaced: 15000}
+	if err := simulation.CheckEnclosureWithinStage(stage, nil, sutherland); err != nil {
+		t.Fatalf("15,000 of 20,000 must fit: %v", err)
+	}
+	second := simulation.EnclosureEvent{PopulationDisplaced: 5000}
+	if err := simulation.CheckEnclosureWithinStage(stage, []simulation.EnclosureEvent{sutherland}, second); err != nil {
+		t.Fatalf("exactly 20,000 must fit: %v", err)
+	}
+	third := simulation.EnclosureEvent{PopulationDisplaced: 5001}
+	if err := simulation.CheckEnclosureWithinStage(stage, []simulation.EnclosureEvent{sutherland}, third); err != simulation.ErrEnclosureExceedsStage {
+		t.Fatalf("want ErrEnclosureExceedsStage, got %v", err)
+	}
+}

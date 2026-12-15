@@ -40,8 +40,8 @@ func TestCreateWageStatute_Created(t *testing.T) {
 	body := map[string]any{
 		"period":              "1349",
 		"jurisdiction":        "England",
-		"max_wage_pence":      24,
-		"min_wage_pence":      0,
+		"max_wage_halfpence":  24,
+		"min_wage_halfpence":  0,
 		"enforcement_penalty": "imprisonment",
 	}
 	b, _ := json.Marshal(body)
@@ -65,7 +65,7 @@ func TestCreateWageStatute_StageNotFound(t *testing.T) {
 
 	body := map[string]any{
 		"period": "1349", "jurisdiction": "England",
-		"max_wage_pence": 24, "min_wage_pence": 0,
+		"max_wage_halfpence": 24, "min_wage_halfpence": 0,
 		"enforcement_penalty": "imprisonment",
 	}
 	b, _ := json.Marshal(body)
@@ -103,7 +103,7 @@ func TestCreateWageStatute_InvalidBounds(t *testing.T) {
 
 	body := map[string]any{
 		"period": "1600", "jurisdiction": "England",
-		"max_wage_pence": 5, "min_wage_pence": 10,
+		"max_wage_halfpence": 5, "min_wage_halfpence": 10,
 		"enforcement_penalty": "fine",
 	}
 	b, _ := json.Marshal(body)
@@ -209,7 +209,7 @@ func TestGetLabourDiscipline_RoundTrip(t *testing.T) {
 
 	wsBody := map[string]any{
 		"period": "1349", "jurisdiction": "England",
-		"max_wage_pence": 24, "min_wage_pence": 0,
+		"max_wage_halfpence": 24, "min_wage_halfpence": 0,
 		"enforcement_penalty": "imprisonment",
 	}
 	b, _ := json.Marshal(wsBody)
@@ -262,7 +262,7 @@ func TestCompareStatutoryWage_Suppression(t *testing.T) {
 	t.Parallel()
 	h := httpapi.New(nil, httpapi.Deps{})
 
-	body := map[string]any{"acted_wage_pence": 31, "market_wage_pence": 35}
+	body := map[string]any{"acted_wage_halfpence": 63, "market_wage_halfpence": 70}
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/v1/statutory-wages/compare", bytes.NewReader(b))
 	w := httptest.NewRecorder()
@@ -282,7 +282,7 @@ func TestCompareStatutoryWage_ZeroMarket(t *testing.T) {
 	t.Parallel()
 	h := httpapi.New(nil, httpapi.Deps{})
 
-	body := map[string]any{"acted_wage_pence": 10, "market_wage_pence": 0}
+	body := map[string]any{"acted_wage_halfpence": 10, "market_wage_halfpence": 0}
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/v1/statutory-wages/compare", bytes.NewReader(b))
 	w := httptest.NewRecorder()

@@ -67,12 +67,16 @@ func TestComputeFarmingSurplus_ZeroRevenue(t *testing.T) {
 
 func TestFarmTenure_Validate_Metayer(t *testing.T) {
 	t.Parallel()
-	// §15th-century metayer: advances one part of stock, product split 50/50.
+	// §15th-century metayer: advances one part of stock, product split "in
+	// proportions determined by contract" (Ch. 29 l.19). The 50/50 share and the
+	// revenue of 1000 are ILLUSTRATIVE; rent = round(1000 x 5000/10000) = 500.
 	ft := simulation.FarmTenure{
 		Form:                 simulation.TenantFormMetayer,
 		LeasePeriodYears:     1,
-		RentPence:            0,
+		RentPence:            500,
 		CapitalAdvancedPence: 500,
+		RevenuePence:         1000,
+		LandlordShareBP:      5000,
 	}
 	if err := ft.Validate(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -82,10 +86,13 @@ func TestFarmTenure_Validate_Metayer(t *testing.T) {
 func TestFarmTenure_Validate_LongLease(t *testing.T) {
 	t.Parallel()
 	// §long-lease effect: 99-year lease, capitalist-farmer, fixed nominal rent.
+	// Harrison: "foure pounds of old rent" = 960 pence; "six or seven years
+	// rent lying by him" -> six years' rent = 5760 pence of capital (fn l.27).
 	ft := simulation.FarmTenure{
-		Form:             simulation.TenantFormCapitalistFarmer,
-		LeasePeriodYears: 99,
-		RentPence:        1200,
+		Form:                 simulation.TenantFormCapitalistFarmer,
+		LeasePeriodYears:     99,
+		RentPence:            960,
+		CapitalAdvancedPence: 5760,
 	}
 	if err := ft.Validate(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -194,5 +201,90 @@ func TestNewFarmTenureID_Unique(t *testing.T) {
 	}
 	if len(string(id1)) != 24 {
 		t.Fatalf("expected 24 hex chars, got %d", len(string(id1)))
+	}
+}
+
+func TestFarmTenure_Validate_MetayerShareRequired(t *testing.T) {
+	t.Parallel()
+	ft := simulation.FarmTenure{Form: simulation.TenantFormMetayer, LeasePeriodYears: 1}
+	if err := ft.Validate(); err != simulation.ErrFarmTenureLandlordShareInvalid {
+		t.Fatalf("want ErrFarmTenureLandlordShareInvalid, got %v", err)
+	}
+}
+
+func TestFarmTenure_Validate_MetayerRentMustMatchShare(t *testing.T) {
+	t.Parallel()
+	// Illustrative: revenue 1000 at a 40% share must pay 400, not 500.
+	ft := simulation.FarmTenure{
+		Form: simulation.TenantFormMetayer, LeasePeriodYears: 1,
+		RevenuePence: 1000, LandlordShareBP: 4000, RentPence: 500,
+	}
+	if err := ft.Validate(); err != simulation.ErrFarmTenureRentShareMismatch {
+		t.Fatalf("want ErrFarmTenureRentShareMismatch, got %v", err)
+	}
+	ft.RentPence = 400
+	if err := ft.Validate(); err != nil {
+		t.Fatalf("matching rent should validate: %v", err)
+	}
+}
+
+func TestFarmTenure_Validate_ShareOutOfRange(t *testing.T) {
+	t.Parallel()
+	ft := simulation.FarmTenure{Form: simulation.TenantFormMetayer, LeasePeriodYears: 1, LandlordShareBP: 10000}
+	if err := ft.Validate(); err != simulation.ErrFarmTenureShareOutOfRange {
+		t.Fatalf("want ErrFarmTenureShareOutOfRange, got %v", err)
+	}
+}
+
+func TestFarmTenure_Validate_CapitalistFarmerNeedsCapital(t *testing.T) {
+	t.Parallel()
+	ft := simulation.FarmTenure{Form: simulation.TenantFormCapitalistFarmer, LeasePeriodYears: 99, RentPence: 960}
+	if err := ft.Validate(); err != simulation.ErrFarmTenureCapitalistCapital {
+		t.Fatalf("want ErrFarmTenureCapitalistCapital, got %v", err)
+	}
+}
+
+func TestFarmTenure_Validate_CapitalistFarmerPaysNoShare(t *testing.T) {
+	t.Parallel()
+	ft := simulation.FarmTenure{
+		Form: simulation.TenantFormCapitalistFarmer, LeasePeriodYears: 99,
+		RentPence: 960, CapitalAdvancedPence: 5760, LandlordShareBP: 5000,
+	}
+	if err := ft.Validate(); err != simulation.ErrFarmTenureCapitalistShare {
+		t.Fatalf("want ErrFarmTenureCapitalistShare, got %v", err)
+	}
+}
+
+// Ch. 29 l.21: 99-year leases while the precious metals fell and wages were
+// lowered. Prices doubled (factor 0.5): the fixed rent of 960 (Harrison) loses
+// 960 of real value; the 600 wage bill (illustrative) loses 600.
+func TestComputeFarmersWindfall_PricesDoubled(t *testing.T) {
+	t.Parallel()
+	got, err := simulation.ComputeFarmersWindfall(960, 600, simulation.MoneyDepreciation{DepreciationFactor: 0.5})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.RentErosion != 960 || got.WageErosion != 600 || got.Total != 1560 {
+		t.Fatalf("want 960/600/1560, got %+v", got)
+	}
+}
+
+func TestComputeFarmersWindfall_NoDepreciation(t *testing.T) {
+	t.Parallel()
+	got, err := simulation.ComputeFarmersWindfall(960, 600, simulation.MoneyDepreciation{DepreciationFactor: 1})
+	if err != nil || got.Total != 0 {
+		t.Fatalf("factor 1 must give zero windfall, got %+v err %v", got, err)
+	}
+}
+
+func TestComputeFarmersWindfall_Invalid(t *testing.T) {
+	t.Parallel()
+	for _, f := range []float64{0, -0.5, 1.5} {
+		if _, err := simulation.ComputeFarmersWindfall(960, 600, simulation.MoneyDepreciation{DepreciationFactor: f}); err != simulation.ErrDepreciationFactorInvalid {
+			t.Errorf("factor %v: want ErrDepreciationFactorInvalid, got %v", f, err)
+		}
+	}
+	if _, err := simulation.ComputeFarmersWindfall(-1, 0, simulation.MoneyDepreciation{DepreciationFactor: 0.5}); err == nil {
+		t.Error("negative rent must be rejected")
 	}
 }

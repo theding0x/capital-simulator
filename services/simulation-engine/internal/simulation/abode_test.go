@@ -203,3 +203,28 @@ func TestApplyLevers(t *testing.T) {
 		t.Error("empty update should be a no-op")
 	}
 }
+
+// R-c496aa (Ch25 §2, repulsion): with no accumulation, a share r of the old
+// capital is renewed at marginal composition m. c=600000, v=300000, m=8000,
+// r=1800 -> v'=278400, c'=621600; employed 120 -> 111, reserve 30 -> 39 at
+// wage 2500. Magnitudes are the seeded abode's (illustrative).
+func TestAdvanceGeneralLawRepulsion(t *testing.T) {
+	t.Parallel()
+	s := NewAbodeState()
+	s.AccumulationRateBP = 0
+	before := s.Readout()
+	if before.EmployedCount != 120 || before.ReserveArmyCount != 30 {
+		t.Fatalf("seed: employed %d reserve %d, want 120/30", before.EmployedCount, before.ReserveArmyCount)
+	}
+	next, _ := AdvanceGeneralLaw(s)
+	if next.VariablePence != 278400 || next.ConstantPence != 621600 {
+		t.Errorf("v'=%d c'=%d, want 278400/621600", next.VariablePence, next.ConstantPence)
+	}
+	if next.ConstantPence+next.VariablePence != s.ConstantPence+s.VariablePence {
+		t.Errorf("repulsion must conserve total capital")
+	}
+	after := next.Readout()
+	if after.EmployedCount != 111 || after.ReserveArmyCount != 39 {
+		t.Errorf("employed %d reserve %d, want 111/39", after.EmployedCount, after.ReserveArmyCount)
+	}
+}
