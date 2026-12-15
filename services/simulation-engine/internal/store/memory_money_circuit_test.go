@@ -41,8 +41,8 @@ func advanceToPurchase(t *testing.T, mem *store.Memory, id circulation.MoneyCirc
 	t.Helper()
 	ctx := context.Background()
 	pp := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
-		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 5120},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 5120},
 	}
 	if _, err := mem.RecordPurchase(ctx, id, pp); err != nil {
 		t.Fatalf("RecordPurchase: %v", err)
@@ -132,8 +132,8 @@ func TestRecordPurchase_ErrPurchaseNotEquivalent(t *testing.T) {
 	pp := circulation.PurchasePhase{
 		// Illustrative: a 12800 wage bill is not Marx's (his is £50, or £64 in
 		// the 100% variant); the weekly labour is his 3,000 hours (§I).
-		LabourLeg: circulation.LabourLeg{Amount: 12800, LabourPowerHours: 3000},
-		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
+		LabourLeg: circulation.LabourLeg{Amount: 12800, LabourPowerHours: 5120},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 5120},
 	}
 	_, err := mem.RecordPurchase(ctx, mc.ID, pp)
 	if !errors.Is(err, circulation.ErrPurchaseNotEquivalent) {

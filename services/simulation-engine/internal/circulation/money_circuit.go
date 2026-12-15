@@ -321,7 +321,8 @@ func (mc MoneyCircuit) CheckProductive(ps ProductiveState) error {
 // therefore represent a value of £500", of which £422 is the capital-value
 // carried over and £78 the surplus-value created in P. Surplus-value may be
 // zero (simple reproduction) but not negative, and the total must be
-// representable (ErrCapitalValueNotCarried).
+// representable (ErrCapitalValueNotCarried). Last, s must be what P's living
+// labour yields over v (ErrSurplusNotFromLabour): ΔM ≙ s, and s arises in P.
 func (mc MoneyCircuit) CheckCommodity(cc CommodityCapital) error {
 	if mc.Productive == nil {
 		return ErrNoProductionPhase
@@ -332,7 +333,22 @@ func (mc MoneyCircuit) CheckCommodity(cc CommodityCapital) error {
 	if cc.ValueOriginal != mc.Productive.TotalAdvance() {
 		return ErrCapitalValueNotCarried
 	}
-	return nil
+	return mc.checkSurplusFromP(cc.ValueSurplus)
+}
+
+// checkSurplusFromP ties C′'s surplus-value to the labour performed in P
+// (#581, R-6d54cd, L-Mp2). The labour-power bought at M—C works its
+// LabourPowerHours in P; the value that labour adds, less v, is the only s
+// C′ may carry. Without a recorded purchase there is no labour to count.
+func (mc MoneyCircuit) checkSurplusFromP(surplus Pence) error {
+	if mc.Purchase == nil {
+		return ErrNoProductionPhase
+	}
+	hours := mc.Purchase.LabourLeg.LabourPowerHours
+	if hours < 0 || hours > math.MaxInt64/60 {
+		return ErrSurplusNotFromLabour
+	}
+	return checkSurplusFromLabour(hours*60, mc.Productive.VariablePence, surplus)
 }
 
 // CheckRealisation enforces the C′—M′ invariants against this circuit's C′

@@ -35,6 +35,7 @@ func (h *Handler) CreateCompoundInterestSchedule(w http.ResponseWriter, r *http.
 		if errors.Is(err, credit.ErrNonPositivePrincipal) ||
 			errors.Is(err, credit.ErrNonPositiveRateBP) ||
 			errors.Is(err, credit.ErrNonPositivePeriodYears) ||
+			errors.Is(err, credit.ErrInvalidFetishForm) ||
 			errors.Is(err, credit.ErrCompoundOverflow) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return

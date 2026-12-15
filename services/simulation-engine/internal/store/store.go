@@ -190,7 +190,7 @@ type ProductiveCircuitStore interface {
 	Capitalise(ctx context.Context, id circulation.ProductiveCircuitID, amount, dc, dv circulation.Pence) (circulation.CapitalisationStep, error)
 	DepositReserve(ctx context.Context, id circulation.ProductiveCircuitID, amount circulation.Pence) (circulation.ReserveFund, error)
 	WithdrawReserve(ctx context.Context, id circulation.ProductiveCircuitID, amount circulation.Pence, reason circulation.ReserveDrawReason) (circulation.ReserveDraw, error)
-	RecordExitCommodity(ctx context.Context, id circulation.ProductiveCircuitID, valueOriginal, valueSurplus circulation.Pence) (circulation.ExitCommodityCapital, error)
+	RecordExitCommodity(ctx context.Context, id circulation.ProductiveCircuitID, valueOriginal, valueSurplus circulation.Pence, livingLabourMinutes int64) (circulation.ExitCommodityCapital, error)
 	RecordExitRealisation(ctx context.Context, id circulation.ProductiveCircuitID, realised circulation.Pence, soldAt time.Time) (circulation.ExitRealisation, error)
 }
 

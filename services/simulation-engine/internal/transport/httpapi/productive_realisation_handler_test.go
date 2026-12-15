@@ -13,7 +13,7 @@ import (
 // Spinning Mill 1871 (Vol. II Ch. 2 §I): C' = 10,000 lbs of yarn = £500,
 // £422 capital-value + £78 surplus-value (legacy pence 42,200 + 7,800).
 const (
-	exitCommodityBody = `{"value_original":42200,"value_surplus":7800}`
+	exitCommodityBody = `{"value_original":42200,"value_surplus":7800,"living_labour_minutes":307200}`
 	notRealisedYet    = `{"realised_pence":42200}`
 	fullRealisation   = `{"realised_pence":50000,"sold_at":"1871-01-06T00:00:00Z"}`
 )
@@ -304,7 +304,22 @@ func TestRecordExitCommodity_CapitalValueNotCircuitAdvanceIs422(t *testing.T) {
 	h := newPCHandler(t)
 	id := createMill(t, h)
 
-	if w := postExitCommodity(h, id, `{"value_original":50000,"value_surplus":7800}`); w.Code != http.StatusUnprocessableEntity {
+	if w := postExitCommodity(h, id, `{"value_original":50000,"value_surplus":7800,"living_labour_minutes":307200}`); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422; body: %s", w.Code, w.Body.String())
+	}
+	if _, present := getCircuit(t, h, id)["exit_commodity"]; present {
+		t.Error("exit_commodity present after rejected C'")
+	}
+}
+
+// #581 R-6d54cd: value_surplus is the value living labour added in P less v,
+// not a free figure. £78 of s stated with no labour recorded is a 422.
+func TestRecordExitCommodity_SurplusWithoutLabourIs422(t *testing.T) {
+	t.Parallel()
+	h := newPCHandler(t)
+	id := createMill(t, h)
+
+	if w := postExitCommodity(h, id, `{"value_original":42200,"value_surplus":7800}`); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422; body: %s", w.Code, w.Body.String())
 	}
 	if _, present := getCircuit(t, h, id)["exit_commodity"]; present {

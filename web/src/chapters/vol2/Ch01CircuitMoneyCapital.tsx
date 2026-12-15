@@ -49,25 +49,27 @@ export function Ch01CircuitMoneyCapital() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
 
-  // purchase form
-  const [labourAmount, setLabourAmount] = useState(26540);
-  const [labourHours, setLabourHours] = useState(1440);
-  const [meansAmount, setMeansAmount] = useState(15660);
-  const [meansHours, setMeansHours] = useState(1440);
+  // purchase form: Spinning Mill 1871 (§II), v £50 and c £372. The 5,120
+  // hours are the £128 of new value at £1 = 2,400 labour-minutes, so P's
+  // labour yields exactly the £78 of surplus-value C′ carries (#581).
+  const [labourAmount, setLabourAmount] = useState(5000);
+  const [labourHours, setLabourHours] = useState(5120);
+  const [meansAmount, setMeansAmount] = useState(37200);
+  const [meansHours, setMeansHours] = useState(5120);
   const [purchaseError, setPurchaseError] = useState("");
 
   // produce form
-  const [constantPence, setConstantPence] = useState(15660);
-  const [variablePence, setVariablePence] = useState(26540);
+  const [constantPence, setConstantPence] = useState(37200);
+  const [variablePence, setVariablePence] = useState(5000);
   const [produceError, setProduceError] = useState("");
 
   // commodity form
   const [valueOriginal, setValueOriginal] = useState(42200);
-  const [valueSurplus, setValueSurplus] = useState(27200);
+  const [valueSurplus, setValueSurplus] = useState(7800);
   const [commodityError, setCommodityError] = useState("");
 
   // realise form
-  const [realisedPence, setRealisedPence] = useState(69400);
+  const [realisedPence, setRealisedPence] = useState(50000);
   const [realiseError, setRealiseError] = useState("");
 
   useEffect(() => {

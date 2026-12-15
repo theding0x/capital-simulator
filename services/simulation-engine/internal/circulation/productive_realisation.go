@@ -16,6 +16,10 @@ type ExitCommodityCapital struct {
 	ProductiveCircuitID ProductiveCircuitID `json:"productive_circuit_id"`
 	ValueOriginal       Pence               `json:"value_original"`
 	ValueSurplus        Pence               `json:"value_surplus"`
+	// LivingLabourMinutes is the labour performed in this circuit's P, in
+	// labour-minutes (#581, R-6d54cd). ValueSurplus must be the value it adds
+	// less v: 307,200 minutes for the Spinning Mill's £78.
+	LivingLabourMinutes int64 `json:"living_labour_minutes"`
 }
 
 // Total returns the value of C' (C + c): the sum a sale must realise.
@@ -34,6 +38,9 @@ func (c ExitCommodityCapital) Validate() error {
 	if c.ValueOriginal > math.MaxInt64-c.ValueSurplus {
 		return errors.New("circulation: value_original + value_surplus overflows")
 	}
+	if c.LivingLabourMinutes < 0 {
+		return errors.New("circulation: living_labour_minutes must not be negative")
+	}
 	return nil
 }
 
@@ -50,7 +57,9 @@ type ExitRealisation struct {
 // R-8de162): first its shape (Validate), then L-Cp1/L-Cp2, that C' carries as
 // its capital-value the circuit's own productive capital c + v. "C' … contains
 // the capital-value P" (Vol. II Ch. 2 §I); any other value_original would
-// let C' carry a capital that was never advanced.
+// let C' carry a capital that was never advanced. Last, its surplus-value must
+// be what the living labour of P yields over v (ErrSurplusNotFromLabour,
+// #581, R-6d54cd): s is not a figure the caller states but the product of P.
 func (p ProductiveCircuit) CheckExitCommodity(c ExitCommodityCapital) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -58,7 +67,7 @@ func (p ProductiveCircuit) CheckExitCommodity(c ExitCommodityCapital) error {
 	if c.ValueOriginal != p.TotalAdvance() {
 		return ErrCapitalValueNotCarried
 	}
-	return nil
+	return checkSurplusFromLabour(c.LivingLabourMinutes, p.VariablePence, c.ValueSurplus)
 }
 
 // ValidateRealisation checks a proposed C'—M' sale against the circuit's

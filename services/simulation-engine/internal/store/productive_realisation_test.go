@@ -16,12 +16,15 @@ const (
 	millOriginal circulation.Pence = 42200
 	millSurplus  circulation.Pence = 7800
 	millTotal    circulation.Pence = 50000
+	// millMinutes is the living labour of P: £128 of new value (v £50 + s £78)
+	// at £1 = 2,400 labour-minutes (#581, R-6d54cd).
+	millMinutes int64 = 307200
 )
 
 func newMillWithExit(t *testing.T) (*store.Memory, circulation.ProductiveCircuitID) {
 	t.Helper()
 	m, id := newCapitaliseCircuit(t, circulation.ReproductionSimple)
-	if _, err := m.RecordExitCommodity(context.Background(), id, millOriginal, millSurplus); err != nil {
+	if _, err := m.RecordExitCommodity(context.Background(), id, millOriginal, millSurplus, millMinutes); err != nil {
 		t.Fatalf("record C': %v", err)
 	}
 	return m, id
@@ -30,7 +33,7 @@ func newMillWithExit(t *testing.T) (*store.Memory, circulation.ProductiveCircuit
 func TestMemory_RecordExitCommodity_UnknownCircuit(t *testing.T) {
 	t.Parallel()
 	m := store.NewMemory()
-	_, err := m.RecordExitCommodity(context.Background(), "nope", millOriginal, millSurplus)
+	_, err := m.RecordExitCommodity(context.Background(), "nope", millOriginal, millSurplus, millMinutes)
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("got %v, want ErrNotFound", err)
 	}
@@ -41,7 +44,7 @@ func TestMemory_RecordExitCommodity_RoundTrip(t *testing.T) {
 	ctx := context.Background()
 	m, id := newCapitaliseCircuit(t, circulation.ReproductionSimple)
 
-	got, err := m.RecordExitCommodity(ctx, id, millOriginal, millSurplus)
+	got, err := m.RecordExitCommodity(ctx, id, millOriginal, millSurplus, millMinutes)
 	if err != nil {
 		t.Fatalf("record C': %v", err)
 	}
@@ -66,7 +69,7 @@ func TestMemory_RecordExitCommodity_RoundTrip(t *testing.T) {
 func TestMemory_RecordExitCommodity_SecondIsAlreadyExists(t *testing.T) {
 	t.Parallel()
 	m, id := newMillWithExit(t)
-	_, err := m.RecordExitCommodity(context.Background(), id, millOriginal, millSurplus)
+	_, err := m.RecordExitCommodity(context.Background(), id, millOriginal, millSurplus, millMinutes)
 	if !errors.Is(err, store.ErrAlreadyExists) {
 		t.Fatalf("got %v, want ErrAlreadyExists", err)
 	}
@@ -76,10 +79,10 @@ func TestMemory_RecordExitCommodity_RejectsInvalidValues(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	m, id := newCapitaliseCircuit(t, circulation.ReproductionSimple)
-	if _, err := m.RecordExitCommodity(ctx, id, 0, millSurplus); err == nil {
+	if _, err := m.RecordExitCommodity(ctx, id, 0, millSurplus, millMinutes); err == nil {
 		t.Fatal("zero value_original accepted")
 	}
-	if _, err := m.RecordExitCommodity(ctx, id, millOriginal, -1); err == nil {
+	if _, err := m.RecordExitCommodity(ctx, id, millOriginal, -1, millMinutes); err == nil {
 		t.Fatal("negative value_surplus accepted")
 	}
 	pc, _ := m.GetProductiveCircuit(ctx, id)
@@ -197,7 +200,7 @@ func TestMemory_RecordExitCommodity_CapitalValueMustBeCircuitAdvance(t *testing.
 	t.Parallel()
 	ctx := context.Background()
 	m, id := newCapitaliseCircuit(t, circulation.ReproductionSimple)
-	if _, err := m.RecordExitCommodity(ctx, id, millTotal, millSurplus); !errors.Is(err, circulation.ErrCapitalValueNotCarried) {
+	if _, err := m.RecordExitCommodity(ctx, id, millTotal, millSurplus, millMinutes); !errors.Is(err, circulation.ErrCapitalValueNotCarried) {
 		t.Fatalf("got %v, want ErrCapitalValueNotCarried", err)
 	}
 	pc, err := m.GetProductiveCircuit(ctx, id)
@@ -221,10 +224,10 @@ func TestMemory_RecordExitCommodity_FollowsCapitalisation(t *testing.T) {
 	if _, err := m.Capitalise(ctx, id, 7800, 7800, 0); err != nil {
 		t.Fatalf("capitalise: %v", err)
 	}
-	if _, err := m.RecordExitCommodity(ctx, id, millOriginal, millSurplus); !errors.Is(err, circulation.ErrCapitalValueNotCarried) {
+	if _, err := m.RecordExitCommodity(ctx, id, millOriginal, millSurplus, millMinutes); !errors.Is(err, circulation.ErrCapitalValueNotCarried) {
 		t.Errorf("C' on the pre-capitalisation £422: got %v, want ErrCapitalValueNotCarried", err)
 	}
-	if _, err := m.RecordExitCommodity(ctx, id, 50000, millSurplus); err != nil {
+	if _, err := m.RecordExitCommodity(ctx, id, 50000, millSurplus, millMinutes); err != nil {
 		t.Errorf("C' on the enlarged £500: %v", err)
 	}
 }
@@ -275,5 +278,33 @@ func TestMemory_GetProductiveCircuit_ExitFieldsAreCopies(t *testing.T) {
 	again, _ := m.GetProductiveCircuit(ctx, id)
 	if again.ExitCommodity.ValueSurplus != millSurplus {
 		t.Errorf("stored ValueSurplus = %d after caller mutation, want %d", again.ExitCommodity.ValueSurplus, millSurplus)
+	}
+}
+
+// #581 R-6d54cd: the surplus-value of C' is the value living labour added in
+// P less v. A C' that states £78 of s from less labour, or from none, is
+// refused and the circuit stays without a C'.
+func TestMemory_RecordExitCommodity_SurplusMustComeFromLabour(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m, id := newCapitaliseCircuit(t, circulation.ReproductionSimple)
+	for _, minutes := range []int64{0, 180000, millMinutes - 24} {
+		if _, err := m.RecordExitCommodity(ctx, id, millOriginal, millSurplus, minutes); !errors.Is(err, circulation.ErrSurplusNotFromLabour) {
+			t.Errorf("minutes %d: got %v, want ErrSurplusNotFromLabour", minutes, err)
+		}
+	}
+	pc, err := m.GetProductiveCircuit(ctx, id)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if pc.ExitCommodity != nil {
+		t.Fatalf("rejected C' was recorded: %+v", pc.ExitCommodity)
+	}
+	got, err := m.RecordExitCommodity(ctx, id, millOriginal, millSurplus, millMinutes)
+	if err != nil {
+		t.Fatalf("Spinning Mill C': %v", err)
+	}
+	if got.LivingLabourMinutes != millMinutes {
+		t.Errorf("LivingLabourMinutes = %d, want %d", got.LivingLabourMinutes, millMinutes)
 	}
 }

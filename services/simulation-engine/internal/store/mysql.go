@@ -1642,7 +1642,7 @@ func (m *MySQL) WithdrawReserve(ctx context.Context, id circulation.ProductiveCi
 
 // RecordExitCommodity records C' for the circuit, once. The productive_circuits
 // row is locked FOR UPDATE first so the exists-check and the insert cannot race.
-func (m *MySQL) RecordExitCommodity(ctx context.Context, id circulation.ProductiveCircuitID, valueOriginal, valueSurplus circulation.Pence) (circulation.ExitCommodityCapital, error) {
+func (m *MySQL) RecordExitCommodity(ctx context.Context, id circulation.ProductiveCircuitID, valueOriginal, valueSurplus circulation.Pence, livingLabourMinutes int64) (circulation.ExitCommodityCapital, error) {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return circulation.ExitCommodityCapital{}, err
@@ -1664,14 +1664,14 @@ func (m *MySQL) RecordExitCommodity(ctx context.Context, id circulation.Producti
 	if err := ensureAbsent(ctx, tx, exists, string(id)); err != nil {
 		return circulation.ExitCommodityCapital{}, err
 	}
-	c := circulation.ExitCommodityCapital{ProductiveCircuitID: id, ValueOriginal: valueOriginal, ValueSurplus: valueSurplus}
+	c := circulation.ExitCommodityCapital{ProductiveCircuitID: id, ValueOriginal: valueOriginal, ValueSurplus: valueSurplus, LivingLabourMinutes: livingLabourMinutes}
 	pc := circulation.ProductiveCircuit{ConstantPence: circulation.Pence(constant), VariablePence: circulation.Pence(variable)}
 	if err := pc.CheckExitCommodity(c); err != nil {
 		return circulation.ExitCommodityCapital{}, err
 	}
 	const ins = `INSERT INTO productive_circuit_commodities
-		(productive_circuit_id, value_original, value_surplus) VALUES (?, ?, ?)`
-	if _, err := tx.ExecContext(ctx, ins, string(id), int64(valueOriginal), int64(valueSurplus)); err != nil {
+		(productive_circuit_id, value_original, value_surplus, living_labour_minutes) VALUES (?, ?, ?, ?)`
+	if _, err := tx.ExecContext(ctx, ins, string(id), int64(valueOriginal), int64(valueSurplus), livingLabourMinutes); err != nil {
 		if isDuplicateKey(err) {
 			return circulation.ExitCommodityCapital{}, ErrAlreadyExists
 		}
@@ -1761,9 +1761,9 @@ type rowQuerier interface {
 
 // queryExitCommodity reads the circuit's C', or nil when none is recorded.
 func queryExitCommodity(ctx context.Context, q rowQuerier, id circulation.ProductiveCircuitID) (*circulation.ExitCommodityCapital, error) {
-	const sel = `SELECT value_original, value_surplus FROM productive_circuit_commodities WHERE productive_circuit_id = ?`
-	var original, surplus int64
-	err := q.QueryRowContext(ctx, sel, string(id)).Scan(&original, &surplus)
+	const sel = `SELECT value_original, value_surplus, living_labour_minutes FROM productive_circuit_commodities WHERE productive_circuit_id = ?`
+	var original, surplus, minutes int64
+	err := q.QueryRowContext(ctx, sel, string(id)).Scan(&original, &surplus, &minutes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1774,6 +1774,7 @@ func queryExitCommodity(ctx context.Context, q rowQuerier, id circulation.Produc
 		ProductiveCircuitID: id,
 		ValueOriginal:       circulation.Pence(original),
 		ValueSurplus:        circulation.Pence(surplus),
+		LivingLabourMinutes: minutes,
 	}, nil
 }
 

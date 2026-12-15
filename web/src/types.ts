@@ -1954,6 +1954,9 @@ export interface ExitCommodityCapital {
   productive_circuit_id: string;
   value_original: number;
   value_surplus: number;
+  // Living labour performed in P, in labour-minutes. value_surplus must be the
+  // value it adds (24 minutes to the penny) less v (#581).
+  living_labour_minutes: number;
 }
 
 // The C'—M' sale that closes a productive circuit. realised_pence must cover
@@ -1985,6 +1988,7 @@ export interface ProductiveCircuit {
 export interface RecordExitCommodityInput {
   value_original: number;
   value_surplus: number;
+  living_labour_minutes: number;
 }
 
 export interface RecordRealisationInput {
