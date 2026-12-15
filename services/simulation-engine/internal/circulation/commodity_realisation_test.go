@@ -117,8 +117,8 @@ func TestVol2Ch03_EnsureRealised_Incomplete(t *testing.T) {
 func TestVol2Ch03_ValidateTerminal(t *testing.T) {
 	t.Parallel()
 	simpleC := CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800}
-	// Seed 5eed…030b: all £78 of surplus capitalised, C″ = £578.
-	enlarged := CommodityAugmented{ConstantPence: 45000, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: 7800}
+	// Seed 5eed…030b: all £78 of surplus capitalised, C″ = £592.41.
+	enlarged := CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7800}
 	cases := []struct {
 		name string
 		mode ReproductionMode
@@ -131,8 +131,8 @@ func TestVol2Ch03_ValidateTerminal(t *testing.T) {
 		{"simple shrunk", ReproductionSimple, CommodityAugmented{ConstantPence: 37200, VariablePence: 5000}, ErrTerminalModeMismatch},
 		{"extended C″", ReproductionExtended, enlarged, nil},
 		{"extended not enlarged", ReproductionExtended, simpleC, ErrTerminalModeMismatch},
-		{"extended nothing capitalised", ReproductionExtended, CommodityAugmented{ConstantPence: 45000, VariablePence: 5000, SurplusPence: 7800}, ErrTerminalModeMismatch},
-		{"capitalised beyond surplus", ReproductionExtended, CommodityAugmented{ConstantPence: 45000, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: 7801}, ErrCapitalisedExceedsSurplus},
+		{"extended nothing capitalised", ReproductionExtended, CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241}, ErrTerminalModeMismatch},
+		{"capitalised beyond surplus", ReproductionExtended, CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7801}, ErrCapitalisedExceedsSurplus},
 		{"negative capitalised", ReproductionMixed, CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: -1}, ErrCapitalisedExceedsSurplus},
 		{"mixed at C′", ReproductionMixed, simpleC, nil},
 		{"mixed enlarged", ReproductionMixed, enlarged, nil},
@@ -177,10 +177,90 @@ func TestVol2Ch03_Close(t *testing.T) {
 	if closed.Terminal.CommodityCircuitID != cc.ID {
 		t.Errorf("terminal circuit id = %q, want %q", closed.Terminal.CommodityCircuitID, cc.ID)
 	}
-	if _, err := cc.Close(CommodityAugmented{ConstantPence: 45000, VariablePence: 5000, SurplusPence: 7800}); !errors.Is(err, ErrTerminalModeMismatch) {
+	if _, err := cc.Close(CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241}); !errors.Is(err, ErrTerminalModeMismatch) {
 		t.Errorf("enlarged simple close: err = %v, want ErrTerminalModeMismatch", err)
 	}
 	if _, err := closed.Close(terminal); !errors.Is(err, ErrCommodityCircuitClosed) {
 		t.Errorf("second close: err = %v, want ErrCommodityCircuitClosed", err)
+	}
+}
+
+// TestVol2Ch03_ValidateTerminal_CapitalValueTraces: the enlargement of C″ is
+// caused by capitalised surplus-value, so c″ + v″ == c + v + capitalised in
+// every mode, and a mixed circuit that capitalises nothing closes on C′
+// again (#580, R-a1d1c7).
+func TestVol2Ch03_ValidateTerminal_CapitalValueTraces(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		mode ReproductionMode
+		aug  CommodityAugmented
+		want error
+	}{
+		{"extended, 1p capitalised admits only 1p more capital", ReproductionExtended,
+			CommodityAugmented{ConstantPence: 1_000_000, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: 1}, ErrTerminalCapitalUntraced},
+		{"extended, capital short of c + v + capitalised", ReproductionExtended,
+			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 20000, CapitalisedPence: 7800}, ErrTerminalCapitalUntraced},
+		{"extended, constant composition", ReproductionExtended,
+			CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7800}, nil},
+		{"mixed, enlarged with nothing capitalised", ReproductionMixed,
+			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 9000}, ErrTerminalModeMismatch},
+		{"mixed, nothing capitalised, C′ again", ReproductionMixed,
+			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800}, nil},
+		{"mixed, £30 capitalised", ReproductionMixed,
+			CommodityAugmented{ConstantPence: 39845, VariablePence: 5355, SurplusPence: 8353, CapitalisedPence: 3000}, nil},
+		{"mixed, £30 capitalised but capital not enlarged", ReproductionMixed,
+			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 12000, CapitalisedPence: 3000}, ErrTerminalCapitalUntraced},
+		{"simple, capital reshuffled into s", ReproductionSimple,
+			CommodityAugmented{ConstantPence: 37000, VariablePence: 5000, SurplusPence: 8000}, ErrTerminalCapitalUntraced},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cc := spinningMill1871()
+			cc.Mode = tt.mode
+			if err := cc.ValidateTerminal(tt.aug); !errors.Is(err, tt.want) {
+				t.Errorf("ValidateTerminal = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestVol2Ch03_Validate_OpeningIsANonNegativeSum: W(C′) = c + v + s is a sum
+// of labour-value magnitudes, so no component may be negative, a first
+// investment included, and the sum must be representable (#580, R-5a3543,
+// R-b407ed).
+func TestVol2Ch03_Validate_OpeningIsANonNegativeSum(t *testing.T) {
+	t.Parallel()
+	open := func(c, v, s Pence, first bool) CommodityCircuit {
+		return CommodityCircuit{
+			Initial:           OpeningCommodityCapital{ConstantPence: c, VariablePence: v, SurplusPence: s, PoundsTotal: 10000},
+			Mode:              ReproductionSimple,
+			IsFirstInvestment: first,
+		}
+	}
+	cases := []struct {
+		name string
+		cc   CommodityCircuit
+		want error
+	}{
+		{"Spinning Mill C′", open(37200, 5000, 7800, false), nil},
+		{"first investment opens on C, s = 0", open(37200, 5000, 0, true), nil},
+		{"C′ without surplus-value", open(37200, 5000, 0, false), ErrNotCommodityCapital},
+		{"first investment, negative s", open(37200, 5000, -1, true), ErrNegativeCommodityComponent},
+		{"negative s", open(37200, 5000, -7800, false), ErrNegativeCommodityComponent},
+		{"negative c", open(-1, 5000, 7800, false), ErrNegativeCommodityComponent},
+		{"negative v", open(37200, -1, 7800, false), ErrNegativeCommodityComponent},
+		{"c + v overflows", open(math.MaxInt64, 1, 7800, false), ErrOpeningOverflow},
+		{"c + v + s overflows", open(math.MaxInt64-5000, 5000, 1, false), ErrOpeningOverflow},
+		{"first investment, c + v + s overflows", open(math.MaxInt64, 0, 1, true), ErrOpeningOverflow},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if err := tt.cc.Validate(); !errors.Is(err, tt.want) {
+				t.Errorf("Validate = %v, want %v", err, tt.want)
+			}
+		})
 	}
 }

@@ -117,7 +117,7 @@ func TestMemory_CloseCommodityCircuit_RequiresRealisation(t *testing.T) {
 			t.Fatalf("RecordPartialSale(%d): %v", s.Quantity, err)
 		}
 	}
-	if _, err := st.CloseCommodityCircuit(ctx, cc.ID, circulation.CommodityAugmented{ConstantPence: 45000, VariablePence: 5000, SurplusPence: 7800}); !errors.Is(err, circulation.ErrTerminalModeMismatch) {
+	if _, err := st.CloseCommodityCircuit(ctx, cc.ID, circulation.CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241}); !errors.Is(err, circulation.ErrTerminalModeMismatch) {
 		t.Fatalf("enlarged simple close: err = %v, want ErrTerminalModeMismatch", err)
 	}
 	closed, err := st.CloseCommodityCircuit(ctx, cc.ID, terminal)

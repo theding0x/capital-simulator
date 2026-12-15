@@ -9,10 +9,11 @@ import "errors"
 // occurs after C′—M′ realisation and before the M—C purchase.
 
 var (
-	ErrBranchingExceedsSurplus = errors.New("circulation: revenue cannot exceed the realised surplus-value")
-	ErrBranchingModeMismatch   = errors.New("circulation: revenue branch contradicts the reproduction mode")
-	ErrBranchingUnbalanced     = errors.New("circulation: reproduction fund + revenue + capitalised must equal the realised money")
-	ErrBranchingNegative       = errors.New("circulation: branching components cannot be negative")
+	ErrBranchingExceedsSurplus    = errors.New("circulation: revenue cannot exceed the realised surplus-value")
+	ErrBranchingModeMismatch      = errors.New("circulation: revenue branch contradicts the reproduction mode")
+	ErrBranchingUnbalanced        = errors.New("circulation: reproduction fund + revenue + capitalised must equal the realised money")
+	ErrBranchingNegative          = errors.New("circulation: branching components cannot be negative")
+	ErrBranchingCapitalUnreplaced = errors.New("circulation: the money realised does not replace the capital-value c + v")
 )
 
 // MoneyBranching is the fork of the realised M′ into its three destinations.
@@ -44,17 +45,36 @@ func (b MoneyBranching) Validate() error {
 	return nil
 }
 
-// BranchMoney forks the fully realised C′ into reproduction fund, revenue and
-// capitalised surplus. revenuePence is the share of surplus-value consumed as
-// revenue; the remainder of the surplus is capitalised. The reproduction fund
-// is the original capital-value c + v. Simple reproduction requires all
-// surplus to go to revenue, extended reproduction none of it; mixed allows any
-// split.
+// BranchMoney forks the realised M′ into reproduction fund, revenue and
+// capitalised surplus.
+//
+// "Not until its transformation into money has been accomplished does the
+// movement branch out": the surplus-value embodied in C′ is not yet realised
+// (L-Cp2), so BranchMoney refuses with ErrCommodityCapitalUnrealised until
+// the recorded partial sales have realised the whole of C′ (#580, R-90ca43).
+// What branches is the money those sales actually fetched, not W(C′): the
+// reproduction fund replaces the capital-value c + v, and the rest of M′ is
+// the surplus fund that revenuePence and the capitalised remainder divide.
+// Where prices departed from values the surplus fund differs from s by the
+// price-value divergence, a transfer between buyer and seller (L-CM2); a sale
+// so far below value that M′ cannot replace c + v leaves no surplus fund and
+// returns ErrBranchingCapitalUnreplaced.
+//
+// Simple reproduction requires the whole surplus fund to go to revenue,
+// extended reproduction none of it; mixed allows any split.
 func (c CommodityCircuit) BranchMoney(revenuePence Pence) (MoneyBranching, error) {
-	surplus := c.Initial.SurplusPence
+	if err := c.EnsureRealised(); err != nil {
+		return MoneyBranching{}, err
+	}
 	if revenuePence < 0 {
 		return MoneyBranching{}, ErrBranchingNegative
 	}
+	realised := c.Realisation().RealisedMoneyPence
+	fund := c.Initial.ValueOriginalPence()
+	if realised < fund {
+		return MoneyBranching{}, ErrBranchingCapitalUnreplaced
+	}
+	surplus := realised - fund
 	if revenuePence > surplus {
 		return MoneyBranching{}, ErrBranchingExceedsSurplus
 	}
@@ -70,8 +90,8 @@ func (c CommodityCircuit) BranchMoney(revenuePence Pence) (MoneyBranching, error
 	}
 	b := MoneyBranching{
 		CommodityCircuitID:    c.ID,
-		RealisedPence:         c.Initial.Total(),
-		ReproductionFundPence: c.Initial.ValueOriginalPence(),
+		RealisedPence:         realised,
+		ReproductionFundPence: fund,
 		RevenuePence:          revenuePence,
 		CapitalisedPence:      surplus - revenuePence,
 	}

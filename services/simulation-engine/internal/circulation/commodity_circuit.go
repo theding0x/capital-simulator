@@ -24,6 +24,12 @@ var (
 	ErrCapitalisedExceedsSurplus     = errors.New("circulation: capitalised pence cannot exceed the surplus-value realised in C′—M′")
 	ErrCommodityCircuitClosed        = errors.New("circulation: the circuit is already closed; its terminal C′ cannot be rewritten")
 	ErrTerminalOverflow              = errors.New("circulation: terminal c + v + s overflows")
+	ErrNegativeCommodityComponent    = errors.New("circulation: c, v and s of C′ must each be non-negative")
+	ErrOpeningOverflow               = errors.New("circulation: opening c + v + s overflows")
+	// ErrTerminalCapitalUntraced: the terminal capital-value c″ + v″ must be
+	// the opening c + v plus the surplus-value capitalised from this
+	// circuit's own s (Vol. II Ch. 3, L-Cp1).
+	ErrTerminalCapitalUntraced = errors.New("circulation: terminal c + v must equal the opening c + v plus the capitalised surplus-value")
 	// ErrCommodityCapitalSpoiled: the body of C′ spoiled in circulation
 	// (market-service recorded a value-loss), so C′—M′ never happened and
 	// no circuit of the capital may record its realisation (Vol. II Ch. 5;
@@ -242,8 +248,21 @@ type CommodityCircuit struct {
 	CreatedAt         time.Time                 `json:"created_at"`
 }
 
+// Validate checks the opening extreme. W(C′) = c + v + s is a sum of
+// labour-value magnitudes, so each component is non-negative and the sum is
+// representable. A C′ carries surplus-value; only a first investment, whose
+// opening extreme is C rather than C′, may open with s == 0 (#580, R-5a3543,
+// R-b407ed).
 func (c CommodityCircuit) Validate() error {
-	if !c.IsFirstInvestment && c.Initial.SurplusPence <= 0 {
+	o := c.Initial
+	if o.ConstantPence < 0 || o.VariablePence < 0 || o.SurplusPence < 0 {
+		return ErrNegativeCommodityComponent
+	}
+	if o.ConstantPence > math.MaxInt64-o.VariablePence ||
+		o.ConstantPence+o.VariablePence > math.MaxInt64-o.SurplusPence {
+		return ErrOpeningOverflow
+	}
+	if !c.IsFirstInvestment && o.SurplusPence == 0 {
 		return ErrNotCommodityCapital
 	}
 	if c.Mode != ReproductionSimple && c.Mode != ReproductionExtended && c.Mode != ReproductionMixed {
@@ -399,10 +418,14 @@ func (c CommodityCircuit) EnsureRealised() error {
 //
 //   - simple:   terminal Total == W(C′) and nothing is capitalised;
 //   - extended: terminal Total > W(C′) and CapitalisedPence > 0 (C″);
-//   - mixed:    terminal Total ≥ W(C′).
+//   - mixed:    C″ when something is capitalised, otherwise C′ again.
 //
 // In every mode the capitalised portion is drawn from the realised
-// surplus-value, so 0 ≤ CapitalisedPence ≤ Initial.SurplusPence.
+// surplus-value, so 0 ≤ CapitalisedPence ≤ Initial.SurplusPence, and the
+// enlargement is caused by it: "If a part of the surplus-value enters into the
+// capital circuit, C″, an enlarged C′, appears at the close" (Vol. II Ch. 3,
+// L-Cp1). The terminal capital-value therefore traces to the opening one,
+// c″ + v″ == c + v + CapitalisedPence (#580, R-a1d1c7).
 func (c CommodityCircuit) ValidateTerminal(aug CommodityAugmented) error {
 	if aug.ConstantPence < 0 || aug.VariablePence < 0 || aug.SurplusPence < 0 {
 		return ErrTerminalModeMismatch
@@ -425,11 +448,17 @@ func (c CommodityCircuit) ValidateTerminal(aug CommodityAugmented) error {
 			return ErrTerminalModeMismatch
 		}
 	case ReproductionMixed:
-		if aug.Total() < opening {
+		if aug.CapitalisedPence > 0 && aug.Total() <= opening ||
+			aug.CapitalisedPence == 0 && aug.Total() != opening {
 			return ErrTerminalModeMismatch
 		}
 	default:
 		return ErrTerminalModeMismatch
+	}
+	// Opening c + v and the capitalised amount are bounded by the opening
+	// total, which Validate keeps representable, so this sum cannot overflow.
+	if aug.ConstantPence+aug.VariablePence != c.Initial.ValueOriginalPence()+aug.CapitalisedPence {
+		return ErrTerminalCapitalUntraced
 	}
 	return nil
 }

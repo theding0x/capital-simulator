@@ -76,9 +76,25 @@ func TestSeed_V2Ch03_MPSourcesTraceToCircuits(t *testing.T) {
 		t.Errorf("030b coal source: %v", err)
 	}
 	extended.MPSources = []circulation.MeansOfProductionSource{src}
-	cDoublePrime := circulation.CommodityAugmented{ConstantPence: 45000, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: 7800, PoundsTotal: 11560}
+	cDoublePrime := circulation.CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7800, PoundsTotal: 11848}
 	if _, err := extended.Close(cDoublePrime); err != nil {
 		t.Errorf("seeded C″ of 030b does not close: %v", err)
+	}
+	// 00086 rewrites the seeded C″ to these constant-composition magnitudes
+	// (#580, R-a7d79d); Down restores 00030's and touches only 030b.
+	fix, err := migrationsFS.ReadFile("migrations/00086_v2_ch03_seed_cdoubleprime_composition.sql")
+	if err != nil {
+		t.Fatalf("read 00086: %v", err)
+	}
+	fixUp, fixDown, ok := strings.Cut(string(fix), "-- +goose Down")
+	if !ok {
+		t.Fatal("00086 has no Down section")
+	}
+	if !regexp.MustCompile(`terminal_constant = 44076,\s+terminal_variable = 5924,\s+terminal_surplus\s+= 9241,\s+terminal_pounds\s+= 11848\s+WHERE id = '5eed000000000000030b'`).MatchString(fixUp) {
+		t.Error("00086 Up does not set 030b's C″ to c 44076, v 5924, s 9241, 11848 lbs")
+	}
+	if !strings.Contains(fixDown, "WHERE id = '5eed000000000000030b'") || strings.Count(fixDown, "UPDATE") != 1 {
+		t.Error("00086 Down must restore only 030b")
 	}
 
 	// Down deletes only by seed ids.
