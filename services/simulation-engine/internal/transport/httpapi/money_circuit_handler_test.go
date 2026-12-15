@@ -256,7 +256,7 @@ func TestRecordMoneyProduce_CompositionNotPreserved(t *testing.T) {
 	h := newMoneyCircuitHandler(t)
 	id := createSpinningMill1871MC(t, h)
 
-	purchaseBody := `{"labour_amount":5000,"labour_power_hours":3000,"means_amount":37200,"means_capacity_hours":3000}`
+	purchaseBody := `{"labour_amount":5000,"labour_power_hours":5120,"means_amount":37200,"means_capacity_hours":5120}`
 	pr := httptest.NewRequest(http.MethodPost, "/v1/money-circuits/"+id+"/purchase", strings.NewReader(purchaseBody))
 	pr.Header.Set("Content-Type", "application/json")
 	pr.SetPathValue("id", id)
@@ -302,7 +302,7 @@ func postMoneyStep(h *httpapi.Handler, id, step, body string) *httptest.Response
 func spinningMillMCAtP(t *testing.T, h *httpapi.Handler) string {
 	t.Helper()
 	id := createSpinningMill1871MC(t, h)
-	if w := postMoneyStep(h, id, "purchase", `{"labour_amount":5000,"labour_power_hours":3000,"means_amount":37200,"means_capacity_hours":3000}`); w.Code != http.StatusOK {
+	if w := postMoneyStep(h, id, "purchase", `{"labour_amount":5000,"labour_power_hours":5120,"means_amount":37200,"means_capacity_hours":5120}`); w.Code != http.StatusOK {
 		t.Fatalf("purchase status = %d; body: %s", w.Code, w.Body.String())
 	}
 	if w := postMoneyStep(h, id, "produce", `{"constant_pence":37200,"variable_pence":5000}`); w.Code != http.StatusOK {
@@ -318,6 +318,21 @@ func TestRecordMoneyCommodity_CapitalValueNotCarried(t *testing.T) {
 	h := newMoneyCircuitHandler(t)
 	id := spinningMillMCAtP(t, h)
 	if w := postMoneyStep(h, id, "commodity", `{"value_original":50000,"value_surplus":7800}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+	if w := postMoneyStep(h, id, "commodity", `{"value_original":42200,"value_surplus":7800}`); w.Code != http.StatusOK {
+		t.Fatalf("Spinning Mill C′ status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestRecordMoneyCommodity_SurplusNotFromLabour (#581, R-6d54cd): s is the
+// value the 5,120 hours of P add less v = £50, i.e. £78. A C′ asserting £200
+// of surplus-value from that labour is a 400, and nothing is recorded.
+func TestRecordMoneyCommodity_SurplusNotFromLabour(t *testing.T) {
+	t.Parallel()
+	h := newMoneyCircuitHandler(t)
+	id := spinningMillMCAtP(t, h)
+	if w := postMoneyStep(h, id, "commodity", `{"value_original":42200,"value_surplus":20000}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
 	if w := postMoneyStep(h, id, "commodity", `{"value_original":42200,"value_surplus":7800}`); w.Code != http.StatusOK {

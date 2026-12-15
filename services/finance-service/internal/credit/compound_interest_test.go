@@ -226,6 +226,24 @@ func TestNewCompoundInterestSchedule_ValidationErrors(t *testing.T) {
 	}
 }
 
+// TestNewCompoundInterestSchedule_FetishFormValidated (#581, R-329157): Ch. 24
+// grades three forms of the capital fetish (simple interest, compound
+// interest, M—M′). Any other fetish_form is refused.
+func TestNewCompoundInterestSchedule_FetishFormValidated(t *testing.T) {
+	t.Parallel()
+
+	for _, form := range []credit.FetishForm{credit.FormSimpleInterest, credit.FormCompoundInterest, credit.FormMM} {
+		if _, err := credit.NewCompoundInterestSchedule(100000, 500, 1, form); err != nil {
+			t.Errorf("form %d: unexpected error %v", form, err)
+		}
+	}
+	for _, form := range []credit.FetishForm{0, -1, 4, 99} {
+		if _, err := credit.NewCompoundInterestSchedule(100000, 500, 1, form); !errors.Is(err, credit.ErrInvalidFetishForm) {
+			t.Errorf("form %d: err = %v, want ErrInvalidFetishForm", form, err)
+		}
+	}
+}
+
 // TestNewCompoundInterestID_Format verifies IDs are 24-char hex strings.
 func TestNewCompoundInterestID_Format(t *testing.T) {
 	t.Parallel()

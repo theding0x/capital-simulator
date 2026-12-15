@@ -1006,7 +1006,7 @@ func (m *Memory) WithdrawReserve(_ context.Context, id circulation.ProductiveCir
 }
 
 // RecordExitCommodity records C' for the circuit, once.
-func (m *Memory) RecordExitCommodity(_ context.Context, id circulation.ProductiveCircuitID, valueOriginal, valueSurplus circulation.Pence) (circulation.ExitCommodityCapital, error) {
+func (m *Memory) RecordExitCommodity(_ context.Context, id circulation.ProductiveCircuitID, valueOriginal, valueSurplus circulation.Pence, livingLabourMinutes int64) (circulation.ExitCommodityCapital, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	pc, ok := m.productiveCircuits[id]
@@ -1016,7 +1016,7 @@ func (m *Memory) RecordExitCommodity(_ context.Context, id circulation.Productiv
 	if pc.ExitCommodity != nil {
 		return circulation.ExitCommodityCapital{}, ErrAlreadyExists
 	}
-	c := circulation.ExitCommodityCapital{ProductiveCircuitID: id, ValueOriginal: valueOriginal, ValueSurplus: valueSurplus}
+	c := circulation.ExitCommodityCapital{ProductiveCircuitID: id, ValueOriginal: valueOriginal, ValueSurplus: valueSurplus, LivingLabourMinutes: livingLabourMinutes}
 	if err := pc.CheckExitCommodity(c); err != nil {
 		return circulation.ExitCommodityCapital{}, err
 	}

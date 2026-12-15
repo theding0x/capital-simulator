@@ -15,8 +15,8 @@ import (
 func TestPurchasePhaseValidate_SpinningMill1871(t *testing.T) {
 	t.Parallel()
 	p := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
-		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 5120},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 5120},
 	}
 	if err := p.Validate(); err != nil {
 		t.Fatalf("valid purchase phase rejected: %v", err)
@@ -29,7 +29,7 @@ func TestPurchasePhaseValidate_SpinningMill1871(t *testing.T) {
 func TestPurchasePhaseValidate_InsufficientMeans(t *testing.T) {
 	t.Parallel()
 	p := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 5120},
 		MeansLeg:  circulation.MeansLeg{Amount: 10000, MeansCapacityHours: 1000},
 	}
 	if err := p.Validate(); !errors.Is(err, circulation.ErrLabourMeansMismatch) {
@@ -43,7 +43,7 @@ func TestPurchasePhaseValidate_InsufficientMeans(t *testing.T) {
 func TestPurchasePhaseValidate_ExcessMeans(t *testing.T) {
 	t.Parallel()
 	p := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 5120},
 		MeansLeg:  circulation.MeansLeg{Amount: 80000, MeansCapacityHours: 8000},
 	}
 	if err := p.Validate(); !errors.Is(err, circulation.ErrLabourMeansMismatch) {
@@ -55,8 +55,8 @@ func TestPurchasePhaseValidate_ExcessMeans(t *testing.T) {
 func TestPurchasePhaseTotal(t *testing.T) {
 	t.Parallel()
 	p := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
-		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 5120},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 5120},
 	}
 	if got := p.Total(); got != 42200 {
 		t.Fatalf("expected 42200 (£422), got %d", got)
@@ -305,8 +305,8 @@ func TestMoneyCircuitCheckPurchase_AtValue(t *testing.T) {
 	t.Parallel()
 	mc := circulation.MoneyCircuit{Advance: circulation.MoneyAdvance{Amount: 42200}}
 	p := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
-		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 5120},
+		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 5120},
 	}
 	if err := mc.CheckPurchase(p); err != nil {
 		t.Fatalf("equivalent purchase rejected: %v", err)
@@ -332,8 +332,8 @@ func TestMoneyCircuitCheckPurchase_NotEquivalent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p := circulation.PurchasePhase{
-				LabourLeg: circulation.LabourLeg{Amount: tc.labour, LabourPowerHours: 3000},
-				MeansLeg:  circulation.MeansLeg{Amount: tc.means, MeansCapacityHours: 3000},
+				LabourLeg: circulation.LabourLeg{Amount: tc.labour, LabourPowerHours: 5120},
+				MeansLeg:  circulation.MeansLeg{Amount: tc.means, MeansCapacityHours: 5120},
 			}
 			if err := mc.CheckPurchase(p); !errors.Is(err, circulation.ErrPurchaseNotEquivalent) {
 				t.Fatalf("expected ErrPurchaseNotEquivalent, got %v", err)
@@ -348,7 +348,7 @@ func TestMoneyCircuitCheckPurchase_ProportionalLawFirst(t *testing.T) {
 	t.Parallel()
 	mc := circulation.MoneyCircuit{Advance: circulation.MoneyAdvance{Amount: 42200}}
 	p := circulation.PurchasePhase{
-		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
+		LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 5120},
 		MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 1000},
 	}
 	if err := mc.CheckPurchase(p); !errors.Is(err, circulation.ErrLabourMeansMismatch) {
@@ -363,8 +363,8 @@ func spinningMillAtMC() circulation.MoneyCircuit {
 		Advance: circulation.MoneyAdvance{Amount: 42200},
 		Moment:  circulation.MomentMC,
 		Purchase: &circulation.PurchasePhase{
-			LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 3000},
-			MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 3000},
+			LabourLeg: circulation.LabourLeg{Amount: 5000, LabourPowerHours: 5120},
+			MeansLeg:  circulation.MeansLeg{Amount: 37200, MeansCapacityHours: 5120},
 		},
 	}
 }

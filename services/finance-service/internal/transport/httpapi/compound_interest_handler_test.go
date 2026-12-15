@@ -169,3 +169,18 @@ func TestCreateCompoundInterestSchedule_OverflowIs422(t *testing.T) {
 		t.Errorf("status = %d, want 422", got)
 	}
 }
+
+// TestCreateCompoundInterestSchedule_InvalidFetishFormIs422 (#581, R-329157):
+// a fetish_form outside 1–3, or missing, is refused.
+func TestCreateCompoundInterestSchedule_InvalidFetishFormIs422(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	for _, body := range []string{
+		`{"principal":10000,"rate_bp":500,"period_years":10,"fetish_form":7}`,
+		`{"principal":10000,"rate_bp":500,"period_years":10}`,
+	} {
+		if got := postCompound(t, ts.URL, body); got != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status = %d, want 422", body, got)
+		}
+	}
+}

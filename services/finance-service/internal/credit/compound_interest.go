@@ -57,6 +57,10 @@ var (
 	// (L-M2). The Ch. 21 sentinel ErrInterestExceedsProfit is reused for the
 	// profit bound.
 	ErrClaimExceedsWorkingDay = errors.New("credit: compound claim exceeds the surplus-labour the working day can yield")
+
+	// ErrInvalidFetishForm is returned when fetish_form is not one of the
+	// three forms Ch. 24 distinguishes (#581, R-329157).
+	ErrInvalidFetishForm = errors.New("credit: fetish_form must be 1 (simple interest), 2 (compound interest) or 3 (M—M′)")
 )
 
 // ── CompoundInterestID ────────────────────────────────────────────────────────
@@ -79,7 +83,9 @@ func (id CompoundInterestID) IsZero() bool { return id == "" }
 
 // ── FetishForm ────────────────────────────────────────────────────────────────
 
-// FetishForm classifies the degree of capital-fetishism in an interest form.
+// FetishForm classifies the degree of capital-fetishism in an interest form:
+// it is the spec's CapitalFetish, the appearance of M—M′ as money begetting
+// money, graded by how far each form hides the surplus-labour behind it.
 type FetishForm int
 
 const (
@@ -93,6 +99,12 @@ const (
 	// with no visible intermediate circuit — the highest fetish form.
 	FormMM FetishForm = 3
 )
+
+// Valid reports whether f is one of FormSimpleInterest, FormCompoundInterest
+// or FormMM.
+func (f FetishForm) Valid() bool {
+	return f >= FormSimpleInterest && f <= FormMM
+}
 
 // ── AccumulationLimit ─────────────────────────────────────────────────────────
 
@@ -186,6 +198,7 @@ func computeFinalValue(principal, rateBP, periodYears int64) (int64, error) {
 //	principal <= 0   → ErrNonPositivePrincipal
 //	rateBP <= 0      → ErrNonPositiveRateBP
 //	periodYears <= 0 → ErrNonPositivePeriodYears
+//	form not 1–3     → ErrInvalidFetishForm
 //
 //	compound value beyond int64 → ErrCompoundOverflow
 //
@@ -203,6 +216,9 @@ func NewCompoundInterestSchedule(principal, rateBP, periodYears int64, form Feti
 	}
 	if periodYears <= 0 {
 		return CompoundInterestSchedule{}, ErrNonPositivePeriodYears
+	}
+	if !form.Valid() {
+		return CompoundInterestSchedule{}, ErrInvalidFetishForm
 	}
 	final, err := computeFinalValue(principal, rateBP, periodYears)
 	if err != nil {

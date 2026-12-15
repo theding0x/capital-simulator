@@ -44,7 +44,7 @@ func TestMoneyCircuitCheckCommodity(t *testing.T) {
 		wantErr  error
 	}{
 		{"Spinning Mill 1871: £422 + £78", spinningMillAtP(), 42200, 7800, nil},
-		{"no surplus-value (allowed: s may be zero)", spinningMillAtP(), 42200, 0, nil},
+		{"surplus-value short of what P's labour yields", spinningMillAtP(), 42200, 0, circulation.ErrSurplusNotFromLabour},
 		{"capital-value inflated to £500", spinningMillAtP(), 50000, 7800, circulation.ErrCapitalValueNotCarried},
 		{"capital-value short by a penny", spinningMillAtP(), 42199, 7800, circulation.ErrCapitalValueNotCarried},
 		{"negative surplus-value", spinningMillAtP(), 42200, -1, circulation.ErrCapitalValueNotCarried},
@@ -138,14 +138,14 @@ func TestProductiveCircuitCheckExitCommodity(t *testing.T) {
 		wantErr  error
 	}{
 		{"Spinning Mill 1871: £422 + £78", 42200, 7800, nil},
-		{"zero surplus-value", 42200, 0, nil},
+		{"zero surplus-value from 307,200 minutes", 42200, 0, circulation.ErrSurplusNotFromLabour},
 		{"capital-value £500", 50000, 7800, circulation.ErrCapitalValueNotCarried},
 		{"capital-value £1", 100, 7800, circulation.ErrCapitalValueNotCarried},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c := circulation.ExitCommodityCapital{ValueOriginal: tt.original, ValueSurplus: tt.surplus}
+			c := circulation.ExitCommodityCapital{ValueOriginal: tt.original, ValueSurplus: tt.surplus, LivingLabourMinutes: 307200}
 			if err := pc.CheckExitCommodity(c); !errors.Is(err, tt.wantErr) {
 				t.Errorf("CheckExitCommodity = %v, want %v", err, tt.wantErr)
 			}

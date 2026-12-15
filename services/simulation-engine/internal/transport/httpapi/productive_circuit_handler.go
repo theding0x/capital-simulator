@@ -58,6 +58,7 @@ type exitCommodityResponse struct {
 	ProductiveCircuitID string `json:"productive_circuit_id"`
 	ValueOriginal       int64  `json:"value_original"`
 	ValueSurplus        int64  `json:"value_surplus"`
+	LivingLabourMinutes int64  `json:"living_labour_minutes"`
 }
 
 // exitRealisationResponse is the C'—M' sale that closed the circuit.
@@ -72,6 +73,7 @@ func toExitCommodityResponse(c circulation.ExitCommodityCapital) exitCommodityRe
 		ProductiveCircuitID: string(c.ProductiveCircuitID),
 		ValueOriginal:       int64(c.ValueOriginal),
 		ValueSurplus:        int64(c.ValueSurplus),
+		LivingLabourMinutes: c.LivingLabourMinutes,
 	}
 }
 
@@ -433,12 +435,14 @@ func (h *Handler) DrawReserve(w http.ResponseWriter, r *http.Request) {
 
 // RecordExitCommodity handles POST /v1/productive-circuits/{id}/commodity: it
 // records C', the exit form of the circuit's P. A second C' is a 409; a C'
-// whose value_original is not the circuit's own c + v is a 422 (#559).
+// whose value_original is not the circuit's own c + v is a 422 (#559), as is
+// a value_surplus that living_labour_minutes over v does not yield (#581).
 func (h *Handler) RecordExitCommodity(w http.ResponseWriter, r *http.Request) {
 	id := circulation.ProductiveCircuitID(r.PathValue("id"))
 	var req struct {
-		ValueOriginal int64 `json:"value_original"`
-		ValueSurplus  int64 `json:"value_surplus"`
+		ValueOriginal       int64 `json:"value_original"`
+		ValueSurplus        int64 `json:"value_surplus"`
+		LivingLabourMinutes int64 `json:"living_labour_minutes"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -448,12 +452,13 @@ func (h *Handler) RecordExitCommodity(w http.ResponseWriter, r *http.Request) {
 		ProductiveCircuitID: id,
 		ValueOriginal:       circulation.Pence(req.ValueOriginal),
 		ValueSurplus:        circulation.Pence(req.ValueSurplus),
+		LivingLabourMinutes: req.LivingLabourMinutes,
 	}
 	if err := c.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	recorded, err := h.ProductiveCircuits.RecordExitCommodity(r.Context(), id, c.ValueOriginal, c.ValueSurplus)
+	recorded, err := h.ProductiveCircuits.RecordExitCommodity(r.Context(), id, c.ValueOriginal, c.ValueSurplus, c.LivingLabourMinutes)
 	if err != nil {
 		h.writeExitError(w, err)
 		return
@@ -513,6 +518,7 @@ func (h *Handler) writeExitError(w http.ResponseWriter, err error) {
 	case errors.Is(err, circulation.ErrPartialRealisation),
 		errors.Is(err, circulation.ErrRealisationExceedsValue),
 		errors.Is(err, circulation.ErrCapitalValueNotCarried),
+		errors.Is(err, circulation.ErrSurplusNotFromLabour),
 		errors.Is(err, circulation.ErrNoCommodityCapital):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:

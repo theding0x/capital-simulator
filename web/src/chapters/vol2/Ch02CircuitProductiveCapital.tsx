@@ -20,10 +20,12 @@ const DEFAULT_FORM: CreateProductiveCircuitInput = {
 };
 
 // Spinning Mill 1871 exit C′ (legacy 100-pence-per-pound scale): 42,200 carried
-// over (£422) + 7,800 surplus (£78) = 50,000 (£500).
+// over (£422) + 7,800 surplus (£78) = 50,000 (£500). The surplus is the value
+// P's living labour adds less v: 307,200 labour-minutes is £128, less £50 (#581).
 const DEFAULT_EXIT_COMMODITY: RecordExitCommodityInput = {
   value_original: 42200,
   value_surplus: 7800,
+  living_labour_minutes: 307200,
 };
 const DEFAULT_REALISED_PENCE = 50000;
 
@@ -365,7 +367,8 @@ export function Ch02CircuitProductiveCapital() {
               <h3>Realise C&prime;&mdash;M&prime;</h3>
               <p className="pc-realise-note">
                 C&prime; must be sold at its value and in its entirety: a sale smaller than
-                C&prime; is rejected and nothing is recorded.
+                C&prime; is rejected and nothing is recorded. Its surplus-value is the
+                value P&rsquo;s living labour adds (24 labour-minutes to the penny) less v.
               </p>
               <dl className="pc-balance">
                 {exitCommodity ? (
@@ -374,6 +377,8 @@ export function Ch02CircuitProductiveCapital() {
                     <dd>{fmt(exitCommodity.value_original)}</dd>
                     <dt>C&prime; surplus-value</dt>
                     <dd>{fmt(exitCommodity.value_surplus)}</dd>
+                    <dt>Living labour in P</dt>
+                    <dd>{exitCommodity.living_labour_minutes.toLocaleString()} min</dd>
                     <dt>C&prime; total</dt>
                     <dd>
                       <strong>{fmt(exitCommodity.value_original + exitCommodity.value_surplus)}</strong>
@@ -411,6 +416,15 @@ export function Ch02CircuitProductiveCapital() {
                         type="number"
                         value={exitForm.value_surplus}
                         onChange={(e) => setExitForm({ ...exitForm, value_surplus: Number(e.target.value) })}
+                        min={0}
+                      />
+                    </label>
+                    <label>
+                      Living labour in P (minutes)
+                      <input
+                        type="number"
+                        value={exitForm.living_labour_minutes}
+                        onChange={(e) => setExitForm({ ...exitForm, living_labour_minutes: Number(e.target.value) })}
                         min={0}
                       />
                     </label>
