@@ -1504,8 +1504,8 @@ func TestMemory_CrisisRoundTrip(t *testing.T) {
 	m := NewMemory()
 	ctx := context.Background()
 
-	// §crisis-A: 30% writedown on a 1000 bp pre-crisis rate restores it to 1429.
-	c, err := tendency.NewCrisis(30, 1000)
+	// §crisis-A: 80c + 20v + 10s; a 30% writedown of c lifts p′ from 1000 to 1316.
+	c, err := tendency.NewCrisis(30, 80, 20, 10)
 	if err != nil {
 		t.Fatalf("new crisis: %v", err)
 	}
@@ -1519,8 +1519,8 @@ func TestMemory_CrisisRoundTrip(t *testing.T) {
 	if created.CreatedAt.IsZero() {
 		t.Error("expected a created-at timestamp")
 	}
-	if created.PostCrisisProfitRate != 1429 {
-		t.Errorf("PostCrisisProfitRate = %d, want 1429", created.PostCrisisProfitRate)
+	if created.PostCrisisProfitRate != 1316 {
+		t.Errorf("PostCrisisProfitRate = %d, want 1316", created.PostCrisisProfitRate)
 	}
 
 	got, err := m.GetCrisis(ctx, created.ID)
@@ -1544,7 +1544,7 @@ func TestMemory_CreateCrisisDuplicate(t *testing.T) {
 	t.Parallel()
 	m := NewMemory()
 	ctx := context.Background()
-	c, err := tendency.NewCrisis(30, 1000)
+	c, err := tendency.NewCrisis(30, 80, 20, 10)
 	if err != nil {
 		t.Fatalf("new crisis: %v", err)
 	}
@@ -1575,11 +1575,11 @@ func TestMemory_ListCrises_NewestFirst(t *testing.T) {
 	m := NewMemory()
 	ctx := context.Background()
 
-	first, err := tendency.NewCrisis(20, 800)
+	first, err := tendency.NewCrisis(20, 84, 16, 8)
 	if err != nil {
 		t.Fatalf("new first: %v", err)
 	}
-	second, err := tendency.NewCrisis(50, 600)
+	second, err := tendency.NewCrisis(50, 88, 12, 6)
 	if err != nil {
 		t.Fatalf("new second: %v", err)
 	}

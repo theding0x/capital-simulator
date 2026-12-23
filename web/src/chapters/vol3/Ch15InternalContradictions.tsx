@@ -57,13 +57,13 @@ const KINDS: KindMeta[] = [
   },
 ];
 
-// restoredProfitRate mirrors tendency.restoredProfitRate (round-half-up): writing
-// down a fraction w of constant capital shrinks the denominator and lifts p′.
-function restoredProfitRate(pre: number, writedown: number): number {
-  const denom = BASIS_POINTS - writedown * 100;
-  if (denom <= 0) return pre;
-  const numer = pre * BASIS_POINTS;
-  return Math.floor((numer + Math.floor(denom / 2)) / denom);
+// profitRateAfterWritedown mirrors tendency.profitRateAfterWritedown
+// (round-half-up): w percent is written off c alone, so p′ = s/((1−w)c + v).
+// Returns null when no capital is advanced.
+function profitRateAfterWritedown(w: number, c: number, v: number, s: number): number | null {
+  const denom = (100 - w) * c + 100 * v;
+  if (denom <= 0) return null;
+  return Math.floor((100 * s * BASIS_POINTS) / denom + 0.5);
 }
 
 // concentrationPath mirrors tendency.CapitalConcentration.Path / FinalC:
@@ -85,7 +85,9 @@ export function Ch15InternalContradictions() {
 
   // §II/§III crisis events.
   const [writedown, setWritedown] = useState(30);
-  const [preCrisis, setPreCrisis] = useState(1000);
+  const [crisisC, setCrisisC] = useState(80);
+  const [crisisV, setCrisisV] = useState(20);
+  const [crisisS, setCrisisS] = useState(10);
   const [crises, setCrises] = useState<CrisisResponse[]>([]);
   const [crisisError, setCrisisError] = useState<string | null>(null);
 
@@ -132,7 +134,9 @@ export function Ch15InternalContradictions() {
     try {
       await financeApi.createCrisis({
         constant_capital_writedown: writedown,
-        pre_crisis_profit_rate: preCrisis,
+        constant_capital: crisisC,
+        variable_capital: crisisV,
+        surplus_value: crisisS,
       });
       await refreshCrises();
       await refreshSummary();
@@ -141,7 +145,8 @@ export function Ch15InternalContradictions() {
     }
   }
 
-  const previewPost = restoredProfitRate(preCrisis, writedown);
+  const previewPre = profitRateAfterWritedown(0, crisisC, crisisV, crisisS);
+  const previewPost = profitRateAfterWritedown(writedown, crisisC, crisisV, crisisS);
   const path = concentrationPath(initialC, concSRate, periods);
   const finalC = path[path.length - 1];
   const resultingCapital = absorbedCapitals * absorbedSize;
@@ -209,9 +214,11 @@ export function Ch15InternalContradictions() {
       <section className="v3-ch15-section" aria-label="Crisis events">
         <h4>Crisis: violent resolution restores the rate</h4>
         <p className="v3-ch15-subintro">
-          A crisis writes down a percentage of constant capital. Shrinking the
-          denominator of <code>p′ = s/(c+v)</code> lifts the rate — the harsher
-          the devaluation, the greater the restoration.
+          A crisis writes down a fraction <code>w</code> of constant capital, and
+          of constant capital alone: <code>v</code> and <code>s</code> are held as
+          they were. The rate rises from <code>s/(c+v)</code> to{" "}
+          <code>s/((1−w)c+v)</code> — the harsher the devaluation, the greater the
+          restoration.
         </p>
         <div className="v3-ch15-form">
           <label>
@@ -225,18 +232,38 @@ export function Ch15InternalContradictions() {
             />
           </label>
           <label>
-            Pre-crisis rate of profit (bp)
+            Constant capital c
             <input
               type="number"
               min={0}
-              value={preCrisis}
-              onChange={(e) => setPreCrisis(Number(e.target.value))}
+              value={crisisC}
+              onChange={(e) => setCrisisC(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Variable capital v
+            <input
+              type="number"
+              min={0}
+              value={crisisV}
+              onChange={(e) => setCrisisV(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Surplus-value s
+            <input
+              type="number"
+              min={0}
+              value={crisisS}
+              onChange={(e) => setCrisisS(Number(e.target.value))}
             />
           </label>
           <div className="v3-ch15-preview">
             <span className="v3-ch15-preview-label">Restored p′</span>
             <span className="v3-ch15-preview-figure">
-              {pct(preCrisis)} → {pct(previewPost)}
+              {previewPre === null || previewPost === null
+                ? "—"
+                : `${pct(previewPre)} → ${pct(previewPost)}`}
             </span>
           </div>
           <button type="button" className="v3-ch15-btn" onClick={recordCrisis}>
@@ -249,7 +276,8 @@ export function Ch15InternalContradictions() {
           <table className="v3-ch15-table">
             <thead>
               <tr>
-                <th>Writedown</th>
+                <th>Capital struck</th>
+                <th>Writedown of c</th>
                 <th>Pre-crisis p′</th>
                 <th>Post-crisis p′</th>
                 <th>Δ</th>
@@ -258,6 +286,9 @@ export function Ch15InternalContradictions() {
             <tbody>
               {crises.map((c) => (
                 <tr key={c.id}>
+                  <td>
+                    {num(c.constant_capital)}c + {num(c.variable_capital)}v + {num(c.surplus_value)}s
+                  </td>
                   <td>{c.constant_capital_writedown}%</td>
                   <td className="v3-ch15-rate-base">{pct(c.pre_crisis_profit_rate)}</td>
                   <td className="v3-ch15-rate">{pct(c.post_crisis_profit_rate)}</td>
@@ -405,7 +436,7 @@ export function Ch15InternalContradictions() {
               <li>
                 <span className="v3-ch15-latest-label">Latest crisis</span>
                 <span>
-                  {summary.latest_crisis.constant_capital_writedown}% writedown ·{" "}
+                  {summary.latest_crisis.constant_capital_writedown}% of c written down ·{" "}
                   {pct(summary.latest_crisis.pre_crisis_profit_rate)} →{" "}
                   {pct(summary.latest_crisis.post_crisis_profit_rate)}
                 </span>

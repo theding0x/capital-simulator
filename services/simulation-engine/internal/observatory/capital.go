@@ -12,10 +12,13 @@ import (
 // gives no adult working day: the ten-hour day, five hours of it necessary.
 const defaultSurplusRateBP = 10000
 
-// trade names a seeded capital and gives its own rate of surplus-value.
+// trade names a seeded capital and gives its own rate of surplus-value. turnovers
+// is the number of turnovers a year of its circulating capital, where the seeded
+// number would not suit that part; 0 keeps the seeded one.
 type trade struct {
 	name          string
 	surplusRateBP int64
+	turnovers     int64
 }
 
 // trades holds the seeded capitals. Their rates of surplus-value differ because
@@ -25,20 +28,25 @@ type trade struct {
 // causing more or less considerable local differences". The average here is a
 // result, never an input. Except for the mill, the rate is
 // (day − 5 hours) ÷ 5 hours.
+//
+// Five low or high seeded turnover numbers are replaced. Gas is consumed as it is
+// made, and coal sold continuously; a locomotive takes three months to build (Vol. II
+// Ch. 12) and must then be sold; tanning alone takes one and a half to two months
+// (Ch. 13); the steelworks turns over as often as the textile mill.
 var trades = map[circulation.IndustrialCapitalID]trade{
-	"5eed000000000000000401": {"Spinning mill", 15385}, // £80 ÷ £52 (Vol. I Ch. 9)
-	"5eed000000000000009001": {"Tannery", defaultSurplusRateBP},
-	"5eed000000000000009011": {"Steelworks", 14000}, // 12-hour shifts (Ch. 10)
-	"5eed000000000000009021": {"Textile mill", defaultSurplusRateBP},
-	"5eed000000000000009101": {"Bakery", 14000},          // 12 hours net of rest (Ch. 10)
-	"5eed000000000000009111": {"Lucifer matches", 17000}, // 12 to 15 hours, 13.5 taken (Ch. 10)
-	"5eed000000000000009121": {"Pottery", defaultSurplusRateBP},
-	"5eed000000000000009131": {"Brickfield", defaultSurplusRateBP},
-	"5eed000000000000009141": {"Calico print and dye", 11000}, // 10½ hours (Ch. 10)
-	"5eed000000000000009151": {"Brewery", defaultSurplusRateBP},
-	"5eed000000000000009161": {"Colliery", 6000}, // 8-hour shifts (Ch. 15)
-	"5eed000000000000009171": {"Gas-works", defaultSurplusRateBP},
-	"5eed000000000000009181": {"Locomotive works", defaultSurplusRateBP},
+	"5eed000000000000000401": {"Spinning mill", 15385, 0}, // £80 ÷ £52 (Vol. I Ch. 9)
+	"5eed000000000000009001": {"Tannery", defaultSurplusRateBP, 5},
+	"5eed000000000000009011": {"Steelworks", 14000, 4}, // 12-hour shifts (Ch. 10)
+	"5eed000000000000009021": {"Textile mill", defaultSurplusRateBP, 0},
+	"5eed000000000000009101": {"Bakery", 14000, 0},          // 12 hours net of rest (Ch. 10)
+	"5eed000000000000009111": {"Lucifer matches", 17000, 0}, // 12 to 15 hours, 13.5 taken (Ch. 10)
+	"5eed000000000000009121": {"Pottery", defaultSurplusRateBP, 0},
+	"5eed000000000000009131": {"Brickfield", defaultSurplusRateBP, 0},
+	"5eed000000000000009141": {"Calico print and dye", 11000, 0}, // 10½ hours (Ch. 10)
+	"5eed000000000000009151": {"Brewery", defaultSurplusRateBP, 0},
+	"5eed000000000000009161": {"Colliery", 6000, 8}, // 8-hour shifts (Ch. 15)
+	"5eed000000000000009171": {"Gas-works", defaultSurplusRateBP, 6},
+	"5eed000000000000009181": {"Locomotive works", defaultSurplusRateBP, 2},
 }
 
 // Capital is one capital of the Atlas economy: the seeded orbit, with its
@@ -46,21 +54,33 @@ var trades = map[circulation.IndustrialCapitalID]trade{
 type Capital struct {
 	circulation.FieldCapital
 	Name             string // the trade
-	ConstantPence    int64  // c
+	ConstantPence    int64  // c: a year's materials and the wear of the plant
 	VariablePence    int64  // v
 	OwnSurplusRateBP int64  // s′ᵢ as seeded; fixes its ratio to the other capitals
 	SurplusRateBP    int64  // s′ᵢ now: what a worker adds beyond the wage paid, over that wage
-	ProfitPence      int64  // what it receives of the total surplus-value: at full mobility, the average profit
+	TurnoversPerYear int64  // of its circulating capital
+	CirculatingPence int64  // the materials used in a year: c less wear
+	// ModernVariablePence is the v it would need if all its plant were of the latest
+	// kind. v moves towards it as plant is renewed.
+	ModernVariablePence int64
+	HoardPence          int64 // latent money-capital, not yet advanced
+	plant               []batch
+	awaiting            int64 // recovered from plant scrapped in a crisis, to be spent next year
+	shortfall           int64 // what replacing that plant needs beyond this, from the hoard
+	ProfitPence         int64 // what it receives of the total surplus-value: at full mobility, the average profit
 }
 
 // newCapitals divides each seeded capital by its own rate of surplus-value:
-// v = s ÷ s′ᵢ and c = cost-price − v.
-func newCapitals(seed []circulation.FieldCapital) []Capital {
+// v = s ÷ s′ᵢ and c = cost-price − v, and lays out its plant.
+func newCapitals(seed []circulation.FieldCapital, cal calibration) []Capital {
 	out := make([]Capital, len(seed))
 	for i, fc := range seed {
 		t, ok := trades[fc.ID]
 		if !ok {
 			t = trade{name: string(fc.ID), surplusRateBP: defaultSurplusRateBP}
+		}
+		if t.turnovers == 0 {
+			t.turnovers = max(fc.TurnoverNumber, 1)
 		}
 		cost := int64(fc.CostPricePence)
 		v := min(mulDiv(int64(fc.SurplusPence), 10000, t.surplusRateBP), cost)
@@ -70,7 +90,9 @@ func newCapitals(seed []circulation.FieldCapital) []Capital {
 			ConstantPence:    cost - v,
 			VariablePence:    v,
 			OwnSurplusRateBP: t.surplusRateBP,
+			TurnoversPerYear: t.turnovers,
 		}
+		out[i].openPlant(cal)
 	}
 	return out
 }

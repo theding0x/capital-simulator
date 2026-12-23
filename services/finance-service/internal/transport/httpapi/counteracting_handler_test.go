@@ -153,7 +153,7 @@ const scenarioBody = `{"label":"All five industrial forces — law still holds",
 
 // TestCreateCounteractingScenario_Created posts the §law scenario and expects 201
 // + a Location header, with the response carrying modified_rates
-// [8865,6650,4431,3325,2660] and the law preserved (final < initial).
+// [6667,5440,3986,3295,2913] and the law preserved (final < initial).
 func TestCreateCounteractingScenario_Created(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
@@ -177,7 +177,7 @@ func TestCreateCounteractingScenario_Created(t *testing.T) {
 	if s.ID.IsZero() {
 		t.Error("expected an assigned id")
 	}
-	want := []int64{8865, 6650, 4431, 3325, 2660}
+	want := []int64{6667, 5440, 3986, 3295, 2913}
 	if len(s.ModifiedRates) != len(want) {
 		t.Fatalf("modified_rates len = %d, want %d", len(s.ModifiedRates), len(want))
 	}
@@ -186,8 +186,8 @@ func TestCreateCounteractingScenario_Created(t *testing.T) {
 			t.Errorf("modified_rates[%d] = %d, want %d", i, s.ModifiedRates[i], w)
 		}
 	}
-	if s.InitialProfitRate != 8865 || s.FinalProfitRate != 2660 {
-		t.Errorf("rates = init %d final %d, want 8865/2660", s.InitialProfitRate, s.FinalProfitRate)
+	if s.InitialProfitRate != 6667 || s.FinalProfitRate != 2913 {
+		t.Errorf("rates = init %d final %d, want 6667/2913", s.InitialProfitRate, s.FinalProfitRate)
 	}
 	if s.FinalProfitRate >= s.InitialProfitRate {
 		t.Errorf("law not preserved: final %d >= initial %d", s.FinalProfitRate, s.InitialProfitRate)
@@ -335,7 +335,7 @@ func TestCreateThenGetCounteractingScenario(t *testing.T) {
 	if fetched.ID != created.ID {
 		t.Errorf("fetched id = %s, want %s", fetched.ID, created.ID)
 	}
-	if len(fetched.ModifiedRates) != 5 || fetched.ModifiedRates[0] != 8865 || fetched.ModifiedRates[4] != 2660 {
-		t.Errorf("fetched modified_rates = %v, want [8865 ... 2660]", fetched.ModifiedRates)
+	if len(fetched.ModifiedRates) != 5 || fetched.ModifiedRates[0] != 6667 || fetched.ModifiedRates[4] != 2913 {
+		t.Errorf("fetched modified_rates = %v, want [6667 ... 2913]", fetched.ModifiedRates)
 	}
 }

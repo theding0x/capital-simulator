@@ -13,11 +13,11 @@
 //	V.   foreign trade             — cheaper imported inputs and a higher rate of surplus-value
 //	VI.  stock capital             — interest-bearing capital excluded from the general rate
 //
-// The five industrial forces (§I–§V) slow the fall of the rate of profit along a
-// rising-composition trajectory; the sixth (§VI) is excluded from the general
-// rate entirely, so it contributes no uplift to the industrial path. Even with
-// all five industrial forces active, the law persists: the final rate of profit
-// remains below the initial rate.
+// The five industrial forces (§I–§V) act on c, v and s cumulatively, period by
+// period, along a rising-composition trajectory, and so slow the relative fall of
+// the rate of profit; the sixth (§VI) is excluded from the general rate entirely
+// and does not touch the industrial path. Even with all five industrial forces
+// active, the law persists: the final rate of profit remains below the initial.
 package tendency
 
 import (
@@ -81,7 +81,7 @@ func (k CounteractingForceKind) Description() string {
 	case KindDepressedWages:
 		return "Wages are forced below the value of labour-power, raising surplus-value without raising productivity."
 	case KindCheaperConstantCapital:
-		return "Rising productivity cheapens the elements of constant capital, so c grows in mass more slowly than in value."
+		return "Rising productivity cheapens the elements of constant capital, so c grows in value more slowly than in mass."
 	case KindRelativeOverpopulation:
 		return "The reserve army of labour keeps wages low and supplies cheap labour to new, low-composition branches of production."
 	case KindForeignTrade:
@@ -302,9 +302,9 @@ type CounteractingScenario struct {
 	Label             string                  `json:"label"`
 	Forces            []CounteractingForce    `json:"forces"`              // len >= 1; inline value objects
 	BaseTrajectory    CompositionTrajectory   `json:"base_trajectory"`     // the underlying law trajectory (embedded value)
-	InitialProfitRate int64                   `json:"initial_profit_rate"` // first period p' after uplift; bp
-	FinalProfitRate   int64                   `json:"final_profit_rate"`   // last period p' after uplift; bp
-	ModifiedRates     []int64                 `json:"modified_rates"`      // one bp value per period after uplift
+	InitialProfitRate int64                   `json:"initial_profit_rate"` // first period p'; no force has acted yet; bp
+	FinalProfitRate   int64                   `json:"final_profit_rate"`   // last period p' with the forces acting; bp
+	ModifiedRates     []int64                 `json:"modified_rates"`      // p' per period with the forces acting; bp
 	CreatedAt         time.Time               `json:"created_at"`
 }
 
@@ -324,57 +324,109 @@ func (s CounteractingScenario) Validate() error {
 	return nil
 }
 
-// forceUplift returns the additive per-period uplift δ contributed by a single
-// force, given the period's surplus-value s and total capital C = c + v. The
-// uplift is denominator-normalised so it scales with the rate, not the absolute
-// magnitudes. KindStockCapital contributes zero — it is excluded from the
-// general rate and does not modify the industrial path.
-func forceUplift(kind CounteractingForceKind, s, denom int64) int64 {
-	if denom <= 0 {
-		return 0
-	}
-	switch kind {
-	case KindIntensifiedExploitation, KindDepressedWages:
-		return s * 500 / denom
-	case KindCheaperConstantCapital, KindForeignTrade:
-		return s * 1000 / denom
-	case KindRelativeOverpopulation:
-		return s * 300 / denom
-	default: // KindStockCapital and any unknown kind
-		return 0
-	}
+// Calibration of the five industrial forces: how far each one moves c, v or s
+// per period of the trajectory, in basis points of that period's own magnitude.
+// These are calibrations of the simulation, not figures from Capital: Marx
+// gives none in Ch. 14. The two forces that cheapen c outweigh the rest because
+// c is what the law makes grow. They are small enough that the seeded trajectory
+// keeps the law with all five acting together.
+const (
+	exploitationGainBP      = 200 // §I: added to s; the same v yields more surplus-labour
+	wageDepressionBP        = 200 // §II: share of v kept back from wages, so v falls and s rises by it
+	constantCheapeningBP    = 300 // §III: taken off the value of c
+	overpopulationGainBP    = 100 // §IV: added to s; "both the rate and mass of surplus-value" are high
+	foreignTradeCheapenedBP = 200 // §V: taken off the value of c by cheaper imported elements
+
+	// maxActingPeriods bounds the accumulated action: after this many periods a
+	// force holds what it has gained but gains no more, so that a composition
+	// which keeps rising always prevails in the end. Also a calibration. At the
+	// bound c keeps at least half its value and v four fifths.
+	maxActingPeriods = 10
+)
+
+// forceAction is the change that a set of forces works on c, v and s in one
+// period, in basis points.
+type forceAction struct {
+	cheapenedC   int64 // off c
+	withheldWage int64 // off v, onto s
+	gainedS      int64 // onto s
 }
 
-// applyCounteractingForces computes the modified per-period rate of profit by
-// adding every force's uplift to the base rate of each period.
-func applyCounteractingForces(trajectory CompositionTrajectory, forces []CounteractingForce) []int64 {
-	rates := make([]int64, 0, len(trajectory.Periods))
-	for _, p := range trajectory.Periods {
-		denom := p.ConstantCapital + p.VariableCapital
-		base := profitRateBP(p.SurplusValue, p.ConstantCapital, p.VariableCapital)
-		var totalUplift int64
-		for _, f := range forces {
-			totalUplift += forceUplift(f.Kind, p.SurplusValue, denom)
+// combinedAction sums the action of every distinct force kind. A force acts or it
+// does not, so a kind named twice counts once. KindStockCapital contributes
+// nothing: it stands outside the general rate.
+func combinedAction(forces []CounteractingForce) forceAction {
+	var a forceAction
+	seen := make(map[CounteractingForceKind]bool, len(forces))
+	for _, f := range forces {
+		if seen[f.Kind] {
+			continue
 		}
-		rates = append(rates, base+totalUplift)
+		seen[f.Kind] = true
+		switch f.Kind {
+		case KindIntensifiedExploitation:
+			a.gainedS += exploitationGainBP
+		case KindDepressedWages:
+			a.withheldWage += wageDepressionBP
+		case KindCheaperConstantCapital:
+			a.cheapenedC += constantCheapeningBP
+		case KindRelativeOverpopulation:
+			a.gainedS += overpopulationGainBP
+		case KindForeignTrade:
+			a.cheapenedC += foreignTradeCheapenedBP
+		}
 	}
-	return rates
+	return a
+}
+
+// applyCounteractingForces computes the rate of profit of every period with the
+// forces acting on c, v and s. The first period is the starting-point, where they
+// have not acted yet; n periods later (n ≤ maxActingPeriods) each has acted n
+// times, on that period's base magnitudes:
+//
+//	c* = c·(1 − n·cheapenedC)
+//	v* = v·(1 − n·withheldWage)
+//	s* = s·(1 + n·gainedS) + v·n·withheldWage
+//	p′ = s*/(c* + v*)
+//
+// Because the action accumulates, the path does not merely lie above the bare
+// law's: starting from the same rate, it falls by a smaller proportion. The
+// terms stay scaled by 10000 until the single round-half-up division.
+func applyCounteractingForces(trajectory CompositionTrajectory, forces []CounteractingForce) ([]int64, error) {
+	action := combinedAction(forces)
+	rates := make([]int64, 0, len(trajectory.Periods))
+	for i, p := range trajectory.Periods {
+		n := int64(min(i, maxActingPeriods))
+		s := weightedSum(basisPoints+n*action.gainedS, p.SurplusValue, n*action.withheldWage, p.VariableCapital)
+		capital := weightedSum(basisPoints-n*action.cheapenedC, p.ConstantCapital, basisPoints-n*action.withheldWage, p.VariableCapital)
+		rate, err := rateOfBig(s, capital)
+		if err != nil {
+			return nil, err
+		}
+		rates = append(rates, rate)
+	}
+	return rates, nil
 }
 
 // BuildCounteractingScenario applies the given forces to the base trajectory and
-// returns the scenario. It returns ErrEmptyForces if forces is empty, and
+// returns the scenario. It returns ErrEmptyForces if forces is empty,
+// ErrNegativeMagnitude if the trajectory carries a negative one, and
 // ErrLawNotPreserved if the modified path does not keep the final rate of profit
-// below the initial rate. It assigns no ID or timestamp — the store does that on
+// below the initial rate: the forces may retard the law, and a composition that
+// rises too little for them is refused. It assigns no ID or timestamp — the store does that on
 // persistence.
 func BuildCounteractingScenario(label string, trajectory CompositionTrajectory, forces []CounteractingForce) (CounteractingScenario, error) {
 	if len(forces) == 0 {
 		return CounteractingScenario{}, ErrEmptyForces
 	}
-	if len(trajectory.Periods) == 0 {
-		return CounteractingScenario{}, ErrEmptyTrajectory
+	if err := trajectory.Validate(); err != nil {
+		return CounteractingScenario{}, err
 	}
 
-	modified := applyCounteractingForces(trajectory, forces)
+	modified, err := applyCounteractingForces(trajectory, forces)
+	if err != nil {
+		return CounteractingScenario{}, err
+	}
 	scenario := CounteractingScenario{
 		Label:             label,
 		Forces:            forces,

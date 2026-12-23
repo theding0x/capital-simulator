@@ -3,6 +3,7 @@ package tendency
 import (
 	"encoding/hex"
 	"errors"
+	"math"
 	"testing"
 )
 
@@ -345,88 +346,88 @@ func TestCapitalCentralisation_Validate(t *testing.T) {
 
 // --- Crisis ---
 
-// TestNewCrisis_RestoredRate covers the §crisis fixture: a 30% writedown of
-// constant capital on a pre-crisis rate of 1000 bp restores the rate to 1429 bp
-// (round-half-up of 1000·10000/7000), which exceeds the pre-crisis rate.
-func TestNewCrisis_RestoredRate(t *testing.T) {
+// TestNewCrisis_WritesDownConstantCapitalOnly covers the §crisis fixture: for
+// 80c + 20v + 10s a 30% writedown leaves 56c + 20v, so p′ rises from 1000 bp to
+// 10/76 = 1316 bp. Writing down v as well would give 10/70 = 1429 bp (#610).
+func TestNewCrisis_WritesDownConstantCapitalOnly(t *testing.T) {
 	t.Parallel()
-	c, err := NewCrisis(30, 1000)
+	c, err := NewCrisis(30, 80, 20, 10)
 	if err != nil {
-		t.Fatalf("NewCrisis(30, 1000): %v", err)
+		t.Fatalf("NewCrisis(30, 80, 20, 10): %v", err)
 	}
-	// (1000*10000 + 7000/2)/7000 = (10_000_000 + 3500)/7000 = 1429.
-	if c.PostCrisisProfitRate != 1429 {
-		t.Errorf("PostCrisisProfitRate = %d, want 1429 (round-half-up of 1000·10000/7000)", c.PostCrisisProfitRate)
+	want := Crisis{
+		ConstantCapitalWritedown: 30,
+		ConstantCapital:          80,
+		VariableCapital:          20,
+		SurplusValue:             10,
+		PreCrisisProfitRate:      1000,
+		PostCrisisProfitRate:     1316,
 	}
-	if c.PostCrisisProfitRate <= c.PreCrisisProfitRate {
-		t.Errorf("Post %d must exceed Pre %d", c.PostCrisisProfitRate, c.PreCrisisProfitRate)
-	}
-	if c.ConstantCapitalWritedown != 30 || c.PreCrisisProfitRate != 1000 {
-		t.Errorf("inputs = writedown %d pre %d, want 30/1000", c.ConstantCapitalWritedown, c.PreCrisisProfitRate)
-	}
-	// Constructor assigns no ID or timestamp.
-	if !c.ID.IsZero() {
-		t.Errorf("ID = %q, want empty (store assigns it)", c.ID)
-	}
-	if !c.CreatedAt.IsZero() {
-		t.Errorf("CreatedAt = %v, want zero (store assigns it)", c.CreatedAt)
+	// The constructor assigns no ID or timestamp: the store does.
+	if c != want {
+		t.Errorf("NewCrisis = %+v, want %+v", c, want)
 	}
 }
 
-// TestNewCrisis_OtherFixtures cross-checks the two other seeded crises so the
-// round-half-up restored rate is pinned at more than one point.
-func TestNewCrisis_OtherFixtures(t *testing.T) {
+func TestNewCrisis_Rates(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name      string
-		writedown int64
-		pre       int64
-		wantPost  int64
+		name               string
+		writedown, c, v, s int64
+		wantPre, wantPost  int64
 	}{
-		{"writedown=20 pre=800", 20, 800, 1000},  // 8_000_000/8000 = 1000
-		{"writedown=50 pre=600", 50, 600, 1200},  // 6_000_000/5000 = 1200
-		{"writedown=30 pre=1000", 30, 1000, 1429}, // round-half-up
+		{"84c+16v+8s, w=20", 20, 84, 16, 8, 800, 962},  // 8/83.2 = 961.54
+		{"88c+12v+6s, w=50", 50, 88, 12, 6, 600, 1071}, // 6/56 = 1071.43
+		{"half rounds up", 50, 3999, 1, 1, 3, 5},       // 2.5, then 1/2000.5 = 4.9988
+		{"no constant capital: nothing to write down", 30, 0, 100, 50, 5000, 5000},
+		{"no surplus-value: nothing to restore", 30, 80, 20, 0, 0, 0},
+		{"no variable capital", 50, 100, 0, 10, 1000, 2000},
+		{"c + v beyond int64", 50, math.MaxInt64, math.MaxInt64, math.MaxInt64, 5000, 6667},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c, err := NewCrisis(tc.writedown, tc.pre)
+			got, err := NewCrisis(tc.writedown, tc.c, tc.v, tc.s)
 			if err != nil {
-				t.Fatalf("NewCrisis(%d, %d): %v", tc.writedown, tc.pre, err)
+				t.Fatalf("NewCrisis: %v", err)
 			}
-			if c.PostCrisisProfitRate != tc.wantPost {
-				t.Errorf("PostCrisisProfitRate = %d, want %d", c.PostCrisisProfitRate, tc.wantPost)
-			}
-			if c.PostCrisisProfitRate <= c.PreCrisisProfitRate {
-				t.Errorf("Post %d must exceed Pre %d", c.PostCrisisProfitRate, c.PreCrisisProfitRate)
+			if got.PreCrisisProfitRate != tc.wantPre || got.PostCrisisProfitRate != tc.wantPost {
+				t.Errorf("rates = %d -> %d, want %d -> %d",
+					got.PreCrisisProfitRate, got.PostCrisisProfitRate, tc.wantPre, tc.wantPost)
 			}
 		})
 	}
 }
 
-// TestNewCrisis_InvalidWritedown rejects a writedown at or outside the (0,100)
-// bounds with ErrInvalidWritedown, and a negative pre-crisis rate with
-// ErrNegativeMagnitude.
-func TestNewCrisis_InvalidWritedown(t *testing.T) {
+func TestNewCrisis_Invalid(t *testing.T) {
 	t.Parallel()
-
-	for _, w := range []int64{0, 100, -1, 101, 200} {
-		if _, err := NewCrisis(w, 1000); !errors.Is(err, ErrInvalidWritedown) {
-			t.Errorf("writedown %d: err = %v, want ErrInvalidWritedown", w, err)
+	tests := []struct {
+		name               string
+		writedown, c, v, s int64
+		want               error
+	}{
+		{"writedown 0", 0, 80, 20, 10, ErrInvalidWritedown},
+		{"writedown 100", 100, 80, 20, 10, ErrInvalidWritedown},
+		{"writedown -1", -1, 80, 20, 10, ErrInvalidWritedown},
+		{"negative c", 30, -80, 100, 10, ErrNegativeMagnitude},
+		{"negative v", 30, 80, -20, 10, ErrNegativeMagnitude},
+		{"negative s", 30, 80, 20, -10, ErrNegativeMagnitude},
+		{"no capital advanced", 30, 0, 0, 10, ErrNoCapitalAdvanced},
+		{"rate beyond int64", 30, 1, 0, math.MaxInt64, ErrRateOutOfRange},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := NewCrisis(tc.writedown, tc.c, tc.v, tc.s); !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
+			}
+		})
+	}
+	// 1 and 99 are the inclusive bounds.
+	for _, w := range []int64{1, 99} {
+		if _, err := NewCrisis(w, 80, 20, 10); err != nil {
+			t.Errorf("writedown %d: err = %v, want nil", w, err)
 		}
-	}
-
-	// Boundary: writedown 1 and 99 are valid (inclusive interior).
-	if _, err := NewCrisis(1, 1000); err != nil {
-		t.Errorf("writedown 1: err = %v, want nil", err)
-	}
-	if _, err := NewCrisis(99, 1000); err != nil {
-		t.Errorf("writedown 99: err = %v, want nil", err)
-	}
-
-	if _, err := NewCrisis(30, -1); !errors.Is(err, ErrNegativeMagnitude) {
-		t.Errorf("negative pre-crisis rate: err = %v, want ErrNegativeMagnitude", err)
 	}
 }
 
