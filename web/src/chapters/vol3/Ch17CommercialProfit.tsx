@@ -44,6 +44,7 @@ export function Ch17CommercialProfit() {
   const [pfV, setPfV] = useState(18000);
   const [pfS, setPfS] = useState(18000);
   const [pfB, setPfB] = useState(10000);
+  const [pfK, setPfK] = useState(0);
   const [formation, setFormation] = useState<CommercialPriceFormationResponse | null>(null);
   const [formationError, setFormationError] = useState<string | null>(null);
 
@@ -56,6 +57,7 @@ export function Ch17CommercialProfit() {
           variable_capital: pfV,
           surplus_value: pfS,
           merchant_capital: pfB,
+          circulation_costs: pfK,
         }),
       );
     } catch (e) {
@@ -108,7 +110,9 @@ export function Ch17CommercialProfit() {
           <strong>commercial capital</strong> produces none, but shares in it pro rata,
           so the general rate is s over both: 180/900 = 20% becomes 180/1,000 = 18%.
           The industrial capitalists sell to the merchant below value (1,062); he sells
-          at value (1,080).
+          at value (1,080). If he advances another 50 for circulation costs, the rate
+          sinks to 17 1/7%, he buys at 1,054 2/7, and he recovers the 50 on top of the
+          value, selling at 1,130.
         </p>
       </section>
 
@@ -168,6 +172,11 @@ export function Ch17CommercialProfit() {
       {/* Price formation — how the merchant's profit comes out of s */}
       <section className="v3-ch17-section" aria-label="Price formation">
         <h4>Price formation — the merchant buys below value, sells at value</h4>
+        <p className="v3-ch17-subintro">
+          Capital advanced for circulation costs (offices, clerks) shares in the profit
+          but creates no value; the merchant recovers it in his price. Marx&apos;s second
+          case: enter 5,000 for costs of £50.
+        </p>
         <div className="v3-ch17-form">
           <label>
             c (pence)
@@ -184,6 +193,10 @@ export function Ch17CommercialProfit() {
           <label>
             Merchant&apos;s capital (pence)
             <input type="number" min={1} value={pfB} onChange={(e) => setPfB(Number(e.target.value))} />
+          </label>
+          <label>
+            Circulation costs (pence)
+            <input type="number" min={0} value={pfK} onChange={(e) => setPfK(Number(e.target.value))} />
           </label>
           <button type="button" className="v3-ch17-btn" onClick={handleFormation}>
             Compute
@@ -208,7 +221,11 @@ export function Ch17CommercialProfit() {
               <span className="v3-ch17-fixture-value">{pence(formation.industrial_price)}</span>
             </div>
             <div className="v3-ch17-fixture-cell">
-              <span className="v3-ch17-fixture-label">Merchant&apos;s price (= value)</span>
+              <span className="v3-ch17-fixture-label">
+                {formation.circulation_costs > 0
+                  ? `Merchant's price (= value + ${pence(formation.circulation_costs)} costs)`
+                  : "Merchant's price (= value)"}
+              </span>
               <span className="v3-ch17-fixture-value">{pence(formation.merchant_price)}</span>
             </div>
           </div>

@@ -354,8 +354,6 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 	}
 }
 
-func ptr[T any](v T) *T { return &v }
-
 // Vol. III Ch. 9–10: whatever the degree of equalisation, Σ profit = Σ s and
 // Σ prices = Σ values. Without it each capital keeps what it produces.
 func TestEconomyProfitsAndPricesConserve(t *testing.T) {

@@ -1,6 +1,8 @@
 import type { AggregateVitals, DistributionSnapshot, FieldCapital } from "../types";
-import { formatBP, formatPence } from "./animation";
+import { formatPence } from "./animation";
 import { GeneralRate } from "./GeneralRate";
+import { InterestCycle, PaperAndCapital, ProfitDivided } from "./Interest";
+import { MerchantShare } from "./MerchantShare";
 import { TRPFChart } from "./TRPFChart";
 import { RentTerrain } from "./RentTerrain";
 import { FetishismThread } from "./FetishismThread";
@@ -11,29 +13,9 @@ interface TotalityProps {
   aggregate: AggregateVitals;
 }
 
-/** Vol III · the totality — profit, the general rate, its fall, distribution + the trinity fetish. */
+/** Vol III · the totality — profit, the general rate, its fall, its division + the trinity fetish. */
 export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
   const d = distribution;
-  const tiles = [
-    {
-      k: "General rate · p̅′",
-      v: formatBP(d.general_rate_bp),
-      sub: "Σs ÷ total capital advanced",
-      tone: "gold",
-    },
-    {
-      k: "Rate of interest",
-      v: formatBP(d.interest_rate_bp),
-      sub: "a share of average profit",
-      tone: "lead",
-    },
-    {
-      k: "Fictitious capital",
-      v: formatPence(d.fictitious_pence),
-      sub: "capitalised future surplus",
-      tone: "",
-    },
-  ] as const;
 
   return (
     <div className="strat-inner">
@@ -56,15 +38,10 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
         <TRPFChart series={d.dist_series} crises={d.crises} />
       </section>
 
-      <div className="stat-row">
-        {tiles.map((t) => (
-          <div className={"stat" + (t.tone ? " " + t.tone : "")} key={t.k}>
-            <div className="stat-k">{t.k}</div>
-            <div className="stat-v">{t.v}</div>
-            <div className="stat-sub">{t.sub}</div>
-          </div>
-        ))}
-      </div>
+      <MerchantShare distribution={d} capitals={capitals} aggregate={aggregate} />
+      <ProfitDivided distribution={d} aggregate={aggregate} />
+      <InterestCycle distribution={d} />
+      <PaperAndCapital distribution={d} aggregate={aggregate} />
 
       <section className="trinity-card">
         <div className="strat-eyebrow" style={{ color: "var(--gold)" }}>
@@ -112,9 +89,10 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
           differential rent. More fertile soils clear more output at that price, and the surplus
           profit rises above the waterline as <span className="g">differential rent</span>. From
           agriculture&rsquo;s lower organic composition, landed property exacts an{" "}
-          <span className="r">absolute rent</span> on every soil. Land price is the rent capitalised.
+          <span className="r">absolute rent</span> on every soil. Land price is the rent
+          capitalised at the average rate of interest of ten years.
         </p>
-        <RentTerrain rent={d.rent} />
+        <RentTerrain rent={d.rent} averageInterestPPM={d.average_interest_ppm} />
       </section>
 
       <FetishismThread />

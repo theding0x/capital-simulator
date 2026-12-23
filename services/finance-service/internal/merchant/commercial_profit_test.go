@@ -451,7 +451,7 @@ func TestNewCommercialPriceFormation_Ch17(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCommodityCapitalForm: %v", err)
 	}
-	pf, err := NewCommercialPriceFormation(f, 10000)
+	pf, err := NewCommercialPriceFormation(f, 10000, 0)
 	if err != nil {
 		t.Fatalf("NewCommercialPriceFormation: %v", err)
 	}
@@ -485,19 +485,89 @@ func TestNewCommercialPriceFormation_Ch17(t *testing.T) {
 	}
 }
 
-// TestNewCommercialPriceFormation_Ch17MerchantCapital150 covers Ch. 17's
-// second case: with 150 of merchant's capital the rate "sinks to 17 1/7%" and
-// "the industrial capitalist sells his commodities to the merchant at 900 +
-// 154 2/7". 154 2/7 is 15428.57 decimal pence; half-up gives the merchant
-// 2571 and the industrialists 15429, and the merchant still sells at 1,080.
-func TestNewCommercialPriceFormation_Ch17MerchantCapital150(t *testing.T) {
+// TestNewCommercialPriceFormation_Ch17CirculationCosts50 covers Ch. 17's second
+// case: "an additional capital of 50 is advanced besides the merchant's capital
+// of 100"; the rate "sinks to 17 1/7%", "the industrial capitalist sells his
+// commodities to the merchant at 900 + 154 2/7" and "the merchant sells them at
+// 1,130 (1,080 + 50 for costs which he must recover)". 154 2/7 is 15428.57
+// decimal pence: half-up gives the merchant 2571 and leaves the industrialists
+// 15429.
+func TestNewCommercialPriceFormation_Ch17CirculationCosts50(t *testing.T) {
 	t.Parallel()
 
 	f, err := NewCommodityCapitalForm(72000, 18000, 18000)
 	if err != nil {
 		t.Fatalf("NewCommodityCapitalForm: %v", err)
 	}
-	pf, err := NewCommercialPriceFormation(f, 15000)
+	pf, err := NewCommercialPriceFormation(f, 10000, 5000)
+	if err != nil {
+		t.Fatalf("NewCommercialPriceFormation: %v", err)
+	}
+	if pf.MerchantCapital != 10000 || pf.CirculationCosts != 5000 || pf.Rates.CommercialCapital != 15000 {
+		t.Errorf("B, K, B+K = %d, %d, %d; want 10000, 5000, 15000", pf.MerchantCapital, pf.CirculationCosts, pf.Rates.CommercialCapital)
+	}
+	if pf.Rates.AdjustedRateBP != 1714 {
+		t.Errorf("AdjustedRateBP = %d, want 1714 (17 1/7%%)", pf.Rates.AdjustedRateBP)
+	}
+	if pf.Deduction.ProductiveCapitalistShare != 15429 || pf.Deduction.MerchantShare != 2571 {
+		t.Errorf("split = %d + %d, want 15429 + 2571", pf.Deduction.ProductiveCapitalistShare, pf.Deduction.MerchantShare)
+	}
+	if pf.IndustrialPrice != 105429 {
+		t.Errorf("IndustrialPrice = %d, want 105429 (900 + 154 2/7)", pf.IndustrialPrice)
+	}
+	if pf.MerchantPrice != 113000 {
+		t.Errorf("MerchantPrice = %d, want 113000 (1,080 + 50)", pf.MerchantPrice)
+	}
+	// The costs raise the price, not the value or the profit.
+	if pf.Circuit.CommodityValue != 108000 || pf.Circuit.MoneyReturned != 113000 || pf.Circuit.SoldAtValue() {
+		t.Errorf("circuit = %+v, want value 108000 sold at 113000", pf.Circuit)
+	}
+	if pf.Circuit.Profit() != 2571 || pf.Circuit.IndustrialProfit()+pf.Circuit.Profit() != f.SurplusValue {
+		t.Errorf("profits = %d + %d, want 15429 + 2571 = s", pf.Circuit.IndustrialProfit(), pf.Circuit.Profit())
+	}
+	if pf.NewValueCreated != 0 {
+		t.Errorf("NewValueCreated = %d, want 0", pf.NewValueCreated)
+	}
+}
+
+// TestNewCommercialPriceFormation_CostsAddToPriceOnly sweeps magnitudes that do
+// not divide evenly: the shares always sum to s and the merchant's price is
+// always the value plus the costs, to the penny.
+func TestNewCommercialPriceFormation_CostsAddToPriceOnly(t *testing.T) {
+	t.Parallel()
+
+	f, err := NewCommodityCapitalForm(72001, 17999, 18007)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm: %v", err)
+	}
+	for _, b := range []Pence{7, 9999, 10000, MaxPriceFormationPence} {
+		for _, k := range []Pence{0, 1, 4999, 5000, MaxPriceFormationPence} {
+			pf, err := NewCommercialPriceFormation(f, b, k)
+			if err != nil {
+				t.Fatalf("B=%d K=%d: %v", b, k, err)
+			}
+			if pf.Deduction.ProductiveCapitalistShare+pf.Deduction.MerchantShare != 18007 {
+				t.Errorf("B=%d K=%d: shares %+v do not sum to s", b, k, pf.Deduction)
+			}
+			if pf.MerchantPrice != f.TotalValue()+k {
+				t.Errorf("B=%d K=%d: merchant price %d, want %d", b, k, pf.MerchantPrice, f.TotalValue()+k)
+			}
+		}
+	}
+}
+
+// TestNewCommercialPriceFormation_MerchantCapital150NoCosts is not a case of
+// Marx's: if all 150 bought commodities and nothing went on circulation costs,
+// the rate and the industrial price would be those of his second case, and the
+// merchant would sell at the value, 1,080, not at 1,130.
+func TestNewCommercialPriceFormation_MerchantCapital150NoCosts(t *testing.T) {
+	t.Parallel()
+
+	f, err := NewCommodityCapitalForm(72000, 18000, 18000)
+	if err != nil {
+		t.Fatalf("NewCommodityCapitalForm: %v", err)
+	}
+	pf, err := NewCommercialPriceFormation(f, 15000, 0)
 	if err != nil {
 		t.Fatalf("NewCommercialPriceFormation: %v", err)
 	}
@@ -523,21 +593,24 @@ func TestNewCommercialPriceFormation_Errors(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		f    CommodityCapitalForm
-		b    Pence
+		b, k Pence
 		want error
 	}{
-		{"no merchant capital", ok, 0, ErrNonPositiveMerchantCapital},
-		{"negative merchant capital", ok, -1, ErrNonPositiveMerchantCapital},
-		{"no industrial capital", noK, 10000, ErrNonPositiveMerchantCapital},
-		{"no surplus-value: no merchant's profit", noS, 10000, ErrNoProfit},
-		{"not industrial", CommodityCapitalForm{ConstantCapital: 1, SourceCapital: "merchant"}, 10000, ErrNonIndustrialSource},
-		{"too large", huge, 10000, ErrMagnitudeTooLarge},
-		{"merchant capital too large", ok, MaxPriceFormationPence + 1, ErrMagnitudeTooLarge},
+		{"no merchant capital", ok, 0, 0, ErrNonPositiveMerchantCapital},
+		{"negative merchant capital", ok, -1, 0, ErrNonPositiveMerchantCapital},
+		{"no industrial capital", noK, 10000, 0, ErrNonPositiveMerchantCapital},
+		{"no surplus-value: no merchant's profit", noS, 10000, 0, ErrNoProfit},
+		{"not industrial", CommodityCapitalForm{ConstantCapital: 1, SourceCapital: "merchant"}, 10000, 0, ErrNonIndustrialSource},
+		{"too large", huge, 10000, 0, ErrMagnitudeTooLarge},
+		{"merchant capital too large", ok, MaxPriceFormationPence + 1, 0, ErrMagnitudeTooLarge},
+		{"negative circulation costs", ok, 10000, -1, ErrNegativeCirculationCosts},
+		{"circulation costs too large", ok, 10000, MaxPriceFormationPence + 1, ErrMagnitudeTooLarge},
+		{"costs alone, no merchant capital", ok, 0, 5000, ErrNonPositiveMerchantCapital},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := NewCommercialPriceFormation(tc.f, tc.b); !errors.Is(err, tc.want) {
+			if _, err := NewCommercialPriceFormation(tc.f, tc.b, tc.k); !errors.Is(err, tc.want) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
 		})

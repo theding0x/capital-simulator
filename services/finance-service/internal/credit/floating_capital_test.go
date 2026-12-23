@@ -7,10 +7,10 @@ import (
 
 // ── Fixtures from Capital Vol. III Ch. 31 ────────────────────────────────────
 //
-// Marx distinguishes two sources of loanable money-capital: the simple
-// transformation of idle money into loan capital (inverse to real accumulation),
-// and the conversion of capital/revenue into money that becomes loan capital
-// (accompanies real accumulation). Bill-brokers redistribute surplus rural
+// Three sources of loanable money-capital: the simple transformation of idle
+// money into loan capital (inverse to real accumulation), the conversion of
+// capital/revenue into money that becomes loan capital (accompanies real
+// accumulation), and the technique of banking (without real accumulation). Bill-brokers redistribute surplus rural
 // deposits to manufacturing. His arithmetical illustration: the same £20 lent
 // five times performs £100 of loan-capital service. All fixtures here are
 // ch31-prefixed because the whole chapter test-suite shares one package.
@@ -33,16 +33,16 @@ func ch31FixtureVelocity20x5(t *testing.T) LoanCapitalVelocity {
 	return v
 }
 
-// ch31FixtureIpswich returns the Ipswich-farmers parcel: surplus rural deposits
-// redistributed to manufacturing — Source=SourceCapitalRevenueConversion, which
-// accompanies real accumulation.
+// ch31FixtureIpswich returns the Ipswich-farmers parcel: former hoards that the
+// spread of banking turns into deposits — Source=SourceBankingTechnique, growth
+// of loan capital without real accumulation (Ch. 30 names Ipswich for this).
 func ch31FixtureIpswich(t *testing.T) FloatingCapital {
 	t.Helper()
 	saving := CirculationReserveSaving{Amount: 50_000, Description: "country-bank till economies"}
 	f, err := NewFloatingCapital(
 		"Ipswich farmers' surplus deposits",
 		2_000_000,
-		SourceCapitalRevenueConversion,
+		SourceBankingTechnique,
 		ch31FixtureVelocity20x5(t),
 		saving,
 		"rural surplus rediscounted to the manufacturing centres",
@@ -188,8 +188,8 @@ func TestNewFloatingCapital_Ipswich_Illustrative(t *testing.T) {
 	if f.Amount != 2_000_000 {
 		t.Errorf("Amount: got %d, want 2000000", f.Amount)
 	}
-	if f.Source != SourceCapitalRevenueConversion {
-		t.Errorf("Source: got %d, want %d", f.Source, SourceCapitalRevenueConversion)
+	if f.Source != SourceBankingTechnique {
+		t.Errorf("Source: got %d, want %d", f.Source, SourceBankingTechnique)
 	}
 	if f.Velocity.LoanCapitalCreated != 10000 {
 		t.Errorf("Velocity.LoanCapitalCreated: got %d, want 10000", f.Velocity.LoanCapitalCreated)
@@ -232,8 +232,8 @@ func TestNewFloatingCapital_InvalidSource(t *testing.T) {
 	if _, err := NewFloatingCapital("bad", 100, 0, v, CirculationReserveSaving{}, ""); err != ErrInvalidFloatingSource {
 		t.Errorf("source=0: got %v, want ErrInvalidFloatingSource", err)
 	}
-	if _, err := NewFloatingCapital("bad", 100, 3, v, CirculationReserveSaving{}, ""); err != ErrInvalidFloatingSource {
-		t.Errorf("source=3: got %v, want ErrInvalidFloatingSource", err)
+	if _, err := NewFloatingCapital("bad", 100, 4, v, CirculationReserveSaving{}, ""); err != ErrInvalidFloatingSource {
+		t.Errorf("source=4: got %v, want ErrInvalidFloatingSource", err)
 	}
 }
 
@@ -259,8 +259,11 @@ func TestFloatingCapitalSource_IsValid(t *testing.T) {
 	if FloatingCapitalSource(0).IsValid() {
 		t.Error("source 0 must be invalid")
 	}
-	if FloatingCapitalSource(3).IsValid() {
-		t.Error("source 3 must be invalid")
+	if !SourceBankingTechnique.IsValid() {
+		t.Error("source 3 must be valid")
+	}
+	if FloatingCapitalSource(4).IsValid() {
+		t.Error("source 4 must be invalid")
 	}
 }
 
@@ -276,11 +279,28 @@ func TestRelationToAccumulation_Inverse(t *testing.T) {
 	}
 }
 
+// Section 2: revenue held as money before it is spent or invested is "an
+// expression and result of actual accumulation".
 func TestRelationToAccumulation_Accompanies(t *testing.T) {
 	t.Parallel()
-	f := ch31FixtureIpswich(t)
+	f, err := NewFloatingCapital("Revenue awaiting expenditure", 100_000, SourceCapitalRevenueConversion,
+		ch31FixtureVelocity20x5(t), CirculationReserveSaving{}, "")
+	if err != nil {
+		t.Fatalf("NewFloatingCapital: %v", err)
+	}
 	got := f.RelationToAccumulation()
 	want := "accompanies real accumulation — capital and revenue converted into money on the way to fresh investment"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Ch. 30 on Ipswich: the expansion of money-capital that arises from the
+// expansion of banking "does not indicate a growth in productive capital".
+func TestRelationToAccumulation_IpswichWithoutAccumulation(t *testing.T) {
+	t.Parallel()
+	got := ch31FixtureIpswich(t).RelationToAccumulation()
+	want := "without real accumulation — the expansion of banking turns hoards and reserves into loan capital, which indicates no growth in productive capital"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 import type { RentSnapshot } from "../types";
-import { formatBP, formatPence } from "./animation";
+import { formatPPM, formatPence, formatPenceOrDash } from "./animation";
 
 interface RentTerrainProps {
   rent: RentSnapshot;
+  averageInterestPPM: number | null; // the rate at which rent is capitalised
 }
 
 const W = 680;
@@ -19,7 +20,7 @@ const PAD_B = 44;
  *  soil's regulating market price, the waterline. More fertile soils clear more
  *  output at that price, and the surplus profit rises above the waterline as
  *  differential rent (gold). */
-export function RentTerrain({ rent }: RentTerrainProps) {
+export function RentTerrain({ rent, averageInterestPPM }: RentTerrainProps) {
   const geom = useMemo(() => {
     const grades = rent.grades ?? [];
     if (grades.length === 0) return null;
@@ -134,7 +135,7 @@ export function RentTerrain({ rent }: RentTerrainProps) {
               {g.regulating && <span className="rg-reg"> &middot; regulates</span>}
             </span>
             <span className="rg-rent">{formatPence(g.total_rent_pence)}</span>
-            <span className="rg-land">land {formatPence(g.land_price_pence)}</span>
+            <span className="rg-land">land {formatPenceOrDash(g.land_price_pence)}</span>
           </div>
         ))}
       </div>
@@ -150,7 +151,7 @@ export function RentTerrain({ rent }: RentTerrainProps) {
           Total rent <strong className="g">{formatPence(rent.total_rent_pence)}</strong>
         </span>
         <span>
-          Land price <strong>{formatPence(rent.land_price_pence)}</strong> @ {formatBP(rent.interest_rate_bp)}
+          Land price <strong>{formatPenceOrDash(rent.land_price_pence)}</strong> @ {formatPPM(averageInterestPPM)}
         </span>
       </div>
     </div>

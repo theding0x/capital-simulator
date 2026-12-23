@@ -70,7 +70,8 @@ function TimeOfCapital({ capitals }: { capitals: FieldCapital[] }) {
         })}
       </ul>
       <p className="gr-note">
-        How each turnover divides is an illustrative assumption and enters no calculation. Marx gives two of
+        How each turnover divides is an assumption. The selling days fix how much capital the merchants hold
+        and how many bills fall due; the other days enter no calculation. Marx gives two of
         the figures: a locomotive takes three months to build (Ch. 12), and tanning by the newer method one
         and a half to two months (Ch. 13). The length of the turnover does count: it settles how much
         capital must be advanced.

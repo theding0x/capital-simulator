@@ -97,6 +97,39 @@ func TestGetObservatorySnapshotSeed(t *testing.T) {
 	}
 }
 
+// The shares of the surplus-value sum to it on the wire, and an absent rate or price
+// is null, never 0.
+func TestGetObservatorySnapshotCredit(t *testing.T) {
+	t.Parallel()
+	h := New(nil, Deps{Observatory: newTestObservatory(t)})
+	resp := snapshot(t, h, "credit", 5)
+	d := resp.Distribution
+	if d.Rent.TotalRentPence+d.InterestPence+d.EnterprisePence != resp.Aggregate.SurplusPence {
+		t.Errorf("rent %d + interest %d + enterprise %d ≠ s = %d",
+			d.Rent.TotalRentPence, d.InterestPence, d.EnterprisePence, resp.Aggregate.SurplusPence)
+	}
+	if d.InterestRateBP == nil || d.InterestShareBP == nil || d.AverageInterestPPM == nil {
+		t.Errorf("a run that accumulates has a rate of interest: %+v", d)
+	}
+	if n := len(d.CreditSeries); n != 6 || d.CreditSeries[n-1].Period != resp.Tick {
+		t.Errorf("credit series = %+v, want years 0 to 5", d.CreditSeries)
+	}
+
+	run := h.Observatory.GetOrCreate("idle")
+	zero := int64(0)
+	run.ApplyLevers(observatory.Levers{LeverUpdate: simulation.LeverUpdate{AccumulationRateBP: &zero}})
+	req := httptest.NewRequest(http.MethodGet, "/v1/observatory/snapshot?advance=0", nil)
+	req.Header.Set("X-Atlas-Session", "idle")
+	rec := httptest.NewRecorder()
+	h.GetObservatorySnapshot(rec, req)
+	for _, field := range []string{"interest_share_bp", "interest_rate_bp", "average_interest_ppm",
+		"share_price_pence", "stock_price_pence", "fictitious_pence", "land_price_pence"} {
+		if !strings.Contains(rec.Body.String(), `"`+field+`":null`) {
+			t.Errorf("%s must be null without idle money", field)
+		}
+	}
+}
+
 func TestGetObservatorySnapshotAdvanceAccumulates(t *testing.T) {
 	t.Parallel()
 	h := New(nil, Deps{Observatory: newTestObservatory(t)})

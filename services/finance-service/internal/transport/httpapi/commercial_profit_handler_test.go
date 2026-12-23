@@ -234,6 +234,34 @@ func TestComputeCommercialPriceFormation_Ch17(t *testing.T) {
 	}
 }
 
+// TestComputeCommercialPriceFormation_Ch17CirculationCosts posts Ch. 17's second
+// case: 50 of circulation costs besides the merchant's 100 → 17 1/7%, industrial
+// price 900 + 154 2/7, merchant's price 1,130.
+func TestComputeCommercialPriceFormation_Ch17CirculationCosts(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"constant_capital":72000,"variable_capital":18000,"surplus_value":18000,"merchant_capital":10000,"circulation_costs":5000}`
+	res, err := http.Post(ts.URL+"/v1/merchant/price-formation", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	var pf merchant.CommercialPriceFormation
+	if err := json.NewDecoder(res.Body).Decode(&pf); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if pf.CirculationCosts != 5000 || pf.Rates.AdjustedRateBP != 1714 {
+		t.Errorf("costs = %d, rate = %d bp; want 5000, 1714", pf.CirculationCosts, pf.Rates.AdjustedRateBP)
+	}
+	if pf.IndustrialPrice != 105429 || pf.MerchantPrice != 113000 {
+		t.Errorf("prices = %d → %d, want 105429 → 113000", pf.IndustrialPrice, pf.MerchantPrice)
+	}
+}
+
 // TestComputeCommercialPriceFormation_Errors: 400 on bad JSON, 422 on a
 // refused magnitude.
 func TestComputeCommercialPriceFormation_Errors(t *testing.T) {
@@ -247,6 +275,7 @@ func TestComputeCommercialPriceFormation_Errors(t *testing.T) {
 		{"bad json", `{"constant_capital":`, http.StatusBadRequest},
 		{"no merchant capital", `{"constant_capital":72000,"variable_capital":18000,"surplus_value":18000,"merchant_capital":0}`, http.StatusUnprocessableEntity},
 		{"negative s", `{"constant_capital":72000,"variable_capital":18000,"surplus_value":-1,"merchant_capital":10000}`, http.StatusUnprocessableEntity},
+		{"negative costs", `{"constant_capital":72000,"variable_capital":18000,"surplus_value":18000,"merchant_capital":10000,"circulation_costs":-1}`, http.StatusUnprocessableEntity},
 		{"too large", `{"constant_capital":9000000000000,"variable_capital":18000,"surplus_value":18000,"merchant_capital":10000}`, http.StatusUnprocessableEntity},
 	} {
 		res, err := http.Post(ts.URL+"/v1/merchant/price-formation", "application/json", strings.NewReader(tc.body))

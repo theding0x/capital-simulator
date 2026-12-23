@@ -1,14 +1,22 @@
 // Package credit implements Capital Vol. III, Part V.
 // This file covers Ch. 31 ("Money-Capital and Real Capital. II (Continuation)").
 //
-// Marx distinguishes two sources of loanable money-capital:
+// Marx treats two transformations: of money into loan capital (section 1), and
+// of capital or revenue into money that becomes loan capital (section 2). The
+// first has two cases, since section 2 sets aside both "a stoppage in the flow
+// of commercial credit" and "an economy" in the circulating medium or reserve.
+// That gives three sources, each with its own relation to real accumulation:
 //
-//  1. The simple transformation of money into loan capital. This draws on
-//     industrial capital that has fallen idle — money lying fallow after a crisis,
-//     plus the economies in the reserve of means of circulation that banking
-//     concentrates. This source is INVERSELY related to real accumulation: it
-//     swells precisely when production stagnates and capital cannot find
-//     productive employment.
+//  1. Industrial capital that has fallen idle: money lying fallow after a crisis.
+//     This source is INVERSELY related to real accumulation: it swells precisely
+//     when production stagnates and capital cannot find productive employment.
+//
+//  3. The technique of banking: its expansion and concentration, and the saving
+//     in the circulation reserve and in private reserves of means of payment.
+//     Loan capital grows "without any actual accumulation" (Ch. 31); it "does not
+//     indicate a growth in productive capital" (Ch. 30, of the Ipswich deposits).
+//     It is neither inverse to real accumulation nor a sign of it. (Numbered 3
+//     because 1 and 2 are stored values.)
 //
 //  2. The transformation of capital or revenue into money that then becomes loan
 //     capital. This ACCOMPANIES real accumulation: as the reproduction process
@@ -26,7 +34,7 @@
 //
 // Key invariants:
 //   - FloatingCapital.Amount >= 0 (pence).
-//   - FloatingCapital.Source ∈ {1,2} (FloatingCapitalSource.IsValid()).
+//   - FloatingCapital.Source ∈ {1,2,3} (FloatingCapitalSource.IsValid()).
 //   - LoanCapitalVelocity.TimesLent >= 1.
 //   - LoanCapitalVelocity.InterveningPurchases >= TimesLent - 1 (lending alone
 //     creates no loan capital; R-5cddf5).
@@ -73,23 +81,33 @@ var (
 
 // ── FloatingCapitalSource ──────────────────────────────────────────────────────
 
-// FloatingCapitalSource names which of Marx's two channels a parcel of loanable
-// money-capital flows through.
+// FloatingCapitalSource names which of the chapter's three channels a parcel of
+// loanable money-capital flows through.
 type FloatingCapitalSource int
 
 const (
 	// SourceSimpleTransformation is the simple transformation of money into loan
-	// capital — idle post-crisis industrial capital plus banking economies in the
-	// reserve of circulation. INVERSELY related to real accumulation.
+	// capital where industrial capital has fallen idle, as after a crisis.
+	// INVERSELY related to real accumulation.
 	SourceSimpleTransformation FloatingCapitalSource = 1
 	// SourceCapitalRevenueConversion is the transformation of capital or revenue
 	// into money that becomes loan capital. ACCOMPANIES real accumulation.
 	SourceCapitalRevenueConversion FloatingCapitalSource = 2
+	// SourceBankingTechnique is the transformation of money into loan capital "by
+	// mere technical means such as an expansion and concentration of the banking
+	// system" and a saving in reserves: former hoards become deposits. Growth
+	// WITHOUT real accumulation.
+	SourceBankingTechnique FloatingCapitalSource = 3
 )
 
-// IsValid reports whether s is one of the two recognised sources.
+// IsValid reports whether s is one of the three recognised sources.
 func (s FloatingCapitalSource) IsValid() bool {
-	return s == SourceSimpleTransformation || s == SourceCapitalRevenueConversion
+	switch s {
+	case SourceSimpleTransformation, SourceCapitalRevenueConversion, SourceBankingTechnique:
+		return true
+	default:
+		return false
+	}
 }
 
 // ── LoanCapitalVelocityID ──────────────────────────────────────────────────────
@@ -217,8 +235,8 @@ func (b BankReserve) ReserveRatioBP() int64 {
 
 // CirculationReserveSaving is the economy in the reserve of means of circulation
 // that banking concentration produces — idle till-money that the credit system
-// pools and lends out instead of leaving fallow. It feeds the simple
-// transformation of money into loan capital. A value type, never persisted
+// pools and lends out instead of leaving fallow. It belongs to the technique of
+// banking (SourceBankingTechnique). A value type, never persisted
 // independently.
 type CirculationReserveSaving struct {
 	Amount      int64  `json:"amount"` // pence; >= 0
@@ -286,10 +304,9 @@ func (id FloatingCapitalID) IsZero() bool { return id == "" }
 // ── FloatingCapital ────────────────────────────────────────────────────────────
 
 // FloatingCapital is the persisted entity for a parcel of loanable money-capital
-// (Vol. III Ch. 31). It records the amount, which of the two sources it flows
+// (Vol. III Ch. 31). It records the amount, which of the three sources it flows
 // through, the velocity that multiplies a fixed money mass into a larger mass of
-// loan capital, and the economy in the circulation reserve that feeds the simple
-// transformation. The only persisted entity in this chapter.
+// loan capital, and any economy in the circulation reserve. The only persisted entity in this chapter.
 //
 // Invariants:
 //
@@ -301,7 +318,7 @@ type FloatingCapital struct {
 	ID            FloatingCapitalID        `json:"id"`
 	Name          string                   `json:"name"`
 	Amount        int64                    `json:"amount"` // pence; >= 0
-	Source        FloatingCapitalSource    `json:"source"` // 1 or 2
+	Source        FloatingCapitalSource    `json:"source"` // 1, 2 or 3
 	Velocity      LoanCapitalVelocity      `json:"loan_capital_velocity"`
 	ReserveSaving CirculationReserveSaving `json:"circulation_reserve_saving"`
 	Description   string                   `json:"description"`
@@ -318,9 +335,9 @@ type FloatingCapital struct {
 // The velocity must already be constructed via NewLoanCapitalVelocity, which
 // guarantees TimesLent >= 1 and the LoanCapitalCreated identity.
 //
-// Fixture (Marx, Vol. III Ch. 31): Ipswich farmers — surplus rural deposits
-// redistributed to manufacturing (Source=SourceCapitalRevenueConversion,
-// accompanies real accumulation).
+// Fixture (Marx, Vol. III Ch. 30 and 31): Ipswich farmers — former hoards that
+// the spread of banking turns into deposits, lent on through London
+// (Source=SourceBankingTechnique, growth without real accumulation).
 func NewFloatingCapital(
 	name string,
 	amount int64,
@@ -349,15 +366,18 @@ func NewFloatingCapital(
 }
 
 // RelationToAccumulation returns whether this parcel of loanable capital moves
-// inversely to real accumulation (the simple transformation of idle money) or
-// accompanies it (the conversion of capital and revenue into money). This is the
-// central distinction of the chapter.
+// inversely to real accumulation (the simple transformation of idle money),
+// accompanies it (the conversion of capital and revenue into money), or grows
+// without it (the technique of banking). This is the central distinction of the
+// chapter.
 func (f FloatingCapital) RelationToAccumulation() string {
 	switch f.Source {
 	case SourceSimpleTransformation:
 		return "inverse to real accumulation — idle money transformed into loan capital swells when production stagnates"
 	case SourceCapitalRevenueConversion:
 		return "accompanies real accumulation — capital and revenue converted into money on the way to fresh investment"
+	case SourceBankingTechnique:
+		return "without real accumulation — the expansion of banking turns hoards and reserves into loan capital, which indicates no growth in productive capital"
 	default:
 		return "unknown source"
 	}

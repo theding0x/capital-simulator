@@ -10,13 +10,13 @@ import (
 )
 
 // TestCreateFloatingCapital_Ipswich tests POST with the Ipswich-farmers fixture:
-// source=2 (capital/revenue conversion, accompanies real accumulation), and the
+// source=3 (banking technique, growth without real accumulation), and the
 // £20-lent-5-times velocity (2000 × 5 = 10000).
 func TestCreateFloatingCapital_Ipswich(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Ipswich farmers","amount":2000000,"source":2,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":50000,"reserve_saving_description":"country-bank till economies","description":"rural surplus rediscounted to manufacturing"}`
+	body := `{"name":"Ipswich farmers","amount":2000000,"source":3,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":50000,"reserve_saving_description":"country-bank till economies","description":"rural surplus rediscounted to manufacturing"}`
 	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -36,8 +36,8 @@ func TestCreateFloatingCapital_Ipswich(t *testing.T) {
 	if f.ID.IsZero() {
 		t.Error("ID must be set")
 	}
-	if f.Source != credit.SourceCapitalRevenueConversion {
-		t.Errorf("Source: got %d, want %d", f.Source, credit.SourceCapitalRevenueConversion)
+	if f.Source != credit.SourceBankingTechnique {
+		t.Errorf("Source: got %d, want %d", f.Source, credit.SourceBankingTechnique)
 	}
 	// loan_capital_created is derived server-side: 2000 × 5 = 10000.
 	if f.Velocity.LoanCapitalCreated != 10000 {
@@ -130,12 +130,12 @@ func TestCreateFloatingCapital_BadJSON(t *testing.T) {
 	}
 }
 
-// TestCreateFloatingCapital_InvalidSource tests 422 on source=3.
+// TestCreateFloatingCapital_InvalidSource tests 422 on source=4.
 func TestCreateFloatingCapital_InvalidSource(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"x","amount":100,"source":3,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
+	body := `{"name":"x","amount":100,"source":4,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
 	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)

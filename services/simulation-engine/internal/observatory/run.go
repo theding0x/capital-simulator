@@ -28,6 +28,7 @@ type Run struct {
 	history []DistSeriesPoint             // rates of profit since the opening, thinned to maxHistory − 1
 	cycle   []CycleYear                   // past renewals and investments, capped to maxSeries − 1
 	crises  []CrisisRecord                // every crisis since the opening
+	credit  []CreditYear                  // past readings of interest, capped to maxSeries − 1
 	rateBP  int64                         // the general rate of the year before
 	stride  int64                         // periods between points of history; 0 counts as 1
 	tick    int64
@@ -65,6 +66,7 @@ func (r *Run) Advance(n int) {
 		next, f := r.economy.move(a)
 		r.cycle = capped(append(r.cycle, a.cycleYear(r.tick, f)), maxSeries-1)
 		r.crises = withYear(r.crises, a, f, r.tick, r.rateBP)
+		r.credit = capped(r.creditWith(a, f), maxSeries-1)
 		r.rateBP = a.GeneralRateBP
 		r.economy = next
 		r.tick++
@@ -87,6 +89,11 @@ func (r *Run) record(p DistSeriesPoint) {
 		}
 	}
 	r.history = append(r.history, p)
+}
+
+// creditWith is the record of credit with the year of the assessment added.
+func (r *Run) creditWith(a assessment, f flows) []CreditYear {
+	return append(slices.Clone(r.credit), creditYear(r.credit, a, f, a.groundRent().TotalRentPence, r.tick))
 }
 
 // capped keeps the last n entries of a series.
@@ -129,7 +136,7 @@ func (r *Run) Snapshot() RunSnapshot {
 	circ := DeriveCirculation(a, r.economy.abode.AccumulationRateBP)
 	circ.Plant = r.economy.plantSnapshot(f)
 	circ.Plant.Cycle = append(slices.Clone(r.cycle), a.cycleYear(r.tick, f))
-	dist := DeriveDistribution(history, a)
+	dist := DeriveDistribution(history, a, r.creditWith(a, f))
 	dist.Crises = withYear(r.crises, a, f, r.tick, r.rateBP)
 
 	return RunSnapshot{

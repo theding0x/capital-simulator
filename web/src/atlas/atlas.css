@@ -419,6 +419,10 @@
 .gr-seg.v, .gr-sw.v { background: var(--red); }
 .gr-seg.s, .gr-sw.s { background: var(--gold-bright); }
 .gr-seg.k, .gr-sw.k { background: var(--ink-muted); }
+.gr-seg.m, .gr-sw.m, .cr-merchant { background: #6f86dc; }
+.gr-seg.r, .gr-sw.r { background: #cf6650; }
+.gr-seg.i, .gr-sw.i { background: #17a589; }
+.gr-seg.e, .gr-sw.e { background: #8f74d6; }
 .gr-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 8px; font-size: 0.76rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .gr-legend > span { display: inline-flex; align-items: center; gap: 7px; }
 .gr-sw { width: 9px; height: 9px; border-radius: 2px; }
@@ -494,11 +498,23 @@
 .yp-line.rate { stroke: var(--gold-bright); }
 .yp-line.without { stroke: var(--ink-muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .yp-line.mass { stroke: var(--lead-hover); }
+.yp-line.interest { stroke: #17a589; }
+.yp-line.average { stroke: #17a589; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.yp-line.share { stroke: var(--gold-bright); }
+.yp-line.stock { stroke: #6f86dc; stroke-dasharray: 2 3; }
 .yp-area { fill: var(--lead-dim); }
 .yp-key { width: 16px; height: 0; border-top: 2px solid; }
 .yp-key.rate { color: var(--gold-bright); }
 .yp-key.without { color: var(--ink-muted); border-top-style: dashed; }
 .yp-key.mass { color: var(--lead-hover); }
+.yp-key.interest { color: #17a589; }
+.yp-key.average { color: #17a589; border-top-style: dashed; }
+.yp-key.share { color: var(--gold-bright); }
+.yp-key.stock { color: #6f86dc; border-top-style: dotted; }
+.cr-bars { display: grid; gap: 12px; font-size: 0.78rem; color: var(--ink-muted); }
+.cr-bars b { font: 500 0.78rem var(--font-mono); color: var(--ink); margin-left: 8px; }
+.cr-bars .tl-track { margin-top: 5px; }
+.cr-paper { background: repeating-linear-gradient(45deg, var(--gold-bright) 0 3px, transparent 3px 6px); }
 .yp-mark, .yp-mark-key { width: 9px; height: 9px; border-radius: 50%; background: var(--red-hover); box-shadow: 0 0 0 2px var(--surface); }
 .yp-mark { position: absolute; transform: translate(-50%, 50%); }
 .yp-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-muted); pointer-events: none; }

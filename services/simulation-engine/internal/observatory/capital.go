@@ -24,8 +24,9 @@ type trade struct {
 
 // TurnoverDays divides one turnover, 360 ÷ n days, into its phases (Vol. II Ch. 5,
 // 12–14). The first three are time of production, but value is created only while
-// labour is at work. The division is an illustration and enters no calculation. Two
-// figures are bounded by the text: a locomotive takes three months to build (Ch. 12),
+// labour is at work. Sell fixes the merchant's capital and the bills due (credit.go);
+// the other four are an illustration and enter no calculation. All are assumptions, two
+// of them bounded by the text: a locomotive takes three months to build (Ch. 12),
 // and tanning one and a half to two months by the newer method (Ch. 13).
 type TurnoverDays struct {
 	Work   int64 `json:"work"`   // the working period

@@ -45,24 +45,13 @@ func TestDeriveCirculation_ConditionOfReproduction(t *testing.T) {
 	}
 }
 
-func TestDeriveDistribution_InterestIsAShareOfProfit(t *testing.T) {
-	t.Parallel()
-	for _, rate := range []int64{0, 1, 100, 1000, 5000, 10000, 50000, 100000} {
-		a := seedEconomy().assess()
-		a.GeneralRateBP = rate
-		if got, want := DeriveDistribution(nil, a).InterestRateBP, min(rate*42/100, 1600); got != want {
-			t.Errorf("interest = %d at p′ = %d, want %d", got, rate, want)
-		}
-	}
-}
-
 // Vol. III Ch. 48: the three revenues are the new value, v + s, and rent is a
 // deduction from the surplus-value.
 func TestDeriveDistribution_RevenuesSumToNewValue(t *testing.T) {
 	t.Parallel()
 	for _, alpha := range []int64{0, 5000, 10000} {
 		a := atAlpha(alpha)
-		d := DeriveDistribution(nil, a)
+		d := DeriveDistribution(nil, a, []CreditYear{{}})
 		if got := d.Trinity.WagesPence + d.Trinity.ProfitPence + d.Trinity.RentPence; got != a.V+a.S {
 			t.Errorf("revenues = %d, want v + s = %d", got, a.V+a.S)
 		}
@@ -77,8 +66,9 @@ func TestDeriveDistribution_RevenuesSumToNewValue(t *testing.T) {
 
 func TestDeriveRent_NothingToPay(t *testing.T) {
 	t.Parallel()
-	rent := DeriveRent(0, simulation.AbodeReadout{}, 0, 120)
-	if len(rent.Grades) != 4 || rent.TotalRentPence != 0 || rent.LandPricePence != 0 {
+	rent := DeriveRent(0, simulation.AbodeReadout{}, 0)
+	rent.capitalise(ptr(int64(12_000)))
+	if len(rent.Grades) != 4 || rent.TotalRentPence != 0 || *rent.LandPricePence != 0 {
 		t.Errorf("rent without surplus-value = %+v, want four soils paying nothing", rent)
 	}
 }
@@ -91,7 +81,7 @@ func TestDeriveRent_DifferentialOverWaterline(t *testing.T) {
 	t.Parallel()
 	r := seedEconomy().assess().Readout
 
-	rent := DeriveRent(testRentPence, r, 1000, 500)
+	rent := DeriveRent(testRentPence, r, 1000)
 
 	if len(rent.Grades) != 4 {
 		t.Fatalf("expected 4 soil grades, got %d", len(rent.Grades))
@@ -127,7 +117,7 @@ func TestDeriveRent_AbsoluteOnEverySoil(t *testing.T) {
 	t.Parallel()
 	r := seedEconomy().assess().Readout
 
-	rent := DeriveRent(testRentPence, r, 1000, 500)
+	rent := DeriveRent(testRentPence, r, 1000)
 
 	ar := rent.Grades[0].AbsoluteRentPence
 	if ar <= 0 {
@@ -162,7 +152,7 @@ func TestDeriveRent_WaterlineIncludesAbsolute(t *testing.T) {
 	const generalRateBP = 1000
 	for _, sRate := range []int64{8000, 10000, 58100, 100000} { // incl. the 581% lever case
 		r.RateOfExploitationBP = sRate
-		rent := DeriveRent(testRentPence, r, generalRateBP, 500)
+		rent := DeriveRent(testRentPence, r, generalRateBP)
 
 		avgProfit := mulDiv(rent.CapitalPerGradePence, generalRateBP, 10000)
 		priceProd := rent.CapitalPerGradePence + avgProfit
@@ -186,17 +176,18 @@ func TestDeriveRent_Conservation(t *testing.T) {
 	r := seedEconomy().assess().Readout
 
 	const interestBP = 500
-	rent := DeriveRent(testRentPence, r, 1000, interestBP)
+	rent := DeriveRent(testRentPence, r, 1000)
+	rent.capitalise(ptr(int64(interestBP * 100)))
 
 	var sumDR, sumTotal, sumLand int64
 	for _, g := range rent.Grades {
 		sumDR += g.DifferentialRentPence
 		sumTotal += g.TotalRentPence
-		sumLand += g.LandPricePence
+		sumLand += *g.LandPricePence
 		wantLand := (g.TotalRentPence*10000 + interestBP/2) / interestBP
-		if g.LandPricePence != wantLand {
+		if *g.LandPricePence != wantLand {
 			t.Errorf("grade %s land price=%d, want %d (rent ÷ interest)",
-				g.ID, g.LandPricePence, wantLand)
+				g.ID, *g.LandPricePence, wantLand)
 		}
 	}
 	if rent.DifferentialPence != sumDR {
@@ -205,8 +196,8 @@ func TestDeriveRent_Conservation(t *testing.T) {
 	if rent.TotalRentPence != sumTotal {
 		t.Errorf("TotalRentPence=%d, want %d", rent.TotalRentPence, sumTotal)
 	}
-	if rent.LandPricePence != sumLand {
-		t.Errorf("LandPricePence=%d, want %d", rent.LandPricePence, sumLand)
+	if *rent.LandPricePence != sumLand {
+		t.Errorf("LandPricePence=%d, want %d", *rent.LandPricePence, sumLand)
 	}
 	if rent.AbsolutePence != rent.Grades[0].AbsoluteRentPence*int64(len(rent.Grades)) {
 		t.Errorf("AbsolutePence=%d, want %d (per-soil × grades)",
