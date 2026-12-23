@@ -1,6 +1,10 @@
 package observatory
 
-import "github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
+import (
+	"slices"
+
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
+)
 
 // RateBP returns round-half-up(10000 * num / den) in basis points; 0 when den <= 0.
 func RateBP(num, den int64) int64 {
@@ -27,6 +31,36 @@ type CirculationSnapshot struct {
 	DeptIIConstantPence   int64 `json:"dept_ii_constant_pence"`
 	AccumulationRateBP    int64 `json:"accumulation_rate_bp"`
 	Extended              bool  `json:"extended"`
+	Plant                 PlantSnapshot
+}
+
+// PlantSnapshot is the fixed capital of the whole economy and its turnover (Vol. II
+// Ch. 8–9).
+type PlantSnapshot struct {
+	ByAge         []int64     // plant by completed years of use, at the start of the year
+	AwaitingPence int64       // recovered from plant scrapped in last year's crisis, not yet spent
+	HoardPence    int64       // latent money-capital, outside the capital advanced
+	HoardedPence  int64       // added to the hoard this year, less what is drawn; may be negative
+	Cycle         []CycleYear // the latest years, ending with the present
+}
+
+// CycleYear is what one year spends on replacing plant and as new capital.
+type CycleYear struct {
+	Period        int64
+	AdvancedPence int64
+	RenewedPence  int64
+	InvestedPence int64
+	Crisis        bool
+}
+
+// CrisisRecord is one crisis of the run. RateAfterBP is 0 until the next year.
+type CrisisRecord struct {
+	Period         int64
+	DestroyedPence int64 // value of plant lost
+	AdvancedPence  int64
+	RateBeforeBP   int64
+	RateBP         int64
+	RateAfterBP    int64
 }
 
 // DistSeriesPoint is the state of the run at one period (0 is the opening) in
@@ -82,6 +116,7 @@ type DistributionSnapshot struct {
 	LoanablePence   int64             `json:"loanable_pence"`
 	FictitiousPence int64             `json:"fictitious_pence"`
 	DistSeries      []DistSeriesPoint `json:"dist_series"`
+	Crises          []CrisisRecord    // every crisis of the run; DistSeries is thinned and may miss some
 	Rent            RentSnapshot      `json:"rent"`
 	Trinity         struct {
 		WagesPence  int64 `json:"wages_pence"`
@@ -117,6 +152,39 @@ func (a assessment) lawPeriod(period int64) simulation.GeneralLawPeriod {
 		OrganicCompositionBP: a.Readout.OrganicCompositionBP,
 		EmployedCount:        a.Readout.EmployedCount,
 	}
+}
+
+// plantSnapshot reads the fixed capital as the year opens, with the sums it moves.
+func (e economy) plantSnapshot(f flows) PlantSnapshot {
+	p := PlantSnapshot{ByAge: make([]int64, e.cal.plantLife), HoardedPence: f.Hoarded}
+	for _, k := range e.capitals {
+		p.AwaitingPence += k.awaiting
+		p.HoardPence += k.HoardPence
+		for _, b := range k.plant {
+			p.ByAge[b.age] += b.pence
+		}
+	}
+	return p
+}
+
+func (a assessment) cycleYear(period int64, f flows) CycleYear {
+	return CycleYear{Period: period, AdvancedPence: a.Advanced, RenewedPence: f.Renewed, InvestedPence: f.Invested, Crisis: a.Crisis}
+}
+
+// withYear is the list of crises once the year of the assessment is read: it gives a
+// crisis of the year before its rate after, and adds a crisis of this year.
+func withYear(crises []CrisisRecord, a assessment, f flows, period, rateBefore int64) []CrisisRecord {
+	out := slices.Clone(crises)
+	if n := len(out); n > 0 && out[n-1].Period == period-1 {
+		out[n-1].RateAfterBP = a.GeneralRateBP
+	}
+	if a.Crisis {
+		out = append(out, CrisisRecord{
+			Period: period, DestroyedPence: f.Destroyed, AdvancedPence: a.Advanced,
+			RateBeforeBP: rateBefore, RateBP: a.GeneralRateBP,
+		})
+	}
+	return out
 }
 
 // DeriveCirculation divides the social product C + V + S between Department I

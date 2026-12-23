@@ -82,7 +82,7 @@ func (k *Capital) openPlant(cal calibration) {
 	fixed := min(mulDiv(max(n*total-cost, 0), cal.plantLife, n*cal.plantLife-1), k.ConstantPence*cal.plantLife)
 	for range 3 { // settle the penny between the plant and its wear
 		k.CirculatingPence = k.ConstantPence - mulDiv(fixed, 1, cal.plantLife)
-		if rest := total - k.circulatingAdvance(); rest > 0 && fixed > 0 {
+		if rest := total - k.CirculatingAdvance(); rest > 0 && fixed > 0 {
 			fixed = min(rest, k.ConstantPence*cal.plantLife)
 		}
 	}
@@ -99,14 +99,18 @@ func (k *Capital) openPlant(cal calibration) {
 	k.settle(cal)
 }
 
-// circulatingAdvance is the money needed to keep a year's outlay on materials and
+// CirculatingAdvance is the money needed to keep a year's outlay on materials and
 // wages in motion: the more turnovers, the less (Vol. II Ch. 15–16).
-func (k Capital) circulatingAdvance() int64 {
+func (k Capital) CirculatingAdvance() int64 {
 	return mulDiv(k.CirculatingPence+k.VariablePence, 1, k.TurnoversPerYear)
 }
 
 // FixedPence is the plant with its wear fund, and what waits to replace scrapped plant.
 func (k Capital) FixedPence() int64 { return plantPence(k.plant) + k.awaiting }
+
+// AnnualSurplusRateBP is S′ = s′ × n: the surplus-value of a year over the variable
+// capital advanced, which is turned over n times (Vol. II Ch. 16).
+func (k Capital) AnnualSurplusRateBP() int64 { return k.SurplusRateBP * k.TurnoversPerYear }
 
 // plantPrice is the price of plant when c/v* has risen from its opening to its present
 // level: the opening price × (opening ÷ present)^¼. Greater productivity cheapens

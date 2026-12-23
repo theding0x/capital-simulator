@@ -284,10 +284,14 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
             <div className="strat-seam"></div>
             <div className="strat-head">
               <div className="ab-eyebrow">Vol II · the process of circulation</div>
-              <h2 className="strat-title">How the surplus comes back — reproduction of the whole</h2>
+              <h2 className="strat-title">How value moves and returns — turnover, and reproduction of the whole</h2>
             </div>
             {snapshot?.circulation && (
-              <Circulation circulation={snapshot.circulation} reduced={reduced} />
+              <Circulation
+                circulation={snapshot.circulation}
+                capitals={snapshot.capitals}
+                reduced={reduced}
+              />
             )}
           </section>
 

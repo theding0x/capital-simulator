@@ -55,17 +55,17 @@ func (k Capital) year(cal calibration, accumulated, price int64) (Capital, flows
 	released := min(mulDiv(k.HoardPence, worn*cal.release, fixed), k.HoardPence)
 	k.HoardPence -= released
 	invested += released
-	advance := k.circulatingAdvance()
+	advance := k.CirculatingAdvance()
 	k.VariablePence -= mulDiv(max(k.VariablePence-k.ModernVariablePence, 0), min(renewed, fixed), fixed)
-	invested += advance - k.circulatingAdvance() // the wages of those dismissed
+	invested += advance - k.CirculatingAdvance() // the wages of those dismissed
 
-	advance = k.circulatingAdvance()
+	advance = k.CirculatingAdvance()
 	dv := mulDiv(invested, k.VariablePence, total)
 	dcc := mulDiv(invested, k.VariablePence+k.CirculatingPence, total) - dv
 	k.ModernVariablePence += mulDiv(mulDiv(invested, cal.hiringBP, 10000), k.ModernVariablePence, total)
 	k.VariablePence += dv
 	k.CirculatingPence += dcc
-	bought := invested - (k.circulatingAdvance() - advance)
+	bought := invested - (k.CirculatingAdvance() - advance)
 	if bought < 0 { // a few pence, whose rounding would create money: buy plant alone
 		k.VariablePence -= dv
 		k.CirculatingPence -= dcc
@@ -115,5 +115,5 @@ func (k Capital) crisis(cal calibration, accumulated, price int64) (Capital, flo
 func (k *Capital) settle(cal calibration) {
 	k.ConstantPence = k.CirculatingPence + mulDiv(plantPence(k.plant), 1, cal.plantLife)
 	k.CostPricePence = circulation.Pence(k.ConstantPence + k.VariablePence)
-	k.FieldCapital = rescale(k.FieldCapital, k.FixedPence()+k.circulatingAdvance())
+	k.FieldCapital = rescale(k.FieldCapital, k.FixedPence()+k.CirculatingAdvance())
 }

@@ -19,6 +19,20 @@ type trade struct {
 	name          string
 	surplusRateBP int64
 	turnovers     int64
+	days          TurnoverDays
+}
+
+// TurnoverDays divides one turnover, 360 ÷ n days, into its phases (Vol. II Ch. 5,
+// 12–14). The first three are time of production, but value is created only while
+// labour is at work. The division is an illustration and enters no calculation. Two
+// figures are bounded by the text: a locomotive takes three months to build (Ch. 12),
+// and tanning one and a half to two months by the newer method (Ch. 13).
+type TurnoverDays struct {
+	Work   int64 `json:"work"`   // the working period
+	Nature int64 `json:"nature"` // natural processes: tanning, fermenting, drying
+	Stock  int64 `json:"stock"`  // materials held ready for production
+	Sell   int64 `json:"sell"`   // C′—M′, until payment
+	Buy    int64 `json:"buy"`    // M—C
 }
 
 // trades holds the seeded capitals. Their rates of surplus-value differ because
@@ -34,19 +48,19 @@ type trade struct {
 // Ch. 12) and must then be sold; tanning alone takes one and a half to two months
 // (Ch. 13); the steelworks turns over as often as the textile mill.
 var trades = map[circulation.IndustrialCapitalID]trade{
-	"5eed000000000000000401": {"Spinning mill", 15385, 0}, // £80 ÷ £52 (Vol. I Ch. 9)
-	"5eed000000000000009001": {"Tannery", defaultSurplusRateBP, 5},
-	"5eed000000000000009011": {"Steelworks", 14000, 4}, // 12-hour shifts (Ch. 10)
-	"5eed000000000000009021": {"Textile mill", defaultSurplusRateBP, 0},
-	"5eed000000000000009101": {"Bakery", 14000, 0},          // 12 hours net of rest (Ch. 10)
-	"5eed000000000000009111": {"Lucifer matches", 17000, 0}, // 12 to 15 hours, 13.5 taken (Ch. 10)
-	"5eed000000000000009121": {"Pottery", defaultSurplusRateBP, 0},
-	"5eed000000000000009131": {"Brickfield", defaultSurplusRateBP, 0},
-	"5eed000000000000009141": {"Calico print and dye", 11000, 0}, // 10½ hours (Ch. 10)
-	"5eed000000000000009151": {"Brewery", defaultSurplusRateBP, 0},
-	"5eed000000000000009161": {"Colliery", 6000, 8}, // 8-hour shifts (Ch. 15)
-	"5eed000000000000009171": {"Gas-works", defaultSurplusRateBP, 6},
-	"5eed000000000000009181": {"Locomotive works", defaultSurplusRateBP, 2},
+	"5eed000000000000000401": {"Spinning mill", 15385, 0, TurnoverDays{7, 0, 10, 45, 10}}, // £80 ÷ £52 (Vol. I Ch. 9)
+	"5eed000000000000009001": {"Tannery", defaultSurplusRateBP, 5, TurnoverDays{10, 45, 3, 9, 5}},
+	"5eed000000000000009011": {"Steelworks", 14000, 4, TurnoverDays{20, 0, 10, 50, 10}}, // 12-hour shifts (Ch. 10)
+	"5eed000000000000009021": {"Textile mill", defaultSurplusRateBP, 0, TurnoverDays{12, 0, 8, 60, 10}},
+	"5eed000000000000009101": {"Bakery", 14000, 0, TurnoverDays{1, 0, 20, 1, 8}},           // 12 hours net of rest (Ch. 10)
+	"5eed000000000000009111": {"Lucifer matches", 17000, 0, TurnoverDays{5, 5, 5, 35, 10}}, // 12 to 15 hours, 13.5 taken (Ch. 10)
+	"5eed000000000000009121": {"Pottery", defaultSurplusRateBP, 0, TurnoverDays{15, 15, 5, 45, 10}},
+	"5eed000000000000009131": {"Brickfield", defaultSurplusRateBP, 0, TurnoverDays{10, 40, 5, 55, 10}},
+	"5eed000000000000009141": {"Calico print and dye", 11000, 0, TurnoverDays{15, 10, 5, 50, 10}}, // 10½ hours (Ch. 10)
+	"5eed000000000000009151": {"Brewery", defaultSurplusRateBP, 0, TurnoverDays{10, 60, 30, 10, 10}},
+	"5eed000000000000009161": {"Colliery", 6000, 8, TurnoverDays{5, 0, 5, 30, 5}}, // 8-hour shifts (Ch. 15)
+	"5eed000000000000009171": {"Gas-works", defaultSurplusRateBP, 6, TurnoverDays{1, 0, 9, 45, 5}},
+	"5eed000000000000009181": {"Locomotive works", defaultSurplusRateBP, 2, TurnoverDays{90, 0, 15, 60, 15}},
 }
 
 // Capital is one capital of the Atlas economy: the seeded orbit, with its
@@ -59,7 +73,8 @@ type Capital struct {
 	OwnSurplusRateBP int64  // s′ᵢ as seeded; fixes its ratio to the other capitals
 	SurplusRateBP    int64  // s′ᵢ now: what a worker adds beyond the wage paid, over that wage
 	TurnoversPerYear int64  // of its circulating capital
-	CirculatingPence int64  // the materials used in a year: c less wear
+	Days             TurnoverDays
+	CirculatingPence int64 // the materials used in a year: c less wear
 	// ModernVariablePence is the v it would need if all its plant were of the latest
 	// kind. v moves towards it as plant is renewed.
 	ModernVariablePence int64
@@ -91,6 +106,7 @@ func newCapitals(seed []circulation.FieldCapital, cal calibration) []Capital {
 			VariablePence:    v,
 			OwnSurplusRateBP: t.surplusRateBP,
 			TurnoversPerYear: t.turnovers,
+			Days:             t.days,
 		}
 		out[i].openPlant(cal)
 	}

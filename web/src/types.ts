@@ -5442,7 +5442,20 @@ export interface FieldCapital {
   surplus_rate_bp: number; // its own s′, not the average
   profit_pence: number; // what it receives of Σs
   status: string;
-  turnover_number: number;
+  turnover_number: number; // turnovers a year of the circulating capital
+  fixed_pence: number;
+  circulating_pence: number; // the advance that keeps materials and wages in motion
+  annual_surplus_rate_bp: number; // s′ × n
+  turnover_days: TurnoverDays;
+}
+
+// One turnover, 360 ÷ n days, by phase. The division is illustrative.
+export interface TurnoverDays {
+  work: number;
+  nature: number;
+  stock: number;
+  sell: number;
+  buy: number;
 }
 
 export interface AggregateVitals {
@@ -5507,6 +5520,28 @@ export interface CirculationSnapshot {
   dept_ii_constant_pence: number; // II(c + Δc); II(c) without accumulation
   accumulation_rate_bp: number;
   extended: boolean;
+  plant_by_age: number[]; // by completed years of use
+  plant_awaiting_pence: number;
+  hoard_pence: number;
+  hoarded_pence: number; // this year, net; may be negative
+  cycle_series: CycleYear[];
+}
+
+export interface CycleYear {
+  period: number;
+  advanced_pence: number;
+  renewed_pence: number;
+  invested_pence: number;
+  crisis: boolean;
+}
+
+export interface CrisisRecord {
+  period: number;
+  destroyed_pence: number;
+  advanced_pence: number;
+  rate_before_bp: number;
+  rate_bp: number;
+  rate_after_bp: number; // 0 until the next year
 }
 
 // One year of the run; the last point is the present. A long run is thinned, so
@@ -5560,6 +5595,7 @@ export interface DistributionSnapshot {
   loanable_pence: number;
   fictitious_pence: number;
   dist_series: DistSeriesPoint[];
+  crises: CrisisRecord[]; // every crisis of the run, never thinned
   rent: RentSnapshot;
   trinity: TrinityRevenues;
 }
