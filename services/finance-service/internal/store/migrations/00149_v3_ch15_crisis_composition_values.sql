@@ -25,13 +25,13 @@ UPDATE crises
 -- User-created rows recorded a rate and a writedown but no composition. They are
 -- ASSUMED to have the 80c : 20v of the fixture. On a capital of 10,000, s in
 -- labour-minutes equals the stored rate in basis points, so that rate is kept
--- exactly. DECIMAL keeps the products from overflowing BIGINT, and LEAST the result.
+-- exactly. DECIMAL keeps the products from overflowing BIGINT, and LEAST the quotient.
 UPDATE crises
     SET constant_capital = 8000, variable_capital = 2000, surplus_value = pre_crisis_profit_rate,
-        post_crisis_profit_rate = LEAST(9223372036854775807,
-            (2 * CAST(pre_crisis_profit_rate AS DECIMAL(40,0)) * 1000000
+        post_crisis_profit_rate =
+            (2 * CAST(LEAST(pre_crisis_profit_rate, 1900000000000000000) AS DECIMAL(40,0)) * 1000000
                 + (100 - constant_capital_writedown) * 8000 + 200000)
-            DIV (2 * ((100 - constant_capital_writedown) * 8000 + 200000)))
+            DIV (2 * ((100 - constant_capital_writedown) * 8000 + 200000))
     WHERE id NOT IN ('5eed000000000000001501', '5eed000000000000001502', '5eed000000000000001503');
 
 -- +goose Down
