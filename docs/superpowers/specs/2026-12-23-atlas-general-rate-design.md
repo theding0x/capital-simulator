@@ -78,6 +78,13 @@ the calculation below); with rising
 composition the reserve grows (§3). #615 asks for both of these in the Ch. 25
 service. That service is outside this step, but the same rule could close it.
 
+### The charts of a long run
+
+At turn 190 the falling-rate chart holds only the last 60 turns, so the fall has
+scrolled away and the line looks flat. It will cover the whole run, thinned to at
+most 120 points and always keeping the first and last. The arrows in the Vol. I
+legend are fixed text and can contradict the lines; they will follow the data.
+
 ### What a throwaway calculation gives
 
 | Turn | Rate of profit | Mass of profit | c/v, average | c/v, lowest to highest | s/v | Idle workers | Wage |
@@ -164,6 +171,7 @@ capital that bring it about are not simulated.
 - Raising the wage lever lowers the rate of profit.
 - Σ prices of production = Σ values, and Σ profit = Σ s, at mobility 0%, 50% and 100%.
 - At mobility 0% each capital's profit is its own surplus-value.
+- The falling-rate chart keeps turn 0 at every length of run, within 120 points.
 - 10,000 turns with extreme levers do not overflow.
 
 ## Calls open to correction
