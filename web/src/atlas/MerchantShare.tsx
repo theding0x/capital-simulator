@@ -42,7 +42,7 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
       <div className="strat-eyebrow">Vol III &middot; Ch. 16&ndash;18 &mdash; merchant&rsquo;s capital</div>
       <h3 className="strat-h">The merchant sells, and draws a share</h3>
       <p className="strat-gloss">
-        Merchant&rsquo;s capital <em>&ldquo;creates neither value nor surplus-value, but acts as middleman in their
+        In pure buying and selling, merchant&rsquo;s capital <em>&ldquo;creates neither value nor surplus-value, but acts as middleman in their
         realisation&rdquo;</em> (Ch. 17). It draws profit all the same. The producers sell to the merchants below
         value, and the merchants&rsquo; profit is the part of the surplus-value which they give up.
       </p>
@@ -97,19 +97,21 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
         mean that the merchant lowers the rate by existing. In Marx&rsquo;s example 180 on 900 is 20%, and with a
         merchant&rsquo;s 100 it is 18%; but without the merchant the producers would need 1,100 to do the selling
         themselves, and would earn 16 4/11%.
+        {!full &&
+          " While capital is not fully mobile, each merchant shares the rate of the trade served, so merchants and producers as a whole draw unequal rates."}
       </p>
 
       <h4 className="pc-h">What the merchant adds to the price, by trade</h4>
-      <div className="gr-scroll">
+      <div className="gr-scroll" tabIndex={0} role="region" aria-label="What the merchant adds to the price, by trade">
         <table className="gr-table">
           <thead>
             <tr>
               <th scope="col">Trade</th>
+              <th scope="col">Added to the price paid</th>
               <th scope="col">Days to sell</th>
               <th scope="col">Merchant&rsquo;s turnovers a year</th>
               <th scope="col">Merchant&rsquo;s capital</th>
               <th scope="col">Profit</th>
-              <th scope="col">Added to the purchase price</th>
               <th scope="col" className="gr-plot-h">
                 <span>0%</span>
                 <span>{fine(top)}</span>
@@ -120,11 +122,11 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
             {rows.map((r) => (
               <tr key={r.id}>
                 <th scope="row">{r.name}</th>
+                <td>{fine(r.added)}</td>
                 <td>{r.days}</td>
                 <td>{Number.isFinite(r.turnovers) ? r.turnovers.toFixed(r.turnovers < 10 ? 1 : 0) : "–"}</td>
                 <td>{formatPence(r.capital)}</td>
                 <td>{formatPence(r.profit)}</td>
-                <td>{fine(r.added)}</td>
                 <td className="gr-plot">
                   <div className="tl-track">
                     <i className="cr-merchant" style={{ width: `${(r.added / top) * 100}%` }} />
@@ -136,8 +138,9 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
         </table>
       </div>
       <p className="gr-note">
-        The oftener the merchant&rsquo;s capital turns over, the less each sale must add
-        {full ? " for the same yearly rate of profit" : ""} (Ch. 18). Marx reckons that capital at the purchase price;
+        The oftener the merchant&rsquo;s capital turns over, the less each sale must add for the same
+        yearly rate of profit (Ch. 18). {!full && "Here the rates still differ from trade to trade, and that breaks the order. "}
+        Marx reckons that capital at the purchase price;
         here it is counted at the cost of materials and wages, which makes the additions somewhat smaller. The days
         to sell are assumptions.
       </p>

@@ -125,7 +125,7 @@ export function Reading(props: { title: string; rate: string; rateBP: number | n
         </span>
       </div>
       <div className="gr-bar" aria-hidden="true">
-        {props.parts.map((p) => (
+        {props.parts.filter((p) => p.pence > 0).map((p) => (
           <div
             key={p.label}
             className={`gr-seg ${p.tone}`}

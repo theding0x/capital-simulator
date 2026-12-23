@@ -72,7 +72,7 @@ export function ProfitDivided({ distribution: d, aggregate }: { distribution: Di
   );
 }
 
-/** Vol III · Ch. 22, 30–32: the rate of interest through the cycle, and the money that lies idle. */
+/** Vol III · Ch. 22, 30, 32: the rate of interest through the cycle, and the money that lies idle. */
 export function InterestCycle({ distribution: d }: { distribution: DistributionSnapshot }) {
   const series = d.credit_series;
   const crises = series.filter((y) => y.crisis);
@@ -81,14 +81,14 @@ export function InterestCycle({ distribution: d }: { distribution: DistributionS
   const topIdle = highest(idle);
   return (
     <section className="gr-card" data-testid="interest-cycle">
-      <div className="strat-eyebrow">Vol III &middot; Ch. 22, 30&ndash;32 &mdash; the rate of interest</div>
-      <h3 className="strat-h">Cheap while money lies idle, dearest in the crisis</h3>
+      <div className="strat-eyebrow">Vol III &middot; Ch. 22, 30, 32 &mdash; the rate of interest</div>
+      <h3 className="strat-h">Cheap while money lies idle, dear when it is called for</h3>
       <p className="strat-gloss">
         No law of its own fixes the rate of interest. It moves with the demand for the money that lies idle. In
         ordinary years that is the money called out for investment. In a crisis sales stop, and bills that
         otherwise cancel one another must be paid in money. Then{" "}
         <em>&ldquo;the demand for loan capital is a demand for means of payment&rdquo;</em> (Ch. 32), and interest
-        rises towards its limit, the whole of the profit left after rent.
+        can rise to its limit, the whole of the profit left after rent.
       </p>
       {series.length < 2 ? (
         <NotYet />
@@ -99,7 +99,7 @@ export function InterestCycle({ distribution: d }: { distribution: DistributionS
             {...overYears(series)}
             max={topRate}
             format={formatPPM}
-            marks={crises.flatMap((y) => (y.interest_ppm === null ? [] : [{ period: y.period, value: y.interest_ppm }]))}
+            marks={crises.map((y) => ({ period: y.period, value: y.interest_ppm ?? 0 }))}
             readout={(i) => (
               <>
                 <span>year {series[i].period}</span>
@@ -149,9 +149,16 @@ export function InterestCycle({ distribution: d }: { distribution: DistributionS
       <p className="gr-note">
         Marx gives the order, <em>&ldquo;a low rate of interest generally corresponds to periods of
         prosperity&rdquo;</em> and its maximum to the crisis (Ch. 22), but no formula. The measure used here is the
-        model&rsquo;s: demand for money, divided by its supply. After a crisis Marx has loan capital lying idle{" "}
-        <em>&ldquo;in great quantities&rdquo;</em> (Ch. 30). Here interest takes a few years to reach its lowest, because
-        the scrapped plant is replaced at once.
+        model&rsquo;s: the part of the profit that interest takes is demand for money divided by its supply. In a crisis
+        that part is usually the whole. Since profit is then low, the rate on capital can be higher in an earlier year
+        of heavy renewal.
+        {crises.length > 0 && (
+          <>
+            {" "}
+            After a crisis Marx has loan capital lying idle <em>&ldquo;in great quantities&rdquo;</em> (Ch. 30). Here
+            interest usually takes some years to reach its lowest, because the scrapped plant is replaced at once.
+          </>
+        )}
       </p>
       <p className="gr-links">
         Work the examples: <a href="#/chapters/v3-ch22">Ch. 22, the rate of interest</a>
@@ -166,6 +173,7 @@ export function InterestCycle({ distribution: d }: { distribution: DistributionS
 export function PaperAndCapital({ distribution: d, aggregate }: { distribution: DistributionSnapshot; aggregate: AggregateVitals }) {
   const series = d.credit_series;
   const top = highest(series.flatMap((y) => [y.share_price_pence, y.stock_price_pence]));
+  const unpriced = series.every((y) => y.share_price_pence === null);
   const real = aggregate.total_social_capital_pence;
   const paper = d.fictitious_pence;
   const longest = Math.max(real, paper ?? 0, 1);
@@ -180,18 +188,20 @@ export function PaperAndCapital({ distribution: d, aggregate }: { distribution: 
       <p className="strat-gloss">
         A title to a yearly income is priced as though the income were interest:{" "}
         <em>&ldquo;Every periodic income is capitalised by calculating it on the basis of the average rate of
-        interest&rdquo;</em> (Ch. 29). The price therefore moves with interest, and not only with the capital it stands for. A
-        government stock stands for none, since the state has spent the money.
+        interest&rdquo;</em> (Ch. 29). The price therefore falls when that average rises, and rises when it falls,
+        whatever the capital behind it. A government stock stands for none, since the state has spent the money.
       </p>
       {series.length < 2 ? (
         <NotYet />
+      ) : unpriced ? (
+        <p className="chart-empty">No money lies idle, so there is no rate of interest and no price.</p>
       ) : (
         <YearPlot
           label="The price of a share and of a government stock"
           {...overYears(series)}
           max={top}
           format={formatPence}
-          marks={series.flatMap((y) => (y.crisis && y.share_price_pence !== null ? [{ period: y.period, value: y.share_price_pence }] : []))}
+          marks={series.flatMap((y) => (y.crisis ? [{ period: y.period, value: y.share_price_pence ?? 0 }] : []))}
           readout={(i) => (
             <>
               <span>year {series[i].period}</span>
@@ -229,8 +239,9 @@ export function PaperAndCapital({ distribution: d, aggregate }: { distribution: 
           : `At an average rate of interest of ${formatPPM(d.average_interest_ppm)}, the profit left after rent is worth ${formatPence(paper)}. `}
         The titles add nothing to the capital they stand beside. They are{" "}
         <em>&ldquo;accumulated claims, or legal titles, to future production&rdquo;</em> (Ch. 29). The average is the mean
-        of the last ten years. For this reason, and because forced sales are not simulated, paper falls less in a
-        crisis than Marx describes. Joint-stock companies are not simulated either, hence the &ldquo;if&rdquo;.
+        of the last ten years, so one crisis hardly moves it: a share falls only a little, because profit
+        falls, and the government stock may even rise. Marx describes a sharp fall of both, with forced sales,
+        which are not simulated. Joint-stock companies are not simulated either, hence the &ldquo;if&rdquo;.
       </p>
       <p className="gr-links">
         Work the examples: <a href="#/chapters/v3-ch25">Ch. 25, credit and fictitious capital</a>

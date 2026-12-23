@@ -219,6 +219,8 @@ The other warnings of #630 on these chapters stay on its list.
 - After year 100 the hoards shrink against the capital, though interest's share still averages about 40%.
   The growing plethora of loan capital that Marx describes does not appear.
 - Paper falls less in a crisis than Marx describes, mainly because it is valued at the ten-year average.
+  The share falls a little, as profit does. The £3 stock rises in most crises of the default run, because each
+  crisis enters the average as the one before leaves it.
   At the interest of year 14 alone, the share would fall to £100. Forced sales are not simulated.
 - Rent is still a fixed 15% of surplus-value until step 5. Producers and merchants are shown their
   shares before it is paid.

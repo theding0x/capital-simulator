@@ -1568,7 +1568,7 @@ capitals (`observatory/{capital,plant,year,economy,derivations}.go`). One period
 - Between that chart and the trinity formula stand four exhibits of Vol. III
   (`web/src/atlas/{MerchantShare,Interest}.tsx`): the merchant's part of capital, profit and
   price (Ch. 16–18); the surplus-value divided by place of work and by title (Ch. 21–24); the rate of
-  interest and the idle money over the last 60 years (Ch. 22, 30–32); and the prices of a
+  interest and the idle money over the last 60 years (Ch. 22, 30, 32); and the prices of a
   share and of a government stock, with the paper value of the whole capital (Ch. 25, 29).
 - Vol. II shows the proportion between the departments that reproduction
   *requires*, with Department I at (C + ΔC) ÷ (C + V + S). It does not sort the

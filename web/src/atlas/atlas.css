@@ -501,7 +501,7 @@
 .yp-line.interest { stroke: #17a589; }
 .yp-line.average { stroke: #17a589; stroke-width: 1.5; stroke-dasharray: 5 4; }
 .yp-line.share { stroke: var(--gold-bright); }
-.yp-line.stock { stroke: #6f86dc; }
+.yp-line.stock { stroke: #6f86dc; stroke-dasharray: 2 3; }
 .yp-area { fill: var(--lead-dim); }
 .yp-key { width: 16px; height: 0; border-top: 2px solid; }
 .yp-key.rate { color: var(--gold-bright); }
@@ -510,7 +510,7 @@
 .yp-key.interest { color: #17a589; }
 .yp-key.average { color: #17a589; border-top-style: dashed; }
 .yp-key.share { color: var(--gold-bright); }
-.yp-key.stock { color: #6f86dc; }
+.yp-key.stock { color: #6f86dc; border-top-style: dotted; }
 .cr-bars { display: grid; gap: 12px; font-size: 0.78rem; color: var(--ink-muted); }
 .cr-bars b { font: 500 0.78rem var(--font-mono); color: var(--ink); margin-left: 8px; }
 .cr-bars .tl-track { margin-top: 5px; }
