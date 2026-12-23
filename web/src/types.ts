@@ -5432,6 +5432,10 @@ export interface FieldCapital {
   commodity_pence: number;
   cost_price_pence: number;
   surplus_pence: number;
+  constant_pence: number;
+  variable_pence: number;
+  surplus_rate_bp: number; // its own s′, not the average
+  profit_pence: number; // its share of Σs, by capital advanced
   status: string;
   turnover_number: number;
 }
@@ -5491,12 +5495,14 @@ export interface DeptCVS {
 
 export interface CirculationSnapshot {
   departments: { I: DeptCVS; II: DeptCVS };
-  keystone_exchange_pence: number;
-  dept_ii_constant_pence: number;
+  keystone_exchange_pence: number; // I(v + Δv + consumed s); I(v + s) without accumulation
+  dept_ii_constant_pence: number; // II(c + Δc); II(c) without accumulation
   accumulation_rate_bp: number;
   extended: boolean;
 }
 
+// One period of the run; the last point is the present. `crisis` stays false
+// until the run simulates crises.
 export interface DistSeriesPoint {
   period: number;
   pprime_bp: number;

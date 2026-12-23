@@ -1518,3 +1518,26 @@ from seed. UI preferences (currency, speed, reduced-motion) persist in the
 browser's `localStorage`. The `general_law` and `accumulation` tickers were
 removed from the scheduler, so the Atlas run performs **zero MySQL writes** at
 runtime; idle sessions are evicted by TTL.
+
+**One economy.** Every figure in the snapshot derives from the 13 seeded
+capitals (`observatory/{capital,economy,derivations}.go`):
+
+- Each capital has its own rate of surplus-value, taken from the working days of
+  Vol. I Ch. 9, 10 and 15 where the text gives one, and 100% otherwise. It divides
+  the seeded cost-price: v = s ÷ s′ᵢ, c = cost-price − v. The average rate,
+  Σs ÷ Σv, is always a result.
+- The abode's c, v and s are sums over the capitals. The working-day lever sets
+  the average rate; each capital keeps its ratio to it.
+- Per period, the total surplus-value is shared out by capital advanced (Vol. III
+  Ch. 9), a share α is accumulated at each capital's marginal composition, and
+  10% of the old capital is renewed at it. The general rate is S ÷ total capital
+  advanced. The falling-rate chart is the run's own history.
+- Vol. II shows the proportion between the departments that reproduction
+  *requires*, with Department I at (C + ΔC) ÷ (C + V + S). It does not sort the
+  13 trades.
+- Rent is a deduction from surplus-value, so wages + profit + rent = v + s. Its
+  15% share is an assumption until agriculture is simulated.
+- Accumulation stops when the total capital advanced would pass £1 trillion.
+
+The persisted `AdvanceGeneralLaw` of `internal/simulation` is unchanged and
+separate. Design: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.md`.

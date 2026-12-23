@@ -1,6 +1,6 @@
 # Atlas: one economy, read at each depth (step 1)
 
-Status: proposed, awaiting Aaron's approval. No code has been written.
+Status: approved by Aaron on 2026-12-23 and implemented.
 Plan: <https://claude.ai/artifact/PeueYGEeEMMbafxLWaQB3F>
 
 ## Intent

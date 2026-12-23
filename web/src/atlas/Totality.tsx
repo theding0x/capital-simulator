@@ -15,7 +15,7 @@ export function Totality({ distribution }: TotalityProps) {
     {
       k: "General rate · p̅′",
       v: formatBP(d.general_rate_bp),
-      sub: "ΣS ÷ ΣC — the centre of gravity",
+      sub: "Σs ÷ total capital advanced",
       tone: "gold",
     },
     {
@@ -39,11 +39,11 @@ export function Totality({ distribution }: TotalityProps) {
           Vol III &middot; Ch. 13&ndash;15 &mdash; the tendential fall of the rate of profit
         </div>
         <p className="strat-gloss">
-          Rising organic composition with a constant rate of exploitation drives{" "}
-          <span className="g">p&#x0305;&#x2032;</span> down even as the{" "}
-          <span className="l">mass</span> of profit climbs &mdash; the rate&ndash;mass
-          contradiction. Each crisis violently devalues constant capital and restores the
-          rate.
+          Accumulation raises the organic composition, and so drives{" "}
+          <span className="g">p&#x0305;&#x2032;</span> down, while the{" "}
+          <span className="l">mass</span> of profit grows with the capital advanced. The growing
+          reserve army raises the rate of surplus-value and so checks the fall, at first even
+          reversing it. The chart is this run&rsquo;s own history.
         </p>
         <TRPFChart series={d.dist_series} />
       </section>
@@ -87,9 +87,9 @@ export function Totality({ distribution }: TotalityProps) {
           own source, when all of it derives from surplus-labour alone.
         </p>
         <p className="trinity-note" style={{ marginTop: "8px", color: "var(--ink-dim)", fontSize: "0.74rem" }}>
-          Rent ({formatPence(d.trinity.rent_pence)}) is now modelled as a derived ground-rent
-          terrain (Vol III Ch.&thinsp;37&ndash;47) &mdash; differential rent over the worst-soil
-          waterline, plus the absolute rent of landed property &mdash; charted below.
+          Wages {formatPence(d.trinity.wages_pence)} + profit {formatPence(d.trinity.profit_pence)}{" "}
+          + rent {formatPence(d.trinity.rent_pence)} = v + s. Rent is a deduction from
+          surplus-value. Its share, 15%, is an assumption until agriculture is simulated.
         </p>
       </section>
 

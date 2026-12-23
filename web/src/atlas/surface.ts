@@ -322,7 +322,9 @@ export class AtlasSurface {
       const ringR = clamp(
         ((Math.min(W, H) * 0.062) * Math.sqrt(b.growth)) / Math.pow(zoom, 0.5),
         18,
-        Math.min(W, H) * 0.17
+        // Capitals drawing the average profit all grow at one rate, so the whole
+        // field reaches this cap together: keep 13 rings of it in frame.
+        Math.min(W, H) * 0.1
       );
       b.ringR = ringR;
       b.sx = bx;
@@ -472,7 +474,7 @@ export class AtlasSurface {
     const pad = 12;
     const cw = 196;
     const lineH = 17;
-    const rows = 7; // C, p', M, P, C', Σs, n
+    const rows = 8; // C, s', p', M, P, C', s, n
     const ch = pad * 2 + rows * lineH;
 
     // anchor right of the ring, flip left near the edge, clamp vertically
@@ -509,13 +511,15 @@ export class AtlasSurface {
     };
 
     row("C  advanced", formatPence(c.total_pence), BONE);
-    row("p′ rate", formatBP(pprime), GOLD_HI);
+    // rates of its own: the average s′ and the general p̄′ are results of the whole
+    row("s′ own rate", formatBP(c.surplus_rate_bp), RED);
+    row("p′ own rate", formatBP(pprime), GOLD_HI);
     // the three coexisting arcs of the circuit, each tinted to its ring colour,
     // one per row so values never collide at large magnitudes
     row("M  money", formatPence(c.money_pence), GOLD_HI);
     row("P  production", formatPence(c.production_pence), RED);
     row("C′ commodity", formatPence(c.commodity_pence), LEAD);
-    row("Σs surplus", formatPence(c.surplus_pence), GOLD);
+    row("s  surplus", formatPence(c.surplus_pence), GOLD);
     row("n  turnover", c.turnover_number.toFixed(1), BONE);
 
     // halted tag, top-right corner (only non-numeric element)

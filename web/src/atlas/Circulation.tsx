@@ -49,7 +49,7 @@ export function Circulation({ circulation, reduced }: CirculationProps) {
             <div className="strat-eyebrow">
               Vol II &middot; Ch. 20&ndash;21 &mdash; reproduction of the total social capital
             </div>
-            <h3 className="strat-h">The two departments</h3>
+            <h3 className="strat-h">The two departments, in the proportion reproduction requires</h3>
           </div>
           <div className="rep-mode">
             {c.extended ? "extended scale — accumulating" : "simple reproduction"}
@@ -66,7 +66,9 @@ export function Circulation({ circulation, reduced }: CirculationProps) {
           </div>
 
           <div className="rep-exchange" aria-hidden="true">
-            <span className="rep-x-lbl">I(v+s) &#x21C4; II(c)</span>
+            <span className="rep-x-lbl">
+              {c.extended ? "I(v+Δv+consumed s) ⇄ II(c+Δc)" : "I(v+s) ⇄ II(c)"}
+            </span>
             <div className="rep-x-track">
               {!reduced && (
                 <>
@@ -98,7 +100,7 @@ export function Circulation({ circulation, reduced }: CirculationProps) {
           </span>
           <span className="rep-note">
             {c.extended
-              ? "Dept I leads — surplus reinvested, c climbing relative to v. The rising organic composition is born here, two volumes before the abode shows its effects."
+              ? "On an extended scale I(v+s) must exceed II(c): Dept I supplies the added means of production of both departments, and only what it does not accumulate as constant capital is exchanged with Dept II."
               : "The keystone exchange closes the loop: Dept I’s wages + surplus buy Dept II’s consumer goods; Dept II’s constant capital buys Dept I’s machines."}
           </span>
         </div>

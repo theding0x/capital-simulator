@@ -34,6 +34,10 @@ type fieldCapitalDTO struct {
 	CommodityPence  int64  `json:"commodity_pence"`
 	CostPricePence  int64  `json:"cost_price_pence"`
 	SurplusPence    int64  `json:"surplus_pence"`
+	ConstantPence   int64  `json:"constant_pence"`
+	VariablePence   int64  `json:"variable_pence"`
+	SurplusRateBP   int64  `json:"surplus_rate_bp"` // its own s′, not the average
+	ProfitPence     int64  `json:"profit_pence"`    // its share of Σs, by capital advanced
 	Status          string `json:"status"`
 	TurnoverNumber  int64  `json:"turnover_number"`
 }
@@ -181,6 +185,10 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 			CommodityPence:  int64(fc.CommodityPence),
 			CostPricePence:  int64(fc.CostPricePence),
 			SurplusPence:    int64(fc.SurplusPence),
+			ConstantPence:   fc.ConstantPence,
+			VariablePence:   fc.VariablePence,
+			SurplusRateBP:   fc.SurplusRateBP,
+			ProfitPence:     fc.ProfitPence,
 			Status:          string(fc.Status),
 			TurnoverNumber:  fc.TurnoverNumber,
 		}

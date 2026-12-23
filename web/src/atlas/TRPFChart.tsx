@@ -25,14 +25,10 @@ export function TRPFChart({ series }: TRPFChartProps) {
     const massMax = Math.max(...mass, 1);
     const yPP = (v: number) => PAD_T + innerH * (1 - v / (ppMax * 1.1));
     const yM = (v: number) => PAD_T + innerH * (1 - v / (massMax * 1.1));
-    const crises = series
-      .map((p, i) => (p.crisis ? x(i) : null))
-      .filter((v): v is number => v !== null);
     const last = series[n - 1];
     return {
       ppPath: seriesLine(pp, x, yPP),
       massArea: seriesArea(mass, x, yM, PAD_T + innerH),
-      crises,
       last,
       ppDot: [x(n - 1), yPP(pp[n - 1])] as [number, number],
       innerH,
@@ -54,7 +50,7 @@ export function TRPFChart({ series }: TRPFChartProps) {
         width="100%"
         preserveAspectRatio="none"
         role="img"
-        aria-label="tendential fall of the rate of profit; mass of profit rising; crises restore the rate"
+        aria-label="tendential fall of the rate of profit; mass of profit over the same periods"
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -72,25 +68,13 @@ export function TRPFChart({ series }: TRPFChartProps) {
             stroke="rgba(255,255,255,0.05)"
           />
         ))}
-        {geom.crises.map((cx, i) => (
-          <line
-            key={i}
-            x1={cx}
-            x2={cx}
-            y1={PAD_T}
-            y2={PAD_T + geom.innerH}
-            stroke="rgba(192,57,43,0.4)"
-            strokeWidth="1.5"
-          />
-        ))}
         <path d={geom.massArea} fill={`url(#${gradId})`} stroke="none" />
         <path d={geom.ppPath} fill="none" stroke="#c8a240" strokeWidth="2.4" />
         <circle cx={geom.ppDot[0]} cy={geom.ppDot[1]} r="3.4" fill="#e8c660" />
       </svg>
       <div className="chart-legend">
         <span className="lg gold">p&#x0305;&#x2032; {formatBP(geom.last.pprime_bp)}</span>
-        <span className="lg lead">mass of profit {formatPence(geom.last.profit_mass_pence)} &uarr;</span>
-        <span className="lg red">&#x2502; crisis &mdash; c devalued, rate restored</span>
+        <span className="lg lead">mass of profit {formatPence(geom.last.profit_mass_pence)}</span>
         <span className="lg dim">period {geom.last.period}</span>
       </div>
     </div>
