@@ -64,8 +64,8 @@ type CreditYear struct {
 
 // creditYear reads interest in the year of the assessment. In an ordinary year the
 // demand for loan capital is the money drawn on for investment, and bills are assumed
-// to cancel against one another. In a crisis "demand is for means of payment" (Vol. III
-// Ch. 32) and the bills must be met in money. Interest takes the profit left after rent
+// to cancel against one another. In a crisis "the demand for loan capital is a demand for
+// means of payment" (Vol. III Ch. 32) and the bills must be met in money. Interest takes the profit left after rent
 // in the proportion of demand to the money at hand, up to all of it, its "maximum
 // limit" (Ch. 22). past holds the years before, the latest last.
 func creditYear(past []CreditYear, a assessment, f flows, rentPence, period int64) CreditYear {

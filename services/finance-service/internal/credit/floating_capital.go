@@ -235,8 +235,8 @@ func (b BankReserve) ReserveRatioBP() int64 {
 
 // CirculationReserveSaving is the economy in the reserve of means of circulation
 // that banking concentration produces — idle till-money that the credit system
-// pools and lends out instead of leaving fallow. It feeds the simple
-// transformation of money into loan capital. A value type, never persisted
+// pools and lends out instead of leaving fallow. It belongs to the technique of
+// banking (SourceBankingTechnique). A value type, never persisted
 // independently.
 type CirculationReserveSaving struct {
 	Amount      int64  `json:"amount"` // pence; >= 0

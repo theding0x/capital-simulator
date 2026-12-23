@@ -2,6 +2,7 @@ package observatory
 
 import (
 	"math"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -58,19 +59,32 @@ func TestMerchant_Opening(t *testing.T) {
 // The merchant takes over a part of the advance and of the profit, and adds to neither.
 func TestMerchant_PartsOfTheWhole(t *testing.T) {
 	t.Parallel()
-	_, read := creditYears(seedEconomy(), 200, nil)
+	for _, mobility := range []int64{0, 5000, 10000} {
+		e := seedEconomy()
+		e.mobilityBP = mobility
+		checkMerchants(t, mobility, e)
+	}
+}
+
+func checkMerchants(t *testing.T, mobility int64, e economy) {
+	t.Helper()
+	_, read := creditYears(e, 200, nil)
 	for year, a := range read {
 		var prices int64
 		for _, k := range a.Capitals {
 			m, p := k.MerchantCapitalPence(), k.MerchantProfitPence()
-			if m <= 0 || m >= k.CirculatingAdvance() || p <= 0 || p >= k.ProfitPence {
-				t.Fatalf("year %d, %s: merchant's capital %d of %d, profit %d of %d",
-					year, k.Name, m, k.CirculatingAdvance(), p, k.ProfitPence)
+			if m <= 0 || m >= k.CirculatingAdvance() || p < 0 || p > k.ProfitPence {
+				t.Fatalf("mobility %d, year %d, %s: merchant's capital %d of %d, profit %d of %d",
+					mobility, year, k.Name, m, k.CirculatingAdvance(), p, k.ProfitPence)
+			}
+			// Merchant and producer draw the rate of the trade they share, to the penny.
+			if want := mulDiv(k.ProfitPence, m, int64(k.TotalPence)); p != want {
+				t.Fatalf("mobility %d, year %d, %s: merchant's profit %d, want %d", mobility, year, k.Name, p, want)
 			}
 			prices += k.ProducerPricePence() + p
 		}
 		if want := a.C + a.V + a.S; prices != want {
-			t.Fatalf("year %d: prices %d, values %d", year, prices, want)
+			t.Fatalf("mobility %d, year %d: prices %d, values %d", mobility, year, prices, want)
 		}
 	}
 }
@@ -85,6 +99,30 @@ func TestMerchant_MoreSellingDays(t *testing.T) {
 	}
 	if c, p := merchants(slower); c <= capital || p <= profit {
 		t.Errorf("with more selling days: capital %d → %d, profit %d → %d", capital, c, profit, p)
+	}
+}
+
+// The record keeps the last sixty years without a gap, and the year a snapshot shows is
+// the year then recorded.
+func TestCredit_SeriesOfARun(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	for range 7 {
+		r.Advance(10)
+	}
+	shown := r.Snapshot().Distribution.Credit
+	if len(shown) != maxSeries {
+		t.Fatalf("%d years, want %d", len(shown), maxSeries)
+	}
+	for i, y := range shown {
+		if want := int64(70 - maxSeries + 1 + i); y.Period != want {
+			t.Fatalf("point %d is year %d, want %d", i, y.Period, want)
+		}
+	}
+	r.Advance(1)
+	after := r.Snapshot().Distribution.Credit
+	if got, want := after[maxSeries-2], shown[maxSeries-1]; !reflect.DeepEqual(got, want) {
+		t.Errorf("recorded %+v, shown %+v", got, want)
 	}
 }
 
@@ -114,7 +152,7 @@ func TestInterest_TrialFigures(t *testing.T) {
 	}
 }
 
-// Interest reaches "its maximum limit" (Vol. III Ch. 22), all the profit left after rent,
+// Interest reaches its "maximum limit" (Vol. III Ch. 22), all the profit left after rent,
 // in every crisis and in no other year; three years later it is low.
 func TestInterest_OverTheCycle(t *testing.T) {
 	t.Parallel()
