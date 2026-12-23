@@ -1,0 +1,112 @@
+package observatory
+
+import (
+	"math"
+	"math/bits"
+	"sort"
+
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
+)
+
+// defaultSurplusRateBP is the rate of surplus-value of a trade for which Capital
+// gives no adult working day: the ten-hour day, five hours of it necessary.
+const defaultSurplusRateBP = 10000
+
+// ownSurplusRatesBP holds each seeded capital's own rate of surplus-value. The
+// rates differ because the working day differs. Marx's general rate (Vol. III
+// Ch. 10) is a tendency, "assumed by us for the sake of theoretical
+// simplification"; in reality it is a premise of capitalist production, though
+// "obstructed by practical frictions causing more or less considerable local
+// differences". The average here is a result, never an input. Except for the
+// mill, the rate is (day − 5 hours) ÷ 5 hours.
+var ownSurplusRatesBP = map[circulation.IndustrialCapitalID]int64{
+	"5eed000000000000000401": 15385, // spinning mill — £80 ÷ £52 (Vol. I Ch. 9)
+	"5eed000000000000009111": 17000, // lucifer matches — 12 to 15 hours, 13.5 taken (Ch. 10)
+	"5eed000000000000009101": 14000, // bakery — 12 hours net of rest (Ch. 10)
+	"5eed000000000000009011": 14000, // steelworks — 12-hour shifts (Ch. 10)
+	"5eed000000000000009141": 11000, // calico print and dye — 10½ hours (Ch. 10)
+	"5eed000000000000009161": 6000,  // colliery — 8-hour shifts (Ch. 15)
+}
+
+// Capital is one capital of the Atlas economy: the seeded orbit, with its
+// cost-price divided into constant and variable capital.
+type Capital struct {
+	circulation.FieldCapital
+	ConstantPence         int64 // c
+	VariablePence         int64 // v
+	OwnSurplusRateBP      int64 // s′ᵢ as seeded; fixes its ratio to the other capitals
+	MarginalCompositionBP int64 // c/(c+v) of its newly invested capital
+	SurplusRateBP         int64 // s′ᵢ now, after the working-day lever and the reserve army
+	ProfitPence           int64 // its share of the total surplus-value, by capital advanced
+}
+
+// newCapitals divides each seeded capital by its own rate of surplus-value:
+// v = s ÷ s′ᵢ and c = cost-price − v.
+func newCapitals(seed []circulation.FieldCapital) []Capital {
+	out := make([]Capital, len(seed))
+	for i, fc := range seed {
+		rate, ok := ownSurplusRatesBP[fc.ID]
+		if !ok {
+			rate = defaultSurplusRateBP
+		}
+		cost := int64(fc.CostPricePence)
+		v := min(mulDiv(int64(fc.SurplusPence), 10000, rate), cost)
+		out[i] = Capital{
+			FieldCapital:          fc,
+			ConstantPence:         cost - v,
+			VariablePence:         v,
+			OwnSurplusRateBP:      rate,
+			MarginalCompositionBP: min(RateBP(cost-v, cost), maxMarginalCompositionBP),
+		}
+	}
+	return out
+}
+
+// mulDiv returns a×b÷den rounded half up, with a 128-bit product. It returns 0
+// for a non-positive operand and saturates at the largest int64.
+func mulDiv(a, b, den int64) int64 {
+	if a <= 0 || b <= 0 || den <= 0 {
+		return 0
+	}
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	lo, carry := bits.Add64(lo, uint64(den)/2, 0)
+	hi += carry
+	if hi >= uint64(den) {
+		return math.MaxInt64
+	}
+	q, _ := bits.Div64(hi, lo, uint64(den))
+	if q > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(q)
+}
+
+// shareOut divides total in proportion to the weights so that the parts sum to
+// it exactly: every part is rounded down, and the pence left over go one each to
+// the largest remainders. Weights summing to nothing receive nothing.
+func shareOut(total int64, weights []int64) []int64 {
+	parts := make([]int64, len(weights))
+	var sum int64
+	for _, w := range weights {
+		sum += w
+	}
+	if total <= 0 || sum <= 0 {
+		return parts
+	}
+	remainders := make([]uint64, len(weights))
+	order := make([]int, len(weights))
+	left := total
+	for i, w := range weights {
+		order[i] = i
+		// w ≤ sum, so the quotient never exceeds total and Div64 cannot panic.
+		hi, lo := bits.Mul64(uint64(total), uint64(w))
+		q, r := bits.Div64(hi, lo, uint64(sum))
+		parts[i], remainders[i] = int64(q), r
+		left -= int64(q)
+	}
+	sort.SliceStable(order, func(a, b int) bool { return remainders[order[a]] > remainders[order[b]] })
+	for i := int64(0); i < left; i++ {
+		parts[order[i]]++
+	}
+	return parts
+}

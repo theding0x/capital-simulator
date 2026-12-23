@@ -61,15 +61,29 @@ func TestGetObservatorySnapshotSeed(t *testing.T) {
 	if len(resp.Capitals) != 2 {
 		t.Fatalf("capitals = %d, want 2", len(resp.Capitals))
 	}
-	// ΣS = 105000, ΣC = 650000 → p̄′ = round(10000*105000/650000) = 1615 bp.
-	if got := resp.Aggregate.AvgRateOfProfitBP; got != 1615 {
-		t.Errorf("avg_rate_of_profit_bp = %d, want 1615", got)
+	if resp.Aggregate.TotalSocialCapitalPence != 800000 || resp.Aggregate.CostPricePence != 650000 {
+		t.Errorf("advanced/cost-price = %d/%d, want 800000/650000",
+			resp.Aggregate.TotalSocialCapitalPence, resp.Aggregate.CostPricePence)
 	}
-	if resp.Aggregate.TotalSocialCapitalPence != 800000 {
-		t.Errorf("total social capital = %d, want 800000", resp.Aggregate.TotalSocialCapitalPence)
+	// Seeded v = 105000 at £25 employs 42 of 53, so the reserve army (2075 bp)
+	// raises s from 105000 to 126788. p̄′ = 126788 ÷ 800000 = 1585 bp, on the
+	// capital advanced and not on the cost-price.
+	if resp.Aggregate.SurplusPence != 126788 || resp.Aggregate.AvgRateOfProfitBP != 1585 {
+		t.Errorf("s/p̄′ = %d/%d, want 126788/1585", resp.Aggregate.SurplusPence, resp.Aggregate.AvgRateOfProfitBP)
 	}
-	if resp.Aggregate.SurplusPence != 105000 || resp.Aggregate.CostPricePence != 650000 {
-		t.Errorf("aggregate cost/surplus = %d/%d", resp.Aggregate.CostPricePence, resp.Aggregate.SurplusPence)
+	var c, v, profit int64
+	for _, k := range resp.Capitals {
+		c, v, profit = c+k.ConstantPence, v+k.VariablePence, profit+k.ProfitPence
+		if k.SurplusRateBP != 12075 {
+			t.Errorf("s′ = %d, want 12075", k.SurplusRateBP)
+		}
+	}
+	if c+v != 650000 || v != resp.Abode.TotalVariablePence || profit != resp.Aggregate.SurplusPence {
+		t.Errorf("Σc/Σv/Σprofit = %d/%d/%d disagree with the aggregate", c, v, profit)
+	}
+	series := resp.Distribution.DistSeries
+	if len(series) != 1 || series[0].PprimeBP != 1585 || resp.Distribution.GeneralRateBP != 1585 {
+		t.Errorf("Vol. III shows %d and %+v, want the same 1585", resp.Distribution.GeneralRateBP, series)
 	}
 	if resp.Abode.TotalVariablePence <= 0 {
 		t.Errorf("abode Σv = %d, want > 0", resp.Abode.TotalVariablePence)

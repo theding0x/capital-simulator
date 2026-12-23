@@ -1,9 +1,9 @@
 package observatory
 
 import (
+	"slices"
 	"sync"
 
-	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
 )
 
@@ -21,9 +21,9 @@ const (
 // persisted. All access is guarded by mu.
 type Run struct {
 	mu      sync.Mutex
-	abode   simulation.AbodeState         // carries the live levers too
-	field   []circulation.FieldCapital    // the orrery
-	periods []simulation.GeneralLawPeriod // capped to the last maxSeries
+	economy economy                       // the capitals, their totals and the live levers
+	periods []simulation.GeneralLawPeriod // past class relations, capped to maxSeries − 1
+	history []DistSeriesPoint             // past rates of profit, capped to maxSeries − 1
 	tick    int64
 }
 
@@ -33,79 +33,70 @@ type RunSnapshot struct {
 	Tick         int64
 	Abode        simulation.AbodeState
 	Readout      simulation.AbodeReadout
-	Field        []circulation.FieldCapital
+	Field        []Capital
 	Periods      []simulation.GeneralLawPeriod
 	Circulation  CirculationSnapshot
 	Distribution DistributionSnapshot
 	// Field aggregate, summed once under the lock so the transport layer does not
-	// re-walk the field. GeneralRateBP = round-half-up(ΣS / ΣC).
+	// re-walk the field. GeneralRateBP = ΣS ÷ SumTotal, the capital advanced.
 	SumTotal      int64
 	SumCost       int64
 	SumSurplus    int64
 	GeneralRateBP int64
 }
 
-// Advance runs n periods of the General Law (clamped to [0, maxAdvancePerPoll]),
-// growing the field by accumulation and appending each period to the capped
-// immiseration series.
+// Advance runs n periods of the economy (clamped to [0, maxAdvancePerPoll]),
+// recording each in the capped immiseration and rate-of-profit series.
 func (r *Run) Advance(n int) {
-	if n < 0 {
-		n = 0
-	}
-	if n > maxAdvancePerPoll {
-		n = maxAdvancePerPoll
-	}
+	n = min(max(n, 0), maxAdvancePerPoll)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := 0; i < n; i++ {
-		next, period := simulation.AdvanceGeneralLaw(r.abode)
-		r.abode = next
-		r.periods = append(r.periods, period)
-		if len(r.periods) > maxSeries {
-			r.periods = r.periods[len(r.periods)-maxSeries:]
-		}
-		r.field = advanceField(r.field, r.abode.AccumulationRateBP)
+		a := r.economy.assess()
+		r.history = capped(append(r.history, a.point(r.tick)), maxSeries-1)
+		r.periods = capped(append(r.periods, a.lawPeriod(r.tick)), maxSeries-1)
+		r.economy = r.economy.advance(a)
 		r.tick++
 	}
 }
 
-// ApplyLevers perturbs the run's live abode (clamped) and returns the new abode.
+// capped keeps the last n entries of a series.
+func capped[T any](series []T, n int) []T {
+	if len(series) > n {
+		return series[len(series)-n:]
+	}
+	return series
+}
+
+// ApplyLevers perturbs the run's live economy (clamped) and returns the new abode.
 func (r *Run) ApplyLevers(u simulation.LeverUpdate) simulation.AbodeState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.abode = r.abode.ApplyLevers(u)
-	return r.abode
+	r.economy = r.economy.applyLevers(u)
+	return r.economy.abode
 }
 
 // Snapshot returns a race-free copy of the run's current state.
 func (r *Run) Snapshot() RunSnapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	field := make([]circulation.FieldCapital, len(r.field))
-	copy(field, r.field)
-	periods := make([]simulation.GeneralLawPeriod, len(r.periods))
-	copy(periods, r.periods)
-	readout := r.abode.Readout()
-
-	var sumTotal, sumCost, sumSurplus int64
-	for _, fc := range r.field {
-		sumTotal += int64(fc.TotalPence)
-		sumCost += int64(fc.CostPricePence)
-		sumSurplus += int64(fc.SurplusPence)
-	}
-	generalRateBP := RateBP(sumSurplus, sumCost)
+	a := r.economy.assess()
+	// Both series end with the present reading, so each chart agrees with every
+	// other display of the same figure.
+	periods := append(slices.Clone(r.periods), a.lawPeriod(r.tick))
+	history := append(slices.Clone(r.history), a.point(r.tick))
 
 	return RunSnapshot{
 		Tick:          r.tick,
-		Abode:         r.abode,
-		Readout:       readout,
-		Field:         field,
+		Abode:         r.economy.abode,
+		Readout:       a.Readout,
+		Field:         a.Capitals,
 		Periods:       periods,
-		Circulation:   DeriveCirculation(r.abode, readout, sumSurplus, sumTotal),
-		Distribution:  DeriveDistribution(periods, readout, sumSurplus, sumCost, sumTotal, generalRateBP),
-		SumTotal:      sumTotal,
-		SumCost:       sumCost,
-		SumSurplus:    sumSurplus,
-		GeneralRateBP: generalRateBP,
+		Circulation:   DeriveCirculation(a, r.economy.abode.AccumulationRateBP),
+		Distribution:  DeriveDistribution(history, a),
+		SumTotal:      a.Advanced,
+		SumCost:       a.C + a.V,
+		SumSurplus:    a.S,
+		GeneralRateBP: a.GeneralRateBP,
 	}
 }
