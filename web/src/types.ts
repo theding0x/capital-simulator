@@ -3811,6 +3811,7 @@ export interface PriceOfProductionResponse {
   id: string;
   sphere_name: string;
   cost_price: number;
+  capital_advanced: number;        // the profit is taken on this, not on cost_price
   general_rate: number;
   commodity_value: number;
   average_profit: number;

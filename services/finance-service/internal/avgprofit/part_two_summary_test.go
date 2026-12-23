@@ -9,11 +9,11 @@ import "testing"
 // 2200, each price 122, values 120/130/140/115/105 → Σ values = Σ prices = 610.
 func fivePartIIPrices() []PriceOfProduction {
 	return []PriceOfProduction{
-		ComputePriceOfProduction("Sphere I (80c+20v)", 100, 2200, 120),
-		ComputePriceOfProduction("Sphere II (70c+30v)", 100, 2200, 130),
-		ComputePriceOfProduction("Sphere III (60c+40v)", 100, 2200, 140),
-		ComputePriceOfProduction("Sphere IV (85c+15v)", 100, 2200, 115),
-		ComputePriceOfProduction("Sphere V (95c+5v)", 100, 2200, 105),
+		ComputePriceOfProduction("Sphere I (80c+20v)", 100, 100, 2200, 120),
+		ComputePriceOfProduction("Sphere II (70c+30v)", 100, 100, 2200, 130),
+		ComputePriceOfProduction("Sphere III (60c+40v)", 100, 100, 2200, 140),
+		ComputePriceOfProduction("Sphere IV (85c+15v)", 100, 100, 2200, 115),
+		ComputePriceOfProduction("Sphere V (95c+5v)", 100, 100, 2200, 105),
 	}
 }
 

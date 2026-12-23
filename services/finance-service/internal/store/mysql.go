@@ -899,11 +899,11 @@ func (m *MySQL) CreatePriceOfProduction(ctx context.Context, p avgprofit.PriceOf
 	}
 
 	const q = `INSERT INTO prices_of_production
-		(id, sphere_name, cost_price, general_rate, commodity_value, average_profit, price, deviation, composition, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, sphere_name, cost_price, capital_advanced, general_rate, commodity_value, average_profit, price, deviation, composition, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(p.ID), p.SphereName,
-		int64(p.CostPrice), int64(p.GeneralRate), int64(p.CommodityValue),
+		int64(p.CostPrice), int64(p.CapitalAdvanced), int64(p.GeneralRate), int64(p.CommodityValue),
 		int64(p.AverageProfit), int64(p.Price), int64(p.Deviation),
 		string(p.Composition), p.CreatedAt,
 	)
@@ -918,14 +918,14 @@ func (m *MySQL) CreatePriceOfProduction(ctx context.Context, p avgprofit.PriceOf
 
 // GetPriceOfProduction returns the record with id, or ErrNotFound.
 func (m *MySQL) GetPriceOfProduction(ctx context.Context, id avgprofit.PriceOfProductionID) (avgprofit.PriceOfProduction, error) {
-	const q = `SELECT id, sphere_name, cost_price, general_rate, commodity_value, average_profit, price, deviation, composition, created_at
+	const q = `SELECT id, sphere_name, cost_price, capital_advanced, general_rate, commodity_value, average_profit, price, deviation, composition, created_at
 		FROM prices_of_production WHERE id = ?`
 	return scanPriceOfProduction(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListPricesOfProduction returns all stored records, newest first.
 func (m *MySQL) ListPricesOfProduction(ctx context.Context) ([]avgprofit.PriceOfProduction, error) {
-	const q = `SELECT id, sphere_name, cost_price, general_rate, commodity_value, average_profit, price, deviation, composition, created_at
+	const q = `SELECT id, sphere_name, cost_price, capital_advanced, general_rate, commodity_value, average_profit, price, deviation, composition, created_at
 		FROM prices_of_production ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -977,12 +977,13 @@ func scanGeneralProfitRate(s rowScanner) (avgprofit.GeneralProfitRate, error) {
 
 func scanPriceOfProduction(s rowScanner) (avgprofit.PriceOfProduction, error) {
 	var (
-		id, sphereName, composition            string
-		costPrice, generalRate, commodityValue int64
-		averageProfit, price, deviation        int64
-		createdAt                              time.Time
+		id, sphereName, composition     string
+		costPrice, capitalAdvanced      int64
+		generalRate, commodityValue     int64
+		averageProfit, price, deviation int64
+		createdAt                       time.Time
 	)
-	err := s.Scan(&id, &sphereName, &costPrice, &generalRate, &commodityValue,
+	err := s.Scan(&id, &sphereName, &costPrice, &capitalAdvanced, &generalRate, &commodityValue,
 		&averageProfit, &price, &deviation, &composition, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -991,16 +992,17 @@ func scanPriceOfProduction(s rowScanner) (avgprofit.PriceOfProduction, error) {
 		return avgprofit.PriceOfProduction{}, err
 	}
 	return avgprofit.PriceOfProduction{
-		ID:             avgprofit.PriceOfProductionID(id),
-		SphereName:     sphereName,
-		CostPrice:      avgprofit.CostPrice(costPrice),
-		GeneralRate:    avgprofit.SphereProfitRate(generalRate),
-		CommodityValue: avgprofit.CommodityValue(commodityValue),
-		AverageProfit:  avgprofit.Profit(averageProfit),
-		Price:          avgprofit.ProductionPrice(price),
-		Deviation:      avgprofit.ValueDeviation(deviation),
-		Composition:    avgprofit.CompositionKind(composition),
-		CreatedAt:      createdAt,
+		ID:              avgprofit.PriceOfProductionID(id),
+		SphereName:      sphereName,
+		CostPrice:       avgprofit.CostPrice(costPrice),
+		CapitalAdvanced: avgprofit.TotalCapital(capitalAdvanced),
+		GeneralRate:     avgprofit.SphereProfitRate(generalRate),
+		CommodityValue:  avgprofit.CommodityValue(commodityValue),
+		AverageProfit:   avgprofit.Profit(averageProfit),
+		Price:           avgprofit.ProductionPrice(price),
+		Deviation:       avgprofit.ValueDeviation(deviation),
+		Composition:     avgprofit.CompositionKind(composition),
+		CreatedAt:       createdAt,
 	}, nil
 }
 

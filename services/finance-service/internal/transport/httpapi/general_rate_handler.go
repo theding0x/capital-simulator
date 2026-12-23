@@ -19,6 +19,9 @@ type sphereInput struct {
 	C     int64  `json:"c"`
 	V     int64  `json:"v"`
 	SRate int64  `json:"s_rate"`
+	// UsedUpC is the constant capital that passes into the product; omitted
+	// means all of it. Only the social aggregate, which sets prices, reads it.
+	UsedUpC *int64 `json:"used_up_c"`
 }
 
 // CreateGeneralProfitRate handles POST /v1/avgprofit/general-rate — compute
@@ -79,7 +82,7 @@ func (h *Handler) ComputeSocialAggregate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	spheres := make([]avgprofit.ProductionSphere, 0, len(req.Spheres))
+	outlays := make([]avgprofit.SphereOutlay, 0, len(req.Spheres))
 	for _, inp := range req.Spheres {
 		if inp.C < 0 || inp.V < 0 || inp.SRate < 0 {
 			writeError(w, http.StatusUnprocessableEntity, "c, v, and s_rate must be non-negative")
@@ -89,14 +92,23 @@ func (h *Handler) ComputeSocialAggregate(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusUnprocessableEntity, "variable capital v cannot exceed total capital c")
 			return
 		}
-		spheres = append(spheres, avgprofit.ComputeProductionSphere(
+		sphere := avgprofit.ComputeProductionSphere(
 			inp.Name,
 			avgprofit.TotalCapital(inp.C),
 			avgprofit.VariableCapital(inp.V),
 			avgprofit.RateOfSurplusValue(inp.SRate),
-		))
+		)
+		outlay := avgprofit.SphereOutlay{Sphere: sphere, UsedUpConstant: sphere.ConstantCapital}
+		if inp.UsedUpC != nil {
+			outlay.UsedUpConstant = avgprofit.ConstantCapital(*inp.UsedUpC)
+		}
+		if err := outlay.Validate(); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		outlays = append(outlays, outlay)
 	}
 
-	agg := avgprofit.ComputeSocialCapitalAggregate(spheres)
+	agg := avgprofit.ComputeOutlayAggregate(outlays)
 	writeJSON(w, http.StatusOK, agg)
 }

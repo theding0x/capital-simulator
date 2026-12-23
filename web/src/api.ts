@@ -2385,7 +2385,7 @@ export const financeApi = {
     }),
   getGeneralProfitRate: (id: string) =>
     http<import("./types").GeneralProfitRateResponse>(`/v1/avgprofit/general-rate/${id}`),
-  createPriceOfProduction: (input: { sphere_name: string; cost_price: number; general_rate: number; commodity_value: number }) =>
+  createPriceOfProduction: (input: { sphere_name: string; cost_price: number; capital_advanced?: number; general_rate: number; commodity_value: number }) =>
     http<import("./types").PriceOfProductionResponse>("/v1/avgprofit/price-of-production", {
       method: "POST",
       body: JSON.stringify(input),
@@ -2394,7 +2394,7 @@ export const financeApi = {
     http<{ items: import("./types").PriceOfProductionResponse[] }>("/v1/avgprofit/price-of-production").then((r) => r.items),
   getPriceOfProduction: (id: string) =>
     http<import("./types").PriceOfProductionResponse>(`/v1/avgprofit/price-of-production/${id}`),
-  computeSocialAggregate: (input: { spheres: { name: string; c: number; v: number; s_rate: number }[] }) =>
+  computeSocialAggregate: (input: { spheres: { name: string; c: number; v: number; s_rate: number; used_up_c?: number }[] }) =>
     http<import("./types").GeneralRateAggregate>("/v1/avgprofit/social-aggregate", {
       method: "POST",
       body: JSON.stringify(input),

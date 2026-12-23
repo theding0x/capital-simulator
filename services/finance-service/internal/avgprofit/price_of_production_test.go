@@ -9,7 +9,7 @@ import (
 // k=300, rate=1500 → avgProfit = 300·1500/10000 = 45; price = 300+45 = 345.
 func TestComputePriceOfProduction_Formula_300k1500(t *testing.T) {
 	t.Parallel()
-	pop := ComputePriceOfProduction("", 300, 1500, 0)
+	pop := ComputePriceOfProduction("", 300, 300, 1500, 0)
 
 	if pop.Price != 345 {
 		t.Errorf("Price = %d, want 345", pop.Price)
@@ -23,7 +23,7 @@ func TestComputePriceOfProduction_Formula_300k1500(t *testing.T) {
 // k=100, rate=2200 → avgProfit = 100·2200/10000 = 22; price = 100+22 = 122.
 func TestComputePriceOfProduction_Formula_100k2200(t *testing.T) {
 	t.Parallel()
-	pop := ComputePriceOfProduction("", 100, 2200, 0)
+	pop := ComputePriceOfProduction("", 100, 100, 2200, 0)
 
 	if pop.Price != 122 {
 		t.Errorf("Price = %d, want 122", pop.Price)
@@ -44,7 +44,7 @@ func TestComputePriceOfProduction_Formula_100k2200(t *testing.T) {
 func TestComputePriceOfProduction_SphereI(t *testing.T) {
 	t.Parallel()
 	// k=100, rate=2200, value=120 (C+s = 100+20).
-	pop := ComputePriceOfProduction("Sphere I (80c+20v)", 100, 2200, 120)
+	pop := ComputePriceOfProduction("Sphere I (80c+20v)", 100, 100, 2200, 120)
 
 	if pop.Price != 122 {
 		t.Errorf("Price = %d, want 122", pop.Price)
@@ -62,7 +62,7 @@ func TestComputePriceOfProduction_SphereI(t *testing.T) {
 func TestComputePriceOfProduction_SphereIII(t *testing.T) {
 	t.Parallel()
 	// k=100, rate=2200, value=140 (C+s = 100+40).
-	pop := ComputePriceOfProduction("Sphere III (60c+40v)", 100, 2200, 140)
+	pop := ComputePriceOfProduction("Sphere III (60c+40v)", 100, 100, 2200, 140)
 
 	if pop.Price != 122 {
 		t.Errorf("Price = %d, want 122", pop.Price)
@@ -80,7 +80,7 @@ func TestComputePriceOfProduction_SphereIII(t *testing.T) {
 func TestComputePriceOfProduction_AverageCase(t *testing.T) {
 	t.Parallel()
 	// k=100, rate=2200, price=122, value=122: deviation=0.
-	pop := ComputePriceOfProduction("Average sphere", 100, 2200, 122)
+	pop := ComputePriceOfProduction("Average sphere", 100, 100, 2200, 122)
 
 	if pop.Deviation != 0 {
 		t.Errorf("Deviation = %d, want 0", pop.Deviation)
@@ -93,7 +93,7 @@ func TestComputePriceOfProduction_AverageCase(t *testing.T) {
 // TestComputePriceOfProduction_ValueZero verifies that when value<=0, Composition is "".
 func TestComputePriceOfProduction_ValueZero(t *testing.T) {
 	t.Parallel()
-	pop := ComputePriceOfProduction("unknown value sphere", 100, 2200, 0)
+	pop := ComputePriceOfProduction("unknown value sphere", 100, 100, 2200, 0)
 
 	if pop.Composition != CompositionKind("") {
 		t.Errorf("Composition = %q, want empty string when value=0", pop.Composition)
@@ -105,11 +105,11 @@ func TestComputePriceOfProduction_ValueZero(t *testing.T) {
 func TestComputePriceOfProduction_AllFiveSpheres(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name        string
-		v           int64
-		value       CommodityValue
-		wantDev     ValueDeviation
-		wantKind    CompositionKind
+		name     string
+		v        int64
+		value    CommodityValue
+		wantDev  ValueDeviation
+		wantKind CompositionKind
 	}{
 		{"Sphere I (80c+20v)", 20, 120, 2, KindHigher},
 		{"Sphere II (70c+30v)", 30, 130, -8, KindLower},
@@ -122,7 +122,7 @@ func TestComputePriceOfProduction_AllFiveSpheres(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			pop := ComputePriceOfProduction(tc.name, 100, 2200, tc.value)
+			pop := ComputePriceOfProduction(tc.name, 100, 100, 2200, tc.value)
 
 			if pop.Price != 122 {
 				t.Errorf("[%s] Price = %d, want 122", tc.name, pop.Price)
@@ -180,7 +180,7 @@ func TestComputeValuePriceDeviation_Zero(t *testing.T) {
 // TestPriceOfProduction_Validate_Valid ensures a correctly constructed record passes.
 func TestPriceOfProduction_Validate_Valid(t *testing.T) {
 	t.Parallel()
-	pop := ComputePriceOfProduction("Sphere I", 100, 2200, 120)
+	pop := ComputePriceOfProduction("Sphere I", 100, 100, 2200, 120)
 	if err := pop.Validate(); err != nil {
 		t.Errorf("Validate() = %v, want nil", err)
 	}
@@ -234,11 +234,22 @@ func TestPriceOfProduction_Price_Invariant(t *testing.T) {
 		tc := tc
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
-			pop := ComputePriceOfProduction("", tc.k, tc.rate, 0)
+			pop := ComputePriceOfProduction("", tc.k, TotalCapital(tc.k), tc.rate, 0)
 			if pop.Price != tc.price {
 				t.Errorf("ComputePriceOfProduction(%d,%d).Price = %d, want %d",
 					tc.k, tc.rate, pop.Price, tc.price)
 			}
 		})
+	}
+}
+
+// TestComputePriceOfProduction_ProfitOnCapitalAdvanced is Marx's capital of 500,
+// of which 100 is fixed and wears by 10%: "410 cost-price plus (10% profit on
+// 500) 50 = 460".
+func TestComputePriceOfProduction_ProfitOnCapitalAdvanced(t *testing.T) {
+	t.Parallel()
+	pop := ComputePriceOfProduction("capital of 500", 410, 500, 1000, 0)
+	if pop.AverageProfit != 50 || pop.Price != 460 {
+		t.Errorf("profit, price = %d, %d; want 50, 460", pop.AverageProfit, pop.Price)
 	}
 }

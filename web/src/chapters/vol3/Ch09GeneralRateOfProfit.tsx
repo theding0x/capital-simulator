@@ -34,7 +34,20 @@ const DEFAULT_SPHERES = [
   { name: "Sphere V (95c+5v)",    c: 100, v:  5, s_rate: 10000 },
 ];
 
-type SphereRow = { name: string; c: number; v: number; s_rate: number };
+// Marx's second table: the same capitals, but only part of each constant capital
+// passes into the product. The cost-prices differ; the average profit does not.
+const USED_UP_C = [50, 51, 51, 40, 10];
+
+// Marx's four unequal capitals: "This makes a profit of 720".
+const WEIGHTED_SPHERES = [
+  { name: "A (200)",   c: 200,  v: 50,  s_rate: 10000 },
+  { name: "B (300)",   c: 300,  v: 120, s_rate: 10000 },
+  { name: "C (1,000)", c: 1000, v: 150, s_rate: 10000 },
+  { name: "D (4,000)", c: 4000, v: 400, s_rate: 10000 },
+];
+
+// used_up_c left out means that all of the constant capital is used up.
+type SphereRow = { name: string; c: number; v: number; s_rate: number; used_up_c?: number };
 
 export function Ch09GeneralRateOfProfit() {
   const [rows, setRows] = useState<SphereRow[]>(DEFAULT_SPHERES);
@@ -56,10 +69,16 @@ export function Ch09GeneralRateOfProfit() {
     }
   }
 
+  function load(next: SphereRow[]) {
+    setRows(next);
+    setResult(null);
+    setError(null);
+  }
+
   function updateRow(i: number, field: keyof SphereRow, value: string | number) {
     setRows((prev) => {
       const next = [...prev];
-      next[i] = { ...next[i], [field]: typeof value === "string" ? value : Number(value) };
+      next[i] = { ...next[i], [field]: field === "name" ? value : Number(value) };
       return next;
     });
   }
@@ -78,7 +97,8 @@ export function Ch09GeneralRateOfProfit() {
           <strong>general (average) rate</strong> p̄′ = ΣS / ΣC — total social
           surplus-value divided by total social capital, capital-weighted. Each
           capital then draws <strong>average profit</strong> = its C × p̄′,
-          regardless of how much surplus-value it itself produced. Commodities
+          regardless of how much surplus-value it itself produced, and regardless
+          of how much of C is used up. Commodities
           no longer sell at their <em>values</em> but at their{" "}
           <strong>prices of production</strong> = cost-price + average profit.
         </p>
@@ -92,7 +112,17 @@ export function Ch09GeneralRateOfProfit() {
       </section>
 
       <section className="v3-ch09-builder" aria-label="Five-sphere editor">
-        <h4>Sphere inputs — edit name, C, v, s′</h4>
+        <h4>Sphere inputs — edit name, C, v, s′, c used up</h4>
+        <div className="v3-ch09-examples">
+          <button type="button" onClick={() => load(DEFAULT_SPHERES)}>Five capitals of 100</button>
+          <button
+            type="button"
+            onClick={() => load(DEFAULT_SPHERES.map((s, i) => ({ ...s, used_up_c: USED_UP_C[i] })))}
+          >
+            The same, c partly used up
+          </button>
+          <button type="button" onClick={() => load(WEIGHTED_SPHERES)}>Four unequal capitals</button>
+        </div>
         <table className="v3-ch09-input-table">
           <thead>
             <tr>
@@ -100,6 +130,7 @@ export function Ch09GeneralRateOfProfit() {
               <th>C</th>
               <th>v</th>
               <th>s′ (bp)</th>
+              <th>c used up</th>
               <th>s (preview)</th>
             </tr>
           </thead>
@@ -143,6 +174,16 @@ export function Ch09GeneralRateOfProfit() {
                     onChange={(e) => updateRow(i, "s_rate", e.target.value)}
                   />
                 </td>
+                <td>
+                  <input
+                    className="v3-ch09-num-input"
+                    type="number"
+                    min={0}
+                    max={row.c - row.v}
+                    value={row.used_up_c ?? row.c - row.v}
+                    onChange={(e) => updateRow(i, "used_up_c", e.target.value)}
+                  />
+                </td>
                 <td className="v3-ch09-preview">
                   {money(clientSurplusValue(row.s_rate, row.v))}
                 </td>
@@ -153,6 +194,7 @@ export function Ch09GeneralRateOfProfit() {
             <tr>
               <th>Totals</th>
               <td>{money(sumC)}</td>
+              <td></td>
               <td></td>
               <td></td>
               <td>{money(sumS)}</td>
@@ -202,6 +244,7 @@ export function Ch09GeneralRateOfProfit() {
             <thead>
               <tr>
                 <th>Sphere</th>
+                <th>C advanced</th>
                 <th>k (cost-price)</th>
                 <th>Value</th>
                 <th>Avg profit</th>
@@ -214,6 +257,7 @@ export function Ch09GeneralRateOfProfit() {
               {result.prices_of_production.map((pop, i) => (
                 <tr key={i} className={`v3-ch09-row-${pop.composition || "unknown"}`}>
                   <td>{pop.sphere_name || result.spheres[i]?.name || `Sphere ${i + 1}`}</td>
+                  <td>{money(pop.capital_advanced)}</td>
                   <td>{money(pop.cost_price)}</td>
                   <td>{money(pop.commodity_value)}</td>
                   <td>{money(pop.average_profit)}</td>
@@ -254,6 +298,7 @@ export function Ch09GeneralRateOfProfit() {
             <thead>
               <tr>
                 <th>Sphere</th>
+                <th>C</th>
                 <th>k</th>
                 <th>p̄′</th>
                 <th>Value</th>
@@ -267,6 +312,7 @@ export function Ch09GeneralRateOfProfit() {
               {seeded.map((p) => (
                 <tr key={p.id} className={`v3-ch09-row-${p.composition || "unknown"}`}>
                   <td>{p.sphere_name}</td>
+                  <td>{money(p.capital_advanced)}</td>
                   <td>{money(p.cost_price)}</td>
                   <td>{pct(p.general_rate)}</td>
                   <td>{money(p.commodity_value)}</td>
