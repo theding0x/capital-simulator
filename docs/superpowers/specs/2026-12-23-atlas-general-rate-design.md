@@ -26,7 +26,8 @@ repaired first, and the exhibits are built on the repair.
 ## Not in this step
 
 Turnover as a second cause of differing rates (Ch. 8) and crises (step 3),
-interest and merchant's capital (step 4), rent (step 5). No migration.
+interest and merchant's capital (step 4), rent (step 5). The simulation engine needs
+no migration.
 
 ## Part A: repairing the model
 

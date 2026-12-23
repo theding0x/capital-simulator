@@ -1,6 +1,7 @@
 package observatory
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
@@ -127,5 +128,24 @@ func TestRunLeversActWhilePaused(t *testing.T) {
 	if after.SumSurplus <= before.SumSurplus || after.GeneralRateBP <= before.GeneralRateBP {
 		t.Errorf("s %d → %d, p′ %d → %d: want both to rise at once",
 			before.SumSurplus, after.SumSurplus, before.GeneralRateBP, after.GeneralRateBP)
+	}
+}
+
+// A snapshot is a copy: the run may go on, and thin its history, without altering
+// one already returned.
+func TestRunSnapshotIsUnalteredByLaterPeriods(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	for r.tick < maxHistory-1 { // full, so that the next period thins it
+		r.Advance(1)
+	}
+	snap := r.Snapshot()
+	periods, series := slices.Clone(snap.Periods), slices.Clone(snap.Distribution.DistSeries)
+	for i := 0; i < 2*maxHistory; i++ {
+		r.Advance(1)
+		r.Snapshot()
+	}
+	if !slices.Equal(snap.Periods, periods) || !slices.Equal(snap.Distribution.DistSeries, series) {
+		t.Error("a returned snapshot changed as the run went on")
 	}
 }

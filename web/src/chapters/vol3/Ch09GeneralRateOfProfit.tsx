@@ -49,6 +49,10 @@ const WEIGHTED_SPHERES = [
 // used_up_c left out means that all of the constant capital is used up.
 type SphereRow = { name: string; c: number; v: number; s_rate: number; used_up_c?: number };
 
+function constantCapital(row: SphereRow): number {
+  return Math.max(0, row.c - row.v);
+}
+
 export function Ch09GeneralRateOfProfit() {
   const [rows, setRows] = useState<SphereRow[]>(DEFAULT_SPHERES);
   const [result, setResult] = useState<GeneralRateAggregate | null>(null);
@@ -78,7 +82,11 @@ export function Ch09GeneralRateOfProfit() {
   function updateRow(i: number, field: keyof SphereRow, value: string | number) {
     setRows((prev) => {
       const next = [...prev];
-      next[i] = { ...next[i], [field]: field === "name" ? value : Number(value) };
+      const row: SphereRow = { ...next[i], [field]: field === "name" ? value : Number(value) };
+      // An empty field means that all of c is used up; no more can be than there is.
+      if (field === "used_up_c" && value === "") row.used_up_c = undefined;
+      if (row.used_up_c !== undefined) row.used_up_c = Math.min(row.used_up_c, constantCapital(row));
+      next[i] = row;
       return next;
     });
   }
@@ -179,8 +187,8 @@ export function Ch09GeneralRateOfProfit() {
                     className="v3-ch09-num-input"
                     type="number"
                     min={0}
-                    max={row.c - row.v}
-                    value={row.used_up_c ?? row.c - row.v}
+                    max={constantCapital(row)}
+                    value={row.used_up_c ?? constantCapital(row)}
                     onChange={(e) => updateRow(i, "used_up_c", e.target.value)}
                   />
                 </td>

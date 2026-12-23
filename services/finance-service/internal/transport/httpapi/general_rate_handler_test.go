@@ -224,6 +224,9 @@ func TestComputeSocialAggregate_UsedUpConstant(t *testing.T) {
 	for body, want := range map[string]int{
 		`{"spheres":[{"name":"I","c":100,"v":20,"s_rate":10000,"used_up_c":50}]}`: http.StatusOK,
 		`{"spheres":[{"name":"I","c":100,"v":20,"s_rate":10000,"used_up_c":81}]}`: http.StatusUnprocessableEntity,
+		// ΣC would pass the range of int64.
+		`{"spheres":[{"c":9000000000000000000,"v":1,"s_rate":10000},{"c":9000000000000000000,"v":1,"s_rate":10000}]}`: http.StatusUnprocessableEntity,
+		`{"spheres":[{"c":100,"v":20,"s_rate":1000001}]}`:                                                             http.StatusUnprocessableEntity,
 	} {
 		res, err := http.Post(ts.URL+"/v1/avgprofit/social-aggregate", "application/json", strings.NewReader(body))
 		if err != nil {

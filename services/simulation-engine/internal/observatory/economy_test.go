@@ -335,10 +335,14 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 				a := e.assess()
 				r := a.Readout
 				if a.C < 0 || a.V <= 0 || a.S < 0 || a.Advanced <= 0 || a.Advanced > maxAdvancedPence ||
-					a.GeneralRateBP < 0 || r.EmployedCount < 0 || r.ReserveArmyCount < 0 || r.SurplusLabourMinutes < 0 {
+					a.GeneralRateBP < 0 || r.TotalPopulation < e.abode.WorkerSupply || r.EmployedCount < 0 || r.ReserveArmyCount < 0 || r.SurplusLabourMinutes < 0 {
 					t.Fatalf("period %d out of range: %+v", period, r)
 				}
 				e = e.advance(a)
+			}
+			// At a wage of £10m nothing is accumulated, so the population does not grow.
+			if name != "extreme" && e.abode.WorkerSupply != simulation.LondonWorkingPopulation {
+				t.Errorf("supply = %d, want the ceiling", e.abode.WorkerSupply)
 			}
 			a := e.assess()
 			t.Logf("p′ %d, advanced %d, c/v %d, pressure %d", a.GeneralRateBP, a.Advanced, a.Readout.OrganicCompositionBP, a.Readout.ReserveArmyPressureBP)

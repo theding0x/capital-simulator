@@ -53,7 +53,7 @@ export function Levers({ abode }: { abode: AbodeReadout }) {
       <div className="levers">
         <Lever
           label="Working day · rate of surplus-value"
-          sub="lengthen the unpaid hours; the rate where labour-power is paid in full"
+          sub="lengthen the unpaid hours; the rate at a wage of £25"
           value={surplus}
           display={formatBP(surplus)}
           min={2000}

@@ -118,7 +118,8 @@ func (e economy) averageOwnRateBP() int64 {
 }
 
 // pressedWage is the value of labour-power as the reserve army of the period
-// before presses it down, to half at most (Vol. I Ch. 25 §3).
+// before presses it down (Vol. I Ch. 25 §3). The limit, half that value, is a
+// calibration.
 func (e economy) pressedWage() int64 {
 	return e.abode.BaseWagePence - mulDiv(e.abode.BaseWagePence, e.pressureBP, 20000)
 }
