@@ -1,6 +1,6 @@
 # Atlas: merchant's capital, interest and credit (step 4)
 
-Status: proposed, awaiting Aaron's approval. No code is written.
+Status: approved by Aaron on 2026-12-23, with credit dividing profit only. The model and the repairs are built in #646; the exhibits follow.
 Plan: <https://claude.ai/artifact/PeueYGEeEMMbafxLWaQB3F>
 Follows: `2026-12-23-atlas-turnover-design.md` (step 3, merged as #644 and #645)
 Issues: #642 (interest and paper claims; rent stays for step 5), #622, and from #630 R-86553b

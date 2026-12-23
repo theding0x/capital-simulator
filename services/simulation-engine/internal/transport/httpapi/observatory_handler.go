@@ -46,6 +46,9 @@ type fieldCapitalDTO struct {
 	CirculatingPence    int64                    `json:"circulating_pence"`
 	AnnualSurplusRateBP int64                    `json:"annual_surplus_rate_bp"` // s′ × n
 	TurnoverDays        observatory.TurnoverDays `json:"turnover_days"`
+	// The merchant's parts of total_pence and of profit_pence.
+	MerchantCapitalPence int64 `json:"merchant_capital_pence"`
+	MerchantProfitPence  int64 `json:"merchant_profit_pence"`
 }
 
 type aggregateVitalsDTO struct {
@@ -131,6 +134,18 @@ type distSeriesPointDTO struct {
 	WithoutCausesBP int64 `json:"without_causes_bp"`
 }
 
+type creditYearDTO struct {
+	Period             int64  `json:"period"`
+	PprimeBP           int64  `json:"pprime_bp"`
+	InterestPPM        *int64 `json:"interest_ppm"`
+	AverageInterestPPM *int64 `json:"average_interest_ppm"`
+	IdleMoneyPence     int64  `json:"idle_money_pence"`
+	AdvancedPence      int64  `json:"advanced_pence"`
+	SharePricePence    *int64 `json:"share_price_pence"`
+	StockPricePence    *int64 `json:"stock_price_pence"`
+	Crisis             bool   `json:"crisis"`
+}
+
 type trinityDTO struct {
 	WagesPence  int64 `json:"wages_pence"`
 	ProfitPence int64 `json:"profit_pence"`
@@ -146,7 +161,7 @@ type soilGradeDTO struct {
 	DifferentialRentPence int64  `json:"differential_rent_pence"`
 	AbsoluteRentPence     int64  `json:"absolute_rent_pence"`
 	TotalRentPence        int64  `json:"total_rent_pence"`
-	LandPricePence        int64  `json:"land_price_pence"`
+	LandPricePence        *int64 `json:"land_price_pence"`
 	Regulating            bool   `json:"regulating"`
 }
 
@@ -157,19 +172,34 @@ type rentDTO struct {
 	DifferentialPence    int64          `json:"differential_pence"`
 	AbsolutePence        int64          `json:"absolute_pence"`
 	TotalRentPence       int64          `json:"total_rent_pence"`
-	LandPricePence       int64          `json:"land_price_pence"`
-	InterestRateBP       int64          `json:"interest_rate_bp"`
+	LandPricePence       *int64         `json:"land_price_pence"` // null without an average rate above 0
 }
 
 type distributionDTO struct {
-	GeneralRateBP   int64                `json:"general_rate_bp"`
-	InterestRateBP  int64                `json:"interest_rate_bp"`
-	LoanablePence   int64                `json:"loanable_pence"`
-	FictitiousPence int64                `json:"fictitious_pence"`
-	DistSeries      []distSeriesPointDTO `json:"dist_series"`
-	Crises          []crisisDTO          `json:"crises"` // never thinned
-	Rent            rentDTO              `json:"rent"`
-	Trinity         trinityDTO           `json:"trinity"`
+	GeneralRateBP int64 `json:"general_rate_bp"`
+
+	MerchantCapitalPence int64 `json:"merchant_capital_pence"`
+	MerchantProfitPence  int64 `json:"merchant_profit_pence"`
+	ProducersRateBP      int64 `json:"producers_rate_bp"` // s ÷ the producers' capital alone
+
+	IdleMoneyPence  int64 `json:"idle_money_pence"` // the hoards as the year opens
+	LoanablePence   int64 `json:"loanable_pence"`   // with the year's accumulation
+	BillsDuePence   int64 `json:"bills_due_pence"`
+	InterestPence   int64 `json:"interest_pence"`
+	EnterprisePence int64 `json:"enterprise_pence"` // s − rent − interest
+	// The rates are null without idle money, the prices without an average rate above 0.
+	InterestShareBP    *int64          `json:"interest_share_bp"`
+	InterestRateBP     *int64          `json:"interest_rate_bp"`
+	AverageInterestPPM *int64          `json:"average_interest_ppm"` // of ten years, in millionths
+	SharePricePence    *int64          `json:"share_price_pence"`
+	StockPricePence    *int64          `json:"stock_price_pence"`
+	FictitiousPence    *int64          `json:"fictitious_pence"`
+	CreditSeries       []creditYearDTO `json:"credit_series"` // the last 60 years, never thinned
+
+	DistSeries []distSeriesPointDTO `json:"dist_series"`
+	Crises     []crisisDTO          `json:"crises"` // never thinned
+	Rent       rentDTO              `json:"rent"`
+	Trinity    trinityDTO           `json:"trinity"`
 }
 
 // GetObservatorySnapshot handles GET /v1/observatory/snapshot?advance=N. It reads
@@ -210,24 +240,26 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 	}
 	for i, fc := range snap.Field {
 		resp.Capitals[i] = fieldCapitalDTO{
-			ID:                  string(fc.ID),
-			Name:                fc.Name,
-			TotalPence:          int64(fc.TotalPence),
-			MoneyPence:          int64(fc.MoneyPence),
-			ProductionPence:     int64(fc.ProductionPence),
-			CommodityPence:      int64(fc.CommodityPence),
-			CostPricePence:      int64(fc.CostPricePence),
-			SurplusPence:        int64(fc.SurplusPence),
-			ConstantPence:       fc.ConstantPence,
-			VariablePence:       fc.VariablePence,
-			SurplusRateBP:       fc.SurplusRateBP,
-			ProfitPence:         fc.ProfitPence,
-			Status:              string(fc.Status),
-			TurnoverNumber:      fc.TurnoversPerYear,
-			FixedPence:          fc.FixedPence(),
-			CirculatingPence:    fc.CirculatingAdvance(),
-			AnnualSurplusRateBP: fc.AnnualSurplusRateBP(),
-			TurnoverDays:        fc.Days,
+			ID:                   string(fc.ID),
+			Name:                 fc.Name,
+			TotalPence:           int64(fc.TotalPence),
+			MoneyPence:           int64(fc.MoneyPence),
+			ProductionPence:      int64(fc.ProductionPence),
+			CommodityPence:       int64(fc.CommodityPence),
+			CostPricePence:       int64(fc.CostPricePence),
+			SurplusPence:         int64(fc.SurplusPence),
+			ConstantPence:        fc.ConstantPence,
+			VariablePence:        fc.VariablePence,
+			SurplusRateBP:        fc.SurplusRateBP,
+			ProfitPence:          fc.ProfitPence,
+			Status:               string(fc.Status),
+			TurnoverNumber:       fc.TurnoversPerYear,
+			FixedPence:           fc.FixedPence(),
+			CirculatingPence:     fc.CirculatingAdvance(),
+			AnnualSurplusRateBP:  fc.AnnualSurplusRateBP(),
+			TurnoverDays:         fc.Days,
+			MerchantCapitalPence: fc.MerchantCapitalPence(),
+			MerchantProfitPence:  fc.MerchantProfitPence(),
 		}
 	}
 	// The field aggregate is summed once in Run.Snapshot under the lock; reuse it.
@@ -307,6 +339,21 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 	for i, c := range d.Crises {
 		crises[i] = crisisDTO(c)
 	}
+	credit := make([]creditYearDTO, len(d.Credit))
+	for i, y := range d.Credit {
+		credit[i] = creditYearDTO{
+			Period:             y.Period,
+			PprimeBP:           y.GeneralRateBP,
+			InterestPPM:        y.InterestPPM,
+			AverageInterestPPM: y.AveragePPM,
+			IdleMoneyPence:     y.IdlePence,
+			AdvancedPence:      y.AdvancedPence,
+			SharePricePence:    y.SharePricePence,
+			StockPricePence:    y.StockPricePence,
+			Crisis:             y.Crisis,
+		}
+	}
+	now := d.Credit[len(d.Credit)-1] // the present year, always there
 	grades := make([]soilGradeDTO, len(d.Rent.Grades))
 	for i, g := range d.Rent.Grades {
 		grades[i] = soilGradeDTO{
@@ -324,12 +371,24 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 	}
 
 	return distributionDTO{
-		GeneralRateBP:   d.GeneralRateBP,
-		InterestRateBP:  d.InterestRateBP,
-		LoanablePence:   d.LoanablePence,
-		FictitiousPence: d.FictitiousPence,
-		DistSeries:      series,
-		Crises:          crises,
+		GeneralRateBP:        d.GeneralRateBP,
+		MerchantCapitalPence: d.MerchantCapitalPence,
+		MerchantProfitPence:  d.MerchantProfitPence,
+		ProducersRateBP:      d.ProducersRateBP,
+		IdleMoneyPence:       now.IdlePence,
+		LoanablePence:        now.LoanablePence,
+		BillsDuePence:        now.BillsDuePence,
+		InterestPence:        now.InterestPence,
+		EnterprisePence:      now.EnterprisePence,
+		InterestShareBP:      now.ShareBP,
+		InterestRateBP:       now.InterestRateBP(),
+		AverageInterestPPM:   now.AveragePPM,
+		SharePricePence:      now.SharePricePence,
+		StockPricePence:      now.StockPricePence,
+		FictitiousPence:      now.FictitiousPence,
+		CreditSeries:         credit,
+		DistSeries:           series,
+		Crises:               crises,
 		Rent: rentDTO{
 			Grades:               grades,
 			WaterlinePence:       d.Rent.WaterlinePence,
@@ -338,7 +397,6 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 			AbsolutePence:        d.Rent.AbsolutePence,
 			TotalRentPence:       d.Rent.TotalRentPence,
 			LandPricePence:       d.Rent.LandPricePence,
-			InterestRateBP:       d.Rent.InterestRateBP,
 		},
 		Trinity: trinityDTO{
 			WagesPence:  d.Trinity.WagesPence,

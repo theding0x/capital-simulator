@@ -2571,6 +2571,7 @@ export const financeApi = {
     variable_capital: number;
     surplus_value: number;
     merchant_capital: number;
+    circulation_costs?: number; // decimal pence; omitted = 0
   }) =>
     http<import("./types").CommercialPriceFormationResponse>("/v1/merchant/price-formation", {
       method: "POST",

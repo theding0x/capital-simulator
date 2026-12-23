@@ -6,6 +6,7 @@ import "./Ch31MoneyRealCapitalII.css";
 const SOURCES: { value: number; label: string }[] = [
   { value: 1, label: "1 — Simple transformation of idle money (inverse to accumulation)" },
   { value: 2, label: "2 — Conversion of capital/revenue (accompanies accumulation)" },
+  { value: 3, label: "3 — Technique of banking (without accumulation)" },
 ];
 
 function sourceLabel(source: number): string {
@@ -23,6 +24,8 @@ function relationToAccumulation(source: number): string {
       return "inverse to real accumulation — idle money transformed into loan capital swells when production stagnates";
     case 2:
       return "accompanies real accumulation — capital and revenue converted into money on the way to fresh investment";
+    case 3:
+      return "without real accumulation — the expansion of banking turns hoards and reserves into loan capital, which indicates no growth in productive capital";
     default:
       return "unknown source";
   }
@@ -44,7 +47,7 @@ export function Ch31MoneyRealCapitalII() {
   // Floating-capital form state.
   const [name, setName] = useState("Ipswich farmers' surplus deposits");
   const [amount, setAmount] = useState(2_000_000);
-  const [source, setSource] = useState(2);
+  const [source, setSource] = useState(3);
   const [reserveSaving, setReserveSaving] = useState(50_000);
   const [reserveSavingDesc, setReserveSavingDesc] = useState("country-bank till economies");
   const [description, setDescription] = useState(
@@ -114,16 +117,22 @@ export function Ch31MoneyRealCapitalII() {
     <div className="v3-ch31">
       <section className="v3-ch31-intro">
         <p>
-          Marx names two sources of <strong>loanable money-capital</strong>. The
-          first is the <strong>simple transformation of money into loan capital</strong>:
-          industrial capital that has fallen idle — money lying fallow after a
-          crisis — plus the economies in the reserve of means of circulation that
-          banking concentration pools. This source moves <em>inversely</em> to real
-          accumulation: it swells precisely when production stagnates and capital
-          cannot find productive employment.
+          Marx treats two transformations that yield{" "}
+          <strong>loanable money-capital</strong>. The first is the{" "}
+          <strong>simple transformation of money into loan capital</strong>, and it has
+          two cases. Where industrial capital has fallen idle — money lying fallow
+          after a crisis — it moves <em>inversely</em> to real accumulation: it swells
+          precisely when production stagnates and capital cannot find productive
+          employment.
         </p>
         <p>
-          The second is the <strong>transformation of capital or revenue into money</strong>{" "}
+          In the other case, the <strong>technique of banking</strong> alone turns
+          former hoards and reserves into deposits, as with the farmers near Ipswich.
+          Loan capital then grows <em>without</em> real accumulation: this &ldquo;does
+          not indicate a growth in productive capital&rdquo; (Ch. 30).
+        </p>
+        <p>
+          The second transformation is the <strong>transformation of capital or revenue into money</strong>{" "}
           that then becomes loan capital. This <em>accompanies</em> real accumulation:
           as the reproduction process expands, a growing stream of surplus-value and
           revenue is momentarily converted into money on its way to fresh investment,
@@ -194,22 +203,22 @@ export function Ch31MoneyRealCapitalII() {
 
       {/* Exemplar cards */}
       <section className="v3-ch31-section" aria-label="Marx's exemplars">
-        <h4>Marx's exemplars: the two sources</h4>
+        <h4>Marx's exemplars</h4>
         <div className="v3-ch31-exemplars">
           <div className="v3-ch31-exemplar">
             <div className="v3-ch31-exemplar-name">Ipswich farmers' surplus deposits</div>
             <div className="v3-ch31-exemplar-row">
               <span>Source</span>
-              <span>Conversion of capital/revenue (2)</span>
+              <span>Technique of banking (3)</span>
             </div>
             <div className="v3-ch31-exemplar-row">
               <span>Relation</span>
-              <span>Accompanies real accumulation</span>
+              <span>Without real accumulation</span>
             </div>
             <div className="v3-ch31-exemplar-note">
-              Rural surplus rediscounted by Lombard Street bill-brokers to the
-              manufacturing centres. Marx: deposits near Ipswich increased four-fold;
-              the stored amount is illustrative.
+              The spread of banking turns farmers&apos; hoards into deposits, which
+              gravitate to London and are lent there on bills. Marx: deposits near
+              Ipswich increased four-fold; the stored amount is illustrative.
             </div>
           </div>
           <div className="v3-ch31-exemplar">

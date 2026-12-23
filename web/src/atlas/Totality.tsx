@@ -1,5 +1,5 @@
 import type { AggregateVitals, DistributionSnapshot, FieldCapital } from "../types";
-import { formatBP, formatPence } from "./animation";
+import { formatBP, formatPence, formatPenceOrDash } from "./animation";
 import { GeneralRate } from "./GeneralRate";
 import { TRPFChart } from "./TRPFChart";
 import { RentTerrain } from "./RentTerrain";
@@ -23,14 +23,14 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
     },
     {
       k: "Rate of interest",
-      v: formatBP(d.interest_rate_bp),
-      sub: "a share of average profit",
+      v: d.interest_rate_bp === null ? "–" : formatBP(d.interest_rate_bp),
+      sub: "a share of the profit left after rent",
       tone: "lead",
     },
     {
       k: "Fictitious capital",
-      v: formatPence(d.fictitious_pence),
-      sub: "capitalised future surplus",
+      v: formatPenceOrDash(d.fictitious_pence),
+      sub: "if the whole capital were held in shares",
       tone: "",
     },
   ] as const;
@@ -112,9 +112,10 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
           differential rent. More fertile soils clear more output at that price, and the surplus
           profit rises above the waterline as <span className="g">differential rent</span>. From
           agriculture&rsquo;s lower organic composition, landed property exacts an{" "}
-          <span className="r">absolute rent</span> on every soil. Land price is the rent capitalised.
+          <span className="r">absolute rent</span> on every soil. Land price is the rent
+          capitalised at the average rate of interest of ten years.
         </p>
-        <RentTerrain rent={d.rent} />
+        <RentTerrain rent={d.rent} averageInterestPPM={d.average_interest_ppm} />
       </section>
 
       <FetishismThread />

@@ -33,6 +33,11 @@ export function formatPence(pence: number): string {
   return "£" + Math.round(pence / 100).toLocaleString("en-GB");
 }
 
+/** formatPence for a figure that may be absent, shown as a dash. */
+export function formatPenceOrDash(pence: number | null): string {
+  return pence === null ? "–" : formatPence(pence);
+}
+
 /** A wage in pounds and pence: its movements are too small for whole pounds. */
 export function formatWage(pence: number): string {
   return "£" + (pence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -50,6 +55,11 @@ export function trend(values: number[]): { mark: string; word: string } {
 /** Basis points → percent string, e.g. 1615 → "16.2%". */
 export function formatBP(bp: number): string {
   return (bp / 100).toFixed(1) + "%";
+}
+
+/** A rate of interest in millionths, to two decimals because it falls low. */
+export function formatPPM(ppm: number | null): string {
+  return ppm === null ? "–" : (ppm / 10_000).toFixed(2) + "%";
 }
 
 /** Laps per second for the dot: turnover_number scaled to a watchable base tempo. */

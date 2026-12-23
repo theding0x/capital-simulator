@@ -4136,13 +4136,15 @@ export interface CommodityCapitalFormResponse {
 }
 
 // MerchantCircuitResponse mirrors merchant.MerchantCircuit (value object).
-// c+v <= money_advanced < money_returned <= commodity_value (Vol. III Ch. 17):
-// the merchant buys below value and sells at most at value.
+// c+v <= money_advanced < money_returned - circulation_costs <= commodity_value
+// (Vol. III Ch. 17): the merchant buys below value and sells at most at value,
+// plus the circulation costs he must recover.
 export interface MerchantCircuitResponse {
   commodity: CommodityCapitalFormResponse;
   money_advanced: number; // decimal pence; price paid to the industrial capitalist
   commodity_value: number; // decimal pence; = c+v+s
-  money_returned: number; // decimal pence; > money_advanced, <= commodity_value
+  circulation_costs: number; // decimal pence; >= 0, recovered in money_returned
+  money_returned: number; // decimal pence; price realised on sale
 }
 
 // ── Vol. III Ch. 17 — Commercial Profit ─────────────────────────────────────
@@ -4169,14 +4171,16 @@ export interface SurplusValueDeductionResponse {
 
 // CommercialPriceFormationResponse mirrors merchant.CommercialPriceFormation,
 // returned by POST /v1/merchant/price-formation (Vol. III Ch. 17): industrial
-// capital sells below value at c+v + its share; the merchant sells at value.
+// capital sells below value at c+v + its share; the merchant sells at value,
+// plus the circulation costs, which add to the price but not to the value.
 export interface CommercialPriceFormationResponse {
   commodity: CommodityCapitalFormResponse;
-  merchant_capital: number; // decimal pence; > 0
-  rates: AdjustedGeneralRateResponse;
+  merchant_capital: number; // decimal pence; > 0; circulation costs not included
+  circulation_costs: number; // decimal pence; >= 0, advanced besides merchant_capital
+  rates: AdjustedGeneralRateResponse; // commercial_capital = merchant_capital + circulation_costs
   deduction: SurplusValueDeductionResponse;
   industrial_price: number; // decimal pence; < value
-  merchant_price: number;   // decimal pence; == c+v+s
+  merchant_price: number;   // decimal pence; == c+v+s + circulation_costs
   circuit: MerchantCircuitResponse;
   new_value_created: number; // always 0
 }
@@ -4680,14 +4684,15 @@ export interface LoanCapitalVelocity {
 // FloatingCapital mirrors credit.FloatingCapital (Vol. III Ch. 31).
 // source: 1 = simple transformation of idle money into loan capital (inverse to
 //   real accumulation); 2 = conversion of capital/revenue into money that becomes
-//   loan capital (accompanies real accumulation).
+//   loan capital (accompanies real accumulation); 3 = the technique of banking
+//   (growth without real accumulation).
 // Invariants: amount >= 0; loan_capital_velocity.times_lent >= 1;
 //   circulation_reserve_saving.amount >= 0.
 export interface FloatingCapital {
   id: string;
   name: string;
   amount: number; // pence; >= 0
-  source: number; // 1 or 2
+  source: number; // 1, 2 or 3
   loan_capital_velocity: LoanCapitalVelocity;
   circulation_reserve_saving: {
     amount: number; // pence; >= 0
@@ -5447,9 +5452,12 @@ export interface FieldCapital {
   circulating_pence: number; // the advance that keeps materials and wages in motion
   annual_surplus_rate_bp: number; // s′ × n
   turnover_days: TurnoverDays;
+  merchant_capital_pence: number; // part of total_pence
+  merchant_profit_pence: number; // part of profit_pence
 }
 
-// One turnover, 360 ÷ n days, by phase. The division is illustrative.
+// One turnover, 360 ÷ n days, by phase. The selling days fix the merchant's
+// capital and the bills due; the rest is illustrative.
 export interface TurnoverDays {
   work: number;
   nature: number;
@@ -5555,6 +5563,18 @@ export interface DistSeriesPoint {
   without_causes_bp: number; // the rate without the counteracting causes (Vol. III Ch. 14)
 }
 
+export interface CreditYear {
+  period: number;
+  pprime_bp: number;
+  interest_ppm: number | null; // of the total capital, in millionths
+  average_interest_ppm: number | null;
+  idle_money_pence: number;
+  advanced_pence: number;
+  share_price_pence: number | null;
+  stock_price_pence: number | null;
+  crisis: boolean;
+}
+
 export interface TrinityRevenues {
   wages_pence: number;
   profit_pence: number;
@@ -5574,7 +5594,7 @@ export interface RentSoilGrade {
   differential_rent_pence: number;
   absolute_rent_pence: number;
   total_rent_pence: number;
-  land_price_pence: number;
+  land_price_pence: number | null;
   regulating: boolean;
 }
 
@@ -5585,15 +5605,27 @@ export interface RentSnapshot {
   differential_pence: number;
   absolute_pence: number;
   total_rent_pence: number;
-  land_price_pence: number;
-  interest_rate_bp: number;
+  land_price_pence: number | null; // null without an average rate of interest above 0
 }
 
 export interface DistributionSnapshot {
   general_rate_bp: number;
-  interest_rate_bp: number;
-  loanable_pence: number;
-  fictitious_pence: number;
+  merchant_capital_pence: number;
+  merchant_profit_pence: number;
+  producers_rate_bp: number; // s ÷ the producers' capital alone
+  idle_money_pence: number; // the hoards as the year opens
+  loanable_pence: number; // with the year's accumulation
+  bills_due_pence: number; // met in money only in a crisis
+  interest_pence: number;
+  enterprise_pence: number; // s − rent − interest
+  // The rates are null without idle money, the prices without an average rate above 0.
+  interest_share_bp: number | null; // of the profit left after rent
+  interest_rate_bp: number | null;
+  average_interest_ppm: number | null; // of ten years, in millionths
+  share_price_pence: number | null; // a share of £100 in the total capital
+  stock_price_pence: number | null; // a government stock paying £3 a year
+  fictitious_pence: number | null; // all titles, if the whole capital were held in shares
+  credit_series: CreditYear[]; // the last 60 years, never thinned
   dist_series: DistSeriesPoint[];
   crises: CrisisRecord[]; // every crisis of the run, never thinned
   rent: RentSnapshot;

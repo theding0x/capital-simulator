@@ -296,9 +296,10 @@ func NewWholesaleRetailSpread(wholesalePrice, retailPrice int64) (WholesaleRetai
 // industrial capital c+v is 0.
 var ErrNonPositiveMerchantCapital = errors.New("merchant: industrial capital c+v and merchant_capital must be positive")
 
-// MaxPriceFormationPence bounds each of c, v, s and the merchant's capital in
-// CommercialPriceFormation (£10,000,000 at 100 per £), so every product the
-// pro-rata split forms (s × B, s × 10,000) stays inside int64.
+// MaxPriceFormationPence bounds each of c, v, s, the merchant's capital and the
+// circulation costs in CommercialPriceFormation (£10,000,000 at 100 per £), so
+// every product the pro-rata split forms (s × (B+K), s × 10,000) stays inside
+// int64.
 const MaxPriceFormationPence Pence = 1_000_000_000
 
 // ErrMagnitudeTooLarge is returned when an input exceeds MaxPriceFormationPence.
@@ -316,34 +317,53 @@ var ErrMagnitudeTooLarge = errors.New("merchant: magnitude exceeds 1,000,000,000
 //	the average profit of 18% to his capital of 100, he sells the commodities
 //	at 1,062 + 18 = 1,080, i.e., at their price of production"
 //
+// Circulation costs K, advanced "besides the merchant's capital", are capital too
+// and share in the profit, so the rate is s/(C+B+K). They create no value, and
+// the merchant recovers them on top of it. Ch. 17's second case, K = 50:
+//
+//	"the total surplus-value of 180 is distributed with respect to a productive
+//	capital of 900 plus a merchant's capital of 150, together = 1,050. ... The
+//	industrial capitalist sells his commodities to the merchant at 900 + 154 2/7
+//	..., and the merchant sells them at 1,130 (1,080 + 50 for costs which he must
+//	recover)"
+//
 // Computed on demand, not persisted. Marx's own simplification is kept: C
-// turns over once, so the capital advanced equals the cost-price c+v; the
-// merchant's circulation costs (his 1,050 → 1,130 case) are not modelled.
+// turns over once, so the capital advanced equals the cost-price c+v. K likewise
+// passes whole into the price; the part that is fixed capital, which the text
+// says enters only by its wear and tear, is not separated.
 type CommercialPriceFormation struct {
-	Commodity       CommodityCapitalForm  `json:"commodity"`         // c+v+s produced by industrial capital
-	MerchantCapital Pence                 `json:"merchant_capital"`  // B; decimal pence; > 0
-	Rates           AdjustedGeneralRate   `json:"rates"`             // s/C and s/(C+B)
-	Deduction       SurplusValueDeduction `json:"deduction"`         // s split pro rata C : B
-	IndustrialPrice Pence                 `json:"industrial_price"`  // c+v + industrial share; below value
-	MerchantPrice   Pence                 `json:"merchant_price"`    // industrial price + merchant share; == value
-	Circuit         MerchantCircuit       `json:"circuit"`           // the merchant's M—C—M′ at these prices
-	NewValueCreated int64                 `json:"new_value_created"` // always 0
+	Commodity        CommodityCapitalForm  `json:"commodity"`         // c+v+s produced by industrial capital
+	MerchantCapital  Pence                 `json:"merchant_capital"`  // B; decimal pence; > 0; excludes K
+	CirculationCosts Pence                 `json:"circulation_costs"` // K; decimal pence; >= 0
+	Rates            AdjustedGeneralRate   `json:"rates"`             // s/C and s/(C+B+K); its commercial_capital is B+K
+	Deduction        SurplusValueDeduction `json:"deduction"`         // s split pro rata C : B+K
+	IndustrialPrice  Pence                 `json:"industrial_price"`  // c+v + industrial share; below value
+	MerchantPrice    Pence                 `json:"merchant_price"`    // industrial price + merchant share + K; == value + K
+	Circuit          MerchantCircuit       `json:"circuit"`           // the merchant's M—C—M′ at these prices
+	NewValueCreated  int64                 `json:"new_value_created"` // always 0
 }
 
 // NewCommercialPriceFormation derives Ch. 17's prices from the industrial
-// product f and the merchant's capital. The surplus-value is split with
-// NewSurplusValueDeduction, so IndustrialProfit + MerchantProfit == s exactly
-// and the merchant's selling price is the value c+v+s with no rounding drift.
+// product f, the merchant's capital and the circulation costs he advances besides
+// it (0 for the simple case).
+//
+// Rounding: only the merchant's share, s(B+K)/(C+B+K), is rounded, half-up to the
+// penny, by NewSurplusValueDeduction; the industrial share is the rest of s. So
+// the two shares sum to s exactly and the merchant's selling price is c+v+s plus
+// the costs with no drift, while the industrial price is within half a penny of
+// the exact fraction. The rate in basis points is for display and never enters
+// the prices.
+//
 // It returns ErrNonIndustrialSource / ErrNegativeMagnitude for a bad form,
-// ErrMagnitudeTooLarge past MaxPriceFormationPence,
+// ErrNegativeCirculationCosts, ErrMagnitudeTooLarge past MaxPriceFormationPence,
 // ErrNonPositiveMerchantCapital when c+v or merchantCapital is not positive,
 // and ErrNoProfit when s is too small for the merchant's share to reach a
 // penny (no M—C—M′ circuit exists then).
-func NewCommercialPriceFormation(f CommodityCapitalForm, merchantCapital Pence) (CommercialPriceFormation, error) {
+func NewCommercialPriceFormation(f CommodityCapitalForm, merchantCapital, circulationCosts Pence) (CommercialPriceFormation, error) {
 	if err := f.Validate(); err != nil {
 		return CommercialPriceFormation{}, err
 	}
-	for _, m := range []Pence{f.ConstantCapital, f.VariableCapital, f.SurplusValue, merchantCapital} {
+	for _, m := range []Pence{f.ConstantCapital, f.VariableCapital, f.SurplusValue, merchantCapital, circulationCosts} {
 		if m > MaxPriceFormationPence {
 			return CommercialPriceFormation{}, ErrMagnitudeTooLarge
 		}
@@ -352,28 +372,33 @@ func NewCommercialPriceFormation(f CommodityCapitalForm, merchantCapital Pence) 
 	if industrial <= 0 || merchantCapital <= 0 {
 		return CommercialPriceFormation{}, ErrNonPositiveMerchantCapital
 	}
-	rates, err := NewAdjustedGeneralRate(int64(industrial), int64(merchantCapital), int64(f.SurplusValue))
+	if circulationCosts < 0 {
+		return CommercialPriceFormation{}, ErrNegativeCirculationCosts
+	}
+	commercial := merchantCapital + circulationCosts
+	rates, err := NewAdjustedGeneralRate(int64(industrial), int64(commercial), int64(f.SurplusValue))
 	if err != nil {
 		return CommercialPriceFormation{}, err
 	}
-	d, err := NewSurplusValueDeduction(int64(f.SurplusValue), int64(industrial), int64(merchantCapital))
+	d, err := NewSurplusValueDeduction(int64(f.SurplusValue), int64(industrial), int64(commercial))
 	if err != nil {
 		return CommercialPriceFormation{}, err
 	}
 	industrialPrice := industrial + Pence(d.ProductiveCapitalistShare)
-	merchantPrice := industrialPrice + Pence(d.MerchantShare)
-	circuit, err := NewMerchantCircuit(f, industrialPrice, merchantPrice)
+	merchantPrice := industrialPrice + Pence(d.MerchantShare) + circulationCosts
+	circuit, err := NewMerchantCircuitWithCosts(f, industrialPrice, circulationCosts, merchantPrice)
 	if err != nil {
 		return CommercialPriceFormation{}, err
 	}
 	return CommercialPriceFormation{
-		Commodity:       f,
-		MerchantCapital: merchantCapital,
-		Rates:           rates,
-		Deduction:       d,
-		IndustrialPrice: industrialPrice,
-		MerchantPrice:   merchantPrice,
-		Circuit:         circuit,
-		NewValueCreated: 0,
+		Commodity:        f,
+		MerchantCapital:  merchantCapital,
+		CirculationCosts: circulationCosts,
+		Rates:            rates,
+		Deduction:        d,
+		IndustrialPrice:  industrialPrice,
+		MerchantPrice:    merchantPrice,
+		Circuit:          circuit,
+		NewValueCreated:  0,
 	}, nil
 }

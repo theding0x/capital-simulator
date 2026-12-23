@@ -87,7 +87,7 @@ type SoilGrade struct {
 	DifferentialRentPence int64  `json:"differential_rent_pence"`
 	AbsoluteRentPence     int64  `json:"absolute_rent_pence"`
 	TotalRentPence        int64  `json:"total_rent_pence"`
-	LandPricePence        int64  `json:"land_price_pence"` // capitalised rent = rent ÷ interest
+	LandPricePence        *int64 `json:"land_price_pence"` // rent ÷ average interest; nil without one
 	Regulating            bool   `json:"regulating"`       // the worst soil that sets the price
 }
 
@@ -103,22 +103,24 @@ type RentSnapshot struct {
 	DifferentialPence    int64       `json:"differential_pence"`      // Σ differential rent
 	AbsolutePence        int64       `json:"absolute_pence"`          // Σ absolute rent (all soils)
 	TotalRentPence       int64       `json:"total_rent_pence"`
-	LandPricePence       int64       `json:"land_price_pence"` // Σ capitalised rent
-	InterestRateBP       int64       `json:"interest_rate_bp"` // the capitalisation rate
+	LandPricePence       *int64      `json:"land_price_pence"` // Σ capitalised rent; nil without a rate
 }
 
 // DistributionSnapshot is the Vol. III distribution view — the general rate of
-// profit, interest, fictitious capital, ground-rent, the trinity formula, and
+// profit, merchant's capital, interest, paper claims, ground-rent, the trinity formula, and
 // the p′ series.
 type DistributionSnapshot struct {
-	GeneralRateBP   int64             `json:"general_rate_bp"`
-	InterestRateBP  int64             `json:"interest_rate_bp"`
-	LoanablePence   int64             `json:"loanable_pence"`
-	FictitiousPence int64             `json:"fictitious_pence"`
-	DistSeries      []DistSeriesPoint `json:"dist_series"`
-	Crises          []CrisisRecord    // every crisis of the run; DistSeries is thinned and may miss some
-	Rent            RentSnapshot      `json:"rent"`
-	Trinity         struct {
+	GeneralRateBP int64 `json:"general_rate_bp"`
+
+	MerchantCapitalPence int64        // part of the capital advanced (credit.go)
+	MerchantProfitPence  int64        // part of the surplus-value
+	ProducersRateBP      int64        // the surplus-value on the producers' capital alone
+	Credit               []CreditYear // the latest years, ending with the present
+
+	DistSeries []DistSeriesPoint `json:"dist_series"`
+	Crises     []CrisisRecord    // every crisis of the run; DistSeries is thinned and may miss some
+	Rent       RentSnapshot      `json:"rent"`
+	Trinity    struct {
 		WagesPence  int64 `json:"wages_pence"`
 		ProfitPence int64 `json:"profit_pence"`
 		RentPence   int64 `json:"rent_pence"`
@@ -213,25 +215,25 @@ func DeriveCirculation(a assessment, alphaBP int64) CirculationSnapshot {
 	return snap
 }
 
-// DeriveDistribution projects the Vol. III distribution view from the run's
-// history of the rate of profit and its present assessment.
-func DeriveDistribution(history []DistSeriesPoint, a assessment) DistributionSnapshot {
-	// The general rate of profit is the upper limit of interest (Vol. III Ch. 22),
-	// so the share has no floor.
-	interestBP := min(a.GeneralRateBP*42/100, 1600)
+// groundRent is the rent of the year, before the price of land is known.
+func (a assessment) groundRent() RentSnapshot {
+	return DeriveRent(mulDiv(a.S, rentShareBP, 10000), a.Readout, a.GeneralRateBP)
+}
 
-	var cs int64
-	if oc := a.Readout.OrganicCompositionBP; oc > 20000 {
-		cs = min((oc-20000)*100/(300000-20000), 100)
-	}
-
-	rent := DeriveRent(mulDiv(a.S, rentShareBP, 10000), a.Readout, a.GeneralRateBP, interestBP)
+// DeriveDistribution projects the Vol. III distribution view from the run's history of
+// the rate of profit, its present assessment and the readings of credit, of which the
+// last is the present one. Merchant's profit, interest and rent are all parts of the
+// one mass of surplus-value.
+func DeriveDistribution(history []DistSeriesPoint, a assessment, credit []CreditYear) DistributionSnapshot {
+	now := credit[len(credit)-1]
+	rent := a.groundRent()
+	rent.capitalise(now.AveragePPM)
 
 	var dist DistributionSnapshot
 	dist.GeneralRateBP = a.GeneralRateBP
-	dist.InterestRateBP = interestBP
-	dist.LoanablePence = a.S * 18 / 10
-	dist.FictitiousPence = a.Advanced / 1000 * (400 + cs*8)
+	dist.MerchantCapitalPence, dist.MerchantProfitPence = merchants(a.Capitals)
+	dist.ProducersRateBP = RateBP(a.S, a.Advanced-dist.MerchantCapitalPence)
+	dist.Credit = credit
 	dist.DistSeries = history
 	dist.Rent = rent
 	// Rent is a deduction from surplus-value, so the three revenues sum to v + s
@@ -242,6 +244,22 @@ func DeriveDistribution(history []DistSeriesPoint, a assessment) DistributionSna
 	return dist
 }
 
+// capitalise prices every soil, and all of them together, at the average rate of
+// interest.
+func (r *RentSnapshot) capitalise(averagePPM *int64) {
+	r.LandPricePence = nil
+	var sum int64
+	for i := range r.Grades {
+		g := &r.Grades[i]
+		g.LandPricePence = capitalise(g.TotalRentPence, averagePPM)
+		if g.LandPricePence == nil {
+			return
+		}
+		sum += *g.LandPricePence
+	}
+	r.LandPricePence = &sum
+}
+
 // DeriveRent projects the Vol. III ground-rent terrain from the general rate of
 // profit, scaled so that all soils together pay rentPence (to within the
 // rounding of one capital across the grades). Four soils of rising fertility (Marx's
@@ -250,19 +268,14 @@ func DeriveDistribution(history []DistSeriesPoint, a assessment) DistributionSna
 // price, and the surplus profit is differential rent. Agriculture's lower
 // organic composition makes its value exceed its price of production; that
 // excess, withheld by the monopoly of landed property, is absolute rent, exacted
-// on every soil including the worst. Land price is the rent capitalised at the
-// rate of interest. Pure — never mutates its inputs.
-func DeriveRent(rentPence int64, r simulation.AbodeReadout, generalRateBP, interestBP int64) RentSnapshot {
+// on every soil including the worst. The price of land is left to
+// RentSnapshot.capitalise. Pure — never mutates its inputs.
+func DeriveRent(rentPence int64, r simulation.AbodeReadout, generalRateBP int64) RentSnapshot {
 	const (
 		nGrades   = 4
 		agCompNum = 60        // agriculture's organic composition ≈ 60% of the social average
 		unit      = 1_000_000 // a notional capital, to find the rent per pence advanced
 	)
-
-	capRate := interestBP
-	if capRate <= 0 {
-		capRate = 500 // 5% — a sane capitalisation floor
-	}
 
 	// Absolute rent — agriculture's value above its price of production. Its lower
 	// composition leaves more variable capital, hence more surplus, than the
@@ -292,12 +305,11 @@ func DeriveRent(rentPence int64, r simulation.AbodeReadout, generalRateBP, inter
 	ids := [nGrades]string{"A", "B", "C", "D"}
 
 	grades := make([]SoilGrade, nGrades)
-	var sumDR, sumLand, sumTotal int64
+	var sumDR, sumTotal int64
 	for i := 0; i < nGrades; i++ {
 		yield := int64(i + 1)                // 1, 2, 3, 4
 		differential := int64(i) * waterline // (yield − worst yield) × the market price
 		total := differential + absolute
-		land := mulDiv(total, 10000, capRate)
 		grades[i] = SoilGrade{
 			ID:                    ids[i],
 			Name:                  names[i],
@@ -307,11 +319,9 @@ func DeriveRent(rentPence int64, r simulation.AbodeReadout, generalRateBP, inter
 			DifferentialRentPence: differential,
 			AbsoluteRentPence:     absolute,
 			TotalRentPence:        total,
-			LandPricePence:        land,
 			Regulating:            i == 0,
 		}
 		sumDR += differential
-		sumLand += land
 		sumTotal += total
 	}
 
@@ -322,7 +332,5 @@ func DeriveRent(rentPence int64, r simulation.AbodeReadout, generalRateBP, inter
 		DifferentialPence:    sumDR,
 		AbsolutePence:        absolute * nGrades,
 		TotalRentPence:       sumTotal,
-		LandPricePence:       sumLand,
-		InterestRateBP:       capRate,
 	}
 }
