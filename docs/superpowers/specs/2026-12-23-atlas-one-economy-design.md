@@ -36,7 +36,7 @@ each capital in turn is governed by the total through the general rate of profit
 | Approach | Trade-off |
 |---|---|
 | A. Scale the abode to the surface totals | Smallest change, but the two would still move independently after the first period |
-| B. Capitals as the base; each accumulates its own surplus-value | One economy, but the rate of profit *rises* for about 20 periods (below) |
+| B. Capitals as the base; each accumulates its own surplus-value | One economy, but the rate of profit *rises* for about 40 periods (below) |
 | **C. Capitals as the base; each accumulates the average profit** | One economy, and the rate falls. It needs the general rate as a mechanism from the start |
 
 C is proposed. A throwaway calculation over the 13 seeded capitals compared B
@@ -44,11 +44,11 @@ and C, with an accumulation rate of 50%:
 
 | Period | B: c/v | B: rate of profit | C: c/v | C: rate of profit | C: mass of profit |
 |---|---|---|---|---|---|
-| 0 | 8.1 | 10.4% | 8.1 | 10.4% | £5,460 |
-| 10 | 6.2 | 12.2% | 9.5 | 10.9% | £9,638 |
-| 20 | 6.0 | 13.3% | 12.3 | 10.1% | £15,037 |
-| 40 | 8.0 | 12.9% | 20.4 | 7.5% | £26,717 |
-| 60 | 12.5 | 10.7% | 31.7 | 5.3% | £35,652 |
+| 0 | 8.9 | 10.4% | 8.9 | 10.4% | £5,460 |
+| 10 | 7.2 | 12.8% | 10.3 | 10.9% | £9,642 |
+| 20 | 7.3 | 14.3% | 13.3 | 10.1% | £15,064 |
+| 40 | 10.3 | 14.7% | 21.8 | 7.6% | £26,941 |
+| 60 | 16.4 | 12.1% | 33.6 | 5.4% | £36,365 |
 
 In B the labour-intensive trades keep all the surplus-value they produce, so
 they outgrow the rest and pull the social composition down. Pooling the
@@ -61,11 +61,37 @@ rate of surplus-value, which Ch. 14 lists among the counteracting causes.
 
 ### The capitals
 
-Each field capital gains `constant_pence` and `variable_pence`. The seeds hold
-only cost-price and surplus-value, so the split is derived: **v = seeded s**,
-**c = cost-price − v**. This assumes a uniform rate of surplus-value of 100%, as
-Marx does when he compares spheres in Vol. III Ch. 8–9. Compositions then run from
-1.2 (lucifer matches) to 24.5 (gas-works). No migration is needed.
+Each field capital gains `constant_pence`, `variable_pence` and its **own rate of
+surplus-value**, s′ᵢ. The seeds hold only cost-price and surplus-value, so the
+split follows from that rate: **v = seeded s ÷ s′ᵢ**, **c = cost-price − v**.
+
+The rates differ because the working day differs. Marx does assume one rate for
+all spheres in Vol. III Ch. 8–10, but as an abstraction. Ch. 10 calls the general
+rate of surplus-value a "tendency", assumed "for the sake of theoretical
+simplification", and obstructed by "more or less considerable local differences".
+The Ch. 8 spec already gives every `ProductionSphere` its own `SRate`.
+
+Where *Capital* gives a figure, it is used. Except for the mill, the rate is
+(day − 5 hours) ÷ 5 hours, holding necessary labour at 5 of the 10 hours the
+Atlas already takes as the normal day.
+
+| Capital | s′ᵢ | Basis |
+|---|---|---|
+| Spinning mill | 154% | Vol. I Ch. 9: £80 ÷ £52 |
+| Lucifer matches | 170% | Ch. 10: days of 12 to 14 or 15 hours; 13.5 taken |
+| Bakery | 140% | Ch. 10: from 11 p.m. to between 1 and 6 p.m.; 12 hours taken, net of rest |
+| Steelworks | 140% | Ch. 10: 12-hour shifts, meals not deducted |
+| Calico print and dye | 110% | Ch. 10 note: 10½ hours in dye-works from 1862 |
+| Colliery | 60% | Ch. 15: adults in 8-hour shifts |
+| The other seven | 100% | No adult figure found; the 10-hour day is assumed |
+
+The pottery and the brickfield probably belong above 100%, since Ch. 10 reports a
+15-hour day for a child in the potteries.
+
+The **average rate is a result**, Σs ÷ Σv, and never an input. It opens at 108%
+before the reserve army acts on it, and moves as the weights of the capitals
+change. The differences between capitals are held constant in this step. Their
+partial equalisation through the migration of labour (Ch. 10) could follow in step 2.
 
 The seeded figures are read as yearly, since each carries a year as its period.
 
@@ -73,12 +99,14 @@ The seeded figures are read as yearly, since each carries a year as its period.
 
 `ConstantPence` and `VariablePence` become sums over the capitals. The seeded
 wage (£25) and the ratio of supply to employment (150 : 120) are kept, giving
-182 employed of about 228. The three levers work as they do now and act on every capital.
+169 employed of about 211. The three levers act on every capital. The working-day lever
+sets the average rate, and each capital keeps its ratio to that average.
 
 ### One period
 
-1. The reserve army sets the wage and the social rate of surplus-value, s′.
-2. Each capital produces s = v × s′. The sum is S.
+1. The reserve army sets the wage and raises every capital's rate of surplus-value
+   in the same proportion.
+2. Each capital produces s = v × s′ᵢ. The sum is S.
 3. The general rate is **S ÷ total capital advanced**, not S ÷ cost-price.
 4. Each capital receives S × (its advance ÷ total advance). Remainders are
    distributed so that Σ profit = Σ surplus-value to the penny.
@@ -110,7 +138,7 @@ the mass of profit decline by period 60.
 
 ## What will look different
 
-- The opening composition in Volume I is 8.1 instead of 2.
+- The opening composition in Volume I is 8.9 instead of 2.
 - The average rate of profit opens at 10.4% and moves, where it was fixed at 10.9%.
 - The crisis marks leave the falling-rate chart until step 3 gives them a cause.
 - Rent falls from about £38,000 to about £820 at the opening.
@@ -124,8 +152,9 @@ the mass of profit decline by period 60.
 ## Tests
 
 - Σ c, Σ v and Σ s over the capitals equal the abode's figures in every period.
+- The average rate equals Σs ÷ Σv and lies between the lowest and highest individual rates.
 - Σ profit = Σ s exactly.
-- With accumulation, s in the next period exceeds s in the last at a constant s′.
+- With accumulation, s in the next period exceeds s in the last at constant rates.
 - The rate at period 60 is below the opening rate, and the mass above it.
 - The department condition holds, within rounding, at α = 0%, 50% and 100%.
 - Wages + profit + rent = v + s.
@@ -138,10 +167,12 @@ general-law step is shared with `internal/simulation` or reworked there.
 
 ## Calls made here, open to correction
 
-1. A uniform rate of surplus-value of 100% to split the seeded capitals.
+1. Individual rates of surplus-value, from the table above. Five hours of necessary
+   labour in every trade, and 100% for the seven trades without a figure, are assumptions.
+   (Corrected after Aaron's review; the first draft used a uniform 100%.)
 2. The general rate as a mechanism now, not only as a display in step 2.
 3. The two new calibration values, 10% and 3%.
 4. Departments shown as the required proportion, not by sorting the 13 trades.
    Sorted by trade they cannot balance: at the opening, I(v + s) is about
-   £5,700 against £9,200 for II(c). That comparison may merit its own exhibit.
+   £5,500 against £9,400 for II(c). That comparison may merit its own exhibit.
 5. Rent at 15% of surplus-value until agriculture is simulated.
