@@ -8,12 +8,9 @@ import (
 )
 
 func seedRun() *Run {
-	return &Run{
-		abode: simulation.NewAbodeState(),
-		field: []circulation.FieldCapital{{
-			ID: "ic1", TotalPence: 300000, MoneyPence: 300000, SurplusPence: 60000, CostPricePence: 240000,
-		}},
-	}
+	return &Run{economy: newEconomy(simulation.NewAbodeState(), []circulation.FieldCapital{{
+		ID: "ic1", TotalPence: 300000, MoneyPence: 300000, SurplusPence: 60000, CostPricePence: 240000,
+	}})}
 }
 
 func TestRunAdvanceIncrementsTickGrowsFieldAndSeries(t *testing.T) {
@@ -67,5 +64,42 @@ func TestRunApplyLeversClampsAndPersistsInSession(t *testing.T) {
 	}
 	if got := r.Snapshot().Abode.SurplusRateBaseBP; got != 100000 {
 		t.Fatalf("snapshot SurplusRateBaseBP = %d, want 100000", got)
+	}
+}
+
+// The rail, the centre and the falling-rate chart must show one rate.
+func TestRunSeriesEndsWithThePresent(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	for i := 0; i < 9; i++ {
+		r.Advance(maxAdvancePerPoll)
+		snap := r.Snapshot()
+		series := snap.Distribution.DistSeries
+		last := series[len(series)-1]
+		if last.Period != snap.Tick || last.PprimeBP != snap.GeneralRateBP || last.ProfitMassPence != snap.SumSurplus {
+			t.Fatalf("last point %+v disagrees with tick %d, p′ %d, S %d", last, snap.Tick, snap.GeneralRateBP, snap.SumSurplus)
+		}
+		if snap.Distribution.GeneralRateBP != snap.GeneralRateBP {
+			t.Fatalf("Vol. III rate %d ≠ aggregate %d", snap.Distribution.GeneralRateBP, snap.GeneralRateBP)
+		}
+		if want := min(snap.Tick+1, maxSeries); int64(len(series)) != want {
+			t.Fatalf("series has %d points at tick %d, want %d", len(series), snap.Tick, want)
+		}
+	}
+}
+
+func TestRunLeversActWhilePaused(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	before := r.Snapshot()
+	double := before.Abode.SurplusRateBaseBP * 2
+	r.ApplyLevers(simulation.LeverUpdate{SurplusRateBaseBP: &double})
+	after := r.Snapshot()
+	if after.Tick != before.Tick {
+		t.Errorf("tick moved to %d", after.Tick)
+	}
+	if after.SumSurplus <= before.SumSurplus || after.GeneralRateBP <= before.GeneralRateBP {
+		t.Errorf("s %d → %d, p′ %d → %d: want both to rise at once",
+			before.SumSurplus, after.SumSurplus, before.GeneralRateBP, after.GeneralRateBP)
 	}
 }

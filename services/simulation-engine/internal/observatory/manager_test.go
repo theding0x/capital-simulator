@@ -12,7 +12,7 @@ import (
 func testManager() *Manager {
 	return NewManager(
 		simulation.NewAbodeState(),
-		[]circulation.FieldCapital{{ID: "ic1", TotalPence: 300000, MoneyPence: 300000, SurplusPence: 60000}},
+		[]circulation.FieldCapital{{ID: "ic1", TotalPence: 300000, MoneyPence: 300000, CostPricePence: 240000, SurplusPence: 60000}},
 		slog.Default(),
 	)
 }

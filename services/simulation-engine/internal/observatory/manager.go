@@ -24,8 +24,7 @@ type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*session
 
-	seedAbode simulation.AbodeState
-	seedField []circulation.FieldCapital
+	seed economy
 
 	ttl           time.Duration
 	maxSessions   int
@@ -45,8 +44,7 @@ func NewManager(seedAbode simulation.AbodeState, seedField []circulation.FieldCa
 	sort.Slice(field, func(i, j int) bool { return field[i].ID < field[j].ID })
 	return &Manager{
 		sessions:      make(map[string]*session),
-		seedAbode:     seedAbode,
-		seedField:     field,
+		seed:          newEconomy(seedAbode, field),
 		ttl:           15 * time.Minute,
 		maxSessions:   500,
 		sweepInterval: time.Minute,
@@ -101,12 +99,10 @@ func (m *Manager) StartSweeper(ctx context.Context) {
 	}()
 }
 
-// newRun deep-copies the seed template into a fresh Run (AbodeState is all-scalar
-// so it copies by value; the field slice is copied; the series starts empty).
+// newRun starts a fresh Run from the seed economy. Sharing the seeded capitals
+// is safe: an economy never alters them, but returns new ones.
 func (m *Manager) newRun() *Run {
-	field := make([]circulation.FieldCapital, len(m.seedField))
-	copy(field, m.seedField)
-	return &Run{abode: m.seedAbode, field: field}
+	return &Run{economy: m.seed}
 }
 
 // sweep removes every session idle longer than ttl.

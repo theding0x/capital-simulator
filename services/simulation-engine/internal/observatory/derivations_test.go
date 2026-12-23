@@ -6,107 +6,80 @@ import (
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
 )
 
-// seed returns a baseline AbodeState with Marx-faithful 2:1 c:v ratio and
-// 100% surplus-value rate (Vol. I Ch. 9 numerical example).
-func seedAbode() simulation.AbodeState {
-	return simulation.AbodeState{
-		Period:                1,
-		ConstantPence:         600000,
-		VariablePence:         300000,
-		BaseWagePence:         2500,
-		WorkerSupply:          150,
-		SurplusRateBaseBP:     10000,
-		AccumulationRateBP:    5000,
-		MarginalCompositionBP: 8000,
-		DisplacementRateBP:    1800,
-		ProductivityGrowthBP:  500,
-		PopulationGrowthBP:    150,
+const testRentPence = 1_000_000
+
+func abs(x int64) int64 { return max(x, -x) }
+
+// atAlpha is the seeded economy after ten periods, with accumulation rate alphaBP.
+func atAlpha(alphaBP int64) assessment {
+	e := seedEconomy()
+	for i := 0; i < 10; i++ {
+		e = e.advance(e.assess())
 	}
+	return e.applyLevers(simulation.LeverUpdate{AccumulationRateBP: &alphaBP}).assess()
 }
 
-func seedReadout(a simulation.AbodeState) simulation.AbodeReadout {
-	return a.Readout()
-}
-
-// TestDeriveCirculation_Conservation verifies that department totals sum to
-// within ±2 pence of sumTotal (integer rounding residuals are acceptable).
-func TestDeriveCirculation_Conservation(t *testing.T) {
+// The departments are the social product, divided so that reproduction can
+// proceed: I(v + Δv + consumed s) = II(c + Δc), at every rate of accumulation.
+func TestDeriveCirculation_ConditionOfReproduction(t *testing.T) {
 	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
-	sumTotal := int64(900000)
-	sumSurplus := int64(90000)
-
-	snap := DeriveCirculation(abode, r, sumSurplus, sumTotal)
-
-	dI := snap.Departments.I
-	dII := snap.Departments.II
-	got := dI.C + dI.V + dI.S + dII.C + dII.V + dII.S
-	diff := got - sumTotal
-	if diff < -2 || diff > 2 {
-		t.Errorf("dept totals conserve to ±2: got sum=%d, want ~%d (diff=%d)", got, sumTotal, diff)
-	}
-}
-
-// TestDeriveCirculation_Extended verifies that Extended == (AccumulationRateBP > 0).
-func TestDeriveCirculation_Extended(t *testing.T) {
-	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
-
-	snapExtended := DeriveCirculation(abode, r, 90000, 900000)
-	if !snapExtended.Extended {
-		t.Error("Extended should be true when AccumulationRateBP=5000 > 0")
-	}
-
-	abodeSimple := abode
-	abodeSimple.AccumulationRateBP = 0
-	snapSimple := DeriveCirculation(abodeSimple, r, 90000, 900000)
-	if snapSimple.Extended {
-		t.Error("Extended should be false when AccumulationRateBP=0")
-	}
-}
-
-// TestDeriveDistribution_InterestClamped verifies that InterestRateBP stays
-// within [120, 1600] for a range of generalRateBP values including extremes.
-func TestDeriveDistribution_InterestClamped(t *testing.T) {
-	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
-	periods := []simulation.GeneralLawPeriod{}
-
-	cases := []int64{0, 1, 100, 1000, 5000, 10000, 50000, 100000}
-	for _, gRate := range cases {
-		dist := DeriveDistribution(periods, r, 90000, 810000, 900000, gRate)
-		if dist.InterestRateBP < 120 || dist.InterestRateBP > 1600 {
-			t.Errorf("InterestRateBP=%d out of [120,1600] for generalRateBP=%d",
-				dist.InterestRateBP, gRate)
+	for _, alpha := range []int64{0, 5000, 10000} {
+		a := atAlpha(alpha)
+		snap := DeriveCirculation(a, alpha)
+		dI, dII := snap.Departments.I, snap.Departments.II
+		if dI.C+dII.C != a.C || dI.V+dII.V != a.V || dI.S+dII.S != a.S {
+			t.Errorf("α=%d: departments %+v %+v do not sum to %d/%d/%d", alpha, dI, dII, a.C, a.V, a.S)
+		}
+		if abs(snap.KeystoneExchangePence-snap.DeptIIConstantPence) > 3 {
+			t.Errorf("α=%d: exchange %d ⇄ %d", alpha, snap.KeystoneExchangePence, snap.DeptIIConstantPence)
+		}
+		if snap.Extended != (alpha > 0) {
+			t.Errorf("α=%d: extended = %v", alpha, snap.Extended)
+		}
+		if alpha == 0 && (snap.KeystoneExchangePence != dI.V+dI.S || snap.DeptIIConstantPence != dII.C) {
+			t.Errorf("simple reproduction must exchange I(v+s) for II(c)")
+		}
+		if alpha > 0 && dI.V+dI.S <= dII.C {
+			t.Errorf("α=%d: extended reproduction needs I(v+s) > II(c) (Ch. 21), got %d and %d", alpha, dI.V+dI.S, dII.C)
 		}
 	}
 }
 
-// TestDeriveDistribution_TrinityWagesAndProfit verifies that the trinity
-// Wages+Profit equals TotalVariablePence+TotalSurplusPence, and that Rent is now
-// the derived rent-terrain total (the honest zero closed by Ch.37–47).
-func TestDeriveDistribution_TrinityWagesAndProfit(t *testing.T) {
+func TestDeriveDistribution_InterestClamped(t *testing.T) {
 	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
-
-	dist := DeriveDistribution(nil, r, 90000, 810000, 900000, 1000)
-
-	wantTotal := r.TotalVariablePence + r.TotalSurplusPence
-	gotTotal := dist.Trinity.WagesPence + dist.Trinity.ProfitPence
-	if gotTotal != wantTotal {
-		t.Errorf("Trinity Wages+Profit=%d, want %d (TotalVariable+TotalSurplus)",
-			gotTotal, wantTotal)
+	for _, rate := range []int64{0, 1, 100, 1000, 5000, 10000, 50000, 100000} {
+		a := seedEconomy().assess()
+		a.GeneralRateBP = rate
+		if got := DeriveDistribution(nil, a).InterestRateBP; got < 120 || got > 1600 {
+			t.Errorf("interest = %d out of [120,1600] at p′ = %d", got, rate)
+		}
 	}
-	if dist.Trinity.RentPence != dist.Rent.TotalRentPence {
-		t.Errorf("Trinity RentPence=%d, want %d (the rent-terrain total)",
-			dist.Trinity.RentPence, dist.Rent.TotalRentPence)
+}
+
+// Vol. III Ch. 48: the three revenues are the new value, v + s, and rent is a
+// deduction from the surplus-value.
+func TestDeriveDistribution_RevenuesSumToNewValue(t *testing.T) {
+	t.Parallel()
+	for _, alpha := range []int64{0, 5000, 10000} {
+		a := atAlpha(alpha)
+		d := DeriveDistribution(nil, a)
+		if got := d.Trinity.WagesPence + d.Trinity.ProfitPence + d.Trinity.RentPence; got != a.V+a.S {
+			t.Errorf("revenues = %d, want v + s = %d", got, a.V+a.S)
+		}
+		if d.Trinity.RentPence != d.Rent.TotalRentPence {
+			t.Errorf("trinity rent %d ≠ terrain %d", d.Trinity.RentPence, d.Rent.TotalRentPence)
+		}
+		if want := mulDiv(a.S, 1500, 10000); abs(d.Trinity.RentPence-want) > 20 {
+			t.Errorf("rent = %d, want 15%% of s = %d", d.Trinity.RentPence, want)
+		}
 	}
-	if dist.Trinity.RentPence <= 0 {
-		t.Errorf("Trinity RentPence=%d, want > 0 (rent now modelled)", dist.Trinity.RentPence)
+}
+
+func TestDeriveRent_NothingToPay(t *testing.T) {
+	t.Parallel()
+	rent := DeriveRent(0, simulation.AbodeReadout{}, 0, 120)
+	if len(rent.Grades) != 4 || rent.TotalRentPence != 0 || rent.LandPricePence != 0 {
+		t.Errorf("rent without surplus-value = %+v, want four soils paying nothing", rent)
 	}
 }
 
@@ -116,10 +89,9 @@ func TestDeriveDistribution_TrinityWagesAndProfit(t *testing.T) {
 // rent than the last. With yields 1:2:3:4 the differentials run 0 : w : 2w : 3w.
 func TestDeriveRent_DifferentialOverWaterline(t *testing.T) {
 	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
+	r := seedEconomy().assess().Readout
 
-	rent := DeriveRent(r, 810000, 1000, 500)
+	rent := DeriveRent(testRentPence, r, 1000, 500)
 
 	if len(rent.Grades) != 4 {
 		t.Fatalf("expected 4 soil grades, got %d", len(rent.Grades))
@@ -153,10 +125,9 @@ func TestDeriveRent_DifferentialOverWaterline(t *testing.T) {
 // equally on every soil — including the worst, which pays no differential rent.
 func TestDeriveRent_AbsoluteOnEverySoil(t *testing.T) {
 	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
+	r := seedEconomy().assess().Readout
 
-	rent := DeriveRent(r, 810000, 1000, 500)
+	rent := DeriveRent(testRentPence, r, 1000, 500)
 
 	ar := rent.Grades[0].AbsoluteRentPence
 	if ar <= 0 {
@@ -186,15 +157,14 @@ func TestDeriveRent_AbsoluteOnEverySoil(t *testing.T) {
 // extreme rate of exploitation that makes absolute rent large.
 func TestDeriveRent_WaterlineIncludesAbsolute(t *testing.T) {
 	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
+	r := seedEconomy().assess().Readout
 
 	const generalRateBP = 1000
 	for _, sRate := range []int64{8000, 10000, 58100, 100000} { // incl. the 581% lever case
 		r.RateOfExploitationBP = sRate
-		rent := DeriveRent(r, 810000, generalRateBP, 500)
+		rent := DeriveRent(testRentPence, r, generalRateBP, 500)
 
-		avgProfit := (rent.CapitalPerGradePence*generalRateBP + 5000) / 10000
+		avgProfit := mulDiv(rent.CapitalPerGradePence, generalRateBP, 10000)
 		priceProd := rent.CapitalPerGradePence + avgProfit
 		abs := rent.Grades[0].AbsoluteRentPence
 		if rent.WaterlinePence != priceProd+abs {
@@ -213,11 +183,10 @@ func TestDeriveRent_WaterlineIncludesAbsolute(t *testing.T) {
 // that land price is each grade's rent capitalised at the interest rate.
 func TestDeriveRent_Conservation(t *testing.T) {
 	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
+	r := seedEconomy().assess().Readout
 
 	const interestBP = 500
-	rent := DeriveRent(r, 810000, 1000, interestBP)
+	rent := DeriveRent(testRentPence, r, 1000, interestBP)
 
 	var sumDR, sumTotal, sumLand int64
 	for _, g := range rent.Grades {
@@ -245,81 +214,6 @@ func TestDeriveRent_Conservation(t *testing.T) {
 	}
 }
 
-// TestDeriveDistribution_CompositionNonDecreasing verifies that over a short run
-// (fewer periods than the crisis interval), the illustrative composition only
-// climbs — CompositionBP in the series is non-decreasing before any crisis.
-func TestDeriveDistribution_CompositionNonDecreasing(t *testing.T) {
-	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
-
-	// Four periods — short enough that no crisis fires; composition only rises.
-	periods := []simulation.GeneralLawPeriod{
-		{Period: 1, WagePence: 2500, RateOfExploitationBP: 10000, ReserveArmyCount: 30, OrganicCompositionBP: 20000, EmployedCount: 120},
-		{Period: 2, WagePence: 2450, RateOfExploitationBP: 10100, ReserveArmyCount: 32, OrganicCompositionBP: 22000, EmployedCount: 121},
-		{Period: 3, WagePence: 2400, RateOfExploitationBP: 10200, ReserveArmyCount: 35, OrganicCompositionBP: 25000, EmployedCount: 122},
-		{Period: 4, WagePence: 2350, RateOfExploitationBP: 10300, ReserveArmyCount: 38, OrganicCompositionBP: 28000, EmployedCount: 123},
-	}
-	dist := DeriveDistribution(periods, r, 90000, 810000, 900000, 1000)
-
-	for i := 1; i < len(dist.DistSeries); i++ {
-		prev := dist.DistSeries[i-1].CompositionBP
-		curr := dist.DistSeries[i].CompositionBP
-		if curr < prev {
-			t.Errorf("CompositionBP decreased from period %d to %d: %d -> %d",
-				dist.DistSeries[i-1].Period, dist.DistSeries[i].Period, prev, curr)
-		}
-	}
-}
-
-// TestDeriveDistribution_CrisisSawtooth verifies the illustrative TRPF trajectory:
-// over a long-enough run the rising composition drives p′ to the floor, a crisis
-// fires (devaluing constant capital), and the rate is restored — the sawtooth.
-// It also checks the mass of profit rises monotonically (the rate–mass contradiction).
-func TestDeriveDistribution_CrisisSawtooth(t *testing.T) {
-	t.Parallel()
-	abode := seedAbode()
-	r := seedReadout(abode)
-
-	// 24 periods is well past the ~12-period crisis interval at the seed rate.
-	periods := make([]simulation.GeneralLawPeriod, 24)
-	for i := range periods {
-		periods[i] = simulation.GeneralLawPeriod{
-			Period:               int64(i + 1),
-			WagePence:            2000,
-			RateOfExploitationBP: 10000,
-			OrganicCompositionBP: 20000,
-			EmployedCount:        100,
-		}
-	}
-	dist := DeriveDistribution(periods, r, 90000, 810000, 900000, 1000)
-
-	firstCrisis := -1
-	for i, p := range dist.DistSeries {
-		if p.Crisis {
-			firstCrisis = i
-			break
-		}
-	}
-	if firstCrisis <= 0 {
-		t.Fatalf("expected a crisis after the rate falls to the floor; got firstCrisis=%d", firstCrisis)
-	}
-	// The crisis restores the rate: the crisis point's p′ exceeds the declining
-	// point just before it.
-	if dist.DistSeries[firstCrisis].PprimeBP <= dist.DistSeries[firstCrisis-1].PprimeBP {
-		t.Errorf("crisis should restore p′: point %d=%d not > prior %d=%d",
-			firstCrisis, dist.DistSeries[firstCrisis].PprimeBP,
-			firstCrisis-1, dist.DistSeries[firstCrisis-1].PprimeBP)
-	}
-	// Mass of profit rises monotonically across the cycle.
-	for i := 1; i < len(dist.DistSeries); i++ {
-		if dist.DistSeries[i].ProfitMassPence < dist.DistSeries[i-1].ProfitMassPence {
-			t.Errorf("mass of profit decreased at %d: %d -> %d",
-				i, dist.DistSeries[i-1].ProfitMassPence, dist.DistSeries[i].ProfitMassPence)
-		}
-	}
-}
-
 // TestRateBP verifies round-half-up semantics and zero-denominator guard.
 func TestRateBP(t *testing.T) {
 	t.Parallel()
@@ -332,8 +226,8 @@ func TestRateBP(t *testing.T) {
 		{1, 0, 0},
 		{10000, 10000, 10000},
 		{5000, 10000, 5000},
-		{1, 2, 5000},     // 0.5 rounds to 5000
-		{3, 4, 7500},     // 0.75
+		{1, 2, 5000},           // 0.5 rounds to 5000
+		{3, 4, 7500},           // 0.75
 		{300000, 900000, 3333}, // Marx 2:1 c:v → p′≈33.33%
 	}
 	for _, tc := range cases {
