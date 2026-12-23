@@ -11,15 +11,23 @@ import (
 )
 
 const (
-	// maxMarginalCompositionBP caps the composition of newly invested capital, so
-	// it always hires some labour.
-	maxMarginalCompositionBP = 9900
-	// mechanisationBP is the share of its distance to that cap which each
-	// capital's marginal composition closes per period.
-	mechanisationBP = 300
-	// displacementBP is the share of the old capital renewed at the marginal
-	// composition per period (Vol. I Ch. 25 §2).
-	displacementBP = 1000
+	// newHiringBP is the labour newly invested capital employs per pound, relative
+	// to the capital it joins: 40% less. The composition therefore rises only as
+	// capital accumulates, the variable part grows "but in a constantly
+	// diminishing proportion" (Vol. I Ch. 25 §3), and trades stay different. A
+	// calibration, not a figure from Capital.
+	newHiringBP = 6000
+	// supplyGrowthBP is the growth of the labouring population relative to that of
+	// c + v. It is above newHiringBP, so that a rising composition forms a reserve
+	// army, and below 100%, so that at a constant one the reserve is absorbed
+	// (Ch. 25 §§1, 3). Also a calibration.
+	supplyGrowthBP = 8000
+	// milli counts the labouring population in thousandths of a worker, so that
+	// slow growth is not lost to rounding.
+	milli = 1000
+	// minWagePence (£1) keeps the rate of surplus-value, and so every product of
+	// it, inside int64.
+	minWagePence = 100
 	// maxAdvancedPence (£1 trillion) ends accumulation in a run left going for
 	// thousands of periods. It keeps every later product inside int64.
 	maxAdvancedPence = 100_000_000_000_000
@@ -36,10 +44,14 @@ type economy struct {
 	// own × lever ÷ anchor, so the lever sets the average at that moment, ratios
 	// between capitals are kept, and the average drifts as their weights change.
 	anchorRateBP int64
-	// The labouring population grows with the capital that employs it, so it is
-	// the opening supply times c + v ÷ the opening c + v.
-	openingSupply int64
-	openingStock  int64
+	// openingWagePence is the value of labour-power as seeded. With the working
+	// day it fixes the new value a worker creates, which a later change in the
+	// wage leaves alone (Vol. I Ch. 17).
+	openingWagePence int64
+	supplyMilli      int64 // the labouring population × milli
+	// pressureBP is the reserve army of the period before, as a part of the
+	// labouring population. It presses on the wage paid now.
+	pressureBP int64
 }
 
 // assessment is the economy read at one instant: what every depth displays.
@@ -62,20 +74,27 @@ type assessment struct {
 // keeps the wage, the accumulation rate and the ratio of labour supply to
 // employment; c, v and the average rate of surplus-value come from the capitals.
 func newEconomy(seed simulation.AbodeState, field []circulation.FieldCapital) economy {
-	e := economy{abode: seed, capitals: newCapitals(field)}
-	seedEmployed := mulDiv(int64(seed.VariablePence), 1, seed.BaseWagePence)
+	e := economy{abode: seed, capitals: newCapitals(field), openingWagePence: seed.BaseWagePence}
 	e.sumStock()
-	e.abode.DisplacementRateBP = displacementBP
-	e.abode.ProductivityGrowthBP = mechanisationBP
+	// The marginal composition, displacement and mechanisation of the persisted
+	// general law have no part in this economy.
+	e.abode.MarginalCompositionBP = 0
+	e.abode.DisplacementRateBP = 0
+	e.abode.ProductivityGrowthBP = 0
 
 	e.anchorRateBP = e.averageOwnRateBP()
 	e.abode.SurplusRateBaseBP = e.anchorRateBP
 
-	employed := mulDiv(int64(e.abode.VariablePence), 1, seed.BaseWagePence)
-	e.openingSupply = mulDiv(employed, seed.WorkerSupply, seedEmployed)
-	e.openingStock = int64(e.abode.ConstantPence + e.abode.VariablePence)
-	e.abode.WorkerSupply = e.supply()
+	seedEmployed := mulDiv(int64(seed.VariablePence), 1, seed.BaseWagePence)
+	e.pressureBP = RateBP(seed.WorkerSupply-seedEmployed, seed.WorkerSupply)
+	employedMilli := mulDiv(int64(e.abode.VariablePence), milli, e.pressedWage())
+	e.setSupply(mulDiv(employedMilli, seed.WorkerSupply, seedEmployed))
 	return e
+}
+
+func (e *economy) setSupply(workersMilli int64) {
+	e.supplyMilli = min(workersMilli, simulation.LondonWorkingPopulation*milli)
+	e.abode.WorkerSupply = e.supplyMilli / milli
 }
 
 // sumStock makes the social c and v the sums over the capitals.
@@ -98,17 +117,38 @@ func (e economy) averageOwnRateBP() int64 {
 	return RateBP(s, v)
 }
 
-func (e economy) supply() int64 {
-	stock := int64(e.abode.ConstantPence + e.abode.VariablePence)
-	return min(mulDiv(e.openingSupply, stock, e.openingStock), simulation.LondonWorkingPopulation)
+// pressedWage is the value of labour-power as the reserve army of the period
+// before presses it down, to half at most (Vol. I Ch. 25 §3).
+func (e economy) pressedWage() int64 {
+	return e.abode.BaseWagePence - mulDiv(e.abode.BaseWagePence, e.pressureBP, 20000)
 }
 
-// assess reads the economy: the reserve army sets the wage and raises every rate
-// of surplus-value in one proportion; each capital produces s = v × s′ᵢ; and the
-// total is shared out by capital advanced, so that each draws the average profit
-// (Vol. III Ch. 9).
+// paidWage is the wage at which v is spent. While labour is to be had it is the
+// pressed wage. Once v would hire more workers than there are, the capitals bid
+// for them and the wage rises until v is absorbed (Ch. 25 §1), so no worker is
+// counted who does not exist.
+func (e economy) paidWage() int64 {
+	wage := e.pressedWage()
+	if e.supplyMilli > 0 {
+		// Rounded up, so that no more workers are hired than there are.
+		wage = max(wage, (int64(e.abode.VariablePence)*milli+e.supplyMilli-1)/e.supplyMilli)
+	}
+	return wage
+}
+
+// newValuePerWorker is the value a worker of the capital adds in a period: the
+// opening value of labour-power × (1 + s′ᵢ), as the working-day lever sets s′ᵢ.
+func (e economy) newValuePerWorker(k Capital) int64 {
+	rate := mulDiv(k.OwnSurplusRateBP, e.abode.SurplusRateBaseBP, e.anchorRateBP)
+	return mulDiv(e.openingWagePence, 10000+rate, 10000)
+}
+
+// assess reads the economy: v at the wage paid gives the workers employed; each
+// capital produces s = v × (new value per worker − wage) ÷ wage; and the total is
+// shared out by capital advanced, so that each draws the average profit (Vol. III
+// Ch. 9). A capital whose workers add no more than their wage produces no
+// surplus-value; the loss is not shown.
 func (e economy) assess() assessment {
-	r := e.abode.Readout()
 	a := assessment{
 		Capitals: make([]Capital, len(e.capitals)),
 		C:        int64(e.abode.ConstantPence),
@@ -118,13 +158,13 @@ func (e economy) assess() assessment {
 	}
 	copy(a.Capitals, e.capitals)
 
+	wage := e.paidWage()
 	advances := make([]int64, len(a.Capitals))
 	for i := range a.Capitals {
 		k := &a.Capitals[i]
-		k.SurplusRateBP = mulDiv(
-			mulDiv(k.OwnSurplusRateBP, e.abode.SurplusRateBaseBP, e.anchorRateBP),
-			10000+r.ReserveArmyPressureBP, 10000)
-		s := mulDiv(k.VariablePence, k.SurplusRateBP, 10000)
+		unpaid := max(e.newValuePerWorker(*k)-wage, 0)
+		k.SurplusRateBP = RateBP(unpaid, wage)
+		s := mulDiv(k.VariablePence, unpaid, wage)
 		k.SurplusPence = circulation.Pence(s)
 		a.S += s
 		advances[i] = int64(k.TotalPence)
@@ -137,8 +177,8 @@ func (e economy) assess() assessment {
 		k := &a.Capitals[i]
 		k.ProfitPence = profit
 		sum := mulDiv(profit, e.abode.AccumulationRateBP, 10000)
-		a.newC[i] = mulDiv(sum, k.MarginalCompositionBP, 10000)
-		a.newV[i] = sum - a.newC[i]
+		a.newV[i] = mulDiv(mulDiv(sum, newHiringBP, 10000), k.VariablePence, k.ConstantPence+k.VariablePence)
+		a.newC[i] = sum - a.newV[i]
 		accumulated += sum
 	}
 	if a.Advanced+accumulated > maxAdvancedPence {
@@ -149,37 +189,50 @@ func (e economy) assess() assessment {
 		a.NewConstantPence += a.newC[i]
 		a.NewVariablePence += a.newV[i]
 	}
-
-	// The abode's own estimate applies one rate to the whole of v. Replace it by
-	// the sums over the capitals.
-	r.TotalSurplusPence = a.S
-	r.RateOfExploitationBP = RateBP(a.S, a.V)
-	r.NecessaryLabourMinutes = simulation.SocialWorkingDayMinutes * 10000 / (10000 + r.RateOfExploitationBP)
-	r.SurplusLabourMinutes = simulation.SocialWorkingDayMinutes - r.NecessaryLabourMinutes
-	a.Readout = r
+	a.Readout = e.readout(a, wage)
 	return a
 }
 
-// advance moves the economy one period on from its own assessment: part of each
-// old capital is renewed at the marginal composition, the accumulated profit is
-// added to it, and the marginal composition climbs. It does not alter e.
+// readout is the class relation of the assessment. Wage × employed is v, to
+// within one wage.
+func (e economy) readout(a assessment, wage int64) simulation.AbodeReadout {
+	employed := a.V / wage
+	idleMilli := e.supplyMilli - mulDiv(a.V, milli, wage)
+	rate := RateBP(a.S, a.V)
+	necessary := simulation.SocialWorkingDayMinutes * 10000 / (10000 + rate)
+	return simulation.AbodeReadout{
+		TotalVariablePence:     a.V,
+		TotalSurplusPence:      a.S,
+		RateOfExploitationBP:   rate,
+		NecessaryLabourMinutes: necessary,
+		SurplusLabourMinutes:   simulation.SocialWorkingDayMinutes - necessary,
+		OrganicCompositionBP:   RateBP(a.C, a.V),
+		ReserveArmyCount:       e.abode.WorkerSupply - employed,
+		ReserveArmyPressureBP:  RateBP(idleMilli, e.supplyMilli),
+		EmployedCount:          employed,
+		WagePence:              wage,
+		TotalPopulation:        simulation.LondonWorkingPopulation,
+	}
+}
+
+// advance moves the economy one period on from its own assessment: the
+// accumulated profit is added to each capital, the labouring population grows
+// with c + v, and the reserve army now standing presses on the next wage. Without
+// accumulation nothing changes but that wage. It does not alter e.
 func (e economy) advance(a assessment) economy {
 	next := e
 	next.capitals = make([]Capital, len(e.capitals))
 	for i, k := range e.capitals {
-		stock := k.ConstantPence + k.VariablePence
-		renewed := mulDiv(stock, displacementBP, 10000)
-		v := k.VariablePence - mulDiv(k.VariablePence, displacementBP, 10000) +
-			renewed - mulDiv(renewed, k.MarginalCompositionBP, 10000)
-		k.VariablePence = v + a.newV[i]
-		k.ConstantPence = stock - v + a.newC[i]
+		k.VariablePence += a.newV[i]
+		k.ConstantPence += a.newC[i]
 		k.CostPricePence = circulation.Pence(k.ConstantPence + k.VariablePence)
 		k.FieldCapital = grow(k.FieldCapital, a.newC[i]+a.newV[i])
-		k.MarginalCompositionBP += mulDiv(maxMarginalCompositionBP-k.MarginalCompositionBP, mechanisationBP, 10000)
 		next.capitals[i] = k
 	}
 	next.sumStock()
-	next.abode.WorkerSupply = next.supply()
+	drawn := mulDiv(e.supplyMilli, a.NewConstantPence+a.NewVariablePence, a.C+a.V)
+	next.setSupply(e.supplyMilli + mulDiv(drawn, supplyGrowthBP, 10000))
+	next.pressureBP = a.Readout.ReserveArmyPressureBP
 	next.abode.Period++
 	return next
 }
@@ -187,6 +240,7 @@ func (e economy) advance(a assessment) economy {
 // applyLevers applies the clamped levers. All three act on every capital.
 func (e economy) applyLevers(u simulation.LeverUpdate) economy {
 	e.abode = e.abode.ApplyLevers(u)
+	e.abode.BaseWagePence = max(e.abode.BaseWagePence, minWagePence)
 	if u.SurplusRateBaseBP != nil {
 		e.anchorRateBP = e.averageOwnRateBP()
 	}

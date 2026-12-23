@@ -1,6 +1,7 @@
 package observatory
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
@@ -15,14 +16,14 @@ func TestEconomyOpening(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy()
 	a := e.assess()
-	if a.GeneralRateBP < 1030 || a.GeneralRateBP > 1050 {
-		t.Errorf("opening general rate = %d bp, want about 1040", a.GeneralRateBP)
+	if a.GeneralRateBP < 1050 || a.GeneralRateBP > 1058 {
+		t.Errorf("opening general rate = %d bp, want about 1054", a.GeneralRateBP)
 	}
 	if oc := a.Readout.OrganicCompositionBP; oc < 88000 || oc > 90000 {
 		t.Errorf("opening c/v = %d bp, want about 89000", oc)
 	}
-	if a.Readout.EmployedCount != 169 || e.abode.WorkerSupply != 211 {
-		t.Errorf("employed/supply = %d/%d, want 169/211", a.Readout.EmployedCount, e.abode.WorkerSupply)
+	if a.Readout.EmployedCount != 187 || e.abode.WorkerSupply != 234 || a.Readout.WagePence != 2250 {
+		t.Errorf("employed/supply/wage = %d/%d/%d, want 187/234/2250", a.Readout.EmployedCount, e.abode.WorkerSupply, a.Readout.WagePence)
 	}
 	if e.abode.SurplusRateBaseBP < 10700 || e.abode.SurplusRateBaseBP > 10900 {
 		t.Errorf("average own rate = %d bp, want about 10800", e.abode.SurplusRateBaseBP)
@@ -79,15 +80,14 @@ func TestEconomyTotalsAreSumsOfCapitals(t *testing.T) {
 	}
 }
 
-// Accumulated surplus-value yields further surplus-value (#627). With labour
-// scarce there is no reserve army, so every rate stays constant.
+// Accumulated surplus-value yields further surplus-value (#627). The reserve army
+// is held as it was, so every wage and rate stays constant.
 func TestEconomyAccumulatedSurplusYieldsSurplus(t *testing.T) {
 	t.Parallel()
-	e := seedEconomy()
-	e.openingSupply = 1
-	e.abode.WorkerSupply = e.supply()
-	before := e.assess()
-	after := e.advance(before).assess()
+	before := seedEconomy().assess()
+	next := seedEconomy().advance(before)
+	next.pressureBP = 2000
+	after := next.assess()
 	for i := range before.Capitals {
 		if before.Capitals[i].SurplusRateBP != after.Capitals[i].SurplusRateBP {
 			t.Fatalf("%s: rate moved, so the comparison proves nothing", before.Capitals[i].ID)
@@ -95,6 +95,119 @@ func TestEconomyAccumulatedSurplusYieldsSurplus(t *testing.T) {
 	}
 	if after.S <= before.S {
 		t.Errorf("s = %d after accumulation, want above %d", after.S, before.S)
+	}
+}
+
+// Variable capital is the sum of the wages paid (#634), and no worker is counted
+// who does not exist (#640), whatever the levers and however long the run.
+func TestEconomyWagesBillIsWageTimesWorkers(t *testing.T) {
+	t.Parallel()
+	for name, u := range map[string]simulation.LeverUpdate{
+		"as seeded":   {},
+		"high wage":   {BaseWagePence: ptr(int64(6000))},
+		"low wage":    {BaseWagePence: ptr(int64(500))},
+		"all capital": {AccumulationRateBP: ptr(int64(10000))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := seedEconomy().applyLevers(u)
+			for period := 0; period < 1500; period++ {
+				a := e.assess()
+				r := a.Readout
+				if gap := a.V - r.WagePence*r.EmployedCount; gap < 0 || gap >= r.WagePence {
+					t.Fatalf("period %d: v %d − %d × %d = %d", period, a.V, r.WagePence, r.EmployedCount, gap)
+				}
+				if r.ReserveArmyCount < 0 || r.EmployedCount+r.ReserveArmyCount != e.abode.WorkerSupply {
+					t.Fatalf("period %d: %d + %d ≠ %d workers", period, r.EmployedCount, r.ReserveArmyCount, e.abode.WorkerSupply)
+				}
+				if r.WagePence < e.abode.BaseWagePence/2 {
+					t.Fatalf("period %d: wage %d under half the value of labour-power", period, r.WagePence)
+				}
+				e = e.advance(a)
+			}
+		})
+	}
+}
+
+// What a worker adds in a period depends on the working day alone, so the wage
+// and the surplus-value vary inversely (Vol. I Ch. 17).
+func TestEconomyWageLeverLowersProfit(t *testing.T) {
+	t.Parallel()
+	e := seedEconomy()
+	open := e.assess()
+	dear := e.applyLevers(simulation.LeverUpdate{BaseWagePence: ptr(int64(3500))}).assess()
+	if dear.GeneralRateBP >= open.GeneralRateBP || dear.Readout.EmployedCount >= open.Readout.EmployedCount {
+		t.Errorf("p′ %d → %d, employed %d → %d: want both lower", open.GeneralRateBP, dear.GeneralRateBP,
+			open.Readout.EmployedCount, dear.Readout.EmployedCount)
+	}
+	for i, k := range dear.Capitals {
+		perWorker := func(k Capital, wage int64) int64 { return wage + mulDiv(wage, k.SurplusRateBP, 10000) }
+		was, is := perWorker(open.Capitals[i], open.Readout.WagePence), perWorker(k, dear.Readout.WagePence)
+		// The colliery's £40 and the matches' £67.50 stay above the wage of £31.50.
+		if abs(was-is) > 1 {
+			t.Errorf("%s: new value per worker %d → %d", k.ID, was, is)
+		}
+	}
+	// The wage of £200 exceeds all a worker adds: no surplus-value, and no loss shown.
+	if a := e.applyLevers(simulation.LeverUpdate{BaseWagePence: ptr(int64(20000))}).assess(); a.S != 0 {
+		t.Errorf("s = %d at a wage above the new value, want 0", a.S)
+	}
+}
+
+// Vol. I Ch. 25: at a constant composition accumulation absorbs the reserve army
+// (§1) and raises the wage; as composition rises the reserve grows (§3).
+func TestEconomyReserveArmyFollowsComposition(t *testing.T) {
+	t.Parallel()
+	rising, constant := seedEconomy(), seedEconomy()
+	open := rising.assess().Readout
+	for i := 0; i < 60; i++ {
+		rising = rising.advance(rising.assess())
+		// Same accumulation, but hired at each capital's own composition.
+		a := constant.assess()
+		a.NewConstantPence, a.NewVariablePence = 0, 0
+		for j, k := range a.Capitals {
+			sum := a.newC[j] + a.newV[j]
+			a.newV[j] = mulDiv(sum, k.VariablePence, k.ConstantPence+k.VariablePence)
+			a.newC[j] = sum - a.newV[j]
+			a.NewConstantPence += a.newC[j]
+			a.NewVariablePence += a.newV[j]
+		}
+		constant = constant.advance(a)
+	}
+	if got := rising.assess().Readout; got.ReserveArmyPressureBP <= open.ReserveArmyPressureBP || got.WagePence >= open.WagePence {
+		t.Errorf("rising composition: reserve %d → %d bp, wage %d → %d", open.ReserveArmyPressureBP, got.ReserveArmyPressureBP, open.WagePence, got.WagePence)
+	}
+	if got := constant.assess().Readout; got.ReserveArmyPressureBP >= open.ReserveArmyPressureBP || got.WagePence <= open.WagePence {
+		t.Errorf("constant composition: reserve %d → %d bp, wage %d → %d", open.ReserveArmyPressureBP, got.ReserveArmyPressureBP, open.WagePence, got.WagePence)
+	}
+}
+
+// The trades stay different, and the rate goes on falling, for as long as the run
+// lasts (#637, #638).
+func TestEconomyTradesStayDifferent(t *testing.T) {
+	t.Parallel()
+	e := seedEconomy()
+	last := e.assess()
+	for period := 1; period <= 400; period++ {
+		e = e.advance(e.assess())
+		a := e.assess()
+		lowest, highest := int64(1)<<62, int64(0)
+		for _, k := range a.Capitals {
+			cv := RateBP(k.ConstantPence, k.VariablePence)
+			lowest, highest = min(lowest, cv), max(highest, cv)
+		}
+		if highest < 5*lowest {
+			t.Fatalf("period %d: c/v from %d to %d", period, lowest, highest)
+		}
+		if a.V <= last.V && period > 1 {
+			t.Fatalf("period %d: v fell from %d to %d", period, last.V, a.V)
+		}
+		if period == 60 || period == 190 || period == 400 {
+			if a.GeneralRateBP >= last.GeneralRateBP || a.S <= last.S {
+				t.Errorf("period %d: p′ %d → %d, S %d → %d", period, last.GeneralRateBP, a.GeneralRateBP, last.S, a.S)
+			}
+			last = a
+		}
 	}
 }
 
@@ -119,57 +232,60 @@ func TestEconomyRateFallsMassRises(t *testing.T) {
 	}
 }
 
-// Pins the calibration: displacement 10%, mechanisation 3%, labour supply growing
-// with capital, and new capital invested at each capital's own composition.
+// Pins the calibration: new capital hires 40% less per pound, and the labouring
+// population grows at 80% of the rate of c + v.
 func TestEconomyCalibration(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy()
+	at := func(period int64) assessment {
+		for e.abode.Period < period {
+			e = e.advance(e.assess())
+		}
+		return e.assess()
+	}
+	for _, tc := range []struct{ period, rate, composition, reserve, wage int64 }{
+		{60, 598, 264000, 4440, 1948},
+		{190, 267, 743000, 6220, 1724},
+	} {
+		a := at(tc.period)
+		for _, f := range []struct {
+			name             string
+			got, want, slack int64
+		}{
+			{"p′", a.GeneralRateBP, tc.rate, 3},
+			{"c/v", a.Readout.OrganicCompositionBP, tc.composition, 2000},
+			{"reserve", a.Readout.ReserveArmyPressureBP, tc.reserve, 30},
+			{"wage", a.Readout.WagePence, tc.wage, 3},
+		} {
+			if abs(f.got-f.want) > f.slack {
+				t.Errorf("period %d: %s = %d, want about %d", tc.period, f.name, f.got, f.want)
+			}
+		}
+	}
+}
+
+// Simple reproduction repeats the opening exactly.
+func TestEconomySimpleReproductionIsStatic(t *testing.T) {
+	t.Parallel()
+	e := seedEconomy().applyLevers(simulation.LeverUpdate{AccumulationRateBP: ptr(int64(0))})
+	open := e.assess()
 	for i := 0; i < 60; i++ {
 		e = e.advance(e.assess())
 	}
-	a := e.assess()
-	for _, tc := range []struct {
-		name           string
-		got, low, high int64
-	}{
-		{"p′ bp", a.GeneralRateBP, 545, 555},
-		{"c/v bp", a.Readout.OrganicCompositionBP, 326000, 333000},
-		{"supply", e.abode.WorkerSupply, 3450, 3530},
-	} {
-		if tc.got < tc.low || tc.got > tc.high {
-			t.Errorf("%s at period 60 = %d, want %d to %d", tc.name, tc.got, tc.low, tc.high)
-		}
-	}
-	for i := 0; i < 700; i++ {
-		e = e.advance(e.assess())
-	}
-	if e.abode.WorkerSupply != simulation.LondonWorkingPopulation {
-		t.Errorf("supply = %d, want the ceiling %d", e.abode.WorkerSupply, simulation.LondonWorkingPopulation)
+	if got := e.assess(); !reflect.DeepEqual(got, open) {
+		t.Errorf("after 60 periods: %+v\nwant the opening %+v", got.Readout, open.Readout)
 	}
 }
 
-func TestEconomySimpleReproductionAddsNoCapital(t *testing.T) {
-	t.Parallel()
-	e := seedEconomy()
-	zero := int64(0)
-	e = e.applyLevers(simulation.LeverUpdate{AccumulationRateBP: &zero})
-	open := e.assess()
-	for i := 0; i < 10; i++ {
-		e = e.advance(e.assess())
-	}
-	if got := e.assess().Advanced; got != open.Advanced {
-		t.Errorf("advanced = %d, want %d", got, open.Advanced)
-	}
-}
-
-// The lever sets the average; each capital keeps its ratio to it, even after a
-// working day with no surplus labour at all.
+// The lever sets the average at the value of labour-power as seeded; each capital
+// keeps its ratio to it, even after a working day with no surplus labour at all.
 func TestEconomyWorkingDayLeverKeepsRatios(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy()
 	for i := 0; i < 20; i++ {
 		e = e.advance(e.assess())
 	}
+	e.pressureBP = 0 // wages at the value of labour-power
 	zero, double := int64(0), int64(20000)
 	e = e.applyLevers(simulation.LeverUpdate{SurplusRateBaseBP: &zero})
 	if a := e.assess(); a.S != 0 || a.GeneralRateBP != 0 {
@@ -177,9 +293,8 @@ func TestEconomyWorkingDayLeverKeepsRatios(t *testing.T) {
 	}
 	e = e.applyLevers(simulation.LeverUpdate{SurplusRateBaseBP: &double})
 	a := e.assess()
-	want := double * (10000 + a.Readout.ReserveArmyPressureBP) / 10000
-	if got := a.Readout.RateOfExploitationBP; got < want-3 || got > want+3 {
-		t.Errorf("average s′ = %d, want %d", got, want)
+	if got := a.Readout.RateOfExploitationBP; abs(got-double) > 5 {
+		t.Errorf("average s′ = %d, want %d", got, double)
 	}
 	byID := map[circulation.IndustrialCapitalID]int64{}
 	for _, c := range a.Capitals {
@@ -187,7 +302,7 @@ func TestEconomyWorkingDayLeverKeepsRatios(t *testing.T) {
 	}
 	// matches 170% against tannery 100%
 	got := RateBP(byID["5eed000000000000009111"], byID["5eed000000000000009001"])
-	if got < 16998 || got > 17002 {
+	if abs(got-17000) > 5 {
 		t.Errorf("ratio of matches to tannery = %d, want 17000", got)
 	}
 }

@@ -121,8 +121,6 @@ func (a assessment) lawPeriod(period int64) simulation.GeneralLawPeriod {
 // proportion reproduction requires (Vol. II Ch. 20–21). Department I must
 // replace all constant capital and supply what is accumulated, so its share is
 // (C + ΔC) ÷ (C + V + S). Both departments carry the social composition.
-// ΔC is the accumulated constant capital only: the renewal of old capital at a
-// higher composition, which also turns some v into c, is left out.
 func DeriveCirculation(a assessment, alphaBP int64) CirculationSnapshot {
 	product := a.C + a.V + a.S
 	needed := a.C + a.NewConstantPence

@@ -32,12 +32,11 @@ var ownSurplusRatesBP = map[circulation.IndustrialCapitalID]int64{
 // cost-price divided into constant and variable capital.
 type Capital struct {
 	circulation.FieldCapital
-	ConstantPence         int64 // c
-	VariablePence         int64 // v
-	OwnSurplusRateBP      int64 // s′ᵢ as seeded; fixes its ratio to the other capitals
-	MarginalCompositionBP int64 // c/(c+v) of its newly invested capital
-	SurplusRateBP         int64 // s′ᵢ now, after the working-day lever and the reserve army
-	ProfitPence           int64 // its share of the total surplus-value, by capital advanced
+	ConstantPence    int64 // c
+	VariablePence    int64 // v
+	OwnSurplusRateBP int64 // s′ᵢ as seeded; fixes its ratio to the other capitals
+	SurplusRateBP    int64 // s′ᵢ now: what a worker adds beyond the wage paid, over that wage
+	ProfitPence      int64 // its share of the total surplus-value, by capital advanced
 }
 
 // newCapitals divides each seeded capital by its own rate of surplus-value:
@@ -52,11 +51,10 @@ func newCapitals(seed []circulation.FieldCapital) []Capital {
 		cost := int64(fc.CostPricePence)
 		v := min(mulDiv(int64(fc.SurplusPence), 10000, rate), cost)
 		out[i] = Capital{
-			FieldCapital:          fc,
-			ConstantPence:         cost - v,
-			VariablePence:         v,
-			OwnSurplusRateBP:      rate,
-			MarginalCompositionBP: min(RateBP(cost-v, cost), maxMarginalCompositionBP),
+			FieldCapital:     fc,
+			ConstantPence:    cost - v,
+			VariablePence:    v,
+			OwnSurplusRateBP: rate,
 		}
 	}
 	return out
