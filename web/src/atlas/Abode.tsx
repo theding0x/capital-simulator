@@ -1,5 +1,5 @@
 import type { AbodeReadout } from "../types";
-import { formatPence, formatBP, formatMinutes } from "./animation";
+import { formatPence, formatBP, formatMinutes, formatWage } from "./animation";
 import { ImmiserationChart } from "./ImmiserationChart";
 import { ReserveArmy } from "./ReserveArmy";
 import { Levers } from "./Levers";
@@ -52,7 +52,7 @@ function StatRow({ abode }: { abode: AbodeReadout }) {
     {
       k: "Living labour · Σv",
       v: formatPence(abode.total_variable_pence),
-      sub: `${abode.employed_count} employed`,
+      sub: `${abode.employed_count.toLocaleString("en-GB")} employed × ${formatWage(abode.wage_pence)}`,
       tone: "lead",
     },
     {
@@ -91,8 +91,9 @@ export function Abode({ abode }: { abode: AbodeReadout }) {
       <section className="chart-card">
         <div className="chart-eyebrow">The general law in motion</div>
         <p className="chart-gloss">
-          Accumulation widens the rate of exploitation, swells the reserve army, and presses the
-          wage to its floor — the immiseration of the producer, run in real time.
+          New capital hires less labour per pound than the old, so the reserve army grows and
+          presses the wage below the value of labour-power. That is what raises the rate of
+          exploitation here. Where labour runs short instead, the capitals bid the wage up.
         </p>
         <ImmiserationChart series={abode.law_series} />
       </section>

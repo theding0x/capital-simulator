@@ -41,8 +41,9 @@ export function Totality({ distribution }: TotalityProps) {
         <p className="strat-gloss">
           A rising organic composition drives <span className="g">p&#x0305;&#x2032;</span> down.
           Where capital accumulates fast enough, the <span className="l">mass</span> of profit rises
-          as the rate falls. A growing reserve army raises the rate of surplus-value, which can
-          check the fall or reverse it for a time. The chart is this run&rsquo;s own history.
+          as the rate falls. A growing reserve army depresses wages below the value of
+          labour-power, which raises the rate of surplus-value and slows the fall. The chart is
+          the whole of this run.
         </p>
         <TRPFChart series={d.dist_series} />
       </section>

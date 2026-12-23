@@ -237,3 +237,36 @@ func TestListPricesOfProduction_ContainsCreated(t *testing.T) {
 		t.Errorf("items[0].deviation = %d, want +7 (Sphere IV)", body.Items[0].Deviation)
 	}
 }
+
+// TestCreatePriceOfProduction_CapitalAdvanced covers Marx's 410 + 50 = 460, its
+// round trip through the store, and a negative advance.
+func TestCreatePriceOfProduction_CapitalAdvanced(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	post := func(body string) *http.Response {
+		res, err := http.Post(ts.URL+"/v1/avgprofit/price-of-production", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		return res
+	}
+	res := post(`{"sphere_name":"500","cost_price":410,"capital_advanced":500,"general_rate":1000,"commodity_value":0}`)
+	defer res.Body.Close()
+	got, err := http.Get(ts.URL + res.Header.Get("Location"))
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	defer got.Body.Close()
+	var pop avgprofit.PriceOfProduction
+	if err := json.NewDecoder(got.Body).Decode(&pop); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if pop.CapitalAdvanced != 500 || pop.Price != 460 {
+		t.Errorf("capital_advanced, price = %d, %d; want 500, 460", pop.CapitalAdvanced, pop.Price)
+	}
+	bad := post(`{"cost_price":410,"capital_advanced":-1,"general_rate":1000}`)
+	defer bad.Body.Close()
+	if bad.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", bad.StatusCode)
+	}
+}

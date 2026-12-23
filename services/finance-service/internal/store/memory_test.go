@@ -470,7 +470,7 @@ func TestMemory_PriceOfProductionRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	// Sphere I (80c+20v): k=100, rate=2200, value=120, price=122, deviation=+2.
-	pop := avgprofit.ComputePriceOfProduction("Sphere I (80c+20v)", 100, 2200, 120)
+	pop := avgprofit.ComputePriceOfProduction("Sphere I (80c+20v)", 100, 100, 2200, 120)
 	created, err := m.CreatePriceOfProduction(ctx, pop)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -511,7 +511,7 @@ func TestMemory_CreatePriceOfProductionDuplicate(t *testing.T) {
 	m := NewMemory()
 	ctx := context.Background()
 
-	pop := avgprofit.ComputePriceOfProduction("Sphere I", 100, 2200, 120)
+	pop := avgprofit.ComputePriceOfProduction("Sphere I", 100, 100, 2200, 120)
 	pop.ID = avgprofit.PriceOfProductionID("fixed-pop-id-ch09")
 
 	if _, err := m.CreatePriceOfProduction(ctx, pop); err != nil {
@@ -540,8 +540,8 @@ func TestMemory_ListPricesOfProduction_NewestFirst(t *testing.T) {
 	ctx := context.Background()
 
 	// Create Sphere I then Sphere III; list should return Sphere III first (newest).
-	popI := avgprofit.ComputePriceOfProduction("Sphere I (80c+20v)", 100, 2200, 120)
-	popIII := avgprofit.ComputePriceOfProduction("Sphere III (60c+40v)", 100, 2200, 140)
+	popI := avgprofit.ComputePriceOfProduction("Sphere I (80c+20v)", 100, 100, 2200, 120)
+	popIII := avgprofit.ComputePriceOfProduction("Sphere III (60c+40v)", 100, 100, 2200, 140)
 
 	createdI, err := m.CreatePriceOfProduction(ctx, popI)
 	if err != nil {

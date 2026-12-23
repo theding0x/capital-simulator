@@ -209,3 +209,20 @@
   color: var(--red, #b3242b);
   border: 1px solid rgba(179, 36, 43, 0.2);
 }
+
+/* Marx's worked examples */
+.v3-ch09-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.v3-ch09-examples button {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}

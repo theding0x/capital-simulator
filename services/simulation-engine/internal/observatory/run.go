@@ -11,6 +11,8 @@ const (
 	// maxSeries caps the immiseration time-series retained per run (the abode
 	// sparkline shows the most recent 60 periods).
 	maxSeries = 60
+	// maxHistory bounds the rate-of-profit series, which covers the whole run.
+	maxHistory = 120
 	// maxAdvancePerPoll bounds how many General-Law periods a single poll may
 	// advance, so a crafted advance count cannot pin the CPU.
 	maxAdvancePerPoll = 10
@@ -23,7 +25,8 @@ type Run struct {
 	mu      sync.Mutex
 	economy economy                       // the capitals, their totals and the live levers
 	periods []simulation.GeneralLawPeriod // past class relations, capped to maxSeries − 1
-	history []DistSeriesPoint             // past rates of profit, capped to maxSeries − 1
+	history []DistSeriesPoint             // rates of profit since the opening, thinned to maxHistory − 1
+	stride  int64                         // periods between points of history; 0 counts as 1
 	tick    int64
 }
 
@@ -53,11 +56,29 @@ func (r *Run) Advance(n int) {
 	defer r.mu.Unlock()
 	for i := 0; i < n; i++ {
 		a := r.economy.assess()
-		r.history = capped(append(r.history, a.point(r.tick)), maxSeries-1)
+		r.record(a.point(r.tick))
 		r.periods = capped(append(r.periods, a.lawPeriod(r.tick)), maxSeries-1)
 		r.economy = r.economy.advance(a)
 		r.tick++
 	}
+}
+
+// record adds a point to the history of the whole run. When the history is full,
+// every second point is dropped and the interval between points doubles, so the
+// opening is always kept.
+func (r *Run) record(p DistSeriesPoint) {
+	r.stride = max(r.stride, 1)
+	if p.Period%r.stride != 0 {
+		return
+	}
+	if len(r.history) == maxHistory-1 {
+		r.stride *= 2
+		r.history = slices.DeleteFunc(r.history, func(q DistSeriesPoint) bool { return q.Period%r.stride != 0 })
+		if p.Period%r.stride != 0 {
+			return
+		}
+	}
+	r.history = append(r.history, p)
 }
 
 // capped keeps the last n entries of a series.

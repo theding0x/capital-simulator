@@ -5,7 +5,7 @@ package avgprofit
 // p̄′ = ΣS / ΣC — total social surplus-value divided by total social capital,
 // capital-weighted. Each capital then draws average profit = its capital × p̄′,
 // regardless of how much surplus-value it itself produced. The commodity no
-// longer sells at its value (c+v+s) but at its price of production = k + p̄·p̄′.
+// longer sells at its value (c+v+s) but at its price of production = k + C·p̄′.
 //
 // Equalisation is zero-sum across society: higher-composition branches (more c,
 // less v → produce LESS surplus-value than average) receive more profit than
@@ -16,7 +16,10 @@ package avgprofit
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"math/bits"
+	"slices"
 	"time"
 )
 
@@ -69,7 +72,7 @@ func generalProfitRate(sumS SurplusValue, sumC TotalCapital) SphereProfitRate {
 type GeneralProfitRate struct {
 	ID                     GeneralProfitRateID `json:"id"`
 	Spheres                []ProductionSphere  `json:"spheres"`
-	Rate                   SphereProfitRate    `json:"rate"`                     // p̄′ in bp
+	Rate                   SphereProfitRate    `json:"rate"` // p̄′ in bp
 	SumSurplusValues       SurplusValue        `json:"sum_surplus_values"`
 	SumTotalCapitals       TotalCapital        `json:"sum_total_capitals"`
 	AverageVariablePercent int64               `json:"average_variable_percent"` // ΣV·100/ΣC
@@ -147,25 +150,106 @@ type GeneralRateAggregate struct {
 	ProfitConserved         bool                `json:"profit_conserved"`
 }
 
-// ComputeSocialCapitalAggregate derives the weighted general rate over all
+// ErrUsedUpExceedsConstant marks a sphere said to consume more constant capital
+// than it advances.
+var ErrUsedUpExceedsConstant = errors.New("avgprofit: used-up constant capital exceeds constant capital")
+
+// SphereOutlay is a sphere together with the constant capital that passes into
+// its product. Marx's second table lets the five capitals of 100 use up 50, 51,
+// 51, 40 and 10 of their constant part: the cost-prices then differ, while each
+// capital still draws 22.
+type SphereOutlay struct {
+	Sphere         ProductionSphere
+	UsedUpConstant ConstantCapital
+}
+
+// Validate checks the sphere and that 0 ≤ used-up constant capital ≤ c.
+func (o SphereOutlay) Validate() error {
+	if err := o.Sphere.Validate(); err != nil {
+		return err
+	}
+	if o.UsedUpConstant < 0 {
+		return ErrNegativeMagnitude
+	}
+	if o.UsedUpConstant > o.Sphere.ConstantCapital {
+		return ErrUsedUpExceedsConstant
+	}
+	return nil
+}
+
+// allotProfits divides total surplus-value among capitals in proportion to
+// their size. Each share is rounded down, and the units left over go to the
+// largest remainders (ties to the earlier capital), so the shares sum to total.
+// Inputs must be non-negative.
+func allotProfits(total SurplusValue, capitals []TotalCapital) []Profit {
+	out := make([]Profit, len(capitals))
+	var sum uint64
+	for _, c := range capitals {
+		sum += uint64(c)
+	}
+	if sum == 0 {
+		return out
+	}
+	rem := make([]uint64, len(capitals))
+	order := make([]int, len(capitals))
+	left := uint64(total)
+	for i, c := range capitals {
+		hi, lo := bits.Mul64(uint64(total), uint64(c))
+		q, r := bits.Div64(hi, lo, sum) // q ≤ total, because c ≤ sum
+		out[i], rem[i], order[i] = Profit(q), r, i
+		left -= q
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		switch {
+		case rem[a] > rem[b]:
+			return -1
+		case rem[a] < rem[b]:
+			return 1
+		}
+		return 0
+	})
+	for _, i := range order[:left] {
+		out[i]++
+	}
+	return out
+}
+
+// ComputeSocialCapitalAggregate treats the whole constant capital of every
+// sphere as used up, as in Marx's first table (k = C).
+func ComputeSocialCapitalAggregate(spheres []ProductionSphere) GeneralRateAggregate {
+	outlays := make([]SphereOutlay, len(spheres))
+	for i, s := range spheres {
+		outlays[i] = SphereOutlay{Sphere: s, UsedUpConstant: ConstantCapital(int64(s.C) - int64(s.V))}
+	}
+	return ComputeOutlayAggregate(outlays)
+}
+
+// ComputeOutlayAggregate derives the weighted general rate over all
 // spheres and computes per-sphere prices of production, then checks both halves
 // of L-dM6 conservation: ValueConserved (Σprice = Σvalue) and ProfitConserved
 // (Σprofit = Σsurplus-value).
-// For each sphere, k = C (= c+v), value = C + s,
-// price = ComputePriceOfProduction("", CostPrice(k), weightedRate, CommodityValue(value)).
-func ComputeSocialCapitalAggregate(spheres []ProductionSphere) GeneralRateAggregate {
+// For each sphere, k = used-up c + v, value = k + s, and price = k + its share
+// of ΣS. The share is taken from ΣS itself and not from the rounded rate: on
+// 200, 300, 1,000 and 4,000 the profits make 720 and the prices 6,220.
+func ComputeOutlayAggregate(outlays []SphereOutlay) GeneralRateAggregate {
+	spheres := make([]ProductionSphere, len(outlays))
+	capitals := make([]TotalCapital, len(outlays))
+	for i, o := range outlays {
+		spheres[i], capitals[i] = o.Sphere, o.Sphere.C
+	}
 	g := ComputeGeneralProfitRate(spheres)
 	rate := g.Rate
+	profits := allotProfits(g.SumSurplusValues, capitals)
 
 	pops := make([]PriceOfProduction, 0, len(spheres))
 	var totalValues CommodityValue
 	var totalPrices ProductionPrice
 	var sumAvgProfits Profit
 
-	for _, s := range spheres {
-		k := CostPrice(s.C)
-		value := CommodityValue(int64(s.C) + int64(s.SurplusValue))
-		pop := ComputePriceOfProduction("", k, rate, value)
+	for i, o := range outlays {
+		k := CostPrice(int64(o.UsedUpConstant) + int64(o.Sphere.V))
+		value := CommodityValue(int64(k) + int64(o.Sphere.SurplusValue))
+		pop := priceAtProfit("", k, o.Sphere.C, rate, profits[i], value)
 		pops = append(pops, pop)
 		totalValues += value
 		totalPrices += pop.Price

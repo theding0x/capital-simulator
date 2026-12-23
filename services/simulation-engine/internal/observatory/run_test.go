@@ -1,6 +1,7 @@
 package observatory
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
@@ -86,8 +87,30 @@ func TestRunSeriesEndsWithThePresent(t *testing.T) {
 		if snap.Distribution.GeneralRateBP != snap.GeneralRateBP {
 			t.Fatalf("Vol. III rate %d ≠ aggregate %d", snap.Distribution.GeneralRateBP, snap.GeneralRateBP)
 		}
-		if want := min(snap.Tick+1, maxSeries); int64(len(series)) != want {
-			t.Fatalf("series has %d points at tick %d, want %d", len(series), snap.Tick, want)
+	}
+}
+
+// The falling-rate chart covers the whole run: every period while they fit, then
+// evenly thinned, with the opening always kept.
+func TestRunHistoryCoversTheWholeRun(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	opening := r.Snapshot().GeneralRateBP
+	for tick := int64(1); tick <= 1000; tick++ {
+		r.Advance(1)
+		series := r.Snapshot().Distribution.DistSeries
+		if series[0].Period != 0 || series[0].PprimeBP != opening {
+			t.Fatalf("tick %d: series opens with %+v", tick, series[0])
+		}
+		if n := int64(len(series)); n > maxHistory || n < min(tick+1, maxHistory/2) {
+			t.Fatalf("tick %d: %d points", tick, n)
+		}
+		step := series[1].Period - series[0].Period
+		for i := 1; i < len(series); i++ {
+			gap := series[i].Period - series[i-1].Period
+			if gap <= 0 || gap > step || (gap < step && i < len(series)-1) {
+				t.Fatalf("tick %d: uneven step from %d to %d", tick, series[i-1].Period, series[i].Period)
+			}
 		}
 	}
 }
@@ -105,5 +128,24 @@ func TestRunLeversActWhilePaused(t *testing.T) {
 	if after.SumSurplus <= before.SumSurplus || after.GeneralRateBP <= before.GeneralRateBP {
 		t.Errorf("s %d → %d, p′ %d → %d: want both to rise at once",
 			before.SumSurplus, after.SumSurplus, before.GeneralRateBP, after.GeneralRateBP)
+	}
+}
+
+// A snapshot is a copy: the run may go on, and thin its history, without altering
+// one already returned.
+func TestRunSnapshotIsUnalteredByLaterPeriods(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	for r.tick < maxHistory-1 { // full, so that the next period thins it
+		r.Advance(1)
+	}
+	snap := r.Snapshot()
+	periods, series := slices.Clone(snap.Periods), slices.Clone(snap.Distribution.DistSeries)
+	for i := 0; i < 2*maxHistory; i++ {
+		r.Advance(1)
+		r.Snapshot()
+	}
+	if !slices.Equal(snap.Periods, periods) || !slices.Equal(snap.Distribution.DistSeries, series) {
+		t.Error("a returned snapshot changed as the run went on")
 	}
 }

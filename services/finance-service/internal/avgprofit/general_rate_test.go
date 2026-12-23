@@ -1,6 +1,7 @@
 package avgprofit
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -122,6 +123,18 @@ func TestComputeSocialCapitalAggregate_WeightedFixture(t *testing.T) {
 	if agg.WeightedGeneralRate != 1309 {
 		t.Errorf("WeightedGeneralRate = %d, want 1309 (round-half-up of 720·10000/5500 = 1309.09)", agg.WeightedGeneralRate)
 	}
+	// "This makes a profit of 720", and the prices make 6,220 (#608).
+	if agg.SumAverageProfits != 720 || agg.TotalPricesOfProduction != 6220 {
+		t.Errorf("Σ profit, Σ price = %d, %d; want 720, 6220", agg.SumAverageProfits, agg.TotalPricesOfProduction)
+	}
+	if !agg.ProfitConserved || !agg.ValueConserved {
+		t.Errorf("conserved: profit %v, value %v; want both", agg.ProfitConserved, agg.ValueConserved)
+	}
+	for i, want := range []Profit{26, 39, 131, 524} {
+		if got := agg.PricesOfProduction[i].AverageProfit; got != want {
+			t.Errorf("profit %d = %d, want %d", i, got, want)
+		}
+	}
 }
 
 // TestComputeGeneralProfitRate_EmptySlice ensures an empty input is valid with rate 0.
@@ -198,5 +211,73 @@ func TestAverageProfit_Amount_Invariant(t *testing.T) {
 					tc.c, tc.rate, ap.Amount, tc.want)
 			}
 		})
+	}
+}
+
+// TestComputeOutlayAggregate_SecondTable is Marx's second table: the same five
+// capitals of 100 pass unequal parts of their constant capital into the product.
+func TestComputeOutlayAggregate_SecondTable(t *testing.T) {
+	t.Parallel()
+	usedUp := []ConstantCapital{50, 51, 51, 40, 10}
+	var outlays []SphereOutlay
+	for i, s := range fiveSpheres() {
+		outlays = append(outlays, SphereOutlay{Sphere: s, UsedUpConstant: usedUp[i]})
+	}
+	agg := ComputeOutlayAggregate(outlays)
+
+	want := []struct {
+		k     CostPrice
+		value CommodityValue
+		price ProductionPrice
+	}{{70, 90, 92}, {81, 111, 103}, {91, 131, 113}, {55, 70, 77}, {15, 20, 37}}
+	for i, w := range want {
+		p := agg.PricesOfProduction[i]
+		if p.CostPrice != w.k || p.CommodityValue != w.value || p.Price != w.price || p.AverageProfit != 22 {
+			t.Errorf("sphere %d: k %d value %d price %d profit %d; want %+v, profit 22", i, p.CostPrice, p.CommodityValue, p.Price, p.AverageProfit, w)
+		}
+	}
+	if agg.TotalValues != 422 || agg.TotalPricesOfProduction != 422 {
+		t.Errorf("Σ values, Σ prices = %d, %d; want 422, 422", agg.TotalValues, agg.TotalPricesOfProduction)
+	}
+}
+
+func TestAllotProfits_AlwaysSumsToTotal(t *testing.T) {
+	t.Parallel()
+	big := TotalCapital(1) << 60
+	cases := map[string]struct {
+		total    SurplusValue
+		capitals []TotalCapital
+		sum      Profit
+	}{
+		"thirds":     {100, []TotalCapital{1, 1, 1}, 100},
+		"zero among": {7, []TotalCapital{0, 3, 0, 4}, 7},
+		"large":      {1<<62 + 1, []TotalCapital{big, big, big, 1}, 1<<62 + 1},
+		"no capital": {0, []TotalCapital{0, 0}, 0},
+		"none":       {0, nil, 0},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var sum Profit
+			for i, p := range allotProfits(tc.total, tc.capitals) {
+				if tc.capitals[i] == 0 && p != 0 {
+					t.Errorf("capital of nothing drew %d", p)
+				}
+				sum += p
+			}
+			if sum != tc.sum {
+				t.Errorf("Σ = %d, want %d", sum, tc.sum)
+			}
+		})
+	}
+}
+
+func TestSphereOutlay_Validate(t *testing.T) {
+	t.Parallel()
+	s := ComputeProductionSphere("I", 100, 20, 10000)
+	for used, want := range map[ConstantCapital]error{0: nil, 80: nil, 81: ErrUsedUpExceedsConstant, -1: ErrNegativeMagnitude} {
+		if err := (SphereOutlay{Sphere: s, UsedUpConstant: used}).Validate(); !errors.Is(err, want) {
+			t.Errorf("used up %d: %v, want %v", used, err, want)
+		}
 	}
 }

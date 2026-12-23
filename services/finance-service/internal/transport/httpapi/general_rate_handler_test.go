@@ -215,3 +215,37 @@ func TestComputeSocialAggregate_VExceedsC(t *testing.T) {
 		t.Errorf("status = %d, want 422", res.StatusCode)
 	}
 }
+
+// TestComputeSocialAggregate_UsedUpConstant: Sphere I uses up 50 of its 80c, and
+// an amount above its constant capital is refused.
+func TestComputeSocialAggregate_UsedUpConstant(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	for body, want := range map[string]int{
+		`{"spheres":[{"name":"I","c":100,"v":20,"s_rate":10000,"used_up_c":50}]}`: http.StatusOK,
+		`{"spheres":[{"name":"I","c":100,"v":20,"s_rate":10000,"used_up_c":81}]}`: http.StatusUnprocessableEntity,
+		// ΣC would pass the range of int64.
+		`{"spheres":[{"c":9000000000000000000,"v":1,"s_rate":10000},{"c":9000000000000000000,"v":1,"s_rate":10000}]}`: http.StatusUnprocessableEntity,
+		`{"spheres":[{"c":100,"v":20,"s_rate":1000001}]}`:                                                             http.StatusUnprocessableEntity,
+	} {
+		res, err := http.Post(ts.URL+"/v1/avgprofit/social-aggregate", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("status = %d, want %d", res.StatusCode, want)
+			continue
+		}
+		if want != http.StatusOK {
+			continue
+		}
+		var agg avgprofit.GeneralRateAggregate
+		if err := json.NewDecoder(res.Body).Decode(&agg); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if p := agg.PricesOfProduction[0]; p.CostPrice != 70 || p.CapitalAdvanced != 100 || p.Price != 90 {
+			t.Errorf("k, C, price = %d, %d, %d; want 70, 100, 90", p.CostPrice, p.CapitalAdvanced, p.Price)
+		}
+	}
+}

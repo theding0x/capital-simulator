@@ -1,9 +1,13 @@
 import { useMemo } from "react";
 import type { GeneralLawTrendPoint } from "../types";
-import { formatPence, formatBP, seriesArea, seriesLine } from "./animation";
+import { formatBP, formatWage, seriesArea, seriesLine, trend } from "./animation";
 
-/** The immiseration trend: s/v rising (gold), wage falling (red dashed), reserve
- *  army swelling (lead area). The wage/s-v crossing IS the immiseration story. */
+/** Least height of a scale, as a part of its highest value, so that a slight
+ *  change does not fill the chart. */
+const MIN_SPAN = 0.1;
+
+/** The immiseration trend: s/v (gold), wage (red dashed), reserve army (lead
+ *  area), each on its own scale. The arrows follow the periods shown. */
 export function ImmiserationChart({ series }: { series: GeneralLawTrendPoint[] }) {
   const W = 680,
     H = 210,
@@ -23,8 +27,9 @@ export function ImmiserationChart({ series }: { series: GeneralLawTrendPoint[] }
     const norm = (arr: number[]) => {
       const lo = Math.min(...arr),
         hi = Math.max(...arr),
-        s = hi - lo || 1;
-      return (v: number) => (v - lo) / s;
+        s = Math.max(hi - lo, hi * MIN_SPAN) || 1,
+        base = (lo + hi - s) / 2;
+      return (v: number) => (v - base) / s;
     };
     const ny = (arr: number[]) => {
       const f = norm(arr);
@@ -38,6 +43,10 @@ export function ImmiserationChart({ series }: { series: GeneralLawTrendPoint[] }
       wgPath: seriesLine(wg, x, yW),
       raArea: seriesArea(ra, x, yR, padT + innerH),
       last: series[n - 1],
+      first: series[0],
+      sv: trend(sv),
+      wage: trend(wg),
+      reserve: trend(ra),
       n,
       svDot: [x(n - 1), yS(sv[n - 1])] as [number, number],
       wgDot: [x(n - 1), yW(wg[n - 1])] as [number, number],
@@ -53,7 +62,7 @@ export function ImmiserationChart({ series }: { series: GeneralLawTrendPoint[] }
         width="100%"
         preserveAspectRatio="none"
         role="img"
-        aria-label="immiseration trend: exploitation rising, wage falling, reserve army swelling"
+        aria-label={`immiseration trend: exploitation ${geom.sv.word}, wage ${geom.wage.word}, reserve army ${geom.reserve.word}`}
       >
         <defs>
           <linearGradient id="raFill" x1="0" y1="0" x2="0" y2="1">
@@ -79,10 +88,10 @@ export function ImmiserationChart({ series }: { series: GeneralLawTrendPoint[] }
         <circle cx={geom.wgDot[0]} cy={geom.wgDot[1]} r="3" fill="#d44030" />
       </svg>
       <div className="chart-legend">
-        <span className="lg gold">s/v {formatBP(geom.last.rate_of_exploitation_bp)} ↑</span>
-        <span className="lg red">wage {formatPence(geom.last.wage_pence)} ↓</span>
-        <span className="lg lead">reserve army {geom.last.reserve_army_count} ↑</span>
-        <span className="lg dim">period {geom.last.period}</span>
+        <span className="lg gold">s/v {formatBP(geom.last.rate_of_exploitation_bp)} {geom.sv.mark}</span>
+        <span className="lg red">wage {formatWage(geom.last.wage_pence)} {geom.wage.mark}</span>
+        <span className="lg lead">reserve army {geom.last.reserve_army_count.toLocaleString("en-GB")} {geom.reserve.mark}</span>
+        <span className="lg dim">periods {geom.first.period}–{geom.last.period}</span>
       </div>
     </div>
   );

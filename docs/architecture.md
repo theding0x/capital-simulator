@@ -1099,10 +1099,11 @@ Spec sweep pending; titles below are drawn from the vault filenames at `marx-eng
 
 `finance-service` extends `internal/avgprofit` for Capital Vol. III, Ch. 9, which is the core chapter of Part II. The argument: competition of capitals equalises the divergent individual rates of profit (Ch. 8) into a single **general (average) rate** p̄′ = ΣS / ΣC — total social surplus-value divided by total social capital, capital-weighted. Each capital then draws **average profit** = its C × p̄′, regardless of how much surplus-value it itself produced. Commodities no longer sell at their values (c+v+s) but at **prices of production** = cost-price k + average profit. The transfer is zero-sum: higher-composition branches (price > value, deviation positive) are net receivers; lower-composition branches (price < value, deviation negative) are net donors. Marx's five-sphere fixture (all C=100, s′=100%): ΣS=110, ΣC=500, p̄′=2200 bp (22%), Σ prices = Σ values = 610, Σ deviations = 0.
 
-- **Domain types.** New files in `services/finance-service/internal/avgprofit/`. `general_rate.go`: value types `CostPrice`, `ProductionPrice`, `CommodityValue`, `Profit`, `ValueDeviation` (signed), `GeneralProfitRateID`; package-private `generalProfitRate` (round-half-up, mirrors `individualProfitRate`); `GeneralProfitRate` struct + `Validate()` + `ComputeGeneralProfitRate`; `AverageProfit` + `ComputeAverageProfit` (Amount = C·rate/10000); `SocialCapitalAggregate` (compute-only) + `ComputeSocialCapitalAggregate` (derives per-sphere prices, checks conservation). `price_of_production.go`: `PriceOfProductionID`; `PriceOfProduction` + `Validate()` + `ComputePriceOfProduction` (avgProfit = k·rate/10000; price = k + avgProfit; deviation = price − value; composition from deviation sign — deviation>0→KindHigher, <0→KindLower, ==0→KindAverage); `ValuePriceDeviation` + `ComputeValuePriceDeviation`.
+- **Domain types.** New files in `services/finance-service/internal/avgprofit/`. `general_rate.go`: value types `CostPrice`, `ProductionPrice`, `CommodityValue`, `Profit`, `ValueDeviation` (signed), `GeneralProfitRateID`; package-private `generalProfitRate` (round-half-up, mirrors `individualProfitRate`); `GeneralProfitRate` struct + `Validate()` + `ComputeGeneralProfitRate`; `AverageProfit` + `ComputeAverageProfit` (Amount = C·rate/10000); `SocialCapitalAggregate` (compute-only) + `ComputeSocialCapitalAggregate` (derives per-sphere prices, checks conservation). `price_of_production.go`: `PriceOfProductionID`; `PriceOfProduction` + `Validate()` + `ComputePriceOfProduction` (originally avgProfit = k·rate/10000, now on capital advanced, see below; price = k + avgProfit; deviation = price − value; composition from deviation sign — deviation>0→KindHigher, <0→KindLower, ==0→KindAverage); `ValuePriceDeviation` + `ComputeValuePriceDeviation`.
 - **Store.** `Store` interface gains `Create/Get GeneralProfitRate` and `Create/Get/List PriceOfProduction`. `memory.go` adds two maps (`generalRates`, `pricesOfProduction`). `mysql.go` adds INSERT/SELECT methods; `general_profit_rates` stores the Spheres slice as a JSON column (json.Marshal/Unmarshal); `scanGeneralProfitRate` and `scanPriceOfProduction` helpers. Migrations `00017_v3_ch09_general_rate.sql` (tables `general_profit_rates` + `prices_of_production`) and `00018_v3_ch09_seed.sql` (one general-rate row + five price-of-production rows for Marx's five spheres; seed IDs `5eed…0901–0906`).
 - **HTTP endpoints (6).** `POST/GET /v1/avgprofit/general-rate[/{id}]` (compute and persist the general rate); `POST/GET/GET-list /v1/avgprofit/price-of-production[/{id}]` (compute and persist per-sphere prices); `POST /v1/avgprofit/social-aggregate` (pure compute, no store). All proxied through api-gateway.
 - **React panel.** `web/src/chapters/vol3/Ch09GeneralRateOfProfit.tsx` (registered `v3-ch09`): editable five-sphere table (name, C, v, s′) with client-side preview of p̄′; "Compute general rate" button calls `computeSocialAggregate`; shows p̄′, per-sphere value vs price of production with signed deviation (green +, red −) and composition tag; conservation banner (Σ prices = Σ values = X; Σ deviations = 0); seeded prices-of-production table loaded from store. `web/src/types.ts` adds `GeneralProfitRateResponse`, `PriceOfProductionResponse`, `ValuePriceDeviationResponse`, `SocialCapitalAggregateResponse`; `web/src/api.ts` adds `computeGeneralProfitRate`, `createPriceOfProduction`, `listPricesOfProduction`, `getPriceOfProduction`, `computeSocialAggregate` to `financeApi`.
+- **Profit on capital advanced, allotted exactly (#608, #629).** `ComputePriceOfProduction(name, k, advanced, rate, value)` takes the profit on `CapitalAdvanced`, so Marx's 410 + 10% of 500 gives 460; the request's `capital_advanced` defaults to `cost_price`. `ComputeOutlayAggregate([]SphereOutlay)` lets each sphere use up only part of its constant capital (`used_up_c`, default all; Marx's second table, prices 92, 103, 113, 77, 37), and shares ΣS out by largest remainder, so Σ profit = Σ s and Σ prices = Σ values to the unit (720 and 6,220 on his four unequal capitals). `ComputeSocialCapitalAggregate` is the case where all c is used up. Migration `00147` adds `capital_advanced` and backfills it with the cost-price. Requests are limited to 100 spheres, C ≤ 10¹⁰ and s′ ≤ 10,000%, which keeps every sum inside int64.
 - **Deferred (later Vol. III chapters).** Wage-fluctuation effect on prices of production — Ch. 11. Tendency of the rate to fall — Ch. 13.
 
 ### Vol. III Ch. 10 — what was built
@@ -1528,19 +1529,29 @@ capitals (`observatory/{capital,economy,derivations}.go`):
   Σs ÷ Σv, is always a result.
 - The abode's c, v and s are sums over the capitals. The working-day lever sets
   the average rate; each capital keeps its ratio to it.
+- The working day fixes the new value a worker adds, £25 × (1 + s′ᵢ). The wage
+  paid is the value of labour-power, pressed down by the reserve army of the
+  period before (to half at most). So s′ᵢ = (new value − wage) ÷ wage, and
+  v = wage × workers. If v would hire more workers than there are, the wage rises
+  until v is absorbed.
 - Per period, the total surplus-value is shared out by capital advanced (Vol. III
-  Ch. 9), a share α is accumulated at each capital's marginal composition, and
-  10% of the old capital is renewed at it. The general rate is S ÷ total capital
-  advanced. The falling-rate chart is the run's own history.
+  Ch. 9) and a share α is accumulated. New capital hires 40% less labour per pound
+  than the capital it joins, so composition rises only with accumulation and the
+  trades stay different. The labouring population grows at 80% of the rate of
+  c + v. Both figures are calibrations. The general rate is S ÷ total capital
+  advanced. The falling-rate chart covers the whole run, in at most 120 points.
 - Vol. II shows the proportion between the departments that reproduction
   *requires*, with Department I at (C + ΔC) ÷ (C + V + S). It does not sort the
   13 trades.
 - Rent is a deduction from surplus-value, so wages + profit + rent = v + s. Its
   15% share is an assumption until agriculture is simulated.
-- Known limits: the renewal of old capital is left out of ΔC. After some 830
-  periods the labour supply sits at its ceiling and capital outgrows it, so the
-  reserve army empties and the wage recovers. Accumulation stops when the total
-  capital advanced would pass £1 trillion.
+- Known limits: nothing devalues constant capital, so very long runs reach extreme
+  compositions. A capital whose workers add no more than their wage shows no
+  surplus-value, not a loss. Shares of the total capital do not change.
+  The reserve army presses on the wage one period late, so a large move of the
+  wage lever makes the rate of profit swing for about five periods.
+  Accumulation stops when the total capital advanced would pass £1 trillion.
 
 The persisted `AdvanceGeneralLaw` of `internal/simulation` is unchanged and
-separate. Design: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.md`.
+separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.md` and
+`2026-12-23-atlas-general-rate-design.md`.
