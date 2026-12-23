@@ -265,12 +265,6 @@ export class AtlasSurface {
 
     if (!this.snap) return;
 
-    // ---- field scale: hold the orrery in frame as it accumulates ----
-    let maxGrowth = 1;
-    this.bodies.forEach((b) => {
-      if (b.cap) maxGrowth = Math.max(maxGrowth, b.cap.total_pence / b.refTotal);
-    });
-    const zoom = Math.pow(maxGrowth, 0.32);
     const baseDist = Math.min(W, H) * 0.16;
     const distSpan = Math.min(W, H) * 0.32;
 
@@ -310,8 +304,11 @@ export class AtlasSurface {
       if (!c) return;
       const growth = c.total_pence / b.refTotal;
       b.growth = lerp(b.growth || growth, growth, 0.08);
-      // accumulation → spiral outward + enlarge (relative to field zoom)
-      const norm = clamp(Math.sqrt(b.growth) / zoom, 0.18, 1.25);
+      // accumulation → spiral outward + enlarge. Capitals drawing the average
+      // profit all grow at one rate, so growth is read on a log scale: it stays
+      // visible for some 200 periods and the field stays in frame.
+      const logGrowth = Math.log(Math.max(1, b.growth));
+      const norm = Math.min(1 + 0.05 * logGrowth, 1.25);
       const targetDist = baseDist + distSpan * norm;
       b.dist = lerp(b.dist || targetDist, targetDist, 0.06);
       if (!reduced) b.theta += b.orbitSpeed * dt * this.speed * (this.running ? 1 : 0);
@@ -319,13 +316,7 @@ export class AtlasSurface {
       const bx = cx + Math.cos(b.theta) * b.dist;
       const by = cy + Math.sin(b.theta) * b.dist * 0.72; // ecliptic squash — keep the field a horizontal band
 
-      const ringR = clamp(
-        ((Math.min(W, H) * 0.062) * Math.sqrt(b.growth)) / Math.pow(zoom, 0.5),
-        18,
-        // Capitals drawing the average profit all grow at one rate, so the whole
-        // field reaches this cap together: keep 13 rings of it in frame.
-        Math.min(W, H) * 0.1
-      );
+      const ringR = Math.min(W, H) * Math.min(0.062 * (1 + 0.12 * logGrowth), 0.1);
       b.ringR = ringR;
       b.sx = bx;
       b.sy = by;

@@ -21,8 +21,8 @@ func TestRunAdvanceIncrementsTickGrowsFieldAndSeries(t *testing.T) {
 	if snap.Tick != 3 {
 		t.Fatalf("Tick = %d, want 3", snap.Tick)
 	}
-	if len(snap.Periods) != 3 {
-		t.Fatalf("len(Periods) = %d, want 3", len(snap.Periods))
+	if len(snap.Periods) != 4 { // the opening, two later periods and the present
+		t.Fatalf("len(Periods) = %d, want 4", len(snap.Periods))
 	}
 	if snap.Field[0].TotalPence <= 300000 {
 		t.Fatalf("field did not accumulate: %d", snap.Field[0].TotalPence)
@@ -34,7 +34,7 @@ func TestRunAdvanceZeroIsNoOp(t *testing.T) {
 	r := seedRun()
 	r.Advance(0)
 	snap := r.Snapshot()
-	if snap.Tick != 0 || len(snap.Periods) != 0 {
+	if snap.Tick != 0 || len(snap.Periods) != 1 {
 		t.Fatalf("Advance(0) changed state: tick=%d periods=%d", snap.Tick, len(snap.Periods))
 	}
 }
@@ -78,6 +78,10 @@ func TestRunSeriesEndsWithThePresent(t *testing.T) {
 		last := series[len(series)-1]
 		if last.Period != snap.Tick || last.PprimeBP != snap.GeneralRateBP || last.ProfitMassPence != snap.SumSurplus {
 			t.Fatalf("last point %+v disagrees with tick %d, p′ %d, S %d", last, snap.Tick, snap.GeneralRateBP, snap.SumSurplus)
+		}
+		law := snap.Periods[len(snap.Periods)-1]
+		if law.Period != snap.Tick || law.RateOfExploitationBP != snap.Readout.RateOfExploitationBP {
+			t.Fatalf("last law period %+v disagrees with the readout at tick %d", law, snap.Tick)
 		}
 		if snap.Distribution.GeneralRateBP != snap.GeneralRateBP {
 			t.Fatalf("Vol. III rate %d ≠ aggregate %d", snap.Distribution.GeneralRateBP, snap.GeneralRateBP)

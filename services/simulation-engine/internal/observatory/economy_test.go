@@ -47,6 +47,13 @@ func TestEconomyTotalsAreSumsOfCapitals(t *testing.T) {
 			if k.ConstantPence+k.VariablePence != int64(k.CostPricePence) {
 				t.Fatalf("period %d: %s c+v ≠ cost-price", period, k.ID)
 			}
+			// S × advance ÷ total advance, and the seeded proportions of M and P
+			if share := mulDiv(a.S, int64(k.TotalPence), a.Advanced); abs(k.ProfitPence-share) > 1 {
+				t.Fatalf("period %d: %s draws %d, want the average profit %d", period, k.ID, k.ProfitPence, share)
+			}
+			if m, p := RateBP(int64(k.MoneyPence), int64(k.TotalPence)), RateBP(int64(k.ProductionPence), int64(k.TotalPence)); m < 1990 || m > 2510 || p < 4990 || p > 6010 {
+				t.Fatalf("period %d: %s has M, P = %d, %d bp of its total", period, k.ID, m, p)
+			}
 			if k.MoneyPence+k.ProductionPence+k.CommodityPence != k.TotalPence {
 				t.Fatalf("period %d: %s M+P+C ≠ total", period, k.ID)
 			}
@@ -61,6 +68,9 @@ func TestEconomyTotalsAreSumsOfCapitals(t *testing.T) {
 		}
 		if r.RateOfExploitationBP != RateBP(s, v) || r.RateOfExploitationBP <= lowest || r.RateOfExploitationBP >= highest {
 			t.Fatalf("period %d: average s′ = %d, want Σs÷Σv within (%d, %d)", period, r.RateOfExploitationBP, lowest, highest)
+		}
+		if r.NecessaryLabourMinutes != 600*10000/(10000+r.RateOfExploitationBP) || r.NecessaryLabourMinutes+r.SurplusLabourMinutes != 600 {
+			t.Fatalf("period %d: working day %d + %d", period, r.NecessaryLabourMinutes, r.SurplusLabourMinutes)
 		}
 		if a.GeneralRateBP != RateBP(s, advanced) {
 			t.Fatalf("period %d: general rate = %d, want %d", period, a.GeneralRateBP, RateBP(s, advanced))
@@ -106,6 +116,35 @@ func TestEconomyRateFallsMassRises(t *testing.T) {
 	}
 	if end.Readout.OrganicCompositionBP <= open.Readout.OrganicCompositionBP {
 		t.Error("the organic composition should have risen")
+	}
+}
+
+// Pins the calibration: displacement 10%, mechanisation 3%, labour supply growing
+// with capital, and new capital invested at each capital's own composition.
+func TestEconomyCalibration(t *testing.T) {
+	t.Parallel()
+	e := seedEconomy()
+	for i := 0; i < 60; i++ {
+		e = e.advance(e.assess())
+	}
+	a := e.assess()
+	for _, tc := range []struct {
+		name           string
+		got, low, high int64
+	}{
+		{"p′ bp", a.GeneralRateBP, 545, 555},
+		{"c/v bp", a.Readout.OrganicCompositionBP, 326000, 333000},
+		{"supply", e.abode.WorkerSupply, 3450, 3530},
+	} {
+		if tc.got < tc.low || tc.got > tc.high {
+			t.Errorf("%s at period 60 = %d, want %d to %d", tc.name, tc.got, tc.low, tc.high)
+		}
+	}
+	for i := 0; i < 700; i++ {
+		e = e.advance(e.assess())
+	}
+	if e.abode.WorkerSupply != simulation.LondonWorkingPopulation {
+		t.Errorf("supply = %d, want the ceiling %d", e.abode.WorkerSupply, simulation.LondonWorkingPopulation)
 	}
 }
 

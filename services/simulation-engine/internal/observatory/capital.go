@@ -13,9 +13,11 @@ import (
 const defaultSurplusRateBP = 10000
 
 // ownSurplusRatesBP holds each seeded capital's own rate of surplus-value. The
-// rates differ because the working day differs. Marx's uniform rate (Vol. III
-// Ch. 8–10) is an abstraction, "assumed for the sake of theoretical
-// simplification"; the average here is a result, never an input. Except for the
+// rates differ because the working day differs. Marx's general rate (Vol. III
+// Ch. 10) is a tendency, "assumed by us for the sake of theoretical
+// simplification"; in reality it is a premise of capitalist production, though
+// "obstructed by practical frictions causing more or less considerable local
+// differences". The average here is a result, never an input. Except for the
 // mill, the rate is (day − 5 hours) ÷ 5 hours.
 var ownSurplusRatesBP = map[circulation.IndustrialCapitalID]int64{
 	"5eed000000000000000401": 15385, // spinning mill — £80 ÷ £52 (Vol. I Ch. 9)

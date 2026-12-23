@@ -45,13 +45,13 @@ func TestDeriveCirculation_ConditionOfReproduction(t *testing.T) {
 	}
 }
 
-func TestDeriveDistribution_InterestClamped(t *testing.T) {
+func TestDeriveDistribution_InterestIsAShareOfProfit(t *testing.T) {
 	t.Parallel()
 	for _, rate := range []int64{0, 1, 100, 1000, 5000, 10000, 50000, 100000} {
 		a := seedEconomy().assess()
 		a.GeneralRateBP = rate
-		if got := DeriveDistribution(nil, a).InterestRateBP; got < 120 || got > 1600 {
-			t.Errorf("interest = %d out of [120,1600] at p′ = %d", got, rate)
+		if got, want := DeriveDistribution(nil, a).InterestRateBP, min(rate*42/100, 1600); got != want {
+			t.Errorf("interest = %d at p′ = %d, want %d", got, rate, want)
 		}
 	}
 }

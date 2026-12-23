@@ -39,11 +39,10 @@ export function Totality({ distribution }: TotalityProps) {
           Vol III &middot; Ch. 13&ndash;15 &mdash; the tendential fall of the rate of profit
         </div>
         <p className="strat-gloss">
-          Accumulation raises the organic composition, and so drives{" "}
-          <span className="g">p&#x0305;&#x2032;</span> down, while the{" "}
-          <span className="l">mass</span> of profit grows with the capital advanced. The growing
-          reserve army raises the rate of surplus-value and so checks the fall, at first even
-          reversing it. The chart is this run&rsquo;s own history.
+          A rising organic composition drives <span className="g">p&#x0305;&#x2032;</span> down.
+          Where capital accumulates fast enough, the <span className="l">mass</span> of profit rises
+          as the rate falls. A growing reserve army raises the rate of surplus-value, which can
+          check the fall or reverse it for a time. The chart is this run&rsquo;s own history.
         </p>
         <TRPFChart series={d.dist_series} />
       </section>
@@ -84,7 +83,8 @@ export function Totality({ distribution }: TotalityProps) {
             &ldquo;An enchanted, perverted, topsy-turvy world.&rdquo;
           </em>{" "}
           The culminating mystification &mdash; each revenue appears to spring from its
-          own source, when all of it derives from surplus-labour alone.
+          own source, when all are parts of the new value that labour creates, and profit,
+          interest and rent come from surplus-labour alone.
         </p>
         <p className="trinity-note" style={{ marginTop: "8px", color: "var(--ink-dim)", fontSize: "0.74rem" }}>
           Wages {formatPence(d.trinity.wages_pence)} + profit {formatPence(d.trinity.profit_pence)}{" "}

@@ -104,11 +104,25 @@ func (a assessment) point(period int64) DistSeriesPoint {
 	}
 }
 
+// lawPeriod records an assessment in the immiseration series.
+func (a assessment) lawPeriod(period int64) simulation.GeneralLawPeriod {
+	return simulation.GeneralLawPeriod{
+		Period:               period,
+		WagePence:            a.Readout.WagePence,
+		RateOfExploitationBP: a.Readout.RateOfExploitationBP,
+		ReserveArmyCount:     a.Readout.ReserveArmyCount,
+		OrganicCompositionBP: a.Readout.OrganicCompositionBP,
+		EmployedCount:        a.Readout.EmployedCount,
+	}
+}
+
 // DeriveCirculation divides the social product C + V + S between Department I
 // (means of production) and Department II (means of consumption) in the
 // proportion reproduction requires (Vol. II Ch. 20–21). Department I must
 // replace all constant capital and supply what is accumulated, so its share is
 // (C + ΔC) ÷ (C + V + S). Both departments carry the social composition.
+// ΔC is the accumulated constant capital only: the renewal of old capital at a
+// higher composition, which also turns some v into c, is left out.
 func DeriveCirculation(a assessment, alphaBP int64) CirculationSnapshot {
 	product := a.C + a.V + a.S
 	needed := a.C + a.NewConstantPence
@@ -126,14 +140,16 @@ func DeriveCirculation(a assessment, alphaBP int64) CirculationSnapshot {
 	snap.KeystoneExchangePence = dI.V + dI.S - newCI
 	snap.DeptIIConstantPence = dII.C + a.NewConstantPence - newCI
 	snap.AccumulationRateBP = alphaBP
-	snap.Extended = alphaBP > 0
+	snap.Extended = a.NewConstantPence+a.NewVariablePence > 0
 	return snap
 }
 
 // DeriveDistribution projects the Vol. III distribution view from the run's
 // history of the rate of profit and its present assessment.
 func DeriveDistribution(history []DistSeriesPoint, a assessment) DistributionSnapshot {
-	interestBP := min(max(a.GeneralRateBP*42/100, 120), 1600)
+	// The general rate of profit is the upper limit of interest (Vol. III Ch. 22),
+	// so the share has no floor.
+	interestBP := min(a.GeneralRateBP*42/100, 1600)
 
 	var cs int64
 	if oc := a.Readout.OrganicCompositionBP; oc > 20000 {

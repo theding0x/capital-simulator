@@ -1511,7 +1511,7 @@ abode, and the immiseration series) is **not persisted**. At boot the
 simulation-engine reads the seed once (`abode_state` + the seeded
 `industrial_capitals`) into an immutable template (`internal/observatory`). Each
 browser session sends an ephemeral `X-Atlas-Session` header; the server keeps a
-per-session in-memory `Run`, deep-copied from the template, advanced on poll via
+per-session in-memory `Run`, started from the template, advanced on poll via
 `GET /v1/observatory/snapshot?advance=N` (`N = running ? speed : 0`). Levers
 mutate the session's run only. A page reload mints a new session id ⇒ a clean run
 from seed. UI preferences (currency, speed, reduced-motion) persist in the
@@ -1537,7 +1537,10 @@ capitals (`observatory/{capital,economy,derivations}.go`):
   13 trades.
 - Rent is a deduction from surplus-value, so wages + profit + rent = v + s. Its
   15% share is an assumption until agriculture is simulated.
-- Accumulation stops when the total capital advanced would pass £1 trillion.
+- Known limits: the renewal of old capital is left out of ΔC. After some 830
+  periods the labour supply sits at its ceiling and capital outgrows it, so the
+  reserve army empties and the wage recovers. Accumulation stops when the total
+  capital advanced would pass £1 trillion.
 
 The persisted `AdvanceGeneralLaw` of `internal/simulation` is unchanged and
 separate. Design: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.md`.

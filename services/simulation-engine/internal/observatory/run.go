@@ -1,6 +1,7 @@
 package observatory
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
@@ -21,7 +22,7 @@ const (
 type Run struct {
 	mu      sync.Mutex
 	economy economy                       // the capitals, their totals and the live levers
-	periods []simulation.GeneralLawPeriod // capped to the last maxSeries
+	periods []simulation.GeneralLawPeriod // past class relations, capped to maxSeries − 1
 	history []DistSeriesPoint             // past rates of profit, capped to maxSeries − 1
 	tick    int64
 }
@@ -53,16 +54,9 @@ func (r *Run) Advance(n int) {
 	for i := 0; i < n; i++ {
 		a := r.economy.assess()
 		r.history = capped(append(r.history, a.point(r.tick)), maxSeries-1)
+		r.periods = capped(append(r.periods, a.lawPeriod(r.tick)), maxSeries-1)
 		r.economy = r.economy.advance(a)
 		r.tick++
-		r.periods = capped(append(r.periods, simulation.GeneralLawPeriod{
-			Period:               r.tick,
-			WagePence:            a.Readout.WagePence,
-			RateOfExploitationBP: a.Readout.RateOfExploitationBP,
-			ReserveArmyCount:     a.Readout.ReserveArmyCount,
-			OrganicCompositionBP: a.Readout.OrganicCompositionBP,
-			EmployedCount:        a.Readout.EmployedCount,
-		}), maxSeries)
 	}
 }
 
@@ -87,14 +81,10 @@ func (r *Run) Snapshot() RunSnapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a := r.economy.assess()
-	periods := make([]simulation.GeneralLawPeriod, len(r.periods))
-	copy(periods, r.periods)
-
-	// The series ends with the present reading, so the chart agrees with every
-	// other display of the general rate.
-	history := make([]DistSeriesPoint, len(r.history), len(r.history)+1)
-	copy(history, r.history)
-	history = append(history, a.point(r.tick))
+	// Both series end with the present reading, so each chart agrees with every
+	// other display of the same figure.
+	periods := append(slices.Clone(r.periods), a.lawPeriod(r.tick))
+	history := append(slices.Clone(r.history), a.point(r.tick))
 
 	return RunSnapshot{
 		Tick:          r.tick,

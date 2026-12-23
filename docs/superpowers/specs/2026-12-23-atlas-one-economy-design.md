@@ -66,9 +66,10 @@ surplus-value**, s′ᵢ. The seeds hold only cost-price and surplus-value, so t
 split follows from that rate: **v = seeded s ÷ s′ᵢ**, **c = cost-price − v**.
 
 The rates differ because the working day differs. Marx does assume one rate for
-all spheres in Vol. III Ch. 8–10, but as an abstraction. Ch. 10 calls the general
-rate of surplus-value a "tendency", assumed "for the sake of theoretical
-simplification", and obstructed by "more or less considerable local differences".
+all spheres in Vol. III Ch. 8–10. Ch. 10 calls it a tendency, "assumed by us for
+the sake of theoretical simplification", and adds that it is "in reality" an
+"actual premise" of capitalist production, although "more or less obstructed by
+practical frictions causing more or less considerable local differences".
 The Ch. 8 spec already gives every `ProductionSphere` its own `SRate`.
 
 Where *Capital* gives a figure, it is used. Except for the mill, the rate is
