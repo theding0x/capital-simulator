@@ -180,3 +180,20 @@ export function seriesArea(
   if (n === 0) return "";
   return `${seriesLine(values, x, y)} L${x(n - 1).toFixed(1)} ${baselineY} L${x(0).toFixed(1)} ${baselineY} Z`;
 }
+
+/** `seriesLine` that breaks off where a value is absent. A value with none on either
+ *  side is drawn as a short stroke. */
+export function lineWithGaps(
+  values: (number | null)[],
+  x: (i: number) => number,
+  y: (v: number) => number
+): string {
+  return values
+    .map((v, i) => {
+      if (v === null) return "";
+      const at = `${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+      if (i > 0 && values[i - 1] !== null) return `L${at}`;
+      return (values[i + 1] ?? null) === null ? `M${at} h0.5` : `M${at}`;
+    })
+    .join(" ");
+}

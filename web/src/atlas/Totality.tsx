@@ -1,6 +1,8 @@
 import type { AggregateVitals, DistributionSnapshot, FieldCapital } from "../types";
-import { formatBP, formatPence, formatPenceOrDash } from "./animation";
+import { formatPence } from "./animation";
 import { GeneralRate } from "./GeneralRate";
+import { InterestCycle, PaperAndCapital, ProfitDivided } from "./Interest";
+import { MerchantShare } from "./MerchantShare";
 import { TRPFChart } from "./TRPFChart";
 import { RentTerrain } from "./RentTerrain";
 import { FetishismThread } from "./FetishismThread";
@@ -11,29 +13,9 @@ interface TotalityProps {
   aggregate: AggregateVitals;
 }
 
-/** Vol III · the totality — profit, the general rate, its fall, distribution + the trinity fetish. */
+/** Vol III · the totality — profit, the general rate, its fall, its division + the trinity fetish. */
 export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
   const d = distribution;
-  const tiles = [
-    {
-      k: "General rate · p̅′",
-      v: formatBP(d.general_rate_bp),
-      sub: "Σs ÷ total capital advanced",
-      tone: "gold",
-    },
-    {
-      k: "Rate of interest",
-      v: d.interest_rate_bp === null ? "–" : formatBP(d.interest_rate_bp),
-      sub: "a share of the profit left after rent",
-      tone: "lead",
-    },
-    {
-      k: "Fictitious capital",
-      v: formatPenceOrDash(d.fictitious_pence),
-      sub: "if the whole capital were held in shares",
-      tone: "",
-    },
-  ] as const;
 
   return (
     <div className="strat-inner">
@@ -56,15 +38,10 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
         <TRPFChart series={d.dist_series} crises={d.crises} />
       </section>
 
-      <div className="stat-row">
-        {tiles.map((t) => (
-          <div className={"stat" + (t.tone ? " " + t.tone : "")} key={t.k}>
-            <div className="stat-k">{t.k}</div>
-            <div className="stat-v">{t.v}</div>
-            <div className="stat-sub">{t.sub}</div>
-          </div>
-        ))}
-      </div>
+      <MerchantShare distribution={d} capitals={capitals} aggregate={aggregate} />
+      <ProfitDivided distribution={d} aggregate={aggregate} />
+      <InterestCycle distribution={d} />
+      <PaperAndCapital distribution={d} aggregate={aggregate} />
 
       <section className="trinity-card">
         <div className="strat-eyebrow" style={{ color: "var(--gold)" }}>

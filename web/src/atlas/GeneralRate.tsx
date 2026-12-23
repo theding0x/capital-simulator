@@ -111,16 +111,17 @@ function ProfitForm({ shown, onClear }: { shown: Advance; onClear?: () => void }
 interface Part {
   label: string;
   pence: number;
-  tone: "c" | "v" | "s" | "k";
+  tone: "c" | "v" | "s" | "k" | "m" | "r" | "i" | "e";
 }
 
-function Reading(props: { title: string; rate: string; rateBP: number; parts: Part[]; value: number }) {
+/** One bar divided into its parts, with a rate; a null rate is absent. */
+export function Reading(props: { title: string; rate: string; rateBP: number | null; parts: Part[]; value: number }) {
   return (
     <div className="gr-reading">
       <div className="gr-reading-head">
         <span>{props.title}</span>
         <span className="gr-rate">
-          <b>{formatBP(props.rateBP)}</b> {props.rate}
+          <b>{props.rateBP === null ? "–" : formatBP(props.rateBP)}</b> {props.rate}
         </span>
       </div>
       <div className="gr-bar" aria-hidden="true">
