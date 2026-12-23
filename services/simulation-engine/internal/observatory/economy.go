@@ -40,9 +40,8 @@ type economy struct {
 	capitals []Capital
 
 	// anchorRateBP is the average of the capitals' own rates of surplus-value
-	// when the working-day lever was last set. A capital's rate is
-	// own × lever ÷ anchor, so the lever sets the average at that moment, ratios
-	// between capitals are kept, and the average drifts as their weights change.
+	// at the opening. A capital's rate is own × lever ÷ anchor, so ratios between
+	// capitals are kept, and the average drifts as their weights change.
 	anchorRateBP int64
 	// openingWagePence is the value of labour-power as seeded. With the working
 	// day it fixes the new value a worker creates, which a later change in the
@@ -151,8 +150,9 @@ func (e economy) newValuePerWorker(k Capital) int64 {
 
 // assess reads the economy: v at the wage paid gives the workers employed; each
 // capital produces s = v × (new value per worker − wage) ÷ wage; and competition
-// equalises the profits as far as capital is mobile (distribute). A capital whose workers add no more than their wage produces no
-// surplus-value; the loss is not shown.
+// equalises the profits as far as capital is mobile (distribute). A capital whose
+// workers add no more than their wage produces no surplus-value; the loss is not
+// shown.
 func (e economy) assess() assessment {
 	a := assessment{
 		Capitals: make([]Capital, len(e.capitals)),
@@ -261,13 +261,12 @@ func (e economy) advance(a assessment) economy {
 	return next
 }
 
-// applyLevers applies the clamped levers. All three act on every capital.
+// applyLevers applies the clamped levers. All three act on every capital. The
+// working-day lever scales each capital's own rate against the opening average, so
+// that raising it always raises every rate, whatever the weights of the trades.
 func (e economy) applyLevers(u simulation.LeverUpdate) economy {
 	e.abode = e.abode.ApplyLevers(u)
 	e.abode.BaseWagePence = max(e.abode.BaseWagePence, minWagePence)
-	if u.SurplusRateBaseBP != nil {
-		e.anchorRateBP = e.averageOwnRateBP()
-	}
 	return e
 }
 

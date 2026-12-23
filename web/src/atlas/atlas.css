@@ -436,7 +436,7 @@
 .gr-table tbody tr { cursor: pointer; }
 .gr-table tbody tr:hover { background: rgba(255,255,255,0.03); }
 .gr-table tbody tr.on { background: var(--gold-bg); }
-.gr-plot { width: 40%; min-width: 180px; }
+.gr-plot { width: 36%; min-width: 180px; }
 .gr-plot-h span:last-child { float: right; }
 .gr-plot-h span:first-child { float: left; }
 .gr-track { position: relative; height: 14px; }

@@ -22,6 +22,12 @@ export default function App({ initialChapterId }: AppProps) {
   const [activeChapterId, setActiveChapterId] = useState(
     CHAPTERS.some((c) => c.id === initialChapterId) ? initialChapterId! : defaultChapterId
   );
+  const selectChapter = (id: string) => {
+    setActiveChapterId(id);
+    // Keep the address on the chapter shown, without a hashchange, so that a
+    // reload returns to it.
+    window.history.replaceState(window.history.state, "", `#/chapters/${id}`);
+  };
   const [selectedNode, setSelectedNode] = useState<CircuitNode | null>(null);
   const [commodities, setCommodities] = useState<Commodity[]>([]);
   const [owners, setOwners] = useState<Owner[]>([]);
@@ -63,7 +69,7 @@ export default function App({ initialChapterId }: AppProps) {
         <Sidebar
           activeChapterId={activeChapterId}
           selectedNode={selectedNode}
-          onSelect={setActiveChapterId}
+          onSelect={selectChapter}
           onClearFilter={() => setSelectedNode(null)}
         />
         <ChapterShell

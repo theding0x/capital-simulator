@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AggregateVitals, FieldCapital } from "../types";
 import { api } from "../api";
 import { formatBP, formatPence } from "./animation";
@@ -153,9 +153,12 @@ interface EqualisationProps {
 
 /** Ch. 8–12: each trade's own rate of profit, and the rate it receives. */
 function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationProps) {
-  const [mobility, setMobility] = useState(aggregate.capital_mobility_bp);
+  const applied = aggregate.capital_mobility_bp;
+  const [mobility, setMobility] = useState(applied);
+  // Follow the server, whose run may have started afresh.
+  useEffect(() => setMobility(applied), [applied]);
   const general = aggregate.avg_rate_of_profit_bp;
-  const full = aggregate.capital_mobility_bp >= 10000;
+  const full = applied >= 10000;
   const rows = capitals
     .map((k) => ({
       ...k,
@@ -176,10 +179,26 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
       <div className="strat-eyebrow">Vol III &middot; Ch. 8&ndash;12 &mdash; the general rate forms</div>
       <h3 className="strat-h">Unequal rates, one average</h3>
       <p className="strat-gloss">
-        Each trade produces surplus-value at its own rate on its capital. Competition redistributes the
-        total, so that equal capitals draw equal profits, whatever they produced. The commodities then
-        sell not at their values but at <span className="g">prices of production</span>: cost-price plus
-        the general rate on the capital advanced.
+        Each trade produces surplus-value at its own rate on its capital.{" "}
+        {full ? (
+          <>
+            Competition redistributes the total, so that equal capitals draw equal profits, whatever they
+            produced. The commodities then sell not at their values but at{" "}
+            <span className="g">prices of production</span>: cost-price plus the general rate on the
+            capital advanced.
+          </>
+        ) : applied > 0 ? (
+          <>
+            Competition redistributes the total only in part, so that the rates received stop short of the
+            general rate, and prices stand between values and{" "}
+            <span className="g">prices of production</span>.
+          </>
+        ) : (
+          <>
+            Nothing redistributes it: the commodities sell at their values, and equal capitals draw
+            unequal profits.
+          </>
+        )}
       </p>
 
       <div className="gr-legend">
@@ -201,6 +220,7 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
               <th scope="col">Trade</th>
               <th scope="col">c/v</th>
               <th scope="col">Own rate</th>
+              <th scope="col">Received</th>
               <th scope="col" className="gr-plot-h">
                 <span>0%</span>
                 <span>{formatBP(top)}</span>
@@ -220,6 +240,7 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
                 </th>
                 <td>{Number.isFinite(r.composition) ? r.composition.toFixed(1) : "—"}</td>
                 <td>{formatBP(r.own)}</td>
+                <td>{formatBP(r.received)}</td>
                 <td className="gr-plot" title={`${r.name}: own rate ${formatBP(r.own)}, receives ${formatBP(r.received)}`}>
                   <div className="gr-track">
                     <i className="gr-general" style={{ left: width(general, top) }} />
@@ -245,6 +266,7 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
               <th scope="row">All {rows.length}</th>
               <td>{(sumOf(rows, "constant_pence") / Math.max(sumOf(rows, "variable_pence"), 1)).toFixed(1)}</td>
               <td>{formatBP(general)}</td>
+              <td>{formatBP(ratioBP(profits, aggregate.total_social_capital_pence))}</td>
               <td />
               <td>{formatPence(values)}</td>
               <td>{formatPence(prices)}</td>
@@ -274,9 +296,7 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
           testId="lever-mobility"
           onChange={(v) => {
             setMobility(v);
-            void api.setObservatoryLevers({ capital_mobility_bp: v }).catch(() => {
-              /* the next poll reflects the truth */
-            });
+            void api.setObservatoryLevers({ capital_mobility_bp: v }).catch(() => setMobility(applied));
           }}
         />
         <p>
