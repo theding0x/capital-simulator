@@ -18,7 +18,10 @@ export function TRPFChart({ series }: TRPFChartProps) {
     const n = series.length;
     const innerW = W - PAD_L - PAD_R;
     const innerH = H - PAD_T - PAD_B;
-    const x = (i: number) => PAD_L + (i / (n - 1)) * innerW;
+    // By period, not by position: a long run is thinned, and its last step is short.
+    const from = series[0].period;
+    const span = series[n - 1].period - from || 1;
+    const x = (i: number) => PAD_L + ((series[i].period - from) / span) * innerW;
     const pp = series.map((p) => p.pprime_bp);
     const mass = series.map((p) => p.profit_mass_pence);
     const ppMax = Math.max(...pp, 1);
@@ -30,6 +33,7 @@ export function TRPFChart({ series }: TRPFChartProps) {
       ppPath: seriesLine(pp, x, yPP),
       massArea: seriesArea(mass, x, yM, PAD_T + innerH),
       last,
+      first: series[0],
       ppDot: [x(n - 1), yPP(pp[n - 1])] as [number, number],
       innerH,
     };
@@ -75,7 +79,7 @@ export function TRPFChart({ series }: TRPFChartProps) {
       <div className="chart-legend">
         <span className="lg gold">p&#x0305;&#x2032; {formatBP(geom.last.pprime_bp)}</span>
         <span className="lg lead">mass of profit {formatPence(geom.last.profit_mass_pence)}</span>
-        <span className="lg dim">period {geom.last.period}</span>
+        <span className="lg dim">periods {geom.first.period}–{geom.last.period}</span>
       </div>
     </div>
   );

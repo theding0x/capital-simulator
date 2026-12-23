@@ -33,6 +33,20 @@ export function formatPence(pence: number): string {
   return "£" + Math.round(pence / 100).toLocaleString("en-GB");
 }
 
+/** A wage in pounds and pence: its movements are too small for whole pounds. */
+export function formatWage(pence: number): string {
+  return "£" + (pence / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** The direction of a series from its first value to its last, "steady" when the
+ *  change is under 1% of the first. */
+export function trend(values: number[]): { mark: string; word: string } {
+  const first = values[0] ?? 0;
+  const change = (values[values.length - 1] ?? 0) - first;
+  if (Math.abs(change) < Math.abs(first) / 100 || change === 0) return { mark: "→", word: "steady" };
+  return change > 0 ? { mark: "↑", word: "rising" } : { mark: "↓", word: "falling" };
+}
+
 /** Basis points → percent string, e.g. 1615 → "16.2%". */
 export function formatBP(bp: number): string {
   return (bp / 100).toFixed(1) + "%";

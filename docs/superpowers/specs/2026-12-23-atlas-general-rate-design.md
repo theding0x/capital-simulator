@@ -1,6 +1,6 @@
 # Atlas: the general rate of profit (step 2)
 
-Status: proposed, awaiting Aaron's approval. No code has been written.
+Status: approved by Aaron on 2026-12-23. Part A is built; Part B follows.
 Plan: <https://claude.ai/artifact/PeueYGEeEMMbafxLWaQB3F>
 Follows: `2026-12-23-atlas-one-economy-design.md` (step 1, merged as #632)
 
@@ -68,6 +68,10 @@ rate of surplus-value (Vol. III Ch. 14 §2). The levers also become truer. Raisi
 the wage now lowers surplus-value, where at present it only reduces employment;
 lengthening the day raises yᵢ and leaves the wage alone. If the wage reaches yᵢ,
 that capital produces no surplus-value. The model stops at zero and shows no loss.
+
+Added while building: if v would hire more workers than there are, the wage rises
+until v is absorbed (Ch. 25 §1). Without this rule the capital would again pay
+workers who do not exist (#640).
 
 ### The supply of labour
 
