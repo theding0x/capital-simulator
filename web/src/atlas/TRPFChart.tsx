@@ -2,7 +2,8 @@ import type { CrisisRecord, DistSeriesPoint } from "../types";
 import { formatBP, formatPence, seriesArea, seriesLine } from "./animation";
 import { YearPlot } from "./YearPlot";
 
-const SHOWN = 12;
+const SHOWN = 12; // crises in the table
+const MARKED = 60; // crises on the line
 
 /** Vol III · Ch. 13–15: the rate of profit over the run, what it would be without the
  *  counteracting causes, the crises, and the mass of profit below. */
@@ -31,7 +32,7 @@ export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crise
         max={topRate}
         periods={periods}
         format={formatBP}
-        marks={crises.map((c) => ({ period: c.period, value: c.rate_bp }))}
+        marks={crises.slice(-MARKED).map((c) => ({ period: c.period, value: c.rate_bp }))}
         readout={(i) => (
           <>
             <span>year {series[i].period}</span>
@@ -43,7 +44,8 @@ export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crise
             </span>
             {crises.length > 0 && (
               <span>
-                <i className="yp-mark-key" /> crisis
+                <i className="yp-mark-key" />{" "}
+                {crises.some((c) => c.period === series[i].period) ? "a year of crisis" : "marks a crisis"}
               </span>
             )}
           </>
@@ -76,8 +78,8 @@ export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crise
         The broken line takes away two of the causes that{" "}
         <em>&ldquo;hamper, retard, and partly paralyse this fall&rdquo;</em> (Ch. 14): the rate of
         surplus-value is held at its opening level, and plant at its opening price. It is a comparison
-        within each year, not a second history. Where it lies above the actual rate, wages then stand above
-        their opening level, and the rate of surplus-value below its own.
+        within each year, not a second history. Where it lies above the actual rate, the rate of surplus-value then
+        stands below its opening level, because wages are higher or the working day is shorter.
       </p>
       {crises.length > 0 && <CrisisTable crises={crises} />}
     </div>
@@ -116,7 +118,7 @@ function CrisisTable({ crises }: { crises: CrisisRecord[] }) {
       </div>
       {crises.length > SHOWN && (
         <p className="gr-note">
-          The last {SHOWN} of {crises.length} crises.
+          The last {SHOWN} of {crises.length} crises.{crises.length > MARKED && ` The chart marks the last ${MARKED}.`}
         </p>
       )}
     </>

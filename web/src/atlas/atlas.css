@@ -470,12 +470,12 @@
 .tl-track > .tl-once { box-shadow: 2px 0 0 var(--surface); }
 .pc-h { margin: 22px 0 10px; font-size: 0.82rem; font-weight: 600; color: var(--ink); }
 .pc-ages { display: flex; gap: 6px; }
-.pc-col { flex: 1 1 0; min-width: 0; display: grid; gap: 4px; text-align: center; font: 0.68rem var(--font-mono); color: var(--ink-muted); }
+.pc-col { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1.2em auto auto; gap: 4px; text-align: center; font: 0.68rem var(--font-mono); color: var(--ink-muted); }
 .pc-well { height: 96px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--border); }
 .pc-well > i { width: 100%; max-width: 46px; border-radius: 3px 3px 0 0; background: var(--lead); transition: height 0.4s; }
 .pc-well > .bunch { background: #7f93cf; }
 .pc-well > .late { background: var(--red); }
-.pc-age { color: var(--ink); }
+.pc-age { color: var(--ink); white-space: nowrap; }
 .pc-renewed { background: var(--lead-hover); fill: var(--lead-hover); }
 .pc-invested { background: var(--gold-bright); fill: var(--gold-bright); }
 

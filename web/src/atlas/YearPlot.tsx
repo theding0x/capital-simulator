@@ -25,6 +25,8 @@ export function YearPlot(props: YearPlotProps) {
   const { label, from, to, max, periods, format, readout, marks = [], height = 170, children } = props;
   // The year and not its position, which shifts as the run goes on.
   const [chosen, setChosen] = useState<number | null>(null);
+  // Announced only when the keys move it: the present changes with every poll.
+  const [keyed, setKeyed] = useState(false);
   const span = to - from || 1;
   const left = (period: number) => `${((period - from) / span) * 100}%`;
   const last = periods.length - 1;
@@ -34,6 +36,7 @@ export function YearPlot(props: YearPlotProps) {
 
   const point = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
+    setKeyed(false);
     if (box.width > 0) setChosen(from + ((e.clientX - box.left) / box.width) * span);
   };
   const key = (e: KeyboardEvent) => {
@@ -41,12 +44,13 @@ export function YearPlot(props: YearPlotProps) {
     if (e.key === "Escape") setChosen(null);
     if (!step) return;
     e.preventDefault();
+    setKeyed(true);
     setChosen(periods[Math.min(last, Math.max(0, at + step))]);
   };
 
   return (
     <div className="yp">
-      <div className="yp-readout">{readout(at)}</div>
+      <div className="yp-readout" aria-live={keyed ? "polite" : "off"} aria-atomic="true">{readout(at)}</div>
       <div className="yp-row" style={{ height }}>
         <div className="yp-scale" aria-hidden="true">
           <span>{format(max)}</span>
@@ -56,11 +60,11 @@ export function YearPlot(props: YearPlotProps) {
         <div
           className="yp-plot"
           role="group"
-          aria-label={`${label}. The arrow keys read one year at a time.`}
+          aria-label={`${label}. The arrow keys read its years in turn.`}
           tabIndex={0}
           onPointerMove={point}
           onPointerDown={point}
-          onPointerLeave={() => setChosen(null)}
+          onPointerLeave={(e) => e.pointerType === "mouse" && setChosen(null)}
           onKeyDown={key}
           onBlur={() => setChosen(null)}
         >
@@ -81,7 +85,7 @@ export function YearPlot(props: YearPlotProps) {
       </div>
       <div className="yp-years" aria-hidden="true">
         <span>year {periods[0]}</span>
-        <span>year {periods[last]}</span>
+        <span>year {Math.floor(to)}</span>
       </div>
     </div>
   );

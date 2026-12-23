@@ -51,7 +51,7 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
           the whole of this run. When accumulation raises the capital and not the mass of
           profit, a <span className="r">crisis</span> breaks out: <em>&ldquo;always but momentary and
           forcible solutions of the existing contradictions&rdquo;</em> (Ch. 15). Plant is written
-          off, and the rate recovers for a time.
+          off, and in the earlier cycles the rate then recovers for a time.
         </p>
         <TRPFChart series={d.dist_series} crises={d.crises} />
       </section>
