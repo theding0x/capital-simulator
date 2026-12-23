@@ -1,6 +1,6 @@
 # Atlas: time and turnover (step 3)
 
-Status: proposed, awaiting Aaron's approval. No code yet.
+Status: approved by Aaron on 2026-12-23. Part A is built; part B is not.
 Plan: <https://claude.ai/artifact/PeueYGEeEMMbafxLWaQB3F>
 Follows: `2026-12-23-atlas-general-rate-design.md` (step 2, merged as #633 and #643)
 
@@ -72,7 +72,7 @@ surplus-value and its turnovers *n*. They fit together if *n* is the turnover of
 
 **K = F + (k − wear) ÷ n**, with **wear = F ÷ 10**.
 
-*F* follows from the seeds. At the opening it is £42,349 of the £52,400 advanced.
+*F* follows from the seeds. At the opening it is £42,557 of the £52,400 advanced.
 Plant lasts ten years. Each year's wear is set aside as money until the plant is
 replaced, and remains part of the capital advanced (Ch. 8).
 
@@ -150,6 +150,9 @@ Its effects:
 
 Renewals are thus bunched again. "A crisis always forms the starting-point of large
 new investments", and so "a new material basis for the next turnover cycle" (Ch. 9).
+
+A lever can also bring on a crisis at once: raising the wage in year 5 is enough, since the
+conditions are read from the present state.
 
 At the opening, the plant is 3 to 7 years old, bought around the crisis of 1866. The
 seeds are dated 1871. That plant falls due in years 2 to 6 without a crisis, because the
@@ -233,7 +236,8 @@ The table also shows the limits:
 - **The cycle is sensitive.** In 300 runs with the assumed figures drawn at random, 181 had
   eight crises or more.
 - **It dies out** after year 94. A wave of investment still raises the wage, but too little
-  to stop the mass of surplus-value from growing. Marx describes no such end.
+  to stop the mass of surplus-value from growing. Marx describes no such end. Crises return
+  after year 1,800, once the labouring population has reached its ceiling of 2.5 million.
 - **Faster accumulation removes crises,** against what Ch. 25 §1 would lead one to expect. The
   likely reason is that labour supply here follows the growth of capital.
 
@@ -304,7 +308,7 @@ circulation (Ch. 16). The card sets s′ beside it to dispel that appearance.
   surplus-value, and plant at its opening price. At year 190 it stands at 1.4%, against
   3.1% on the main line. The causes "hamper, retard, and partly paralyse this fall"
   (Ch. 14). It is a comparison made each year on the same v and the same plant, not a
-  second history. In years 4 to 9, 14 and 24 it lies slightly above the main line, because
+  second history. In years 4 to 9 and 14 it lies slightly above the main line, because
   wages then stand above their opening level. The card explains this.
 - The series is thinned to 120 points in a long run, which would drop crises. Crisis years
   are therefore kept in a list of their own, and never thinned.
@@ -351,7 +355,7 @@ as a patch, as I did for Ch. 9.
   changes.
 - The year after a crisis the rate of profit is higher than in the crisis year.
 - The rate at years 60, 190 and 400 falls each time, and the mass rises.
-- The rate without counteracting causes never exceeds the actual rate from year 25.
+- The rate without counteracting causes exceeds the actual rate only in years 4 to 9 and 14.
 - Paid wage × workers = v. Σ prices = Σ values and Σ profit = Σ s, in crisis years too.
 - With F, cc and v held, raising n for a trade raises its own rate of profit.
 - A crisis year stays in the list of crises however long the run.

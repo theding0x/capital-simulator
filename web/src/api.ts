@@ -2507,7 +2507,12 @@ export const financeApi = {
     http<import("./types").CounteractingScenarioResponse>(`/v1/tendency/scenario/${id}`),
 
   // Vol. III Ch. 15 — Internal Contradictions of the Law
-  createCrisis: (body: { constant_capital_writedown: number; pre_crisis_profit_rate: number }) =>
+  createCrisis: (body: {
+    constant_capital_writedown: number;
+    constant_capital: number;
+    variable_capital: number;
+    surplus_value: number;
+  }) =>
     http<import("./types").CrisisResponse>("/v1/tendency/crisis", {
       method: "POST",
       body: JSON.stringify(body),

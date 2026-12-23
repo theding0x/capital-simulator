@@ -4073,9 +4073,12 @@ export interface InternalContradictionResponse {
 // CrisisResponse mirrors tendency.Crisis.
 export interface CrisisResponse {
   id: string;
-  constant_capital_writedown: number; // percent integer 1-99
-  pre_crisis_profit_rate: number; // basis points
-  post_crisis_profit_rate: number; // basis points; always > pre
+  constant_capital_writedown: number; // percent of c; integer 1-99
+  constant_capital: number; // c before the writedown; LabourMinutes
+  variable_capital: number; // LabourMinutes
+  surplus_value: number; // LabourMinutes
+  pre_crisis_profit_rate: number; // basis points; derived: s/(c+v)
+  post_crisis_profit_rate: number; // basis points; derived: s/((1-w)c+v)
   created_at: string;
 }
 
@@ -5506,14 +5509,15 @@ export interface CirculationSnapshot {
   extended: boolean;
 }
 
-// One period of the run; the last point is the present. `crisis` stays false
-// until the run simulates crises.
+// One year of the run; the last point is the present. A long run is thinned, so
+// years of crisis may be missing.
 export interface DistSeriesPoint {
   period: number;
   pprime_bp: number;
   profit_mass_pence: number;
   composition_bp: number;
   crisis: boolean;
+  without_causes_bp: number; // the rate without the counteracting causes (Vol. III Ch. 14)
 }
 
 export interface TrinityRevenues {

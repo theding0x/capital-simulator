@@ -6,22 +6,29 @@
 package observatory
 
 import (
+	"slices"
+
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
 )
 
 const (
-	// newHiringBP is the labour newly invested capital employs per pound, relative
-	// to the capital it joins: 40% less. The composition therefore rises only as
-	// capital accumulates, the variable part grows "but in a constantly
+	// newHiringBP is the labour modern plant employs per pound, relative to the
+	// plant before it: 40% less. As capital accumulates and its plant is renewed,
+	// the composition rises, the variable part grows "but in a constantly
 	// diminishing proportion" (Vol. I Ch. 25 §3), and trades stay different. A
 	// calibration, not a figure from Capital.
 	newHiringBP = 6000
 	// supplyGrowthBP is the growth of the labouring population relative to that of
-	// c + v. It is above newHiringBP, so that a rising composition forms a reserve
-	// army, and below 100%, so that at a constant one the reserve is absorbed
-	// (Ch. 25 §§1, 3). Also a calibration.
+	// the capital advanced, averaged over growthYears, since a population cannot
+	// follow one year's wave of investment. It is above newHiringBP, so that a
+	// rising composition forms a reserve army, and below 100%, so that at a
+	// constant one the reserve is absorbed (Ch. 25 §§1, 3). Also a calibration.
 	supplyGrowthBP = 8000
+	growthYears    = 10
+	// openingGrowth, 5%, stands for the growth of capital before the run opens.
+	openingGrowth = 50_000
+	growthUnit    = 1_000_000
 	// milli counts the labouring population in thousandths of a worker, so that
 	// slow growth is not lost to rounding.
 	milli = 1000
@@ -56,6 +63,21 @@ type economy struct {
 	// development" (Vol. III Ch. 10). 10000: every capital draws the average
 	// profit. 0: each keeps the surplus-value it produces.
 	mobilityBP int64
+
+	cal calibration
+	// openingRateBP is the average rate of surplus-value at the opening.
+	openingRateBP int64
+	openingRatio  int64   // c/v at the opening × ratioUnit
+	plantPrice    int64   // of the year before; it never rises
+	growth        []int64 // of the capital advanced in the last growthYears × growthUnit
+	last          reading // the year before, against which a crisis shows itself
+}
+
+// reading is what the test for a crisis remembers of a year.
+type reading struct {
+	advanced, surplus, wage int64
+	crisis                  bool
+	known                   bool
 }
 
 // assessment is the economy read at one instant: what every depth displays.
@@ -67,18 +89,37 @@ type assessment struct {
 	Advanced      int64 // total capital advanced, the denominator of the rate of profit
 	GeneralRateBP int64 // S ÷ Advanced
 
-	// The part of S accumulated this period, as new c and new v.
+	Crisis bool
+	// WithoutCausesBP is the rate of profit on the same plant and the same v, at the
+	// opening rate of surplus-value and the opening price of plant: without the causes
+	// that "hamper, retard, and partly paralyse this fall" (Vol. III Ch. 14).
+	WithoutCausesBP int64
+	plantPrice      int64
+	accumulated     []int64 // per capital
+
+	// The part of S accumulated this period, as it would divide into new c and new v
+	// if it were all invested at once. The departments are shown in that proportion;
+	// what is hoarded meanwhile, and who buys the product, is left to credit.
 	NewConstantPence int64
 	NewVariablePence int64
-
-	newC, newV []int64 // the same, per capital
 }
 
 // newEconomy founds the economy on the seeded capitals. From the seeded abode it
 // keeps the wage, the accumulation rate and the ratio of labour supply to
 // employment; c, v and the average rate of surplus-value come from the capitals.
 func newEconomy(seed simulation.AbodeState, field []circulation.FieldCapital) economy {
-	e := economy{abode: seed, capitals: newCapitals(field), openingWagePence: seed.BaseWagePence, mobilityBP: 10000}
+	return newCalibratedEconomy(seed, field, defaultCalibration())
+}
+
+func newCalibratedEconomy(seed simulation.AbodeState, field []circulation.FieldCapital, cal calibration) economy {
+	e := economy{
+		abode:            seed,
+		capitals:         newCapitals(field, cal),
+		openingWagePence: seed.BaseWagePence,
+		mobilityBP:       10000,
+		cal:              cal,
+		plantPrice:       priceUnit,
+	}
 	e.sumStock()
 	// The marginal composition, displacement and mechanisation of the persisted
 	// general law have no part in this economy.
@@ -93,6 +134,8 @@ func newEconomy(seed simulation.AbodeState, field []circulation.FieldCapital) ec
 	e.pressureBP = RateBP(seed.WorkerSupply-seedEmployed, seed.WorkerSupply)
 	employedMilli := mulDiv(int64(e.abode.VariablePence), milli, e.pressedWage())
 	e.setSupply(mulDiv(employedMilli, seed.WorkerSupply, seedEmployed))
+	e.openingRatio = e.modernRatio()
+	e.openingRateBP = e.assess().Readout.RateOfExploitationBP
 	return e
 }
 
@@ -109,6 +152,15 @@ func (e *economy) sumStock() {
 		v += k.VariablePence
 	}
 	e.abode.ConstantPence, e.abode.VariablePence = simulation.Pence(c), simulation.Pence(v)
+}
+
+// modernRatio is c/v with the labour that wholly modern plant would employ.
+func (e economy) modernRatio() int64 {
+	var v int64
+	for _, k := range e.capitals {
+		v += k.ModernVariablePence
+	}
+	return mulDiv(int64(e.abode.ConstantPence), ratioUnit, v)
 }
 
 // averageOwnRateBP is the capitals' own rates averaged by variable capital.
@@ -155,11 +207,11 @@ func (e economy) newValuePerWorker(k Capital) int64 {
 // shown.
 func (e economy) assess() assessment {
 	a := assessment{
-		Capitals: make([]Capital, len(e.capitals)),
-		C:        int64(e.abode.ConstantPence),
-		V:        int64(e.abode.VariablePence),
-		newC:     make([]int64, len(e.capitals)),
-		newV:     make([]int64, len(e.capitals)),
+		Capitals:    make([]Capital, len(e.capitals)),
+		C:           int64(e.abode.ConstantPence),
+		V:           int64(e.abode.VariablePence),
+		accumulated: make([]int64, len(e.capitals)),
+		plantPrice:  plantPrice(e.plantPrice, e.openingRatio, e.modernRatio()),
 	}
 	copy(a.Capitals, e.capitals)
 
@@ -176,26 +228,45 @@ func (e economy) assess() assessment {
 		a.Advanced += advances[i]
 	}
 	a.GeneralRateBP = RateBP(a.S, a.Advanced)
+	a.Crisis = e.breaksOut(a, wage)
+	a.WithoutCausesBP = e.withoutCauses(a)
 
 	var accumulated int64
 	for i, profit := range e.distribute(a.Capitals, advances) {
 		k := &a.Capitals[i]
 		k.ProfitPence = profit
 		sum := mulDiv(profit, e.abode.AccumulationRateBP, 10000)
-		a.newV[i] = mulDiv(mulDiv(sum, newHiringBP, 10000), k.VariablePence, k.ConstantPence+k.VariablePence)
-		a.newC[i] = sum - a.newV[i]
-		accumulated += sum
+		newV := mulDiv(mulDiv(sum, e.cal.hiringBP, 10000), k.VariablePence, k.ConstantPence+k.VariablePence)
+		a.accumulated[i] = sum
+		a.NewVariablePence += newV
+		a.NewConstantPence += sum - newV
+		accumulated += sum + k.HoardPence
 	}
 	if a.Advanced+accumulated > maxAdvancedPence {
-		clear(a.newC)
-		clear(a.newV)
-	}
-	for i := range a.newC {
-		a.NewConstantPence += a.newC[i]
-		a.NewVariablePence += a.newV[i]
+		clear(a.accumulated)
+		a.NewConstantPence, a.NewVariablePence = 0, 0
 	}
 	a.Readout = e.readout(a, wage)
 	return a
+}
+
+// breaksOut tells whether the year is one of crisis. The model is the limiting case
+// Marx calls absolute over-production of capital: "the increased capital C + ΔC would
+// produce no more, or even less, profit than capital C before its expansion by ΔC",
+// owing to "a rise in the money-value of the variable capital (because of increased
+// wages)" (Vol. III Ch. 15 §3). No crisis follows directly on another.
+func (e economy) breaksOut(a assessment, wage int64) bool {
+	return e.last.known && !e.last.crisis &&
+		a.Advanced > e.last.advanced && a.S <= e.last.surplus && wage > e.last.wage
+}
+
+func (e economy) withoutCauses(a assessment) int64 {
+	advanced := a.Advanced
+	for _, k := range e.capitals {
+		// What waits to replace scrapped plant was written down at last year's price.
+		advanced += atOpeningPrices(k.plant) + mulDiv(k.awaiting, priceUnit, e.plantPrice) - k.FixedPence()
+	}
+	return RateBP(mulDiv(a.V, e.openingRateBP, 10000), advanced)
 }
 
 // distribute gives the profit of each capital: (1 − mobility) × its own
@@ -239,26 +310,58 @@ func (e economy) readout(a assessment, wage int64) simulation.AbodeReadout {
 	}
 }
 
-// advance moves the economy one period on from its own assessment: the
-// accumulated profit is added to each capital, the labouring population grows
-// with c + v, and the reserve army now standing presses on the next wage. Without
-// accumulation nothing changes but that wage. It does not alter e.
+// advance moves the economy one year on from its own assessment: every capital
+// renews its plant and invests, or in a crisis writes it down; the labouring
+// population follows the growth of capital; and the reserve army now standing
+// presses on the next wage. It does not alter e.
 func (e economy) advance(a assessment) economy {
+	next, _ := e.move(a)
+	return next
+}
+
+// move is advance with the sums that moved.
+func (e economy) move(a assessment) (economy, flows) {
 	next := e
 	next.capitals = make([]Capital, len(e.capitals))
+	var total flows
 	for i, k := range e.capitals {
-		k.VariablePence += a.newV[i]
-		k.ConstantPence += a.newC[i]
-		k.CostPricePence = circulation.Pence(k.ConstantPence + k.VariablePence)
-		k.FieldCapital = grow(k.FieldCapital, a.newC[i]+a.newV[i])
-		next.capitals[i] = k
+		var f flows
+		if a.Crisis {
+			next.capitals[i], f = k.crisis(e.cal, a.accumulated[i], a.plantPrice)
+		} else {
+			next.capitals[i], f = k.year(e.cal, a.accumulated[i], a.plantPrice)
+		}
+		total.add(f)
 	}
 	next.sumStock()
-	drawn := mulDiv(e.supplyMilli, a.NewConstantPence+a.NewVariablePence, a.C+a.V)
-	next.setSupply(e.supplyMilli + mulDiv(drawn, supplyGrowthBP, 10000))
+	next.plantPrice = a.plantPrice
+	next.growth = e.growthWith(a.Advanced)
+	next.setSupply(e.supplyMilli + mulDiv(mulDiv(e.supplyMilli, mean(next.growth), growthUnit), supplyGrowthBP, 10000))
 	next.pressureBP = a.Readout.ReserveArmyPressureBP
+	next.last = reading{advanced: a.Advanced, surplus: a.S, wage: a.Readout.WagePence, crisis: a.Crisis, known: true}
 	next.abode.Period++
-	return next
+	return next, total
+}
+
+// growthWith is the record of the growth of capital with the year now read added.
+func (e economy) growthWith(advanced int64) []int64 {
+	latest := int64(openingGrowth)
+	if e.last.known {
+		change := advanced - e.last.advanced
+		latest = mulDiv(max(change, -change), growthUnit, e.last.advanced)
+		if change < 0 {
+			latest = -latest
+		}
+	}
+	return capped(append(slices.Clone(e.growth), latest), growthYears)
+}
+
+func mean(xs []int64) int64 {
+	var sum int64
+	for _, x := range xs {
+		sum += x
+	}
+	return sum / int64(max(len(xs), 1))
 }
 
 // applyLevers applies the clamped levers. All three act on every capital. The
@@ -270,17 +373,17 @@ func (e economy) applyLevers(u simulation.LeverUpdate) economy {
 	return e
 }
 
-// grow adds delta to the capital advanced and rescales its money, production and
-// commodity forms, the last absorbing the rounding so that they sum to the total.
-func grow(fc circulation.FieldCapital, delta int64) circulation.FieldCapital {
-	if delta <= 0 {
+// rescale sets the capital advanced and keeps the proportions of its money,
+// production and commodity forms, the last absorbing the rounding so that they sum
+// to the total.
+func rescale(fc circulation.FieldCapital, total int64) circulation.FieldCapital {
+	old := int64(fc.TotalPence)
+	if total == old {
 		return fc
 	}
-	old := int64(fc.TotalPence)
-	total := old + delta
 	money, production := total, int64(0)
 	if old > 0 {
-		money = mulDiv(int64(fc.MoneyPence), total, old)
+		money = min(mulDiv(int64(fc.MoneyPence), total, old), total)
 		production = min(mulDiv(int64(fc.ProductionPence), total, old), total-money)
 	}
 	fc.MoneyPence = circulation.Pence(money)

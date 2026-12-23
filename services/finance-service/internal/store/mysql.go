@@ -1738,7 +1738,7 @@ func scanCounteractingScenario(s rowScanner) (tendency.CounteractingScenario, er
 }
 
 // CreateCrisis persists c, assigning an ID and timestamp when absent. The
-// derived post-crisis rate is stored as a scalar column for query efficiency.
+// derived rates are stored as scalar columns for query efficiency.
 func (m *MySQL) CreateCrisis(ctx context.Context, c tendency.Crisis) (tendency.Crisis, error) {
 	if c.ID.IsZero() {
 		c.ID = tendency.NewCrisisID()
@@ -1748,10 +1748,12 @@ func (m *MySQL) CreateCrisis(ctx context.Context, c tendency.Crisis) (tendency.C
 	}
 
 	const q = `INSERT INTO crises
-		(id, constant_capital_writedown, pre_crisis_profit_rate, post_crisis_profit_rate, created_at)
-		VALUES (?, ?, ?, ?, ?)`
+		(id, constant_capital_writedown, constant_capital, variable_capital, surplus_value,
+		 pre_crisis_profit_rate, post_crisis_profit_rate, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
-		string(c.ID), c.ConstantCapitalWritedown, c.PreCrisisProfitRate, c.PostCrisisProfitRate, c.CreatedAt,
+		string(c.ID), c.ConstantCapitalWritedown, c.ConstantCapital, c.VariableCapital, c.SurplusValue,
+		c.PreCrisisProfitRate, c.PostCrisisProfitRate, c.CreatedAt,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -1764,14 +1766,16 @@ func (m *MySQL) CreateCrisis(ctx context.Context, c tendency.Crisis) (tendency.C
 
 // GetCrisis returns the crisis with id, or ErrNotFound.
 func (m *MySQL) GetCrisis(ctx context.Context, id tendency.CrisisID) (tendency.Crisis, error) {
-	const q = `SELECT id, constant_capital_writedown, pre_crisis_profit_rate, post_crisis_profit_rate, created_at
+	const q = `SELECT id, constant_capital_writedown, constant_capital, variable_capital, surplus_value,
+			pre_crisis_profit_rate, post_crisis_profit_rate, created_at
 		FROM crises WHERE id = ?`
 	return scanCrisis(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListCrises returns all stored crises, newest first.
 func (m *MySQL) ListCrises(ctx context.Context) ([]tendency.Crisis, error) {
-	const q = `SELECT id, constant_capital_writedown, pre_crisis_profit_rate, post_crisis_profit_rate, created_at
+	const q = `SELECT id, constant_capital_writedown, constant_capital, variable_capital, surplus_value,
+			pre_crisis_profit_rate, post_crisis_profit_rate, created_at
 		FROM crises ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -1792,11 +1796,12 @@ func (m *MySQL) ListCrises(ctx context.Context) ([]tendency.Crisis, error) {
 
 func scanCrisis(s rowScanner) (tendency.Crisis, error) {
 	var (
-		id                                       string
-		writedown, preCrisisRate, postCrisisRate int64
-		createdAt                                time.Time
+		id                            string
+		writedown, c, v, surplus      int64
+		preCrisisRate, postCrisisRate int64
+		createdAt                     time.Time
 	)
-	err := s.Scan(&id, &writedown, &preCrisisRate, &postCrisisRate, &createdAt)
+	err := s.Scan(&id, &writedown, &c, &v, &surplus, &preCrisisRate, &postCrisisRate, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return tendency.Crisis{}, ErrNotFound
@@ -1806,6 +1811,9 @@ func scanCrisis(s rowScanner) (tendency.Crisis, error) {
 	return tendency.Crisis{
 		ID:                       tendency.CrisisID(id),
 		ConstantCapitalWritedown: writedown,
+		ConstantCapital:          c,
+		VariableCapital:          v,
+		SurplusValue:             surplus,
 		PreCrisisProfitRate:      preCrisisRate,
 		PostCrisisProfitRate:     postCrisisRate,
 		CreatedAt:                createdAt,

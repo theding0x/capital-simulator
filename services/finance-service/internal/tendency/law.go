@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 	"time"
 )
 
@@ -43,6 +44,7 @@ type MassOfProfit int64
 var (
 	ErrNegativeMagnitude = errors.New("tendency: magnitude must be non-negative")
 	ErrEmptyTrajectory   = errors.New("tendency: trajectory must have at least one period")
+	ErrRateOutOfRange    = errors.New("tendency: rate of profit exceeds the basis-point range")
 )
 
 // profitRateBP computes p′ = s/(c+v) in basis points, rounded half-up. Rounding
@@ -55,6 +57,31 @@ func profitRateBP(s, c, v int64) int64 {
 		return 0
 	}
 	return (s*basisPoints + denom/2) / denom
+}
+
+// rateOfBig is profitRateBP for a surplus-value and a capital held as big
+// integers: num/denom in basis points, rounded half-up. It serves the rates
+// whose terms are scaled before dividing, where int64 products could overflow.
+// Both terms must be non-negative; a non-positive denominator yields 0, as in
+// profitRateBP. It returns ErrRateOutOfRange if the rate does not fit an int64.
+func rateOfBig(num, denom *big.Int) (int64, error) {
+	if denom.Sign() <= 0 {
+		return 0, nil
+	}
+	// roundHalfUp(n/d) = floor((2n + d) / 2d)
+	n := new(big.Int).Mul(num, big.NewInt(2*basisPoints))
+	n.Add(n, denom)
+	n.Quo(n, new(big.Int).Lsh(denom, 1))
+	if !n.IsInt64() {
+		return 0, ErrRateOutOfRange
+	}
+	return n.Int64(), nil
+}
+
+// weightedSum returns a·x + b·y without overflow.
+func weightedSum(a, x, b, y int64) *big.Int {
+	sum := new(big.Int).Mul(big.NewInt(a), big.NewInt(x))
+	return sum.Add(sum, new(big.Int).Mul(big.NewInt(b), big.NewInt(y)))
 }
 
 // CompositionTrajectoryID identifies a persisted composition trajectory.

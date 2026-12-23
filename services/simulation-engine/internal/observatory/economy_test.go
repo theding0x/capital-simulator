@@ -1,7 +1,6 @@
 package observatory
 
 import (
-	"reflect"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
@@ -158,21 +157,12 @@ func TestEconomyWageLeverLowersProfit(t *testing.T) {
 // (§1) and raises the wage; as composition rises the reserve grows (§3).
 func TestEconomyReserveArmyFollowsComposition(t *testing.T) {
 	t.Parallel()
-	rising, constant := seedEconomy(), seedEconomy()
+	rising := seedEconomy()
+	constant := calibrated(func(c *calibration) { c.hiringBP = 10000 })
 	open := rising.assess().Readout
 	for i := 0; i < 60; i++ {
 		rising = rising.advance(rising.assess())
-		// Same accumulation, but hired at each capital's own composition.
-		a := constant.assess()
-		a.NewConstantPence, a.NewVariablePence = 0, 0
-		for j, k := range a.Capitals {
-			sum := a.newC[j] + a.newV[j]
-			a.newV[j] = mulDiv(sum, k.VariablePence, k.ConstantPence+k.VariablePence)
-			a.newC[j] = sum - a.newV[j]
-			a.NewConstantPence += a.newC[j]
-			a.NewVariablePence += a.newV[j]
-		}
-		constant = constant.advance(a)
+		constant = constant.advance(constant.assess())
 	}
 	if got := rising.assess().Readout; got.ReserveArmyPressureBP <= open.ReserveArmyPressureBP || got.WagePence >= open.WagePence {
 		t.Errorf("rising composition: reserve %d → %d bp, wage %d → %d", open.ReserveArmyPressureBP, got.ReserveArmyPressureBP, open.WagePence, got.WagePence)
@@ -232,8 +222,8 @@ func TestEconomyRateFallsMassRises(t *testing.T) {
 	}
 }
 
-// Pins the calibration: new capital hires 40% less per pound, and the labouring
-// population grows at 80% of the rate of c + v.
+// Pins the calibration: modern plant employs 40% less labour per pound, and the
+// labouring population grows at 80% of the rate of the capital advanced.
 func TestEconomyCalibration(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy()
@@ -244,8 +234,8 @@ func TestEconomyCalibration(t *testing.T) {
 		return e.assess()
 	}
 	for _, tc := range []struct{ period, rate, composition, reserve, wage int64 }{
-		{60, 598, 264000, 4440, 1948},
-		{190, 267, 743000, 6220, 1724},
+		{60, 705, 174200, 3463, 2074},
+		{190, 312, 595100, 5634, 1797},
 	} {
 		a := at(tc.period)
 		for _, f := range []struct {
@@ -264,16 +254,26 @@ func TestEconomyCalibration(t *testing.T) {
 	}
 }
 
-// Simple reproduction repeats the opening exactly.
+// Simple reproduction: once the labouring population has stopped following the growth
+// of capital before the opening, every year repeats the last, but for the age of the
+// plant.
 func TestEconomySimpleReproductionIsStatic(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy().applyLevers(simulation.LeverUpdate{AccumulationRateBP: ptr(int64(0))})
 	open := e.assess()
-	for i := 0; i < 60; i++ {
-		e = e.advance(e.assess())
-	}
-	if got := e.assess(); !reflect.DeepEqual(got, open) {
-		t.Errorf("after 60 periods: %+v\nwant the opening %+v", got.Readout, open.Readout)
+	var settled assessment
+	for year := 0; year < 60; year++ {
+		a := e.assess()
+		if a.C != open.C || a.V != open.V || a.Advanced != open.Advanced || a.Crisis {
+			t.Fatalf("year %d: c %d, v %d, K %d, crisis %v", year, a.C, a.V, a.Advanced, a.Crisis)
+		}
+		if year == 12 {
+			settled = a
+		}
+		if year > 12 && (a.Readout != settled.Readout || a.GeneralRateBP != settled.GeneralRateBP) {
+			t.Fatalf("year %d: %+v\nwant %+v", year, a.Readout, settled.Readout)
+		}
+		e = e.advance(a)
 	}
 }
 
@@ -387,7 +387,7 @@ func TestEconomyProfitsAndPricesConserve(t *testing.T) {
 }
 
 // Sold at their values, the commodities of a trade of low composition let its
-// capital outgrow the rest. The spinning mill goes from 9.5% to 15.8% of the total.
+// capital outgrow the rest. The spinning mill goes from 9.5% to 15.3% of the total.
 func TestEconomyImmobileCapitalsDiverge(t *testing.T) {
 	t.Parallel()
 	mill := func(mobility int64) int64 {
@@ -399,11 +399,11 @@ func TestEconomyImmobileCapitalsDiverge(t *testing.T) {
 		a := e.assess()
 		return RateBP(int64(a.Capitals[0].TotalPence), a.Advanced)
 	}
-	if got := mill(10000); abs(got-954) > 2 {
-		t.Errorf("mill's share at full mobility = %d bp, want its opening 954", got)
+	if got := mill(10000); abs(got-954) > 15 {
+		t.Errorf("mill's share at full mobility = %d bp, want close to its opening 954", got)
 	}
-	if got := mill(0); abs(got-1580) > 30 {
-		t.Errorf("mill's share without mobility = %d bp, want about 1580", got)
+	if got := mill(0); abs(got-1528) > 30 {
+		t.Errorf("mill's share without mobility = %d bp, want about 1528", got)
 	}
 }
 

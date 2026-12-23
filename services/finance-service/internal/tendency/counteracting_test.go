@@ -312,9 +312,8 @@ func TestCounteractingForceKind_IsValid(t *testing.T) {
 }
 
 // TestBuildCounteractingScenario_LawPersists is the central Ch. 14 fixture: the
-// five industrial forces applied to the §law base trajectory produce the modified
-// rates [8865, 6650, 4431, 3325, 2660]; the initial rate is 8865, the final 2660,
-// and the law persists (Final < Initial).
+// five industrial forces applied to the §law base trajectory start from the base
+// rate, 6667 bp, and fall to 2913 bp instead of 2000: the law persists.
 func TestBuildCounteractingScenario_LawPersists(t *testing.T) {
 	t.Parallel()
 	trajectory := BuildCompositionTrajectory("The Law As Such — rising composition", 10000, counteractingLawSteps)
@@ -325,7 +324,7 @@ func TestBuildCounteractingScenario_LawPersists(t *testing.T) {
 		t.Fatalf("BuildCounteractingScenario: %v", err)
 	}
 
-	want := []int64{8865, 6650, 4431, 3325, 2660}
+	want := []int64{6667, 5440, 3986, 3295, 2913}
 	if len(scenario.ModifiedRates) != len(want) {
 		t.Fatalf("ModifiedRates len = %d, want %d", len(scenario.ModifiedRates), len(want))
 	}
@@ -334,11 +333,11 @@ func TestBuildCounteractingScenario_LawPersists(t *testing.T) {
 			t.Errorf("ModifiedRates[%d] = %d, want %d", i, scenario.ModifiedRates[i], w)
 		}
 	}
-	if scenario.InitialProfitRate != 8865 {
-		t.Errorf("InitialProfitRate = %d, want 8865", scenario.InitialProfitRate)
+	if scenario.InitialProfitRate != 6667 {
+		t.Errorf("InitialProfitRate = %d, want 6667", scenario.InitialProfitRate)
 	}
-	if scenario.FinalProfitRate != 2660 {
-		t.Errorf("FinalProfitRate = %d, want 2660", scenario.FinalProfitRate)
+	if scenario.FinalProfitRate != 2913 {
+		t.Errorf("FinalProfitRate = %d, want 2913", scenario.FinalProfitRate)
 	}
 	if scenario.FinalProfitRate >= scenario.InitialProfitRate {
 		t.Errorf("law not preserved: Final %d >= Initial %d", scenario.FinalProfitRate, scenario.InitialProfitRate)
@@ -356,9 +355,113 @@ func TestBuildCounteractingScenario_LawPersists(t *testing.T) {
 	}
 }
 
+// TestBuildCounteractingScenario_RetardsTheFall is the chapter's own claim: the
+// counter-effects "hamper, retard, and partly paralyse this fall". Each acting
+// force alone, and all together, must make the RELATIVE fall of the rate smaller
+// than the base trajectory's, from the same starting-point, and the rate must
+// still fall. A uniform uplift of the path fails this (#621).
+func TestBuildCounteractingScenario_RetardsTheFall(t *testing.T) {
+	t.Parallel()
+	sets := map[string][]CounteractingForceKind{"all five": industrialKinds}
+	for _, k := range industrialKinds {
+		sets[string(k)] = []CounteractingForceKind{k}
+	}
+	trajectories := map[string][][2]int64{
+		"law":            counteractingLawSteps,
+		"falling v":      {{80, 40}, {100, 35}, {130, 30}, {200, 25}},
+		"beyond the cap": {{50, 100}, {100, 100}, {200, 100}, {300, 100}, {400, 100}, {500, 100}, {600, 100}, {700, 100}, {800, 100}, {900, 100}, {1000, 100}, {1200, 100}, {1500, 100}, {2000, 100}},
+	}
+	for tname, steps := range trajectories {
+		for sname, kinds := range sets {
+			t.Run(tname+"/"+sname, func(t *testing.T) {
+				t.Parallel()
+				trajectory := BuildCompositionTrajectory("law", 10000, steps)
+				s, err := BuildCounteractingScenario(sname, trajectory, mustForces(t, kinds...))
+				if err != nil {
+					t.Fatalf("build: %v", err)
+				}
+				base := trajectory.ProfitRates
+				last := len(base) - 1
+				if s.ModifiedRates[0] != base[0] {
+					t.Errorf("starting rate = %d, want the base %d: no force has acted yet", s.ModifiedRates[0], base[0])
+				}
+				for i := 1; i <= last; i++ {
+					if s.ModifiedRates[i] <= base[i] {
+						t.Errorf("period %d: modified %d must exceed base %d", i, s.ModifiedRates[i], base[i])
+					}
+				}
+				// (m0-mN)/m0 < (b0-bN)/b0, cross-multiplied.
+				modifiedFall := (s.InitialProfitRate - s.FinalProfitRate) * base[0]
+				baseFall := (base[0] - base[last]) * s.InitialProfitRate
+				if modifiedFall >= baseFall {
+					t.Errorf("relative fall not retarded: %v against base %v", s.ModifiedRates, base)
+				}
+				if s.FinalProfitRate >= s.InitialProfitRate {
+					t.Errorf("law abolished: %v", s.ModifiedRates)
+				}
+			})
+		}
+	}
+}
+
+// TestBuildCounteractingScenario_WhatEachForceActsOn pins the magnitude each
+// force changes, by the last-period rate of 400c + 100v + 100s, four periods in.
+func TestBuildCounteractingScenario_WhatEachForceActsOn(t *testing.T) {
+	t.Parallel()
+	trajectory := BuildCompositionTrajectory("law", 10000, counteractingLawSteps)
+	for kind, want := range map[CounteractingForceKind]int64{
+		KindIntensifiedExploitation: 2160, // s 108: 108/500
+		KindDepressedWages:          2195, // v 92, s 108: 108/492
+		KindRelativeOverpopulation:  2080, // s 104: 104/500
+		KindCheaperConstantCapital:  2212, // c 352: 100/452
+		KindForeignTrade:            2137, // c 368: 100/468
+		KindStockCapital:            2000, // outside the general rate
+	} {
+		s, err := BuildCounteractingScenario(string(kind), trajectory, mustForces(t, kind))
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		if s.FinalProfitRate != want {
+			t.Errorf("%s: final rate = %d, want %d", kind, s.FinalProfitRate, want)
+		}
+	}
+}
+
+// TestBuildCounteractingScenario_ForceCountsOnce: a force either acts or it does
+// not; naming it twice does not double it.
+func TestBuildCounteractingScenario_ForceCountsOnce(t *testing.T) {
+	t.Parallel()
+	trajectory := BuildCompositionTrajectory("law", 10000, counteractingLawSteps)
+	s, err := BuildCounteractingScenario("twice", trajectory, mustForces(t, KindForeignTrade, KindForeignTrade))
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if s.FinalProfitRate != 2137 {
+		t.Errorf("final rate = %d, want 2137", s.FinalProfitRate)
+	}
+}
+
+// TestBuildCounteractingScenario_Rejects covers the guard and bad magnitudes.
+func TestBuildCounteractingScenario_Rejects(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		steps [][2]int64
+		want  error
+	}{
+		"composition constant, so nothing falls":  {[][2]int64{{400, 100}, {400, 100}}, ErrLawNotPreserved},
+		"composition rises too little":            {[][2]int64{{400, 100}, {401, 100}}, ErrLawNotPreserved},
+		"negative constant capital in the middle": {[][2]int64{{50, 100}, {-10, 100}, {400, 100}}, ErrNegativeMagnitude},
+	} {
+		trajectory := BuildCompositionTrajectory(name, 10000, tc.steps)
+		if _, err := BuildCounteractingScenario(name, trajectory, mustForces(t, industrialKinds...)); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+	}
+}
+
 // TestBuildCounteractingScenario_StockCapitalAddsNothing asserts adding §VI
 // (stock capital) to the industrial force set leaves the modified rates
-// unchanged: its per-period uplift δ is exactly 0.
+// unchanged: it acts on none of c, v and s.
 func TestBuildCounteractingScenario_StockCapitalAddsNothing(t *testing.T) {
 	t.Parallel()
 	trajectory := BuildCompositionTrajectory("law", 10000, counteractingLawSteps)
@@ -378,7 +481,7 @@ func TestBuildCounteractingScenario_StockCapitalAddsNothing(t *testing.T) {
 	}
 	for i := range withoutStock.ModifiedRates {
 		if withStock.ModifiedRates[i] != withoutStock.ModifiedRates[i] {
-			t.Errorf("period %d: with-stock %d != without-stock %d (δ must be 0)",
+			t.Errorf("period %d: with-stock %d != without-stock %d (stock capital must not act)",
 				i, withStock.ModifiedRates[i], withoutStock.ModifiedRates[i])
 		}
 	}
@@ -401,7 +504,7 @@ func TestBuildCounteractingScenario_StockCapitalAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stock-only scenario: %v", err)
 	}
-	// δ=0 ⇒ modified path == base path == falling rates.
+	// No acting force ⇒ modified path == base path == falling rates.
 	want := []int64{6667, 5000, 3333, 2500, 2000}
 	for i, w := range want {
 		if scenario.ModifiedRates[i] != w {
@@ -450,9 +553,9 @@ func TestCounteractingScenario_Validate(t *testing.T) {
 
 	noForces := CounteractingScenario{
 		BaseTrajectory:    trajectory,
-		InitialProfitRate: 8865,
-		FinalProfitRate:   2660,
-		ModifiedRates:     []int64{8865, 2660},
+		InitialProfitRate: 6667,
+		FinalProfitRate:   2913,
+		ModifiedRates:     []int64{6667, 2913},
 	}
 	if err := noForces.Validate(); !errors.Is(err, ErrEmptyForces) {
 		t.Errorf("no forces: err = %v, want ErrEmptyForces", err)
@@ -460,8 +563,8 @@ func TestCounteractingScenario_Validate(t *testing.T) {
 
 	noPeriods := CounteractingScenario{
 		Forces:            mustForces(t, KindForeignTrade),
-		InitialProfitRate: 8865,
-		FinalProfitRate:   2660,
+		InitialProfitRate: 6667,
+		FinalProfitRate:   2913,
 	}
 	if err := noPeriods.Validate(); !errors.Is(err, ErrEmptyTrajectory) {
 		t.Errorf("no periods: err = %v, want ErrEmptyTrajectory", err)

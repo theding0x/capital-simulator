@@ -54,7 +54,7 @@ func TestNewCapitalsSplitsTheMill(t *testing.T) {
 	t.Parallel()
 	mill := newCapitals([]circulation.FieldCapital{{
 		ID: "5eed000000000000000401", TotalPence: 50000, CostPricePence: 43000, SurplusPence: 8000,
-	}})[0]
+	}}, defaultCalibration())[0]
 	if mill.VariablePence != 5200 || mill.ConstantPence != 37800 {
 		t.Errorf("mill c/v = %d/%d, want 37800/5200", mill.ConstantPence, mill.VariablePence)
 	}
@@ -62,7 +62,7 @@ func TestNewCapitalsSplitsTheMill(t *testing.T) {
 
 func TestNewCapitalsOwnRates(t *testing.T) {
 	t.Parallel()
-	for _, c := range newCapitals(seedField()) {
+	for _, c := range newCapitals(seedField(), defaultCalibration()) {
 		if c.ConstantPence+c.VariablePence != int64(c.CostPricePence) {
 			t.Errorf("%s: c+v = %d, want cost-price %d", c.ID, c.ConstantPence+c.VariablePence, c.CostPricePence)
 		}
@@ -74,7 +74,7 @@ func TestNewCapitalsOwnRates(t *testing.T) {
 		"unknown":                10000,
 	}
 	for id, want := range rates {
-		c := newCapitals([]circulation.FieldCapital{{ID: id, CostPricePence: 100000, SurplusPence: 100}})[0]
+		c := newCapitals([]circulation.FieldCapital{{ID: id, CostPricePence: 100000, SurplusPence: 100}}, defaultCalibration())[0]
 		if c.OwnSurplusRateBP != want {
 			t.Errorf("%s: s′ = %d, want %d", id, c.OwnSurplusRateBP, want)
 		}
@@ -83,7 +83,7 @@ func TestNewCapitalsOwnRates(t *testing.T) {
 
 func TestNewCapitalsSurplusAboveCostPrice(t *testing.T) {
 	t.Parallel()
-	c := newCapitals([]circulation.FieldCapital{{ID: "x", CostPricePence: 100, SurplusPence: 500}})[0]
+	c := newCapitals([]circulation.FieldCapital{{ID: "x", CostPricePence: 100, SurplusPence: 500}}, defaultCalibration())[0]
 	if c.ConstantPence != 0 || c.VariablePence != 100 {
 		t.Errorf("c/v = %d/%d, want 0/100", c.ConstantPence, c.VariablePence)
 	}

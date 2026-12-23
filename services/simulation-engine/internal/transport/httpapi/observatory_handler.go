@@ -100,6 +100,7 @@ type distSeriesPointDTO struct {
 	ProfitMassPence int64 `json:"profit_mass_pence"`
 	CompositionBP   int64 `json:"composition_bp"`
 	Crisis          bool  `json:"crisis"`
+	WithoutCausesBP int64 `json:"without_causes_bp"`
 }
 
 type trinityDTO struct {
@@ -193,7 +194,7 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 			SurplusRateBP:   fc.SurplusRateBP,
 			ProfitPence:     fc.ProfitPence,
 			Status:          string(fc.Status),
-			TurnoverNumber:  fc.TurnoverNumber,
+			TurnoverNumber:  fc.TurnoversPerYear,
 		}
 	}
 	// The field aggregate is summed once in Run.Snapshot under the lock; reuse it.
@@ -258,6 +259,7 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 			ProfitMassPence: p.ProfitMassPence,
 			CompositionBP:   p.CompositionBP,
 			Crisis:          p.Crisis,
+			WithoutCausesBP: p.WithoutCausesBP,
 		}
 	}
 	grades := make([]soilGradeDTO, len(d.Rent.Grades))

@@ -26,6 +26,7 @@ import (
 var (
 	ErrInvalidContradictionKind = errors.New("tendency: invalid contradiction kind")
 	ErrInvalidWritedown         = errors.New("tendency: constant_capital_writedown must be between 1 and 99 inclusive")
+	ErrNoCapitalAdvanced        = errors.New("tendency: constant_capital + variable_capital must be positive")
 	ErrInvalidPeriods           = errors.New("tendency: periods must be at least 1")
 )
 
@@ -310,49 +311,65 @@ func (id CrisisID) IsZero() bool { return id == "" }
 
 // Crisis is the persisted entity exhibiting the violent resolution of the law's
 // contradiction (Vol. III Ch. 15): a crisis devalues (writes down) a percentage
-// of constant capital, which shrinks the denominator of p′ = s/(c+v) and so
-// restores the rate of profit. PostCrisisProfitRate is derived and always
-// exceeds PreCrisisProfitRate for a writedown in (0,100) and pre > 0.
+// of constant capital, which shrinks c in p′ = s/(c+v) and so tends to raise the
+// rate of profit. "Ultimately, the depreciation of the elements of constant
+// capital would itself tend to raise the rate of profit" (§III). Variable
+// capital and surplus-value are held as they were, so only c shrinks. Both rates
+// are derived from c, v, s and the writedown.
 type Crisis struct {
 	ID                       CrisisID  `json:"id"`
-	ConstantCapitalWritedown int64     `json:"constant_capital_writedown"` // percent integer; 1–99
-	PreCrisisProfitRate      int64     `json:"pre_crisis_profit_rate"`     // bp
-	PostCrisisProfitRate     int64     `json:"post_crisis_profit_rate"`    // bp; derived; always > Pre
+	ConstantCapitalWritedown int64     `json:"constant_capital_writedown"` // percent of c; integer 1–99
+	ConstantCapital          int64     `json:"constant_capital"`           // c before the writedown; LabourMinutes
+	VariableCapital          int64     `json:"variable_capital"`           // v; LabourMinutes
+	SurplusValue             int64     `json:"surplus_value"`              // s; LabourMinutes
+	PreCrisisProfitRate      int64     `json:"pre_crisis_profit_rate"`     // bp; derived: s/(c+v)
+	PostCrisisProfitRate     int64     `json:"post_crisis_profit_rate"`    // bp; derived: s/((1−w)c+v)
 	CreatedAt                time.Time `json:"created_at"`
 }
 
-// restoredProfitRate computes the post-crisis rate of profit, round-half-up.
-// Writing down a fraction w of constant capital shrinks the denominator from
-// 10000 bp to (10000 − w·100) bp, lifting the rate by 10000/(10000 − w·100):
+// profitRateAfterWritedown is the rate of profit once w percent of constant
+// capital, and of constant capital alone, has been written down:
 //
-//	post = roundHalfUp(pre·10000 / (10000 − writedown·100))
+//	p′ = s / ((1 − w)·c + v) = 100·s / ((100 − w)·c + 100·v)
 //
-// For writedown ∈ (0,100) the denominator lies in (0, 10000), so post > pre.
-func restoredProfitRate(preCrisisProfitRate, constantCapitalWritedown int64) int64 {
-	denom := basisPoints - constantCapitalWritedown*100
-	if denom <= 0 {
-		return preCrisisProfitRate
-	}
-	numer := preCrisisProfitRate * basisPoints
-	return (numer + denom/2) / denom
+// in basis points, rounded half-up once at the end. w = 0 gives s/(c+v).
+func profitRateAfterWritedown(w, c, v, s int64) (int64, error) {
+	return rateOfBig(weightedSum(100, s, 0, 0), weightedSum(100-w, c, 100, v))
 }
 
-// NewCrisis constructs a crisis from a constant-capital writedown (percent) and
-// a pre-crisis rate of profit (basis points), deriving the restored post-crisis
-// rate. It returns ErrInvalidWritedown if writedown is not in (0,100) exclusive,
-// and ErrNegativeMagnitude if the pre-crisis rate is negative. It assigns no ID
-// or timestamp — the store does that on persistence.
-func NewCrisis(constantCapitalWritedown, preCrisisProfitRate int64) (Crisis, error) {
+// NewCrisis constructs a crisis from a writedown of constant capital (percent)
+// and the c, v and s of the capital it strikes, deriving the rate of profit
+// before and after. The rate rises whenever there is both constant capital to
+// write down and surplus-value to measure against it (up to basis-point
+// rounding); otherwise it stays as it was. It returns ErrInvalidWritedown if the
+// writedown is not in 1–99, ErrNegativeMagnitude if c, v or s is negative,
+// ErrNoCapitalAdvanced if c + v is zero, and ErrRateOutOfRange if a rate does
+// not fit. It assigns no ID or timestamp — the store does that on persistence.
+func NewCrisis(constantCapitalWritedown, constantCapital, variableCapital, surplusValue int64) (Crisis, error) {
 	if constantCapitalWritedown <= 0 || constantCapitalWritedown >= 100 {
 		return Crisis{}, ErrInvalidWritedown
 	}
-	if preCrisisProfitRate < 0 {
+	if constantCapital < 0 || variableCapital < 0 || surplusValue < 0 {
 		return Crisis{}, ErrNegativeMagnitude
+	}
+	if constantCapital == 0 && variableCapital == 0 {
+		return Crisis{}, ErrNoCapitalAdvanced
+	}
+	pre, err := profitRateAfterWritedown(0, constantCapital, variableCapital, surplusValue)
+	if err != nil {
+		return Crisis{}, err
+	}
+	post, err := profitRateAfterWritedown(constantCapitalWritedown, constantCapital, variableCapital, surplusValue)
+	if err != nil {
+		return Crisis{}, err
 	}
 	return Crisis{
 		ConstantCapitalWritedown: constantCapitalWritedown,
-		PreCrisisProfitRate:      preCrisisProfitRate,
-		PostCrisisProfitRate:     restoredProfitRate(preCrisisProfitRate, constantCapitalWritedown),
+		ConstantCapital:          constantCapital,
+		VariableCapital:          variableCapital,
+		SurplusValue:             surplusValue,
+		PreCrisisProfitRate:      pre,
+		PostCrisisProfitRate:     post,
 	}, nil
 }
 

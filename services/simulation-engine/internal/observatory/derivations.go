@@ -30,13 +30,14 @@ type CirculationSnapshot struct {
 }
 
 // DistSeriesPoint is the state of the run at one period (0 is the opening) in
-// the rate-of-profit series. Crisis stays false until the run simulates crises.
+// the rate-of-profit series.
 type DistSeriesPoint struct {
 	Period          int64 `json:"period"`
 	PprimeBP        int64 `json:"pprime_bp"`
 	ProfitMassPence int64 `json:"profit_mass_pence"`
 	CompositionBP   int64 `json:"composition_bp"`
 	Crisis          bool  `json:"crisis"`
+	WithoutCausesBP int64 `json:"without_causes_bp"` // p′ without the counteracting causes (Vol. III Ch. 14)
 }
 
 // SoilGrade is one band of the rent terrain — a soil of a given fertility worked
@@ -101,6 +102,8 @@ func (a assessment) point(period int64) DistSeriesPoint {
 		PprimeBP:        a.GeneralRateBP,
 		ProfitMassPence: a.S,
 		CompositionBP:   a.Readout.OrganicCompositionBP,
+		Crisis:          a.Crisis,
+		WithoutCausesBP: a.WithoutCausesBP,
 	}
 }
 

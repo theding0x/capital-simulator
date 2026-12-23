@@ -11,14 +11,14 @@ import (
 
 // --- POST/GET /v1/tendency/crisis ---
 
-// TestCreateCrisis_Created posts the §crisis fixture {30,1000} and expects 201 +
-// a Location header, with the response carrying the derived post-crisis rate 1429.
+// TestCreateCrisis_Created posts the §crisis fixture 80c + 20v + 10s, w = 30%, and expects 201 +
+// a Location header, with the response carrying the derived post-crisis rate 1316.
 func TestCreateCrisis_Created(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
 	res, err := http.Post(ts.URL+"/v1/tendency/crisis", "application/json",
-		strings.NewReader(`{"constant_capital_writedown":30,"pre_crisis_profit_rate":1000}`))
+		strings.NewReader(`{"constant_capital_writedown":30,"constant_capital":80,"variable_capital":20,"surplus_value":10}`))
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -37,11 +37,14 @@ func TestCreateCrisis_Created(t *testing.T) {
 	if c.ID.IsZero() {
 		t.Error("expected an assigned id")
 	}
-	if c.PostCrisisProfitRate != 1429 {
-		t.Errorf("post_crisis_profit_rate = %d, want 1429", c.PostCrisisProfitRate)
+	if c.PostCrisisProfitRate != 1316 {
+		t.Errorf("post_crisis_profit_rate = %d, want 1316", c.PostCrisisProfitRate)
 	}
-	if c.PostCrisisProfitRate <= c.PreCrisisProfitRate {
-		t.Errorf("post %d must exceed pre %d", c.PostCrisisProfitRate, c.PreCrisisProfitRate)
+	if c.PreCrisisProfitRate != 1000 {
+		t.Errorf("pre_crisis_profit_rate = %d, want 1000", c.PreCrisisProfitRate)
+	}
+	if c.ConstantCapital != 80 || c.VariableCapital != 20 || c.SurplusValue != 10 {
+		t.Errorf("c, v, s = %d, %d, %d, want 80, 20, 10", c.ConstantCapital, c.VariableCapital, c.SurplusValue)
 	}
 }
 
@@ -53,12 +56,35 @@ func TestCreateCrisis_InvalidWritedown(t *testing.T) {
 
 	for _, w := range []string{"0", "100"} {
 		res, err := http.Post(ts.URL+"/v1/tendency/crisis", "application/json",
-			strings.NewReader(`{"constant_capital_writedown":`+w+`,"pre_crisis_profit_rate":1000}`))
+			strings.NewReader(`{"constant_capital_writedown":`+w+`,"constant_capital":80,"variable_capital":20,"surplus_value":10}`))
 		if err != nil {
 			t.Fatalf("post writedown=%s: %v", w, err)
 		}
 		if res.StatusCode != http.StatusUnprocessableEntity {
 			t.Errorf("writedown=%s: status = %d, want 422", w, res.StatusCode)
+		}
+		res.Body.Close()
+	}
+}
+
+// TestCreateCrisis_InvalidMagnitudes returns 422 for a capital the rate of profit
+// cannot be taken on, and 400 for the retired pre_crisis_profit_rate input: the
+// rate is derived, never stated.
+func TestCreateCrisis_InvalidMagnitudes(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	for body, want := range map[string]int{
+		`{"constant_capital_writedown":30,"constant_capital":0,"variable_capital":0,"surplus_value":10}`:    http.StatusUnprocessableEntity,
+		`{"constant_capital_writedown":30,"constant_capital":-80,"variable_capital":20,"surplus_value":10}`: http.StatusUnprocessableEntity,
+		`{"constant_capital_writedown":30,"pre_crisis_profit_rate":1000}`:                                   http.StatusBadRequest,
+	} {
+		res, err := http.Post(ts.URL+"/v1/tendency/crisis", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post %s: %v", body, err)
+		}
+		if res.StatusCode != want {
+			t.Errorf("%s: status = %d, want %d", body, res.StatusCode, want)
 		}
 		res.Body.Close()
 	}
@@ -134,7 +160,7 @@ func TestCreateThenGetCrisis(t *testing.T) {
 	ts, _ := newFinanceTestServer(t)
 
 	res, err := http.Post(ts.URL+"/v1/tendency/crisis", "application/json",
-		strings.NewReader(`{"constant_capital_writedown":30,"pre_crisis_profit_rate":1000}`))
+		strings.NewReader(`{"constant_capital_writedown":30,"constant_capital":80,"variable_capital":20,"surplus_value":10}`))
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -156,8 +182,8 @@ func TestCreateThenGetCrisis(t *testing.T) {
 	if err := json.NewDecoder(got.Body).Decode(&fetched); err != nil {
 		t.Fatalf("decode get: %v", err)
 	}
-	if fetched.ID != created.ID || fetched.PostCrisisProfitRate != 1429 {
-		t.Errorf("fetched = %+v, want id %s and post-rate 1429", fetched, created.ID)
+	if fetched.ID != created.ID || fetched.PostCrisisProfitRate != 1316 {
+		t.Errorf("fetched = %+v, want id %s and post-rate 1316", fetched, created.ID)
 	}
 }
 
@@ -334,7 +360,7 @@ func TestGetPartIIISummary_AfterCreate(t *testing.T) {
 	ts, _ := newFinanceTestServer(t)
 
 	crisisRes, err := http.Post(ts.URL+"/v1/tendency/crisis", "application/json",
-		strings.NewReader(`{"constant_capital_writedown":30,"pre_crisis_profit_rate":1000}`))
+		strings.NewReader(`{"constant_capital_writedown":30,"constant_capital":80,"variable_capital":20,"surplus_value":10}`))
 	if err != nil {
 		t.Fatalf("post crisis: %v", err)
 	}
@@ -368,8 +394,8 @@ func TestGetPartIIISummary_AfterCreate(t *testing.T) {
 	}
 	if summary.LatestCrisis == nil {
 		t.Error("latest_crisis is nil, want the crisis just created")
-	} else if summary.LatestCrisis.PostCrisisProfitRate != 1429 {
-		t.Errorf("latest_crisis.post_crisis_profit_rate = %d, want 1429", summary.LatestCrisis.PostCrisisProfitRate)
+	} else if summary.LatestCrisis.PostCrisisProfitRate != 1316 {
+		t.Errorf("latest_crisis.post_crisis_profit_rate = %d, want 1316", summary.LatestCrisis.PostCrisisProfitRate)
 	}
 	if summary.LatestContradiction == nil {
 		t.Error("latest_contradiction is nil, want the contradiction just created")

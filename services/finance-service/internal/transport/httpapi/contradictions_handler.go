@@ -8,11 +8,13 @@ import (
 )
 
 // crisisRequest is the body for POST /v1/tendency/crisis. The caller supplies a
-// constant-capital writedown (percent, 1–99) and a pre-crisis rate of profit
-// (basis points); the restored post-crisis rate is derived server-side.
+// constant-capital writedown (percent, 1–99) and the c, v and s of the capital
+// struck; the rates of profit before and after are derived server-side.
 type crisisRequest struct {
 	ConstantCapitalWritedown int64 `json:"constant_capital_writedown"`
-	PreCrisisProfitRate      int64 `json:"pre_crisis_profit_rate"`
+	ConstantCapital          int64 `json:"constant_capital"` // LabourMinutes
+	VariableCapital          int64 `json:"variable_capital"` // LabourMinutes
+	SurplusValue             int64 `json:"surplus_value"`    // LabourMinutes
 }
 
 // contradictionRequest is the body for POST /v1/tendency/contradiction. The
@@ -24,7 +26,7 @@ type contradictionRequest struct {
 }
 
 // CreateCrisis handles POST /v1/tendency/crisis. Returns 400 on bad JSON, 422 on
-// an invalid writedown or negative pre-crisis rate, 201 + Location on success.
+// an invalid writedown, a negative magnitude or no capital advanced, 201 + Location on success.
 func (h *Handler) CreateCrisis(w http.ResponseWriter, r *http.Request) {
 	var req crisisRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -32,13 +34,9 @@ func (h *Handler) CreateCrisis(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crisis, err := tendency.NewCrisis(req.ConstantCapitalWritedown, req.PreCrisisProfitRate)
+	crisis, err := tendency.NewCrisis(req.ConstantCapitalWritedown, req.ConstantCapital, req.VariableCapital, req.SurplusValue)
 	if err != nil {
-		if errors.Is(err, tendency.ErrInvalidWritedown) || errors.Is(err, tendency.ErrNegativeMagnitude) {
-			writeError(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 

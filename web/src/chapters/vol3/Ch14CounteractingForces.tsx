@@ -10,6 +10,13 @@ function pct(bp: number): string {
   return `${(bp / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}%`;
 }
 
+// relativeFall is the fall of a rate as a share of its starting level, in basis
+// points; null when there is no starting rate to fall from.
+function relativeFall(first: number | undefined, last: number | undefined): number | null {
+  if (!first || last === undefined) return null;
+  return Math.round(((first - last) * 10000) / first);
+}
+
 // The §law five-period series: s' = 100%, v = 100 held constant, c rises 50→400.
 const DEFAULT_STEPS: [number, number][] = [
   [50, 100],
@@ -50,7 +57,7 @@ const FORCES: ForceMeta[] = [
     kind: "cheaper_constant_capital",
     section: "§III",
     label: "Cheapening of constant capital",
-    description: "Rising productivity cheapens the elements of constant capital, so c grows in mass more slowly than in value.",
+    description: "Rising productivity cheapens the elements of constant capital, so c grows in value more slowly than in mass.",
   },
   {
     kind: "relative_overpopulation",
@@ -74,7 +81,7 @@ const FORCES: ForceMeta[] = [
 ];
 
 // The five industrial forces are checked by default; stock capital is not, since
-// it is excluded from the general rate and adds no uplift.
+// it is excluded from the general rate and does not act on the industrial path.
 const DEFAULT_CHECKED: CounteractingForceKind[] = [
   "intensified_exploitation",
   "depressed_wages",
@@ -149,6 +156,12 @@ export function Ch14CounteractingForces() {
       setScenarioError(String(e));
     }
   }
+
+  const baseRates = scenario ? scenario.base_trajectory.periods.map((p) => p.profit_rate) : [];
+  const baseFall = relativeFall(baseRates[0], baseRates[baseRates.length - 1]);
+  const modifiedFall = scenario
+    ? relativeFall(scenario.initial_profit_rate, scenario.final_profit_rate)
+    : null;
 
   const lawHolds = scenario
     ? scenario.final_profit_rate < scenario.initial_profit_rate
@@ -291,7 +304,7 @@ export function Ch14CounteractingForces() {
                   <th>c</th>
                   <th>v</th>
                   <th>Base p′</th>
-                  <th>Uplift</th>
+                  <th>Difference</th>
                   <th>Modified p′</th>
                 </tr>
               </thead>
@@ -319,15 +332,20 @@ export function Ch14CounteractingForces() {
               </span>
               <span>
                 {lawHolds
-                  ? "The law is retarded, not abolished: even with every counteracting force active, the final rate of profit remains below the initial rate."
+                  ? "The law is retarded, not abolished: with the chosen forces acting, the final rate of profit remains below the initial rate."
                   : "The final rate did not fall below the initial rate."}
               </span>
             </div>
             <p className="v3-ch14-note">
-              Each force adds a bounded per-period uplift to <code>p′</code>, so the
-              modified path lies above the bare law of Ch. 13. Yet the rising
-              composition still dominates — the counter-tendencies{" "}
-              <strong>slow</strong> the fall without reversing it.
+              The forces act on <code>c</code>, <code>v</code> and <code>s</code>{" "}
+              cumulatively, from the second period on; how much each does per period
+              is a calibration of this model, not a figure of Marx's.{" "}
+              {lawHolds && baseFall !== null && modifiedFall !== null && (
+                <>
+                  Over the periods the bare law's rate falls by {pct(baseFall)} of its
+                  starting level, the modified rate by {pct(modifiedFall)}.
+                </>
+              )}
             </p>
           </div>
         )}
