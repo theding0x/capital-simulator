@@ -1534,12 +1534,18 @@ capitals (`observatory/{capital,economy,derivations}.go`):
   period before (to half at most). So s′ᵢ = (new value − wage) ÷ wage, and
   v = wage × workers. If v would hire more workers than there are, the wage rises
   until v is absorbed.
-- Per period, the total surplus-value is shared out by capital advanced (Vol. III
-  Ch. 9) and a share α is accumulated. New capital hires 40% less labour per pound
+- Per period, each capital receives (1 − m) × its own surplus-value + m × the
+  average profit on its advance (Vol. III Ch. 9–10), and a share α is accumulated.
+  The lever m, the mobility of capital, opens at 100%. Σ profit = Σ s, and so
+  Σ prices = Σ values, at every m. New capital hires 40% less labour per pound
   than the capital it joins, so composition rises only with accumulation and the
   trades stay different. The labouring population grows at 80% of the rate of
   c + v. Both figures are calibrations. The general rate is S ÷ total capital
   advanced. The falling-rate chart covers the whole run, in at most 120 points.
+- Vol. III opens with two exhibits (`web/src/atlas/GeneralRate.tsx`): one product
+  read as c + v + s and as cost-price + profit (Ch. 1–7), and the 13 trades at
+  their own rates of profit beside the rate received, value and price of
+  production (Ch. 8–12). `#/chapters/:id` opens the dashboard on a chapter.
 - Vol. II shows the proportion between the departments that reproduction
   *requires*, with Department I at (C + ΔC) ÷ (C + V + S). It does not sort the
   13 trades.
@@ -1547,7 +1553,9 @@ capitals (`observatory/{capital,economy,derivations}.go`):
   15% share is an assumption until agriculture is simulated.
 - Known limits: nothing devalues constant capital, so very long runs reach extreme
   compositions. A capital whose workers add no more than their wage shows no
-  surplus-value, not a loss. Shares of the total capital do not change.
+  surplus-value, not a loss. Shares of the total capital do not change at full
+  mobility. The mobility lever takes the degree of equalisation as given; the
+  movement of capital between trades is not simulated.
   The reserve army presses on the wage one period late, so a large move of the
   wage lever makes the rate of profit swing for about five periods.
   Accumulation stops when the total capital advanced would pass £1 trillion.

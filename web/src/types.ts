@@ -5427,6 +5427,7 @@ export interface SocialClassDetail { class: SocialClass; income_sources: ClassIn
 
 export interface FieldCapital {
   id: string;
+  name: string;
   total_pence: number;
   money_pence: number;
   production_pence: number;
@@ -5436,7 +5437,7 @@ export interface FieldCapital {
   constant_pence: number;
   variable_pence: number;
   surplus_rate_bp: number; // its own s′, not the average
-  profit_pence: number; // its share of Σs, by capital advanced
+  profit_pence: number; // what it receives of Σs
   status: string;
   turnover_number: number;
 }
@@ -5446,6 +5447,7 @@ export interface AggregateVitals {
   cost_price_pence: number;
   surplus_pence: number;
   avg_rate_of_profit_bp: number;
+  capital_mobility_bp: number; // 10000 = profits fully equalised
 }
 
 export interface GeneralLawTrendPoint {
@@ -5478,12 +5480,14 @@ export interface LeverUpdate {
   surplus_rate_base_bp?: number;
   base_wage_pence?: number;
   accumulation_rate_bp?: number;
+  capital_mobility_bp?: number;
 }
 
 export interface LeverState {
   surplus_rate_base_bp: number;
   base_wage_pence: number;
   accumulation_rate_bp: number;
+  capital_mobility_bp: number;
 }
 
 // --- Atlas Observatory — deeper strata (Vol II + Vol III) ---

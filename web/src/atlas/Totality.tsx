@@ -1,15 +1,18 @@
-import type { DistributionSnapshot } from "../types";
+import type { AggregateVitals, DistributionSnapshot, FieldCapital } from "../types";
 import { formatBP, formatPence } from "./animation";
+import { GeneralRate } from "./GeneralRate";
 import { TRPFChart } from "./TRPFChart";
 import { RentTerrain } from "./RentTerrain";
 import { FetishismThread } from "./FetishismThread";
 
 interface TotalityProps {
   distribution: DistributionSnapshot;
+  capitals: FieldCapital[];
+  aggregate: AggregateVitals;
 }
 
-/** Vol III · the totality — the tendential fall + distribution + the trinity fetish. */
-export function Totality({ distribution }: TotalityProps) {
+/** Vol III · the totality — profit, the general rate, its fall, distribution + the trinity fetish. */
+export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
   const d = distribution;
   const tiles = [
     {
@@ -34,6 +37,8 @@ export function Totality({ distribution }: TotalityProps) {
 
   return (
     <div className="strat-inner">
+      <GeneralRate capitals={capitals} aggregate={aggregate} />
+
       <section className="trpf-card">
         <div className="strat-eyebrow">
           Vol III &middot; Ch. 13&ndash;15 &mdash; the tendential fall of the rate of profit

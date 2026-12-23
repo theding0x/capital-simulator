@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/observatory"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
 )
 
@@ -13,6 +14,7 @@ type leversRequest struct {
 	SurplusRateBaseBP  *int64 `json:"surplus_rate_base_bp"`
 	BaseWagePence      *int64 `json:"base_wage_pence"`
 	AccumulationRateBP *int64 `json:"accumulation_rate_bp"`
+	CapitalMobilityBP  *int64 `json:"capital_mobility_bp"`
 }
 
 // leversResponse echoes the applied (clamped) lever values.
@@ -20,11 +22,13 @@ type leversResponse struct {
 	SurplusRateBaseBP  int64 `json:"surplus_rate_base_bp"`
 	BaseWagePence      int64 `json:"base_wage_pence"`
 	AccumulationRateBP int64 `json:"accumulation_rate_bp"`
+	CapitalMobilityBP  int64 `json:"capital_mobility_bp"`
 }
 
 // SetObservatoryLevers handles POST /v1/observatory/levers. It applies a partial
 // perturbation of the abode's law parameters — the working day (s′), the wage
-// (the value of labour-power), and the accumulation rate α — to the caller's
+// (the value of labour-power), the accumulation rate α and the mobility of
+// capital — to the caller's
 // in-memory session run (keyed by X-Atlas-Session). Returns the applied
 // (clamped) values. No store I/O.
 func (h *Handler) SetObservatoryLevers(w http.ResponseWriter, r *http.Request) {
@@ -38,14 +42,18 @@ func (h *Handler) SetObservatoryLevers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run := h.Observatory.GetOrCreate(r.Header.Get("X-Atlas-Session"))
-	abode := run.ApplyLevers(simulation.LeverUpdate{
-		SurplusRateBaseBP:  body.SurplusRateBaseBP,
-		BaseWagePence:      body.BaseWagePence,
-		AccumulationRateBP: body.AccumulationRateBP,
+	abode, mobility := run.ApplyLevers(observatory.Levers{
+		LeverUpdate: simulation.LeverUpdate{
+			SurplusRateBaseBP:  body.SurplusRateBaseBP,
+			BaseWagePence:      body.BaseWagePence,
+			AccumulationRateBP: body.AccumulationRateBP,
+		},
+		MobilityBP: body.CapitalMobilityBP,
 	})
 	writeJSON(w, http.StatusOK, leversResponse{
 		SurplusRateBaseBP:  abode.SurplusRateBaseBP,
 		BaseWagePence:      abode.BaseWagePence,
 		AccumulationRateBP: abode.AccumulationRateBP,
+		CapitalMobilityBP:  mobility,
 	})
 }

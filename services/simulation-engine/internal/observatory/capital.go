@@ -12,31 +12,45 @@ import (
 // gives no adult working day: the ten-hour day, five hours of it necessary.
 const defaultSurplusRateBP = 10000
 
-// ownSurplusRatesBP holds each seeded capital's own rate of surplus-value. The
-// rates differ because the working day differs. Marx's general rate (Vol. III
-// Ch. 10) is a tendency, "assumed by us for the sake of theoretical
-// simplification"; in reality it is a premise of capitalist production, though
-// "obstructed by practical frictions causing more or less considerable local
-// differences". The average here is a result, never an input. Except for the
-// mill, the rate is (day − 5 hours) ÷ 5 hours.
-var ownSurplusRatesBP = map[circulation.IndustrialCapitalID]int64{
-	"5eed000000000000000401": 15385, // spinning mill — £80 ÷ £52 (Vol. I Ch. 9)
-	"5eed000000000000009111": 17000, // lucifer matches — 12 to 15 hours, 13.5 taken (Ch. 10)
-	"5eed000000000000009101": 14000, // bakery — 12 hours net of rest (Ch. 10)
-	"5eed000000000000009011": 14000, // steelworks — 12-hour shifts (Ch. 10)
-	"5eed000000000000009141": 11000, // calico print and dye — 10½ hours (Ch. 10)
-	"5eed000000000000009161": 6000,  // colliery — 8-hour shifts (Ch. 15)
+// trade names a seeded capital and gives its own rate of surplus-value.
+type trade struct {
+	name          string
+	surplusRateBP int64
+}
+
+// trades holds the seeded capitals. Their rates of surplus-value differ because
+// the working day differs. Marx's general rate (Vol. III Ch. 10) is a tendency,
+// "assumed by us for the sake of theoretical simplification"; in reality it is a
+// premise of capitalist production, though "obstructed by practical frictions
+// causing more or less considerable local differences". The average here is a
+// result, never an input. Except for the mill, the rate is
+// (day − 5 hours) ÷ 5 hours.
+var trades = map[circulation.IndustrialCapitalID]trade{
+	"5eed000000000000000401": {"Spinning mill", 15385}, // £80 ÷ £52 (Vol. I Ch. 9)
+	"5eed000000000000009001": {"Tannery", defaultSurplusRateBP},
+	"5eed000000000000009011": {"Steelworks", 14000}, // 12-hour shifts (Ch. 10)
+	"5eed000000000000009021": {"Textile mill", defaultSurplusRateBP},
+	"5eed000000000000009101": {"Bakery", 14000},          // 12 hours net of rest (Ch. 10)
+	"5eed000000000000009111": {"Lucifer matches", 17000}, // 12 to 15 hours, 13.5 taken (Ch. 10)
+	"5eed000000000000009121": {"Pottery", defaultSurplusRateBP},
+	"5eed000000000000009131": {"Brickfield", defaultSurplusRateBP},
+	"5eed000000000000009141": {"Calico print and dye", 11000}, // 10½ hours (Ch. 10)
+	"5eed000000000000009151": {"Brewery", defaultSurplusRateBP},
+	"5eed000000000000009161": {"Colliery", 6000}, // 8-hour shifts (Ch. 15)
+	"5eed000000000000009171": {"Gas-works", defaultSurplusRateBP},
+	"5eed000000000000009181": {"Locomotive works", defaultSurplusRateBP},
 }
 
 // Capital is one capital of the Atlas economy: the seeded orbit, with its
 // cost-price divided into constant and variable capital.
 type Capital struct {
 	circulation.FieldCapital
-	ConstantPence    int64 // c
-	VariablePence    int64 // v
-	OwnSurplusRateBP int64 // s′ᵢ as seeded; fixes its ratio to the other capitals
-	SurplusRateBP    int64 // s′ᵢ now: what a worker adds beyond the wage paid, over that wage
-	ProfitPence      int64 // its share of the total surplus-value, by capital advanced
+	Name             string // the trade
+	ConstantPence    int64  // c
+	VariablePence    int64  // v
+	OwnSurplusRateBP int64  // s′ᵢ as seeded; fixes its ratio to the other capitals
+	SurplusRateBP    int64  // s′ᵢ now: what a worker adds beyond the wage paid, over that wage
+	ProfitPence      int64  // what it receives of the total surplus-value: at full mobility, the average profit
 }
 
 // newCapitals divides each seeded capital by its own rate of surplus-value:
@@ -44,17 +58,18 @@ type Capital struct {
 func newCapitals(seed []circulation.FieldCapital) []Capital {
 	out := make([]Capital, len(seed))
 	for i, fc := range seed {
-		rate, ok := ownSurplusRatesBP[fc.ID]
+		t, ok := trades[fc.ID]
 		if !ok {
-			rate = defaultSurplusRateBP
+			t = trade{name: string(fc.ID), surplusRateBP: defaultSurplusRateBP}
 		}
 		cost := int64(fc.CostPricePence)
-		v := min(mulDiv(int64(fc.SurplusPence), 10000, rate), cost)
+		v := min(mulDiv(int64(fc.SurplusPence), 10000, t.surplusRateBP), cost)
 		out[i] = Capital{
 			FieldCapital:     fc,
+			Name:             t.name,
 			ConstantPence:    cost - v,
 			VariablePence:    v,
-			OwnSurplusRateBP: rate,
+			OwnSurplusRateBP: t.surplusRateBP,
 		}
 	}
 	return out

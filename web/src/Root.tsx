@@ -18,11 +18,15 @@ function useHashRoute(): string {
  * Minimal router:
  *   "/"                        → Atlas (observatory)
  *   "/chapters"                → App (chapter dashboard)
+ *   "/chapters/:id"            → App, opened on that chapter
  *   "/atlas/chapter/:id"       → Atlas with SpineMatrix open + drawer pre-opened on :id
  */
 export default function Root() {
   const route = useHashRoute();
-  if (route.startsWith("/chapters")) return <App />;
+  if (route.startsWith("/chapters")) {
+    const id = route.match(/^\/chapters\/([^/]+)$/)?.[1];
+    return <App key={id} initialChapterId={id} />;
+  }
 
   // Deep-link: /atlas/chapter/v1-ch07 → open SpineMatrix with that chapter
   const chMatch = route.match(/^\/atlas\/chapter\/([^/]+)$/);

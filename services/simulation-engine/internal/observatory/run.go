@@ -46,6 +46,7 @@ type RunSnapshot struct {
 	SumCost       int64
 	SumSurplus    int64
 	GeneralRateBP int64
+	MobilityBP    int64 // the degree of equalisation of the rates of profit
 }
 
 // Advance runs n periods of the economy (clamped to [0, maxAdvancePerPoll]),
@@ -89,12 +90,23 @@ func capped[T any](series []T, n int) []T {
 	return series
 }
 
-// ApplyLevers perturbs the run's live economy (clamped) and returns the new abode.
-func (r *Run) ApplyLevers(u simulation.LeverUpdate) simulation.AbodeState {
+// Levers is a partial change to a run: the three levers of the general law and
+// the mobility of capital. A nil field leaves its lever alone.
+type Levers struct {
+	simulation.LeverUpdate
+	MobilityBP *int64 // clamped to [0, 10000]
+}
+
+// ApplyLevers perturbs the run's live economy (clamped) and returns the new abode
+// and mobility of capital.
+func (r *Run) ApplyLevers(u Levers) (simulation.AbodeState, int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.economy = r.economy.applyLevers(u)
-	return r.economy.abode
+	r.economy = r.economy.applyLevers(u.LeverUpdate)
+	if u.MobilityBP != nil {
+		r.economy.mobilityBP = min(max(*u.MobilityBP, 0), 10000)
+	}
+	return r.economy.abode, r.economy.mobilityBP
 }
 
 // Snapshot returns a race-free copy of the run's current state.
@@ -119,5 +131,6 @@ func (r *Run) Snapshot() RunSnapshot {
 		SumCost:       a.C + a.V,
 		SumSurplus:    a.S,
 		GeneralRateBP: a.GeneralRateBP,
+		MobilityBP:    r.economy.mobilityBP,
 	}
 }

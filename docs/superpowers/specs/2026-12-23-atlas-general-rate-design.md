@@ -1,6 +1,6 @@
 # Atlas: the general rate of profit (step 2)
 
-Status: approved by Aaron on 2026-12-23. Part A is built; Part B follows.
+Status: approved by Aaron on 2026-12-23. Both parts are built.
 Plan: <https://claude.ai/artifact/PeueYGEeEMMbafxLWaQB3F>
 Follows: `2026-12-23-atlas-one-economy-design.md` (step 1, merged as #632)
 

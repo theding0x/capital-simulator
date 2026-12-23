@@ -268,7 +268,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wd-nec, .wd-sur, .reserve-fill, .unit { transition: none; }
+  .wd-nec, .wd-sur, .reserve-fill, .unit, .gr-seg, .gr-track > .gr-dot { transition: none; }
   .rep-x-dot { animation: none !important; }
 }
 
@@ -399,6 +399,58 @@
 .rep-note { max-width: 52ch; font-style: italic; color: var(--ink-dim); text-wrap: pretty; }
 
 /* TRPF + trinity */
+/* from surplus-value to profit, and the general rate */
+.gr-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 22px 24px 18px;
+}
+.gr-subject { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; color: var(--ink); font-size: 0.9rem; }
+.gr-clear, .gr-table tbody button {
+  border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left;
+  text-transform: none; letter-spacing: normal;
+}
+.gr-clear { color: var(--ink-muted); font-size: 0.76rem; text-decoration: underline; text-underline-offset: 3px; }
+.gr-reading + .gr-reading { margin-top: 20px; }
+.gr-reading-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 0.8rem; color: var(--ink-muted); margin-bottom: 7px; }
+.gr-rate b { font-family: var(--font-mono); font-size: 1.05rem; color: var(--ink); margin-right: 4px; }
+.gr-bar { display: flex; gap: 2px; height: 26px; }
+.gr-seg { min-width: 2px; border-radius: 2px; transition: width 0.8s cubic-bezier(.4,0,.1,1); }
+.gr-seg.c, .gr-sw.c { background: var(--lead-hover); }
+.gr-seg.v, .gr-sw.v { background: var(--red); }
+.gr-seg.s, .gr-sw.s { background: var(--gold-bright); }
+.gr-seg.k, .gr-sw.k { background: var(--ink-muted); }
+.gr-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 8px; font-size: 0.76rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.gr-legend > span { display: inline-flex; align-items: center; gap: 7px; }
+.gr-sw { width: 9px; height: 9px; border-radius: 2px; }
+.gr-rule { width: 2px; height: 12px; background: var(--ink-muted); }
+.gr-dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); flex: none; }
+.gr-dot.own { background: var(--lead-hover); }
+.gr-dot.got { background: var(--gold-bright); }
+.gr-scroll { overflow-x: auto; margin-top: 12px; }
+.gr-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; color: var(--ink-muted); }
+.gr-table th, .gr-table td { padding: 5px 8px; text-align: right; font-weight: 400; white-space: nowrap; }
+.gr-table td { font-family: var(--font-mono); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.gr-table tr > :first-child { text-align: left; color: var(--ink); padding-left: 6px; }
+.gr-table thead th { font-size: 0.7rem; color: var(--ink-muted); border-bottom: 1px solid var(--border); }
+.gr-table tfoot > tr > * { border-top: 1px solid var(--border); color: var(--ink); }
+.gr-table tbody tr { cursor: pointer; }
+.gr-table tbody tr:hover { background: rgba(255,255,255,0.03); }
+.gr-table tbody tr.on { background: var(--gold-bg); }
+.gr-plot { width: 36%; min-width: 180px; }
+.gr-plot-h span:last-child { float: right; }
+.gr-plot-h span:first-child { float: left; }
+.gr-track { position: relative; height: 14px; }
+.gr-track > i { position: absolute; }
+.gr-track > .gr-dot { top: 50%; transform: translate(-50%, -50%); transition: left 0.8s cubic-bezier(.4,0,.1,1); }
+.gr-general { top: -5px; bottom: -5px; width: 1px; background: var(--ink-muted); }
+.gr-link { top: 6px; height: 2px; background: var(--ink-dim); }
+.gr-note { font-size: 0.78rem; line-height: 1.6; color: var(--ink-muted); margin: 14px 0 0; max-width: 78ch; }
+.gr-lever { display: grid; grid-template-columns: minmax(200px, 1fr) 1.4fr; gap: 28px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
+.gr-lever [class*="sub"] { color: var(--ink-muted); }
+.gr-lever p { font-size: 0.78rem; line-height: 1.6; color: var(--ink-muted); margin: 0; }
+.gr-links { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.78rem; color: var(--ink-muted); margin: 16px 0 0; }
+.gr-links a { color: var(--gold-bright); }
+
 .trpf-card {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-lg); padding: 22px 24px 18px;
@@ -595,5 +647,5 @@
 
 @media (max-width: 900px) {
   .strat-inner, .strat-head { padding-left: 22px; padding-right: 22px; }
-  .trinity-row { grid-template-columns: 1fr; }
+  .trinity-row, .gr-lever { grid-template-columns: 1fr; }
 }

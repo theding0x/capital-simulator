@@ -13,8 +13,21 @@ import { AuthBar } from "./components/AuthBar";
 const defaultChapterId =
   CHAPTERS.filter((c) => c.status === "done").at(-1)?.id ?? "v1-ch01";
 
-export default function App() {
-  const [activeChapterId, setActiveChapterId] = useState(defaultChapterId);
+interface AppProps {
+  /** Opens the dashboard on this chapter; an unknown id opens the default. */
+  initialChapterId?: string;
+}
+
+export default function App({ initialChapterId }: AppProps) {
+  const [activeChapterId, setActiveChapterId] = useState(
+    CHAPTERS.some((c) => c.id === initialChapterId) ? initialChapterId! : defaultChapterId
+  );
+  const selectChapter = (id: string) => {
+    setActiveChapterId(id);
+    // Keep the address on the chapter shown, without a hashchange, so that a
+    // reload returns to it.
+    window.history.replaceState(window.history.state, "", `#/chapters/${id}`);
+  };
   const [selectedNode, setSelectedNode] = useState<CircuitNode | null>(null);
   const [commodities, setCommodities] = useState<Commodity[]>([]);
   const [owners, setOwners] = useState<Owner[]>([]);
@@ -56,7 +69,7 @@ export default function App() {
         <Sidebar
           activeChapterId={activeChapterId}
           selectedNode={selectedNode}
-          onSelect={setActiveChapterId}
+          onSelect={selectChapter}
           onClearFilter={() => setSelectedNode(null)}
         />
         <ChapterShell
