@@ -26,6 +26,9 @@ type Run struct {
 	economy economy                       // the capitals, their totals and the live levers
 	periods []simulation.GeneralLawPeriod // past class relations, capped to maxSeries − 1
 	history []DistSeriesPoint             // rates of profit since the opening, thinned to maxHistory − 1
+	cycle   []CycleYear                   // past renewals and investments, capped to maxSeries − 1
+	crises  []CrisisRecord                // every crisis since the opening
+	rateBP  int64                         // the general rate of the year before
 	stride  int64                         // periods between points of history; 0 counts as 1
 	tick    int64
 }
@@ -59,7 +62,11 @@ func (r *Run) Advance(n int) {
 		a := r.economy.assess()
 		r.record(a.point(r.tick))
 		r.periods = capped(append(r.periods, a.lawPeriod(r.tick)), maxSeries-1)
-		r.economy = r.economy.advance(a)
+		next, f := r.economy.move(a)
+		r.cycle = capped(append(r.cycle, a.cycleYear(r.tick, f)), maxSeries-1)
+		r.crises = withYear(r.crises, a, f, r.tick, r.rateBP)
+		r.rateBP = a.GeneralRateBP
+		r.economy = next
 		r.tick++
 	}
 }
@@ -118,6 +125,12 @@ func (r *Run) Snapshot() RunSnapshot {
 	// other display of the same figure.
 	periods := append(slices.Clone(r.periods), a.lawPeriod(r.tick))
 	history := append(slices.Clone(r.history), a.point(r.tick))
+	_, f := r.economy.move(a)
+	circ := DeriveCirculation(a, r.economy.abode.AccumulationRateBP)
+	circ.Plant = r.economy.plantSnapshot(f)
+	circ.Plant.Cycle = append(slices.Clone(r.cycle), a.cycleYear(r.tick, f))
+	dist := DeriveDistribution(history, a)
+	dist.Crises = withYear(r.crises, a, f, r.tick, r.rateBP)
 
 	return RunSnapshot{
 		Tick:          r.tick,
@@ -125,8 +138,8 @@ func (r *Run) Snapshot() RunSnapshot {
 		Readout:       a.Readout,
 		Field:         a.Capitals,
 		Periods:       periods,
-		Circulation:   DeriveCirculation(a, r.economy.abode.AccumulationRateBP),
-		Distribution:  DeriveDistribution(history, a),
+		Circulation:   circ,
+		Distribution:  dist,
 		SumTotal:      a.Advanced,
 		SumCost:       a.C + a.V,
 		SumSurplus:    a.S,

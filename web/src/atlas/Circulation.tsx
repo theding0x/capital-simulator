@@ -1,5 +1,7 @@
-import type { CirculationSnapshot, DeptCVS } from "../types";
+import type { CirculationSnapshot, DeptCVS, FieldCapital } from "../types";
 import { formatPence } from "./animation";
+import { PlantCycle } from "./PlantCycle";
+import { Turnover } from "./Turnover";
 
 interface DeptBarProps {
   d: DeptCVS;
@@ -33,16 +35,20 @@ function DeptBar({ d }: DeptBarProps) {
 
 interface CirculationProps {
   circulation: CirculationSnapshot;
+  capitals: FieldCapital[];
   reduced: boolean;
 }
 
-/** Vol II · the two-department reproduction scheme. */
-export function Circulation({ circulation, reduced }: CirculationProps) {
+/** Vol II · time and turnover, then the two-department reproduction scheme. */
+export function Circulation({ circulation, capitals, reduced }: CirculationProps) {
   const c = circulation;
   const dI = c.departments.I;
   const dII = c.departments.II;
   return (
     <div className="strat-inner">
+      <Turnover capitals={capitals} />
+      <PlantCycle circulation={c} />
+
       <section className="rep-card">
         <div className="rep-head">
           <div>
@@ -104,6 +110,16 @@ export function Circulation({ circulation, reduced }: CirculationProps) {
               : "The keystone exchange closes the loop: Dept I’s wages + surplus buy Dept II’s consumer goods; Dept II’s constant capital buys Dept I’s machines."}
           </span>
         </div>
+        {c.hoarded_pence !== 0 && (
+          <p className="gr-note">
+            The scheme is drawn as if replacement equalled wear and all accumulated profit were invested in
+            its own year. In fact{" "}
+            {c.hoarded_pence > 0
+              ? `${formatPence(c.hoarded_pence)} more was hoarded than released this year`
+              : `${formatPence(-c.hoarded_pence)} more was released from hoards than added to them this year`}
+            . Who buys the product meanwhile is not yet simulated.
+          </p>
+        )}
       </section>
     </div>
   );

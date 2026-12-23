@@ -268,7 +268,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wd-nec, .wd-sur, .reserve-fill, .unit, .gr-seg, .gr-track > .gr-dot { transition: none; }
+  .wd-nec, .wd-sur, .reserve-fill, .unit, .gr-seg, .gr-track > .gr-dot, .pc-well > i { transition: none; }
   .rep-x-dot { animation: none !important; }
 }
 
@@ -450,6 +450,59 @@
 .gr-lever p { font-size: 0.78rem; line-height: 1.6; color: var(--ink-muted); margin: 0; }
 .gr-links { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.78rem; color: var(--ink-muted); margin: 16px 0 0; }
 .gr-links a { color: var(--gold-bright); }
+
+/* time and turnover: Vol. II Ch. 5–16 */
+.tm-work { background: var(--gold-bright); color: #1a1305; }
+.tm-nature { background: #7f93cf; color: #0b0d14; }
+.tm-stock { background: var(--lead); color: #eef1ff; }
+.tm-sell { background: #8f897b; color: #12110d; }
+.tm-buy { background: #56524a; color: var(--ink); }
+.tm-rows { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 7px; }
+.tm-rows > li { display: grid; grid-template-columns: 150px 66px 1fr; align-items: center; font-size: 0.78rem; color: var(--ink); }
+.tm-total { font-family: var(--font-mono); font-size: 0.72rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.tm-bar { display: flex; gap: 2px; height: 18px; }
+.tm-seg { flex: 1 1 0; min-width: 2px; border-radius: 2px; overflow: hidden; text-align: center; font: 0.68rem/18px var(--font-mono); }
+.gr-table .tl-body tr { cursor: default; }
+.tl-track { position: relative; height: 10px; }
+.tl-track > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 3px 3px 0; }
+.tl-year { background: var(--lead-hover); }
+.tl-once { background: var(--gold-bright); }
+.tl-track > .tl-once { box-shadow: 2px 0 0 var(--surface); }
+.pc-h { margin: 22px 0 10px; font-size: 0.82rem; font-weight: 600; color: var(--ink); }
+.pc-ages { display: flex; gap: 6px; }
+.pc-col { flex: 1 1 0; min-width: 0; display: grid; gap: 4px; text-align: center; font: 0.68rem var(--font-mono); color: var(--ink-muted); }
+.pc-well { height: 96px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--border); }
+.pc-well > i { width: 100%; max-width: 46px; border-radius: 3px 3px 0 0; background: var(--lead); transition: height 0.4s; }
+.pc-well > .bunch { background: #7f93cf; }
+.pc-well > .late { background: var(--red); }
+.pc-age { color: var(--ink); }
+.pc-renewed { background: var(--lead-hover); fill: var(--lead-hover); }
+.pc-invested { background: var(--gold-bright); fill: var(--gold-bright); }
+
+/* a plot over the years of a run */
+.yp + .yp { margin-top: 18px; }
+.yp-readout { display: flex; flex-wrap: wrap; gap: 4px 18px; min-height: 1.3em; margin-bottom: 8px; font-size: 0.76rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.yp-readout > span { display: inline-flex; align-items: center; gap: 7px; }
+.yp-readout > span:first-child { color: var(--ink); min-width: 62px; }
+.yp-row { display: flex; gap: 8px; }
+.yp-scale { width: 62px; display: flex; flex-direction: column; justify-content: space-between; text-align: right; font: 0.66rem/1 var(--font-mono); color: var(--ink-muted); }
+.yp-plot { position: relative; flex: 1; min-width: 0; border-bottom: 1px solid var(--border); cursor: crosshair; touch-action: pan-y; }
+.chart .yp-plot svg, .yp-plot svg { display: block; width: 100%; height: 100%; }
+.yp-plot path, .yp-grid { vector-effect: non-scaling-stroke; }
+.yp-grid { stroke: rgba(255,255,255,0.06); }
+.yp-line { fill: none; stroke-width: 2; }
+.yp-line.rate { stroke: var(--gold-bright); }
+.yp-line.without { stroke: var(--ink-muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.yp-line.mass { stroke: var(--lead-hover); }
+.yp-area { fill: var(--lead-dim); }
+.yp-key { width: 16px; height: 0; border-top: 2px solid; }
+.yp-key.rate { color: var(--gold-bright); }
+.yp-key.without { color: var(--ink-muted); border-top-style: dashed; }
+.yp-key.mass { color: var(--lead-hover); }
+.yp-mark, .yp-mark-key { width: 9px; height: 9px; border-radius: 50%; background: var(--red-hover); box-shadow: 0 0 0 2px var(--surface); }
+.yp-mark { position: absolute; transform: translate(-50%, 50%); }
+.yp-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-muted); pointer-events: none; }
+.yp-years { display: flex; justify-content: space-between; margin: 5px 0 0 70px; font: 0.66rem var(--font-mono); color: var(--ink-muted); }
 
 .trpf-card {
   background: var(--surface); border: 1px solid var(--border);
@@ -648,4 +701,6 @@
 @media (max-width: 900px) {
   .strat-inner, .strat-head { padding-left: 22px; padding-right: 22px; }
   .trinity-row, .gr-lever { grid-template-columns: 1fr; }
+  .tm-rows > li { grid-template-columns: 1fr auto; }
+  .tm-track { grid-column: 1 / -1; }
 }

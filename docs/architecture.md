@@ -1559,6 +1559,12 @@ capitals (`observatory/{capital,plant,year,economy,derivations}.go`). One period
   read as c + v + s and as cost-price + profit (Ch. 1–7), and the 13 trades at
   their own rates of profit beside the rate received, value and price of
   production (Ch. 8–12). `#/chapters/:id` opens the dashboard on a chapter.
+- Vol. II opens with three exhibits (`web/src/atlas/{Turnover,PlantCycle}.tsx`): one
+  turnover of each trade in days, by phase (Ch. 5, 12–14; the division is illustrative
+  and enters no calculation); s′, n and s′ × n for each trade (Ch. 9, 16); and the plant
+  by age, with renewal and new investment over the last 60 years (Ch. 8–9). The
+  falling-rate chart (Vol. III Ch. 13–15) marks each crisis and draws the rate without
+  the counteracting causes. `YearPlot.tsx` is the plot both share.
 - Vol. II shows the proportion between the departments that reproduction
   *requires*, with Department I at (C + ΔC) ÷ (C + V + S). It does not sort the
   13 trades.
@@ -1567,7 +1573,7 @@ capitals (`observatory/{capital,plant,year,economy,derivations}.go`). One period
 - Known limits: the figures above are calibrations, and the cycle is sensitive to
   them. Crises cease after year 94 and return only after year 1,800, when the
   labouring population has reached its ceiling. Production goes on through a crisis.
-  The falling-rate chart is thinned in a long run and may drop years of crisis.
+  The falling-rate line is thinned in a long run; the list of crises is not.
   A capital whose workers add no more than their wage shows no
   surplus-value, not a loss. Shares of the total capital hardly change at
   full mobility. The mobility lever takes the degree of equalisation as given; the

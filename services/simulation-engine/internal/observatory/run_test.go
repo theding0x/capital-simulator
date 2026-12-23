@@ -162,3 +162,67 @@ func TestRunMobilityLever(t *testing.T) {
 		}
 	}
 }
+
+// The chart is thinned, but no crisis is ever lost; each has the rate before it and,
+// from the next year, the rate after.
+func TestRunKeepsEveryCrisis(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	for r.tick < 14 {
+		r.Advance(1)
+	}
+	during := r.Snapshot()
+	if c := during.Distribution.Crises; len(c) != 1 || c[0].Period != 14 || c[0].RateAfterBP != 0 || c[0].RateBP != during.GeneralRateBP {
+		t.Fatalf("year 14: %+v", c)
+	}
+	if again := r.Snapshot(); len(again.Distribution.Crises) != 1 {
+		t.Fatalf("reading the run again gives %+v", again.Distribution.Crises)
+	}
+	r.Advance(1)
+	if after := r.Snapshot(); after.Distribution.Crises[0].RateAfterBP != after.GeneralRateBP {
+		t.Errorf("year 15: %+v, rate %d", after.Distribution.Crises, after.GeneralRateBP)
+	}
+	for r.tick < 1000 {
+		r.Advance(1)
+	}
+	snap := r.Snapshot()
+	if len(snap.Distribution.Crises) != 9 {
+		t.Fatalf("%d crises kept, want 9", len(snap.Distribution.Crises))
+	}
+	for i, c := range snap.Distribution.Crises {
+		if c.Period != int64(14+10*i) || c.RateBP >= c.RateBeforeBP || c.RateAfterBP <= c.RateBP || c.DestroyedPence <= 0 {
+			t.Errorf("crisis %d: %+v", i, c)
+		}
+	}
+}
+
+// The plant shown by age, with what awaits replacement, is the fixed capital of the
+// capitals, and the last year of the cycle is what the next step does.
+func TestRunPlantAgreesWithTheCapitals(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	for range 130 {
+		snap := r.Snapshot()
+		p := snap.Circulation.Plant
+		sum, fixed, hoard := p.AwaitingPence, int64(0), int64(0)
+		for _, pence := range p.ByAge {
+			sum += pence
+		}
+		for _, k := range snap.Field {
+			fixed += k.FixedPence()
+			hoard += k.HoardPence
+			if k.FixedPence()+k.CirculatingAdvance() != int64(k.TotalPence) {
+				t.Fatalf("year %d: %s: plant %d + %d ≠ %d", snap.Tick, k.Name, k.FixedPence(), k.CirculatingAdvance(), k.TotalPence)
+			}
+		}
+		if sum != fixed || hoard != p.HoardPence || len(p.Cycle) > maxSeries {
+			t.Fatalf("year %d: plant %d of %d, hoard %d of %d, %d years", snap.Tick, sum, fixed, p.HoardPence, hoard, len(p.Cycle))
+		}
+		present := p.Cycle[len(p.Cycle)-1]
+		r.Advance(1)
+		next := r.Snapshot().Circulation.Plant
+		if past := next.Cycle[len(next.Cycle)-2]; past != present || next.HoardPence-p.HoardPence != p.HoardedPence {
+			t.Fatalf("year %d: shown %+v, done %+v", snap.Tick, present, past)
+		}
+	}
+}

@@ -48,9 +48,12 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
           Where capital accumulates fast enough, the <span className="l">mass</span> of profit rises
           as the rate falls. A growing reserve army depresses wages below the value of
           labour-power, which raises the rate of surplus-value and slows the fall. The chart is
-          the whole of this run.
+          the whole of this run. When accumulation raises the capital and not the mass of
+          profit, a <span className="r">crisis</span> breaks out: <em>&ldquo;always but momentary and
+          forcible solutions of the existing contradictions&rdquo;</em> (Ch. 15). Plant is written
+          off, and the rate recovers for a time.
         </p>
-        <TRPFChart series={d.dist_series} />
+        <TRPFChart series={d.dist_series} crises={d.crises} />
       </section>
 
       <div className="stat-row">

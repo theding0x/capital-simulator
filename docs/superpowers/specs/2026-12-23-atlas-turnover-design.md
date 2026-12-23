@@ -1,6 +1,6 @@
 # Atlas: time and turnover (step 3)
 
-Status: approved by Aaron on 2026-12-23. Part A is built; part B is not.
+Status: approved by Aaron on 2026-12-23. Parts A (#644) and B are built.
 Plan: <https://claude.ai/artifact/PeueYGEeEMMbafxLWaQB3F>
 Follows: `2026-12-23-atlas-general-rate-design.md` (step 2, merged as #633 and #643)
 

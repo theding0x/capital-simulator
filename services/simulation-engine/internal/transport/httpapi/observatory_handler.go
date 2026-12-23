@@ -40,7 +40,12 @@ type fieldCapitalDTO struct {
 	SurplusRateBP   int64  `json:"surplus_rate_bp"` // its own s′, not the average
 	ProfitPence     int64  `json:"profit_pence"`    // what it receives of Σs
 	Status          string `json:"status"`
-	TurnoverNumber  int64  `json:"turnover_number"`
+	TurnoverNumber  int64  `json:"turnover_number"` // turnovers a year of the circulating capital
+	FixedPence      int64  `json:"fixed_pence"`
+	// The advance needed to keep a year's materials and wages in motion.
+	CirculatingPence    int64                    `json:"circulating_pence"`
+	AnnualSurplusRateBP int64                    `json:"annual_surplus_rate_bp"` // s′ × n
+	TurnoverDays        observatory.TurnoverDays `json:"turnover_days"`
 }
 
 type aggregateVitalsDTO struct {
@@ -92,6 +97,29 @@ type circulationDTO struct {
 	DeptIIConstantPence   int64 `json:"dept_ii_constant_pence"`
 	AccumulationRateBP    int64 `json:"accumulation_rate_bp"`
 	Extended              bool  `json:"extended"`
+
+	PlantByAge         []int64        `json:"plant_by_age"` // by completed years of use
+	PlantAwaitingPence int64          `json:"plant_awaiting_pence"`
+	HoardPence         int64          `json:"hoard_pence"`
+	HoardedPence       int64          `json:"hoarded_pence"` // this year, net; may be negative
+	CycleSeries        []cycleYearDTO `json:"cycle_series"`
+}
+
+type cycleYearDTO struct {
+	Period        int64 `json:"period"`
+	AdvancedPence int64 `json:"advanced_pence"`
+	RenewedPence  int64 `json:"renewed_pence"`
+	InvestedPence int64 `json:"invested_pence"`
+	Crisis        bool  `json:"crisis"`
+}
+
+type crisisDTO struct {
+	Period         int64 `json:"period"`
+	DestroyedPence int64 `json:"destroyed_pence"`
+	AdvancedPence  int64 `json:"advanced_pence"`
+	RateBeforeBP   int64 `json:"rate_before_bp"`
+	RateBP         int64 `json:"rate_bp"`
+	RateAfterBP    int64 `json:"rate_after_bp"` // 0 until the next year
 }
 
 type distSeriesPointDTO struct {
@@ -139,6 +167,7 @@ type distributionDTO struct {
 	LoanablePence   int64                `json:"loanable_pence"`
 	FictitiousPence int64                `json:"fictitious_pence"`
 	DistSeries      []distSeriesPointDTO `json:"dist_series"`
+	Crises          []crisisDTO          `json:"crises"` // never thinned
 	Rent            rentDTO              `json:"rent"`
 	Trinity         trinityDTO           `json:"trinity"`
 }
@@ -181,20 +210,24 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 	}
 	for i, fc := range snap.Field {
 		resp.Capitals[i] = fieldCapitalDTO{
-			ID:              string(fc.ID),
-			Name:            fc.Name,
-			TotalPence:      int64(fc.TotalPence),
-			MoneyPence:      int64(fc.MoneyPence),
-			ProductionPence: int64(fc.ProductionPence),
-			CommodityPence:  int64(fc.CommodityPence),
-			CostPricePence:  int64(fc.CostPricePence),
-			SurplusPence:    int64(fc.SurplusPence),
-			ConstantPence:   fc.ConstantPence,
-			VariablePence:   fc.VariablePence,
-			SurplusRateBP:   fc.SurplusRateBP,
-			ProfitPence:     fc.ProfitPence,
-			Status:          string(fc.Status),
-			TurnoverNumber:  fc.TurnoversPerYear,
+			ID:                  string(fc.ID),
+			Name:                fc.Name,
+			TotalPence:          int64(fc.TotalPence),
+			MoneyPence:          int64(fc.MoneyPence),
+			ProductionPence:     int64(fc.ProductionPence),
+			CommodityPence:      int64(fc.CommodityPence),
+			CostPricePence:      int64(fc.CostPricePence),
+			SurplusPence:        int64(fc.SurplusPence),
+			ConstantPence:       fc.ConstantPence,
+			VariablePence:       fc.VariablePence,
+			SurplusRateBP:       fc.SurplusRateBP,
+			ProfitPence:         fc.ProfitPence,
+			Status:              string(fc.Status),
+			TurnoverNumber:      fc.TurnoversPerYear,
+			FixedPence:          fc.FixedPence(),
+			CirculatingPence:    fc.CirculatingAdvance(),
+			AnnualSurplusRateBP: fc.AnnualSurplusRateBP(),
+			TurnoverDays:        fc.Days,
 		}
 	}
 	// The field aggregate is summed once in Run.Snapshot under the lock; reuse it.
@@ -244,6 +277,14 @@ func mapCirculationDTO(c observatory.CirculationSnapshot) circulationDTO {
 		DeptIIConstantPence:   c.DeptIIConstantPence,
 		AccumulationRateBP:    c.AccumulationRateBP,
 		Extended:              c.Extended,
+		PlantByAge:            append([]int64{}, c.Plant.ByAge...),
+		PlantAwaitingPence:    c.Plant.AwaitingPence,
+		HoardPence:            c.Plant.HoardPence,
+		HoardedPence:          c.Plant.HoardedPence,
+		CycleSeries:           make([]cycleYearDTO, len(c.Plant.Cycle)),
+	}
+	for i, y := range c.Plant.Cycle {
+		dto.CycleSeries[i] = cycleYearDTO(y)
 	}
 	dto.Departments.I = deptCVSDTO{C: c.Departments.I.C, V: c.Departments.I.V, S: c.Departments.I.S}
 	dto.Departments.II = deptCVSDTO{C: c.Departments.II.C, V: c.Departments.II.V, S: c.Departments.II.S}
@@ -261,6 +302,10 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 			Crisis:          p.Crisis,
 			WithoutCausesBP: p.WithoutCausesBP,
 		}
+	}
+	crises := make([]crisisDTO, len(d.Crises))
+	for i, c := range d.Crises {
+		crises[i] = crisisDTO(c)
 	}
 	grades := make([]soilGradeDTO, len(d.Rent.Grades))
 	for i, g := range d.Rent.Grades {
@@ -284,6 +329,7 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 		LoanablePence:   d.LoanablePence,
 		FictitiousPence: d.FictitiousPence,
 		DistSeries:      series,
+		Crises:          crises,
 		Rent: rentDTO{
 			Grades:               grades,
 			WaterlinePence:       d.Rent.WaterlinePence,

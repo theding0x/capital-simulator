@@ -182,3 +182,21 @@ func TestSetObservatoryLevers(t *testing.T) {
 		t.Errorf("malformed code = %d, want 400", badRec.Code)
 	}
 }
+
+// The turnover fields reach the wire, and no list is ever null.
+func TestGetObservatorySnapshotTurnover(t *testing.T) {
+	t.Parallel()
+	resp := snapshot(t, New(nil, Deps{Observatory: newTestObservatory(t)}), "turnover", 0)
+	for _, k := range resp.Capitals {
+		if k.FixedPence+k.CirculatingPence != k.TotalPence || k.AnnualSurplusRateBP != k.SurplusRateBP*k.TurnoverNumber {
+			t.Errorf("%s: plant %d + %d of %d, s′ %d × %d = %d", k.ID, k.FixedPence, k.CirculatingPence, k.TotalPence,
+				k.SurplusRateBP, k.TurnoverNumber, k.AnnualSurplusRateBP)
+		}
+	}
+	if c := resp.Circulation; len(c.PlantByAge) != 10 || len(c.CycleSeries) != 1 {
+		t.Errorf("%d ages and %d years, want 10 and 1", len(c.PlantByAge), len(c.CycleSeries))
+	}
+	if resp.Distribution.Crises == nil {
+		t.Error("crises must be an empty list, not null")
+	}
+}

@@ -77,9 +77,9 @@ func TestOpeningPlantKeepsTheSeeds(t *testing.T) {
 func TestTurnoverRaisesTheRateOfProfit(t *testing.T) {
 	t.Parallel()
 	k := newCapitals(seedField(), defaultCalibration())[0]
-	slow := k.FixedPence() + k.circulatingAdvance()
+	slow := k.FixedPence() + k.CirculatingAdvance()
 	k.TurnoversPerYear *= 2
-	if fast := k.FixedPence() + k.circulatingAdvance(); fast >= slow || RateBP(int64(k.SurplusPence), fast) <= RateBP(int64(k.SurplusPence), slow) {
+	if fast := k.FixedPence() + k.CirculatingAdvance(); fast >= slow || RateBP(int64(k.SurplusPence), fast) <= RateBP(int64(k.SurplusPence), slow) {
 		t.Errorf("advance %d → %d with twice the turnovers", slow, fast)
 	}
 }
@@ -302,6 +302,20 @@ func TestYearOfOddCapitals(t *testing.T) {
 				t.Fatalf("%s, year %d: %d, want %d", fc.ID, year, got, before+7-f.Destroyed)
 			}
 			k = next
+		}
+	}
+}
+
+// Every trade's days are one turnover, and its working period lies within the text.
+func TestTurnoverDaysAreOneTurnover(t *testing.T) {
+	t.Parallel()
+	for _, k := range newCapitals(seedField(), defaultCalibration()) {
+		d := k.Days
+		if sum := d.Work + d.Nature + d.Stock + d.Sell + d.Buy; sum*k.TurnoversPerYear != 360 || d.Work <= 0 {
+			t.Errorf("%s: %+v sums to %d at %d turnovers a year", k.Name, d, sum, k.TurnoversPerYear)
+		}
+		if k.Name == "Locomotive works" && d.Work != 90 || k.Name == "Tannery" && (d.Nature < 45 || d.Nature > 60) {
+			t.Errorf("%s: %+v departs from Vol. II Ch. 12–13", k.Name, d)
 		}
 	}
 }
