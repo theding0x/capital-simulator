@@ -52,6 +52,11 @@ type economy struct {
 	// pressureBP is the reserve army of the period before, as a part of the
 	// labouring population. It presses on the wage paid now.
 	pressureBP int64
+	// mobilityBP is the degree to which competition equalises the rates of profit,
+	// "to a greater or lesser degree, depending on the extent of capitalist
+	// development" (Vol. III Ch. 10). 10000: every capital draws the average
+	// profit. 0: each keeps the surplus-value it produces.
+	mobilityBP int64
 }
 
 // assessment is the economy read at one instant: what every depth displays.
@@ -74,7 +79,7 @@ type assessment struct {
 // keeps the wage, the accumulation rate and the ratio of labour supply to
 // employment; c, v and the average rate of surplus-value come from the capitals.
 func newEconomy(seed simulation.AbodeState, field []circulation.FieldCapital) economy {
-	e := economy{abode: seed, capitals: newCapitals(field), openingWagePence: seed.BaseWagePence}
+	e := economy{abode: seed, capitals: newCapitals(field), openingWagePence: seed.BaseWagePence, mobilityBP: 10000}
 	e.sumStock()
 	// The marginal composition, displacement and mechanisation of the persisted
 	// general law have no part in this economy.
@@ -145,9 +150,8 @@ func (e economy) newValuePerWorker(k Capital) int64 {
 }
 
 // assess reads the economy: v at the wage paid gives the workers employed; each
-// capital produces s = v × (new value per worker − wage) ÷ wage; and the total is
-// shared out by capital advanced, so that each draws the average profit (Vol. III
-// Ch. 9). A capital whose workers add no more than their wage produces no
+// capital produces s = v × (new value per worker − wage) ÷ wage; and competition
+// equalises the profits as far as capital is mobile (distribute). A capital whose workers add no more than their wage produces no
 // surplus-value; the loss is not shown.
 func (e economy) assess() assessment {
 	a := assessment{
@@ -174,7 +178,7 @@ func (e economy) assess() assessment {
 	a.GeneralRateBP = RateBP(a.S, a.Advanced)
 
 	var accumulated int64
-	for i, profit := range shareOut(a.S, advances) {
+	for i, profit := range e.distribute(a.Capitals, advances) {
 		k := &a.Capitals[i]
 		k.ProfitPence = profit
 		sum := mulDiv(profit, e.abode.AccumulationRateBP, 10000)
@@ -192,6 +196,25 @@ func (e economy) assess() assessment {
 	}
 	a.Readout = e.readout(a, wage)
 	return a
+}
+
+// distribute gives the profit of each capital: (1 − mobility) × its own
+// surplus-value + mobility × the average profit on its advance (Vol. III
+// Ch. 9–10). The profits sum to the total surplus-value exactly at every degree
+// of mobility, so prices, cost-price + profit, sum to the total value.
+func (e economy) distribute(capitals []Capital, advances []int64) []int64 {
+	var pool int64
+	kept := make([]int64, len(capitals))
+	for i, k := range capitals {
+		own := int64(k.SurplusPence)
+		pooled := mulDiv(own, e.mobilityBP, 10000)
+		kept[i] = own - pooled
+		pool += pooled
+	}
+	for i, share := range shareOut(pool, advances) {
+		kept[i] += share
+	}
+	return kept
 }
 
 // readout is the class relation of the assessment. Wage × employed is v, to

@@ -3,7 +3,7 @@ import type { AbodeReadout, LeverUpdate } from "../types";
 import { api } from "../api";
 import { formatBP, formatPence } from "./animation";
 
-function Lever(props: {
+export function Lever(props: {
   label: string;
   sub: string;
   value: number;

@@ -299,7 +299,11 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
               <h2 className="strat-title">The totality — where surplus distributes, and the rate falls</h2>
             </div>
             {snapshot?.distribution && (
-              <Totality distribution={snapshot.distribution} />
+              <Totality
+                distribution={snapshot.distribution}
+                capitals={snapshot.capitals}
+                aggregate={snapshot.aggregate}
+              />
             )}
           </section>
 

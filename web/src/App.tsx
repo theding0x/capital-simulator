@@ -13,8 +13,15 @@ import { AuthBar } from "./components/AuthBar";
 const defaultChapterId =
   CHAPTERS.filter((c) => c.status === "done").at(-1)?.id ?? "v1-ch01";
 
-export default function App() {
-  const [activeChapterId, setActiveChapterId] = useState(defaultChapterId);
+interface AppProps {
+  /** Opens the dashboard on this chapter; an unknown id opens the default. */
+  initialChapterId?: string;
+}
+
+export default function App({ initialChapterId }: AppProps) {
+  const [activeChapterId, setActiveChapterId] = useState(
+    CHAPTERS.some((c) => c.id === initialChapterId) ? initialChapterId! : defaultChapterId
+  );
   const [selectedNode, setSelectedNode] = useState<CircuitNode | null>(null);
   const [commodities, setCommodities] = useState<Commodity[]>([]);
   const [owners, setOwners] = useState<Owner[]>([]);

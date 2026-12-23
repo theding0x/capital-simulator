@@ -137,7 +137,7 @@ func TestSetObservatoryLevers(t *testing.T) {
 	t.Parallel()
 	h := New(nil, Deps{Observatory: newTestObservatory(t)})
 
-	body := `{"accumulation_rate_bp": 0, "surplus_rate_base_bp": 30000}`
+	body := `{"accumulation_rate_bp": 0, "surplus_rate_base_bp": 30000, "capital_mobility_bp": 2500}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/observatory/levers", strings.NewReader(body))
 	req.Header.Set("X-Atlas-Session", "lev")
 	rec := httptest.NewRecorder()
@@ -149,11 +149,12 @@ func TestSetObservatoryLevers(t *testing.T) {
 		SurplusRateBaseBP  int64 `json:"surplus_rate_base_bp"`
 		BaseWagePence      int64 `json:"base_wage_pence"`
 		AccumulationRateBP int64 `json:"accumulation_rate_bp"`
+		CapitalMobilityBP  int64 `json:"capital_mobility_bp"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.AccumulationRateBP != 0 || resp.SurplusRateBaseBP != 30000 {
+	if resp.AccumulationRateBP != 0 || resp.SurplusRateBaseBP != 30000 || resp.CapitalMobilityBP != 2500 {
 		t.Errorf("levers not applied: %+v", resp)
 	}
 	if resp.BaseWagePence != 2500 {
@@ -162,13 +163,13 @@ func TestSetObservatoryLevers(t *testing.T) {
 
 	// reflected in the SAME session's snapshot
 	same := snapshot(t, h, "lev", 0)
-	if same.Abode.SurplusRateBaseBP != 30000 || same.Abode.AccumulationRateBP != 0 {
+	if same.Abode.SurplusRateBaseBP != 30000 || same.Abode.AccumulationRateBP != 0 || same.Aggregate.CapitalMobilityBP != 2500 {
 		t.Errorf("levers not reflected in session snapshot: %+v", same.Abode)
 	}
 
 	// a DIFFERENT session still sees the seed default (10000)
 	other := snapshot(t, h, "other", 0)
-	if other.Abode.SurplusRateBaseBP == 30000 {
+	if other.Abode.SurplusRateBaseBP == 30000 || other.Aggregate.CapitalMobilityBP != 10000 {
 		t.Error("levers leaked across sessions")
 	}
 

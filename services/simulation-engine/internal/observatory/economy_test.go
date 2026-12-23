@@ -323,11 +323,15 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 		"as seeded": nil,
 		"extreme":   ptr(levers(100000, 1_000_000_000, 10000)),
 		"cheap":     ptr(levers(100000, 1, 10000)),
+		"immobile":  ptr(levers(100000, 1, 10000)),
 	}
 	for name, u := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := seedEconomy()
+			if name == "immobile" {
+				e.mobilityBP = 0
+			}
 			if u != nil {
 				e = e.applyLevers(*u)
 			}
@@ -351,3 +355,73 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Vol. III Ch. 9–10: whatever the degree of equalisation, Σ profit = Σ s and
+// Σ prices = Σ values. Without it each capital keeps what it produces.
+func TestEconomyProfitsAndPricesConserve(t *testing.T) {
+	t.Parallel()
+	for _, mobility := range []int64{0, 3333, 5000, 10000} {
+		e := seedEconomy()
+		e.mobilityBP = mobility
+		for period := 0; period <= 60; period++ {
+			a := e.assess()
+			var profit, value, price int64
+			for _, k := range a.Capitals {
+				s, average := int64(k.SurplusPence), mulDiv(a.S, int64(k.TotalPence), a.Advanced)
+				if want := s + mulDiv(average, mobility, 10000) - mulDiv(s, mobility, 10000); abs(k.ProfitPence-want) > 2 {
+					t.Fatalf("mobility %d, period %d: %s draws %d, want %d", mobility, period, k.Name, k.ProfitPence, want)
+				}
+				if mobility == 0 && k.ProfitPence != s {
+					t.Fatalf("period %d: immobile %s draws %d, produced %d", period, k.Name, k.ProfitPence, s)
+				}
+				profit += k.ProfitPence
+				value += int64(k.CostPricePence) + s
+				price += int64(k.CostPricePence) + k.ProfitPence
+			}
+			if profit != a.S || price != value || value != a.C+a.V+a.S {
+				t.Fatalf("mobility %d, period %d: Σ profit %d of %d, Σ prices %d of %d", mobility, period, profit, a.S, price, value)
+			}
+			e = e.advance(a)
+		}
+	}
+}
+
+// Sold at their values, the commodities of a trade of low composition let its
+// capital outgrow the rest. The spinning mill goes from 9.5% to 15.8% of the total.
+func TestEconomyImmobileCapitalsDiverge(t *testing.T) {
+	t.Parallel()
+	mill := func(mobility int64) int64 {
+		e := seedEconomy()
+		e.mobilityBP = mobility
+		for i := 0; i < 60; i++ {
+			e = e.advance(e.assess())
+		}
+		a := e.assess()
+		return RateBP(int64(a.Capitals[0].TotalPence), a.Advanced)
+	}
+	if got := mill(10000); abs(got-954) > 2 {
+		t.Errorf("mill's share at full mobility = %d bp, want its opening 954", got)
+	}
+	if got := mill(0); abs(got-1580) > 30 {
+		t.Errorf("mill's share without mobility = %d bp, want about 1580", got)
+	}
+}
+
+// The working-day lever sets the average rate as it now stands, although the
+// weights of the trades have shifted since the opening.
+func TestEconomyWorkingDayLeverReanchors(t *testing.T) {
+	t.Parallel()
+	e := seedEconomy()
+	e.mobilityBP = 0
+	for i := 0; i < 60; i++ {
+		e = e.advance(e.assess())
+	}
+	e.pressureBP = 0
+	if drift := abs(e.averageOwnRateBP() - e.anchorRateBP); drift < 50 {
+		t.Fatalf("the average drifted by only %d bp, so the test proves nothing", drift)
+	}
+	e = e.applyLevers(simulation.LeverUpdate{SurplusRateBaseBP: ptr(int64(20000))})
+	if got := e.assess().Readout.RateOfExploitationBP; abs(got-20000) > 5 {
+		t.Errorf("average s′ = %d, want the 20000 set", got)
+	}
+}

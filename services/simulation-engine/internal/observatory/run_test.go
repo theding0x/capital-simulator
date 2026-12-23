@@ -59,7 +59,7 @@ func TestRunApplyLeversClampsAndPersistsInSession(t *testing.T) {
 	t.Parallel()
 	r := seedRun()
 	over := int64(999999)
-	abode := r.ApplyLevers(simulation.LeverUpdate{SurplusRateBaseBP: &over})
+	abode, _ := r.ApplyLevers(Levers{LeverUpdate: simulation.LeverUpdate{SurplusRateBaseBP: &over}})
 	if abode.SurplusRateBaseBP != 100000 {
 		t.Fatalf("returned SurplusRateBaseBP = %d, want clamped 100000", abode.SurplusRateBaseBP)
 	}
@@ -120,7 +120,7 @@ func TestRunLeversActWhilePaused(t *testing.T) {
 	r := &Run{economy: seedEconomy()}
 	before := r.Snapshot()
 	double := before.Abode.SurplusRateBaseBP * 2
-	r.ApplyLevers(simulation.LeverUpdate{SurplusRateBaseBP: &double})
+	r.ApplyLevers(Levers{LeverUpdate: simulation.LeverUpdate{SurplusRateBaseBP: &double}})
 	after := r.Snapshot()
 	if after.Tick != before.Tick {
 		t.Errorf("tick moved to %d", after.Tick)
@@ -147,5 +147,18 @@ func TestRunSnapshotIsUnalteredByLaterPeriods(t *testing.T) {
 	}
 	if !slices.Equal(snap.Periods, periods) || !slices.Equal(snap.Distribution.DistSeries, series) {
 		t.Error("a returned snapshot changed as the run went on")
+	}
+}
+
+func TestRunMobilityLever(t *testing.T) {
+	t.Parallel()
+	r := &Run{economy: seedEconomy()}
+	if got := r.Snapshot().MobilityBP; got != 10000 {
+		t.Errorf("opening mobility = %d, want 10000", got)
+	}
+	for given, want := range map[int64]int64{-5: 0, 4000: 4000, 20000: 10000} {
+		if _, got := r.ApplyLevers(Levers{MobilityBP: &given}); got != want {
+			t.Errorf("mobility %d applied as %d, want %d", given, got, want)
+		}
 	}
 }

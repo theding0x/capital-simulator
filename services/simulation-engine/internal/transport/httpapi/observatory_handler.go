@@ -28,6 +28,7 @@ type observatorySnapshotResponse struct {
 
 type fieldCapitalDTO struct {
 	ID              string `json:"id"`
+	Name            string `json:"name"`
 	TotalPence      int64  `json:"total_pence"`
 	MoneyPence      int64  `json:"money_pence"`
 	ProductionPence int64  `json:"production_pence"`
@@ -37,7 +38,7 @@ type fieldCapitalDTO struct {
 	ConstantPence   int64  `json:"constant_pence"`
 	VariablePence   int64  `json:"variable_pence"`
 	SurplusRateBP   int64  `json:"surplus_rate_bp"` // its own s′, not the average
-	ProfitPence     int64  `json:"profit_pence"`    // its share of Σs, by capital advanced
+	ProfitPence     int64  `json:"profit_pence"`    // what it receives of Σs
 	Status          string `json:"status"`
 	TurnoverNumber  int64  `json:"turnover_number"`
 }
@@ -47,6 +48,7 @@ type aggregateVitalsDTO struct {
 	CostPricePence          int64 `json:"cost_price_pence"`
 	SurplusPence            int64 `json:"surplus_pence"`
 	AvgRateOfProfitBP       int64 `json:"avg_rate_of_profit_bp"`
+	CapitalMobilityBP       int64 `json:"capital_mobility_bp"` // 10000 = profits fully equalised
 }
 
 type abodeDTO struct {
@@ -179,6 +181,7 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 	for i, fc := range snap.Field {
 		resp.Capitals[i] = fieldCapitalDTO{
 			ID:              string(fc.ID),
+			Name:            fc.Name,
 			TotalPence:      int64(fc.TotalPence),
 			MoneyPence:      int64(fc.MoneyPence),
 			ProductionPence: int64(fc.ProductionPence),
@@ -199,6 +202,7 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 		CostPricePence:          snap.SumCost,
 		SurplusPence:            snap.SumSurplus,
 		AvgRateOfProfitBP:       snap.GeneralRateBP,
+		CapitalMobilityBP:       snap.MobilityBP,
 	}
 	ar := snap.Readout
 	law := make([]generalLawPeriodDTO, len(snap.Periods))

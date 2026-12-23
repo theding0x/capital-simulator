@@ -1,0 +1,303 @@
+import { useState } from "react";
+import type { AggregateVitals, FieldCapital } from "../types";
+import { api } from "../api";
+import { formatBP, formatPence } from "./animation";
+import { Lever } from "./Levers";
+
+/** One capital, or the total social capital, as both readings need it. */
+interface Advance {
+  name: string;
+  c: number;
+  v: number;
+  s: number;
+  advanced: number;
+  received: number; // the profit drawn after equalisation
+}
+
+const ALL = "The total social capital";
+
+const ratioBP = (part: number, whole: number) => (whole > 0 ? (part / whole) * 10000 : 0);
+/** A difference in pounds with its sign; under half a pound it reads £0. */
+const signed = (pence: number) =>
+  Math.abs(pence) < 50 ? "£0" : (pence < 0 ? "−" : "+") + formatPence(Math.abs(pence));
+const width = (part: number, whole: number) => `${whole > 0 ? (part / whole) * 100 : 0}%`;
+
+/** Vol III · Ch. 1–12: surplus-value takes the form of profit, and the rates of
+ *  profit of the several trades form a general rate. */
+export function GeneralRate({ capitals, aggregate }: { capitals: FieldCapital[]; aggregate: AggregateVitals }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  if (capitals.length === 0) return null;
+
+  const one = capitals.find((k) => k.id === selected);
+  const sum = (pick: (k: FieldCapital) => number) => capitals.reduce((total, k) => total + pick(k), 0);
+  const shown: Advance = one
+    ? { name: one.name, c: one.constant_pence, v: one.variable_pence, s: one.surplus_pence, advanced: one.total_pence, received: one.profit_pence }
+    : {
+        name: ALL,
+        c: sum((k) => k.constant_pence),
+        v: sum((k) => k.variable_pence),
+        s: aggregate.surplus_pence,
+        advanced: aggregate.total_social_capital_pence,
+        received: aggregate.surplus_pence,
+      };
+
+  return (
+    <>
+      <ProfitForm shown={shown} onClear={one ? () => setSelected(null) : undefined} />
+      <Equalisation
+        capitals={capitals}
+        aggregate={aggregate}
+        selected={selected}
+        onSelect={(id) => setSelected((was) => (was === id ? null : id))}
+      />
+    </>
+  );
+}
+
+/** Ch. 1–7: one bar read twice. */
+function ProfitForm({ shown, onClear }: { shown: Advance; onClear?: () => void }) {
+  const { c, v, s, advanced, received } = shown;
+  const value = c + v + s;
+  return (
+    <section className="gr-card" data-testid="profit-form">
+      <div className="strat-eyebrow">Vol III &middot; Ch. 1&ndash;7 &mdash; from surplus-value to profit</div>
+      <h3 className="strat-h">One product, read twice</h3>
+      <p className="strat-gloss">
+        The value of the product does not change. In the second reading constant and variable capital
+        merge into the cost-price, and the surplus-value, measured against the whole capital advanced,
+        appears as its offspring: profit. Surplus-value and its rate are{" "}
+        <em>&ldquo;the invisible and unknown essence that wants investigating&rdquo;</em> (Ch. 2).
+      </p>
+      <div className="gr-subject">
+        <b>{shown.name}</b>
+        {onClear && (
+          <button type="button" className="gr-clear" onClick={onClear}>
+            show all capitals
+          </button>
+        )}
+      </div>
+
+      <Reading
+        title="As produced"
+        rate="s ÷ v, the rate of surplus-value"
+        rateBP={ratioBP(s, v)}
+        parts={[
+          { label: "constant capital", pence: c, tone: "c" },
+          { label: "variable capital", pence: v, tone: "v" },
+          { label: "surplus-value", pence: s, tone: "s" },
+        ]}
+        value={value}
+      />
+      <Reading
+        title="As it appears"
+        rate={`profit ÷ ${formatPence(advanced)} advanced, the rate of profit`}
+        rateBP={ratioBP(s, advanced)}
+        parts={[
+          { label: "cost-price", pence: c + v, tone: "k" },
+          { label: "profit", pence: s, tone: "s" },
+        ]}
+        value={value}
+      />
+      {Math.abs(received - s) >= 50 && (
+        <p className="gr-note">
+          This is the product at its value. Competition gives this capital {formatPence(received)} of profit
+          instead of {formatPence(s)}, as the table below shows.
+        </p>
+      )}
+    </section>
+  );
+}
+
+interface Part {
+  label: string;
+  pence: number;
+  tone: "c" | "v" | "s" | "k";
+}
+
+function Reading(props: { title: string; rate: string; rateBP: number; parts: Part[]; value: number }) {
+  return (
+    <div className="gr-reading">
+      <div className="gr-reading-head">
+        <span>{props.title}</span>
+        <span className="gr-rate">
+          <b>{formatBP(props.rateBP)}</b> {props.rate}
+        </span>
+      </div>
+      <div className="gr-bar" aria-hidden="true">
+        {props.parts.map((p) => (
+          <div
+            key={p.label}
+            className={`gr-seg ${p.tone}`}
+            style={{ width: width(p.pence, props.value) }}
+            title={`${p.label} ${formatPence(p.pence)}`}
+          />
+        ))}
+      </div>
+      <div className="gr-legend">
+        {props.parts.map((p) => (
+          <span key={p.label}>
+            <i className={`gr-sw ${p.tone}`} /> {p.label} {formatPence(p.pence)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface EqualisationProps {
+  capitals: FieldCapital[];
+  aggregate: AggregateVitals;
+  selected: string | null;
+  onSelect: (id: string) => void;
+}
+
+/** Ch. 8–12: each trade's own rate of profit, and the rate it receives. */
+function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationProps) {
+  const [mobility, setMobility] = useState(aggregate.capital_mobility_bp);
+  const general = aggregate.avg_rate_of_profit_bp;
+  const full = aggregate.capital_mobility_bp >= 10000;
+  const rows = capitals
+    .map((k) => ({
+      ...k,
+      composition: k.variable_pence > 0 ? k.constant_pence / k.variable_pence : Infinity,
+      own: ratioBP(k.surplus_pence, k.total_pence),
+      received: ratioBP(k.profit_pence, k.total_pence),
+      value: k.cost_price_pence + k.surplus_pence,
+      price: k.cost_price_pence + k.profit_pence,
+    }))
+    .sort((a, b) => a.composition - b.composition || a.id.localeCompare(b.id));
+  const top = Math.max(...rows.map((r) => Math.max(r.own, r.received)), general, 1) * 1.04;
+  const values = rows.reduce((t, r) => t + r.value, 0);
+  const prices = rows.reduce((t, r) => t + r.price, 0);
+  const profits = rows.reduce((t, r) => t + r.profit_pence, 0);
+
+  return (
+    <section className="gr-card" data-testid="general-rate">
+      <div className="strat-eyebrow">Vol III &middot; Ch. 8&ndash;12 &mdash; the general rate forms</div>
+      <h3 className="strat-h">Unequal rates, one average</h3>
+      <p className="strat-gloss">
+        Each trade produces surplus-value at its own rate on its capital. Competition redistributes the
+        total, so that equal capitals draw equal profits, whatever they produced. The commodities then
+        sell not at their values but at <span className="g">prices of production</span>: cost-price plus
+        the general rate on the capital advanced.
+      </p>
+
+      <div className="gr-legend">
+        <span>
+          <i className="gr-dot own" /> own rate, s &divide; capital advanced
+        </span>
+        <span>
+          <i className="gr-dot got" /> rate received
+        </span>
+        <span>
+          <i className="gr-rule" /> general rate {formatBP(general)}
+        </span>
+      </div>
+
+      <div className="gr-scroll">
+        <table className="gr-table">
+          <thead>
+            <tr>
+              <th scope="col">Trade</th>
+              <th scope="col">c/v</th>
+              <th scope="col">Own rate</th>
+              <th scope="col" className="gr-plot-h">
+                <span>0%</span>
+                <span>{formatBP(top)}</span>
+              </th>
+              <th scope="col">Value</th>
+              <th scope="col">{full ? "Price of production" : "Price"}</th>
+              <th scope="col">Difference</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className={r.id === selected ? "on" : ""} onClick={() => onSelect(r.id)}>
+                <th scope="row">
+                  <button type="button" aria-pressed={r.id === selected}>
+                    {r.name}
+                  </button>
+                </th>
+                <td>{Number.isFinite(r.composition) ? r.composition.toFixed(1) : "—"}</td>
+                <td>{formatBP(r.own)}</td>
+                <td className="gr-plot" title={`${r.name}: own rate ${formatBP(r.own)}, receives ${formatBP(r.received)}`}>
+                  <div className="gr-track">
+                    <i className="gr-general" style={{ left: width(general, top) }} />
+                    <i
+                      className="gr-link"
+                      style={{
+                        left: width(Math.min(r.own, r.received), top),
+                        width: width(Math.abs(r.own - r.received), top),
+                      }}
+                    />
+                    <i className="gr-dot own" style={{ left: width(r.own, top) }} />
+                    <i className="gr-dot got" style={{ left: width(r.received, top) }} />
+                  </div>
+                </td>
+                <td>{formatPence(r.value)}</td>
+                <td>{formatPence(r.price)}</td>
+                <td>{signed(r.price - r.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">All {rows.length}</th>
+              <td>{(sumOf(rows, "constant_pence") / Math.max(sumOf(rows, "variable_pence"), 1)).toFixed(1)}</td>
+              <td>{formatBP(general)}</td>
+              <td />
+              <td>{formatPence(values)}</td>
+              <td>{formatPence(prices)}</td>
+              <td>{signed(prices - values)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <p className="gr-note">
+        &Sigma; prices {prices === values ? "=" : "≠"} &Sigma; values, and &Sigma; profit {formatPence(profits)}{" "}
+        {profits === aggregate.surplus_pence ? "=" : "≠"} &Sigma; surplus-value {formatPence(aggregate.surplus_pence)}.
+        The rates differ for two reasons: the composition of the capitals, and each trade&rsquo;s own rate
+        of surplus-value, which Ch. 9 assumes to be equal. Choose a trade to read its product in the bars
+        above. Figures are rounded to the pound.
+      </p>
+
+      <div className="gr-lever">
+        <Lever
+          label="Mobility of capital"
+          sub="0%: sale at values · 100%: sale at prices of production"
+          value={mobility}
+          display={`${mobility / 100}%`}
+          min={0}
+          max={10000}
+          step={500}
+          testId="lever-mobility"
+          onChange={(v) => {
+            setMobility(v);
+            void api.setObservatoryLevers({ capital_mobility_bp: v }).catch(() => {
+              /* the next poll reflects the truth */
+            });
+          }}
+        />
+        <p>
+          Capital succeeds in this equalisation{" "}
+          <em>
+            &ldquo;to a greater or lesser degree, depending on the extent of capitalist development&rdquo;
+          </em>{" "}
+          (Ch. 10). The lever sets that degree. The movement of capital between trades which brings it
+          about is not simulated.
+        </p>
+      </div>
+
+      <p className="gr-links">
+        Work the examples: <a href="#/chapters/v3-ch08">Ch. 8, compositions</a>
+        <a href="#/chapters/v3-ch09">Ch. 9, prices of production</a>
+        <a href="#/chapters/v3-ch10">Ch. 10, equalisation</a>
+      </p>
+    </section>
+  );
+}
+
+function sumOf(rows: FieldCapital[], key: "constant_pence" | "variable_pence"): number {
+  return rows.reduce((t, r) => t + r[key], 0);
+}
