@@ -377,6 +377,7 @@ func writeAppError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrAlreadyExists):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, agent.ErrInsufficientFunds),
+		errors.Is(err, agent.ErrMoneyTooLarge),
 		errors.Is(err, agent.ErrInsufficientMoneyCapital),
 		errors.Is(err, agent.ErrAdvanceTooLarge),
 		errors.Is(err, agent.ErrNotCapitalist),

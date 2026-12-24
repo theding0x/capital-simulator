@@ -82,6 +82,7 @@ type createGroundRentRequest struct {
 	Form                rent.RentForm `json:"form"`
 	AmountLabourMinutes int64        `json:"amount_labour_minutes"`
 	PeriodYears         int          `json:"period_years"`
+	MoneyCircuitID      string       `json:"money_circuit_id"`
 }
 
 // CreateGroundRent handles POST /v1/rent/rents.
@@ -99,9 +100,14 @@ func (h *Handler) CreateGroundRent(w http.ResponseWriter, r *http.Request) {
 		Form:                req.Form,
 		AmountLabourMinutes: req.AmountLabourMinutes,
 		PeriodYears:         req.PeriodYears,
+		MoneyCircuitID:      req.MoneyCircuitID,
 	}
 	if err := g.Validate(); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if err := h.checkClaimAgainstSurplus(r.Context(), g.MoneyCircuitID, g.ClaimPence()); err != nil {
+		writeProvenanceError(w, err)
 		return
 	}
 	saved, err := h.Store.CreateGroundRent(r.Context(), g)

@@ -1987,13 +1987,13 @@ func (m *MySQL) CreateCommercialProfit(ctx context.Context, cp merchant.Commerci
 	}
 
 	const q = `INSERT INTO commercial_profits
-		(id, productive_capital, commercial_capital, surplus_value, unadjusted_rate_bp, adjusted_rate_bp, new_value_created, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, productive_capital, commercial_capital, surplus_value, unadjusted_rate_bp, adjusted_rate_bp, new_value_created, created_at, money_circuit_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`
 	_, err := m.db.ExecContext(ctx, q,
 		string(cp.ID),
 		cp.ProductiveCapital, cp.CommercialCapital, cp.SurplusValue,
 		cp.UnadjustedRateBP, cp.AdjustedRateBP, cp.NewValueCreated,
-		cp.CreatedAt,
+		cp.CreatedAt, cp.MoneyCircuitID,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -2006,14 +2006,14 @@ func (m *MySQL) CreateCommercialProfit(ctx context.Context, cp merchant.Commerci
 
 // GetCommercialProfit returns the commercial-profit record with id, or ErrNotFound.
 func (m *MySQL) GetCommercialProfit(ctx context.Context, id merchant.CommercialProfitID) (merchant.CommercialProfit, error) {
-	const q = `SELECT id, productive_capital, commercial_capital, surplus_value, unadjusted_rate_bp, adjusted_rate_bp, new_value_created, created_at
+	const q = `SELECT id, productive_capital, commercial_capital, surplus_value, unadjusted_rate_bp, adjusted_rate_bp, new_value_created, created_at, COALESCE(money_circuit_id, '')
 		FROM commercial_profits WHERE id = ?`
 	return scanCommercialProfit(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListCommercialProfits returns all stored commercial-profit records, newest first.
 func (m *MySQL) ListCommercialProfits(ctx context.Context) ([]merchant.CommercialProfit, error) {
-	const q = `SELECT id, productive_capital, commercial_capital, surplus_value, unadjusted_rate_bp, adjusted_rate_bp, new_value_created, created_at
+	const q = `SELECT id, productive_capital, commercial_capital, surplus_value, unadjusted_rate_bp, adjusted_rate_bp, new_value_created, created_at, COALESCE(money_circuit_id, '')
 		FROM commercial_profits ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2038,9 +2038,10 @@ func scanCommercialProfit(s rowScanner) (merchant.CommercialProfit, error) {
 		productiveCapital, commercialCapital, surplusValue int64
 		unadjustedRateBP, adjustedRateBP, newValueCreated  int64
 		createdAt                                          time.Time
+		circuitID                                          string
 	)
 	err := s.Scan(&id, &productiveCapital, &commercialCapital, &surplusValue,
-		&unadjustedRateBP, &adjustedRateBP, &newValueCreated, &createdAt)
+		&unadjustedRateBP, &adjustedRateBP, &newValueCreated, &createdAt, &circuitID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return merchant.CommercialProfit{}, ErrNotFound
@@ -2056,6 +2057,7 @@ func scanCommercialProfit(s rowScanner) (merchant.CommercialProfit, error) {
 		AdjustedRateBP:    adjustedRateBP,
 		NewValueCreated:   newValueCreated,
 		CreatedAt:         createdAt,
+		MoneyCircuitID:    circuitID,
 	}, nil
 }
 
@@ -4494,8 +4496,8 @@ func (m *MySQL) CreateGroundRent(ctx context.Context, g rent.GroundRent) (rent.G
 		g.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO ground_rents ` +
-		"(`id`, `parcel_id`, `capitalist_id`, `land_owner_id`, `form`, `amount_labour_minutes`, `period_years`, `created_at`) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+		"(`id`, `parcel_id`, `capitalist_id`, `land_owner_id`, `form`, `amount_labour_minutes`, `period_years`, `created_at`, `money_circuit_id`) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))"
 	_, err := m.db.ExecContext(ctx, q,
 		string(g.ID),
 		g.ParcelID,
@@ -4505,6 +4507,7 @@ func (m *MySQL) CreateGroundRent(ctx context.Context, g rent.GroundRent) (rent.G
 		g.AmountLabourMinutes,
 		int64(g.PeriodYears),
 		g.CreatedAt,
+		g.MoneyCircuitID,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -4518,7 +4521,7 @@ func (m *MySQL) CreateGroundRent(ctx context.Context, g rent.GroundRent) (rent.G
 // ListGroundRents returns all stored ground-rent records, newest first (Vol. III Ch. 37).
 func (m *MySQL) ListGroundRents(ctx context.Context) ([]rent.GroundRent, error) {
 	const q = `SELECT ` +
-		"`id`, `parcel_id`, `capitalist_id`, `land_owner_id`, `form`, `amount_labour_minutes`, `period_years`, `created_at` " +
+		"`id`, `parcel_id`, `capitalist_id`, `land_owner_id`, `form`, `amount_labour_minutes`, `period_years`, `created_at`, COALESCE(`money_circuit_id`, '') " +
 		"FROM `ground_rents` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -4547,8 +4550,9 @@ func scanGroundRent(s rowScanner) (rent.GroundRent, error) {
 		amountLabourMinutes int64
 		periodYears         int64
 		createdAt           time.Time
+		circuitID           string
 	)
-	err := s.Scan(&id, &parcelID, &capitalistID, &landOwnerID, &form, &amountLabourMinutes, &periodYears, &createdAt)
+	err := s.Scan(&id, &parcelID, &capitalistID, &landOwnerID, &form, &amountLabourMinutes, &periodYears, &createdAt, &circuitID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.GroundRent{}, ErrNotFound
@@ -4564,6 +4568,7 @@ func scanGroundRent(s rowScanner) (rent.GroundRent, error) {
 		AmountLabourMinutes: amountLabourMinutes,
 		PeriodYears:         int(periodYears),
 		CreatedAt:           createdAt,
+		MoneyCircuitID:      circuitID,
 	}, nil
 }
 
