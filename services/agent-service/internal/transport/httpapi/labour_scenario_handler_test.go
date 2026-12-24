@@ -201,3 +201,33 @@ func TestComputeLabourScenario_RejectsReserveArmyExceedingWorkforce(t *testing.T
 		t.Fatalf("status = %d, want 400", res.StatusCode)
 	}
 }
+
+// The single-scenario endpoint refuses negative surplus-value as /compare does (#595).
+func TestComputeLabourScenario_SurplusGuard(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantIn     string
+	}{
+		{"necessary labour pushed past the day",
+			`{"working_day_minutes":720,"necessary_labour_minutes":600,"productivity_factor":0.5}`,
+			http.StatusBadRequest, "surplus-value would be negative"},
+		{"surplus exactly zero",
+			`{"working_day_minutes":720,"necessary_labour_minutes":360,"productivity_factor":0.5}`,
+			http.StatusOK, `"surplus_labour_minutes":0`},
+		{"magnitude out of range",
+			`{"working_day_minutes":720,"necessary_labour_minutes":600,"productivity_factor":1e-300}`,
+			http.StatusBadRequest, "magnitudes are too large"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			status, body := postCompareRoute(t, compareSingleRoute, tc.body)
+			if status != tc.wantStatus || !strings.Contains(body, tc.wantIn) {
+				t.Fatalf("got %d %s, want %d containing %q", status, body, tc.wantStatus, tc.wantIn)
+			}
+		})
+	}
+}
