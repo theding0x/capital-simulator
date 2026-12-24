@@ -4,7 +4,7 @@ package production
 
 import (
 	"errors"
-	
+
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 	"github.com/theding0x/capital-simulator/pkg/value"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/labour"

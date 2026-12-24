@@ -88,8 +88,8 @@ func ComputeRates(s RateScenario) RateResult {
 		FormulaIBP:   s1,
 		FormulaIIBP:  s2,
 		FormulaIIIBP: s1,
-		FormulaI:   FormulaI(s.SurplusLabour, s.NecessaryLabour),
-		FormulaII:  FormulaII(s.SurplusLabour, wd),
-		FormulaIII: FormulaIII(s.SurplusLabour.Minutes, s.NecessaryLabour.Minutes),
+		FormulaI:     FormulaI(s.SurplusLabour, s.NecessaryLabour),
+		FormulaII:    FormulaII(s.SurplusLabour, wd),
+		FormulaIII:   FormulaIII(s.SurplusLabour.Minutes, s.NecessaryLabour.Minutes),
 	}
 }

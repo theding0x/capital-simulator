@@ -7,8 +7,8 @@ import (
 
 	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
-	wp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/workperiod"
 	val "github.com/theding0x/capital-simulator/services/simulation-engine/internal/valorisation"
+	wp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/workperiod"
 )
 
 // Vol. II Ch. 16 — The Turnover of Variable Capital.

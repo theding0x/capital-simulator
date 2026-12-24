@@ -5,7 +5,11 @@
 // already uses for p' and s'.
 package surplusrate
 
-import "errors"
+import (
+	"errors"
+	"math"
+	"math/big"
+)
 
 // BasisPointsPerUnit is the scale of BasisPoints: a rate of 1.0 (100%) is 10000.
 const BasisPointsPerUnit = 10_000
@@ -46,5 +50,15 @@ func BasisPoints(s, v int64) (int64, error) {
 	if v <= 0 {
 		return 0, ErrZeroVariable
 	}
-	return (s*BasisPointsPerUnit + v/2) / v, nil
+	// Formed exactly, and saturated rather than wrapped past int64.
+	q := new(big.Int).Mul(big.NewInt(s), big.NewInt(BasisPointsPerUnit))
+	q.Add(q, big.NewInt(v/2))
+	q.Quo(q, big.NewInt(v))
+	switch {
+	case q.IsInt64():
+		return q.Int64(), nil
+	case q.Sign() < 0:
+		return math.MinInt64, nil
+	}
+	return math.MaxInt64, nil
 }

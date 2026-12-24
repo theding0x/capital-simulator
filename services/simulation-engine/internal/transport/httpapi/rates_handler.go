@@ -55,8 +55,8 @@ func (h *Handler) ComputeRatesOfSurplusValue(w http.ResponseWriter, r *http.Requ
 		FormulaI:               result.FormulaI,
 		FormulaII:              result.FormulaII,
 		FormulaIII:             result.FormulaIII,
-		FormulaIBP:   result.FormulaIBP,
-		FormulaIIBP:  result.FormulaIIBP,
-		FormulaIIIBP: result.FormulaIIIBP,
+		FormulaIBP:             result.FormulaIBP,
+		FormulaIIBP:            result.FormulaIIBP,
+		FormulaIIIBP:           result.FormulaIIIBP,
 	})
 }

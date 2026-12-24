@@ -700,6 +700,7 @@ export interface ProductionRateResult {
   rate: number;              // s/v as float
   surplus_labour: number;    // LabourMinutes (echoed)
   necessary_labour: number;  // LabourMinutes (echoed)
+  rate_basis_points: number;
 }
 
 export interface ExtraSurplusValueResult {
@@ -2886,6 +2887,7 @@ export interface CreateWorkingPeriodInput {
   working_day_count: number;
   mode: WorkingPeriodMode;
   working_day_length_minutes: number;
+  production_days_count?: number;
 }
 
 export interface CreateWorkingPeriodInterruptionInput {
@@ -3227,6 +3229,13 @@ export interface VariableCapitalAdvance {
   pence: number;
   turnover_period_minutes: number;
   turnovers_per_year_basis_points: number;
+  /** On creation only, when working_period_id was given. */
+  working_period_advance?: {
+    id: string;
+    variable_capital_advance_id: string;
+    working_period_id: string;
+    advance_multiplier: number;
+  };
 }
 
 export interface PerCircuitSurplusRate {
@@ -3271,6 +3280,8 @@ export interface CreateVariableCapitalAdvanceInput {
   turnovers_per_year_basis_points?: number;
   /** 504000 (Ch. 16's 50-week year, the default) or 525600 (365 days). */
   year_minutes?: 504000 | 525600;
+  /** The turnover period must be at least this working period. */
+  working_period_id?: string;
 }
 
 // Vol. II Ch. 17 — The Circulation of Surplus-Value

@@ -225,6 +225,9 @@ func (m CapitalMagnitudeChange) Validate() error {
 	if !m.Kind.Valid() {
 		return ErrUnknownMagnitudeKind
 	}
+	if int64(m.OriginalCapital) > math.MaxInt64/m.Factor {
+		return ErrNegativeMagnitude
+	}
 	return m.validateVariable()
 }
 
