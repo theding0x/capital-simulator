@@ -1,5 +1,6 @@
 import type { CirculationSnapshot, DeptCVS, FieldCapital } from "../types";
 import { formatPence } from "./animation";
+import { MoneyTied } from "./MoneyTied";
 import { PlantCycle } from "./PlantCycle";
 import { Turnover } from "./Turnover";
 
@@ -48,6 +49,7 @@ export function Circulation({ circulation, capitals, reduced }: CirculationProps
     <div className="strat-inner">
       <Turnover capitals={capitals} />
       <PlantCycle circulation={c} />
+      <MoneyTied circulation={c} capitals={capitals} />
 
       <section className="rep-card">
         <div className="rep-head">

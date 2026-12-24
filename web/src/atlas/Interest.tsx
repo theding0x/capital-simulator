@@ -21,21 +21,23 @@ const Crisis = ({ now }: { now: boolean }) => (
 /** Vol III · Ch. 21–24: one mass of surplus-value, divided by its place of work and by its owners. */
 export function ProfitDivided({ distribution: d, aggregate }: { distribution: DistributionSnapshot; aggregate: AggregateVitals }) {
   const s = aggregate.surplus_pence;
+  const rent = d.trinity.rent_pence;
   return (
     <section className="gr-card" data-testid="profit-divided">
       <div className="strat-eyebrow">Vol III &middot; Ch. 21&ndash;24 &mdash; interest and profit of enterprise</div>
       <h3 className="strat-h">One surplus-value, divided twice</h3>
       <p className="strat-gloss">
-        The first bar divides the year&rsquo;s surplus-value by where the capital works, the second by who has a
-        title to it. The second hides the first: to the lender it does not matter what the borrower does with
+        The first bar divides the year&rsquo;s surplus-value, once rent is taken off, by where the capital works; the second
+        by who has a title to it. The second hides the first: to the lender it does not matter what the borrower does with
         the money.
       </p>
       <Reading
         title="By where the capital works"
-        rate="on the capital advanced"
-        rateBP={aggregate.avg_rate_of_profit_bp}
+        rate={`surplus-value ÷ capital advanced; after rent, ${formatBP(aggregate.avg_rate_of_profit_bp)}`}
+        rateBP={aggregate.surplus_rate_on_capital_bp}
         parts={[
-          { label: "producers", pence: s - d.merchant_profit_pence, tone: "s" },
+          { label: "rent", pence: rent, tone: "r" },
+          { label: "producers", pence: s - rent - d.merchant_profit_pence, tone: "s" },
           { label: "merchants", pence: d.merchant_profit_pence, tone: "m" },
         ]}
         value={s}
@@ -45,14 +47,16 @@ export function ProfitDivided({ distribution: d, aggregate }: { distribution: Di
         rate="on the capital advanced, the rate of interest"
         rateBP={d.interest_rate_bp}
         parts={[
-          { label: "rent", pence: d.trinity.rent_pence, tone: "r" },
+          { label: "rent", pence: rent, tone: "r" },
           { label: "interest", pence: d.interest_pence, tone: "i" },
           { label: "profit of enterprise", pence: d.enterprise_pence, tone: "e" },
         ]}
         value={s}
       />
       <p className="gr-note">
-        {d.interest_share_bp === null
+        {s - rent <= 0
+          ? "No profit is left to divide this year. "
+          : d.interest_share_bp === null
           ? "There is no idle money to lend, and so no rate of interest. "
           : `Interest takes ${formatBP(d.interest_share_bp)} of the profit left after rent. `}
         Capitalists who work with their own capital make the same division in thought. In this way it becomes one
@@ -61,7 +65,8 @@ export function ProfitDivided({ distribution: d, aggregate }: { distribution: Di
       </p>
       <p className="gr-note">
         Only the totals are shown. The lender is assumed to accumulate the same part of income as the
-        producer, so interest does not change how fast capital grows. Rent is an assumed 15% of the surplus-value.
+        producer, so interest does not change how fast capital grows. Rent slows it, because landowners
+        are assumed to consume all they receive.
       </p>
       <p className="gr-links">
         Work the examples: <a href="#/chapters/v3-ch21">Ch. 21, interest-bearing capital</a>
@@ -95,7 +100,7 @@ export function InterestCycle({ distribution: d }: { distribution: DistributionS
       ) : (
         <>
           <YearPlot
-            label="The rate of interest and the rate of profit"
+            label="The rate of interest and the rate of profit after rent"
             {...overYears(series)}
             max={topRate}
             format={formatPPM}
@@ -104,7 +109,7 @@ export function InterestCycle({ distribution: d }: { distribution: DistributionS
               <>
                 <span>year {series[i].period}</span>
                 <span>
-                  <i className="yp-key rate" /> rate of profit {formatBP(series[i].pprime_bp)}
+                  <i className="yp-key rate" /> rate of profit after rent {formatBP(series[i].pprime_bp)}
                 </span>
                 <span>
                   <i className="yp-key interest" /> rate of interest {formatPPM(series[i].interest_ppm)}

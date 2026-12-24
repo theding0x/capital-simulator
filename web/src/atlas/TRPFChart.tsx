@@ -5,7 +5,7 @@ import { YearPlot } from "./YearPlot";
 const SHOWN = 12; // crises in the table
 const MARKED = 60; // crises on the line
 
-/** Vol III · Ch. 13–15: the rate of profit over the run, what it would be without the
+/** Vol III · Ch. 13–15: surplus-value ÷ capital, before rent and interest divide it, over the run, what it would be without the
  *  counteracting causes, the crises, and the mass of profit below. */
 export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crises: CrisisRecord[] }) {
   if (series.length < 2) {
@@ -26,7 +26,7 @@ export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crise
   return (
     <div className="chart" data-testid="falling-rate">
       <YearPlot
-        label="The general rate of profit"
+        label="The rate of profit, surplus-value ÷ capital advanced"
         from={from}
         to={to}
         max={topRate}
@@ -37,7 +37,7 @@ export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crise
           <>
             <span>year {series[i].period}</span>
             <span>
-              <i className="yp-key rate" /> general rate of profit {formatBP(rates[i])}
+              <i className="yp-key rate" /> rate of profit {formatBP(rates[i])}
             </span>
             <span>
               <i className="yp-key without" /> without the counteracting causes {formatBP(without[i])}
@@ -55,7 +55,7 @@ export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crise
         <path className="yp-line rate" d={seriesLine(rates, x, y(topRate))} />
       </YearPlot>
       <YearPlot
-        label="The mass of profit"
+        label="The mass of profit, before its division"
         from={from}
         to={to}
         max={topMass}
@@ -74,6 +74,11 @@ export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crise
         <path className="yp-area" d={seriesArea(masses, x, y(topMass), 100)} />
         <path className="yp-line mass" d={seriesLine(masses, x, y(topMass))} />
       </YearPlot>
+      <p className="gr-note">
+        Marx presents this law <em>&ldquo;before going on to the division of profit into different independent
+        categories&rdquo;</em> (Ch. 13). The rate here is therefore all surplus-value on the capital advanced. The
+        average rate at the centre of the surface is reckoned after rent.
+      </p>
       <p className="gr-note">
         The broken line takes away two of the causes that{" "}
         <em>&ldquo;hamper, retard, and partly paralyse this fall&rdquo;</em> (Ch. 14): the rate of
