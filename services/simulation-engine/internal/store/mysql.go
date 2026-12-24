@@ -1955,14 +1955,14 @@ func (m *MySQL) CreateCommodityCircuit(ctx context.Context, cc circulation.Commo
 	cc.CreatedAt = m.now().UTC()
 	const q = `INSERT INTO commodity_circuits
 		(id, agent_id, constant_pence, variable_pence, surplus_pence, pounds_total,
-		 mode, is_first_investment, social_capital_lens, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 mode, is_first_investment, social_capital_lens, created_at, living_labour_minutes)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(cc.ID), cc.AgentID,
 		int64(cc.Initial.ConstantPence), int64(cc.Initial.VariablePence),
 		int64(cc.Initial.SurplusPence), cc.Initial.PoundsTotal,
 		string(cc.Mode), cc.IsFirstInvestment, bool(cc.SocialCapitalLens),
-		cc.CreatedAt,
+		cc.CreatedAt, cc.Initial.LivingLabourMinutes,
 	)
 	if err != nil {
 		if isDuplicateKey(err) {
@@ -1983,7 +1983,8 @@ func (m *MySQL) GetCommodityCircuit(ctx context.Context, id circulation.Commodit
 	const q = `SELECT id, agent_id, constant_pence, variable_pence, surplus_pence, pounds_total,
 		mode, is_first_investment, social_capital_lens,
 		terminal_constant, terminal_variable, terminal_surplus, terminal_capitalised,
-		terminal_pounds, terminal_closed_at, created_at
+		terminal_pounds, terminal_closed_at, created_at,
+		living_labour_minutes, terminal_living_labour_minutes
 		FROM commodity_circuits WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	cc, err := scanCommodityCircuit(row.Scan)
@@ -2010,7 +2011,8 @@ func (m *MySQL) ListCommodityCircuits(ctx context.Context, agentID string) ([]ci
 	q := `SELECT id, agent_id, constant_pence, variable_pence, surplus_pence, pounds_total,
 		mode, is_first_investment, social_capital_lens,
 		terminal_constant, terminal_variable, terminal_surplus, terminal_capitalised,
-		terminal_pounds, terminal_closed_at, created_at
+		terminal_pounds, terminal_closed_at, created_at,
+		living_labour_minutes, terminal_living_labour_minutes
 		FROM commodity_circuits`
 	args := []any{}
 	if agentID != "" {
@@ -2099,7 +2101,8 @@ func lockCommodityCircuit(ctx context.Context, tx *sql.Tx, id circulation.Commod
 	const q = `SELECT id, agent_id, constant_pence, variable_pence, surplus_pence, pounds_total,
 		mode, is_first_investment, social_capital_lens,
 		terminal_constant, terminal_variable, terminal_surplus, terminal_capitalised,
-		terminal_pounds, terminal_closed_at, created_at
+		terminal_pounds, terminal_closed_at, created_at,
+		living_labour_minutes, terminal_living_labour_minutes
 		FROM commodity_circuits WHERE id = ? FOR UPDATE`
 	cc, err := scanCommodityCircuit(tx.QueryRowContext(ctx, q, string(id)).Scan)
 	if err != nil {
@@ -2193,12 +2196,13 @@ func (m *MySQL) CloseCommodityCircuit(ctx context.Context, id circulation.Commod
 	t := closed.Terminal
 	const q = `UPDATE commodity_circuits
 		SET terminal_constant = ?, terminal_variable = ?, terminal_surplus = ?,
-		    terminal_capitalised = ?, terminal_pounds = ?, terminal_closed_at = ?
+		    terminal_capitalised = ?, terminal_pounds = ?, terminal_closed_at = ?,
+		    terminal_living_labour_minutes = ?
 		WHERE id = ?`
 	if _, err := tx.ExecContext(ctx, q,
 		int64(t.ConstantPence), int64(t.VariablePence), int64(t.SurplusPence),
 		int64(t.CapitalisedPence), t.PoundsTotal, t.ClosedAt,
-		string(id),
+		t.LivingLabourMinutes, string(id),
 	); err != nil {
 		return circulation.CommodityCircuit{}, err
 	}
@@ -2284,20 +2288,22 @@ func queryMPSources(ctx context.Context, db rowsQuerier, id circulation.Commodit
 
 func scanCommodityCircuit(scan func(...any) error) (circulation.CommodityCircuit, error) {
 	var (
-		cc             circulation.CommodityCircuit
-		rawID, agentID string
+		cc                                  circulation.CommodityCircuit
+		rawID, agentID                      string
 		constant, variable, surplus, pounds int64
-		mode           string
-		isFirst, social bool
-		tConst, tVar, tSurp, tCap sql.NullInt64
-		tPounds        sql.NullInt64
-		tClosedAt      sql.NullTime
+		mode                                string
+		isFirst, social                     bool
+		tConst, tVar, tSurp, tCap           sql.NullInt64
+		tPounds                             sql.NullInt64
+		tClosedAt                           sql.NullTime
+		minutes                             int64
+		tMinutes                            sql.NullInt64
 	)
 	if err := scan(
 		&rawID, &agentID, &constant, &variable, &surplus, &pounds,
 		&mode, &isFirst, &social,
 		&tConst, &tVar, &tSurp, &tCap, &tPounds, &tClosedAt,
-		&cc.CreatedAt,
+		&cc.CreatedAt, &minutes, &tMinutes,
 	); err != nil {
 		return circulation.CommodityCircuit{}, err
 	}
@@ -2308,6 +2314,8 @@ func scanCommodityCircuit(scan func(...any) error) (circulation.CommodityCircuit
 		VariablePence: circulation.Pence(variable),
 		SurplusPence:  circulation.Pence(surplus),
 		PoundsTotal:   pounds,
+
+		LivingLabourMinutes: minutes,
 	}
 	cc.Mode = circulation.ReproductionMode(mode)
 	cc.IsFirstInvestment = isFirst
@@ -2319,6 +2327,8 @@ func scanCommodityCircuit(scan func(...any) error) (circulation.CommodityCircuit
 			VariablePence:      circulation.Pence(tVar.Int64),
 			SurplusPence:       circulation.Pence(tSurp.Int64),
 			CapitalisedPence:   circulation.Pence(tCap.Int64),
+
+			LivingLabourMinutes: tMinutes.Int64,
 		}
 		if tPounds.Valid {
 			aug.PoundsTotal = tPounds.Int64
@@ -2333,11 +2343,11 @@ func scanCommodityCircuit(scan func(...any) error) (circulation.CommodityCircuit
 
 func scanProductiveCircuit(r rowScanner) (circulation.ProductiveCircuit, error) {
 	var (
-		pc      circulation.ProductiveCircuit
-		rawID   string
-		agentID sql.NullString
+		pc                                                      circulation.ProductiveCircuit
+		rawID                                                   string
+		agentID                                                 sql.NullString
 		constant, variable, minIncrement, latentAcc, reserveBal int64
-		mode    string
+		mode                                                    string
 	)
 	if err := r.Scan(&rawID, &agentID, &constant, &variable, &mode, &minIncrement, &latentAcc, &reserveBal, &pc.CreatedAt); err != nil {
 		return circulation.ProductiveCircuit{}, err
@@ -3187,12 +3197,12 @@ func (m *MySQL) TickSinkingFund(ctx context.Context, id circulation.IndustrialCa
 
 func scanIndustrialCapital(scan func(...any) error) (circulation.IndustrialCapital, error) {
 	var (
-		rawID, agentID                                            string
+		rawID, agentID                                          string
 		moneyCircuitID, productiveCircuitID, commodityCircuitID string
-		totalPence                                                int64
-		economyMode, status                                       string
-		stagnationTolerance                                       int64
-		createdAt, updatedAt                                      time.Time
+		totalPence                                              int64
+		economyMode, status                                     string
+		stagnationTolerance                                     int64
+		createdAt, updatedAt                                    time.Time
 	)
 	if err := scan(
 		&rawID, &agentID, &moneyCircuitID, &productiveCircuitID, &commodityCircuitID,

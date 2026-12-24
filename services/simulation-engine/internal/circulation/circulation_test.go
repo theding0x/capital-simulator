@@ -17,8 +17,8 @@ func TestVol2Ch03_CommodityCircuit_SpinningMill1871_SimpleReproduction(t *testin
 		Initial: OpeningCommodityCapital{
 			ConstantPence: 37200,
 			VariablePence: 5000,
-			SurplusPence:  7800,
-			PoundsTotal:   10000,
+			SurplusPence:  7800, LivingLabourMinutes: 307200,
+			PoundsTotal: 10000,
 		},
 		Mode: ReproductionSimple,
 	}
@@ -58,14 +58,14 @@ func TestVol2Ch03_CommodityAugmented_SimpleReproduction(t *testing.T) {
 	opening := OpeningCommodityCapital{
 		ConstantPence: 37200,
 		VariablePence: 5000,
-		SurplusPence:  7800,
-		PoundsTotal:   10000,
+		SurplusPence:  7800, LivingLabourMinutes: 307200,
+		PoundsTotal: 10000,
 	}
 	terminal := CommodityAugmented{
 		ConstantPence: 37200,
 		VariablePence: 5000,
-		SurplusPence:  7800,
-		PoundsTotal:   10000,
+		SurplusPence:  7800, LivingLabourMinutes: 307200,
+		PoundsTotal: 10000,
 	}
 	if terminal.IsExtended(opening.Total()) {
 		t.Error("IsExtended() = true for simple reproduction, want false")
@@ -79,16 +79,16 @@ func TestVol2Ch03_CommodityAugmented_ExtendedReproduction(t *testing.T) {
 	opening := OpeningCommodityCapital{
 		ConstantPence: 37200,
 		VariablePence: 5000,
-		SurplusPence:  7800,
-		PoundsTotal:   10000,
+		SurplusPence:  7800, LivingLabourMinutes: 307200,
+		PoundsTotal: 10000,
 	}
 	// All £78 capitalised at the opening composition (372:50) and s′ = 156%,
 	// "productivity remaining otherwise constant": c″ = £440.76, v″ = £59.24,
 	// s″ = £92.41, at 5d per lb (#580, R-a7d79d).
 	terminal := CommodityAugmented{
-		ConstantPence:    44076,
-		VariablePence:    5924,
-		SurplusPence:     9241,
+		ConstantPence: 44076,
+		VariablePence: 5924,
+		SurplusPence:  9241, LivingLabourMinutes: 363960,
 		CapitalisedPence: 7800,
 		PoundsTotal:      11848,
 	}
@@ -104,8 +104,8 @@ func spinningMill1871() CommodityCircuit {
 		Initial: OpeningCommodityCapital{
 			ConstantPence: 37200,
 			VariablePence: 5000,
-			SurplusPence:  7800,
-			PoundsTotal:   10000,
+			SurplusPence:  7800, LivingLabourMinutes: 307200,
+			PoundsTotal: 10000,
 		},
 		Mode: ReproductionSimple,
 	}
@@ -256,8 +256,8 @@ func TestVol2Ch03_ValueOfLargeMagnitudes(t *testing.T) {
 	cc := CommodityCircuit{Initial: OpeningCommodityCapital{
 		ConstantPence: 3_000_000_000_000,
 		VariablePence: 1_000_000_000_000,
-		SurplusPence:  1_000_000_000_000,
-		PoundsTotal:   10_000_000,
+		SurplusPence:  1_000_000_000_000, LivingLabourMinutes: 48000000000000,
+		PoundsTotal: 10_000_000,
 	}}
 	if got, want := cc.ValueOf(5_000_000), Pence(2_500_000_000_000); got != want {
 		t.Errorf("ValueOf(half) = %d, want %d", got, want)
@@ -383,7 +383,7 @@ func TestVol2Ch03_MeansOfProductionSource_Validate(t *testing.T) {
 func TestVol2Ch03_CheckMPSource(t *testing.T) {
 	t.Parallel()
 	mill := CommodityCircuit{ID: "mill", Initial: OpeningCommodityCapital{SurplusPence: 7800, PoundsTotal: 10000}}
-	colliery := &CommodityCircuit{ID: "colliery", Initial: OpeningCommodityCapital{ConstantPence: 10000, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 1000}}
+	colliery := &CommodityCircuit{ID: "colliery", Initial: OpeningCommodityCapital{ConstantPence: 10000, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 1000}}
 	producer := func(id CommodityCircuitID, extra Pence) MeansOfProductionSource {
 		return MeansOfProductionSource{SourceKind: SourceProducerCircuit, SourceCommodityCircuitID: string(id), AdditionalMeansPence: extra}
 	}
@@ -434,7 +434,7 @@ func TestVol2Ch03_CloseExtendedRequiresMaterialAdequacy(t *testing.T) {
 		sellAt(t, &cc, 1560, 7800)
 		return cc
 	}
-	cDoublePrime := CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7800, PoundsTotal: 11848}
+	cDoublePrime := CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, LivingLabourMinutes: 363960, CapitalisedPence: 7800, PoundsTotal: 11848}
 
 	if _, err := open().Close(cDoublePrime); !errors.Is(err, ErrInsufficientMaterialBase) {
 		t.Errorf("Close without additional means = %v, want ErrInsufficientMaterialBase", err)
@@ -447,7 +447,7 @@ func TestVol2Ch03_CloseExtendedRequiresMaterialAdequacy(t *testing.T) {
 	// Simple reproduction capitalises nothing and needs no additional means.
 	simple := spinningMill1871()
 	sellAt(t, &simple, 10000, 50000)
-	if _, err := simple.Close(CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 10000}); err != nil {
+	if _, err := simple.Close(CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 10000}); err != nil {
 		t.Errorf("simple Close = %v, want nil", err)
 	}
 }

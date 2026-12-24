@@ -17,7 +17,7 @@ func createSpinningMill1871(t *testing.T, st *store.Memory, mode circulation.Rep
 	t.Helper()
 	cc, err := st.CreateCommodityCircuit(context.Background(), circulation.CommodityCircuit{
 		Initial: circulation.OpeningCommodityCapital{
-			ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 10000,
+			ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 10000,
 		},
 		Mode: mode,
 	})
@@ -103,7 +103,7 @@ func TestMemory_CloseCommodityCircuit_RequiresRealisation(t *testing.T) {
 	ctx := context.Background()
 	st := store.NewMemory()
 	cc := createSpinningMill1871(t, st, circulation.ReproductionSimple)
-	terminal := circulation.CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 10000}
+	terminal := circulation.CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 10000}
 
 	if _, err := st.CloseCommodityCircuit(ctx, cc.ID, terminal); !errors.Is(err, circulation.ErrCommodityCapitalUnrealised) {
 		t.Fatalf("unsold close: err = %v, want ErrCommodityCapitalUnrealised", err)
@@ -117,7 +117,7 @@ func TestMemory_CloseCommodityCircuit_RequiresRealisation(t *testing.T) {
 			t.Fatalf("RecordPartialSale(%d): %v", s.Quantity, err)
 		}
 	}
-	if _, err := st.CloseCommodityCircuit(ctx, cc.ID, circulation.CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241}); !errors.Is(err, circulation.ErrTerminalModeMismatch) {
+	if _, err := st.CloseCommodityCircuit(ctx, cc.ID, circulation.CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, LivingLabourMinutes: 363960}); !errors.Is(err, circulation.ErrTerminalModeMismatch) {
 		t.Fatalf("enlarged simple close: err = %v, want ErrTerminalModeMismatch", err)
 	}
 	closed, err := st.CloseCommodityCircuit(ctx, cc.ID, terminal)
@@ -143,14 +143,14 @@ func TestMemory_LinkMPSource_ProducerMustExist(t *testing.T) {
 	ctx := context.Background()
 	m := store.NewMemory()
 	mill, err := m.CreateCommodityCircuit(ctx, circulation.CommodityCircuit{
-		Initial: circulation.OpeningCommodityCapital{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 10000},
+		Initial: circulation.OpeningCommodityCapital{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 10000},
 		Mode:    circulation.ReproductionExtended,
 	})
 	if err != nil {
 		t.Fatalf("create mill: %v", err)
 	}
 	colliery, err := m.CreateCommodityCircuit(ctx, circulation.CommodityCircuit{
-		Initial: circulation.OpeningCommodityCapital{ConstantPence: 10000, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 1000},
+		Initial: circulation.OpeningCommodityCapital{ConstantPence: 10000, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 1000},
 		Mode:    circulation.ReproductionSimple,
 	})
 	if err != nil {

@@ -116,9 +116,9 @@ func TestVol2Ch03_EnsureRealised_Incomplete(t *testing.T) {
 // simple keeps C′ = £500, extended yields C″ > C′ with capitalised surplus.
 func TestVol2Ch03_ValidateTerminal(t *testing.T) {
 	t.Parallel()
-	simpleC := CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800}
+	simpleC := CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200}
 	// Seed 5eed…030b: all £78 of surplus capitalised, C″ = £592.41.
-	enlarged := CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7800}
+	enlarged := CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, LivingLabourMinutes: 363960, CapitalisedPence: 7800}
 	cases := []struct {
 		name string
 		mode ReproductionMode
@@ -127,13 +127,13 @@ func TestVol2Ch03_ValidateTerminal(t *testing.T) {
 	}{
 		{"simple at C′", ReproductionSimple, simpleC, nil},
 		{"simple enlarged", ReproductionSimple, enlarged, ErrTerminalModeMismatch},
-		{"simple capitalising", ReproductionSimple, CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: 1}, ErrTerminalModeMismatch},
+		{"simple capitalising", ReproductionSimple, CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, CapitalisedPence: 1}, ErrTerminalModeMismatch},
 		{"simple shrunk", ReproductionSimple, CommodityAugmented{ConstantPence: 37200, VariablePence: 5000}, ErrTerminalModeMismatch},
 		{"extended C″", ReproductionExtended, enlarged, nil},
 		{"extended not enlarged", ReproductionExtended, simpleC, ErrTerminalModeMismatch},
-		{"extended nothing capitalised", ReproductionExtended, CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241}, ErrTerminalModeMismatch},
-		{"capitalised beyond surplus", ReproductionExtended, CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7801}, ErrCapitalisedExceedsSurplus},
-		{"negative capitalised", ReproductionMixed, CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: -1}, ErrCapitalisedExceedsSurplus},
+		{"extended nothing capitalised", ReproductionExtended, CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, LivingLabourMinutes: 363960}, ErrTerminalModeMismatch},
+		{"capitalised beyond surplus", ReproductionExtended, CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, LivingLabourMinutes: 363960, CapitalisedPence: 7801}, ErrCapitalisedExceedsSurplus},
+		{"negative capitalised", ReproductionMixed, CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, CapitalisedPence: -1}, ErrCapitalisedExceedsSurplus},
 		{"mixed at C′", ReproductionMixed, simpleC, nil},
 		{"mixed enlarged", ReproductionMixed, enlarged, nil},
 		{"terminal overflow", ReproductionExtended, CommodityAugmented{ConstantPence: math.MaxInt64, VariablePence: math.MaxInt64, SurplusPence: math.MaxInt64, CapitalisedPence: 7800}, ErrTerminalOverflow},
@@ -155,7 +155,7 @@ func TestVol2Ch03_ValidateTerminal(t *testing.T) {
 // TestVol2Ch03_Close gates the terminal record on realisation, then on mode.
 func TestVol2Ch03_Close(t *testing.T) {
 	t.Parallel()
-	terminal := CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800}
+	terminal := CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200}
 
 	cc := spinningMill1871()
 	cc.ID = "5eed000000000000030a"
@@ -177,7 +177,7 @@ func TestVol2Ch03_Close(t *testing.T) {
 	if closed.Terminal.CommodityCircuitID != cc.ID {
 		t.Errorf("terminal circuit id = %q, want %q", closed.Terminal.CommodityCircuitID, cc.ID)
 	}
-	if _, err := cc.Close(CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241}); !errors.Is(err, ErrTerminalModeMismatch) {
+	if _, err := cc.Close(CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, LivingLabourMinutes: 363960}); !errors.Is(err, ErrTerminalModeMismatch) {
 		t.Errorf("enlarged simple close: err = %v, want ErrTerminalModeMismatch", err)
 	}
 	if _, err := closed.Close(terminal); !errors.Is(err, ErrCommodityCircuitClosed) {
@@ -198,21 +198,21 @@ func TestVol2Ch03_ValidateTerminal_CapitalValueTraces(t *testing.T) {
 		want error
 	}{
 		{"extended, 1p capitalised admits only 1p more capital", ReproductionExtended,
-			CommodityAugmented{ConstantPence: 1_000_000, VariablePence: 5000, SurplusPence: 7800, CapitalisedPence: 1}, ErrTerminalCapitalUntraced},
+			CommodityAugmented{ConstantPence: 1_000_000, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, CapitalisedPence: 1}, ErrTerminalCapitalUntraced},
 		{"extended, capital short of c + v + capitalised", ReproductionExtended,
-			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 20000, CapitalisedPence: 7800}, ErrTerminalCapitalUntraced},
+			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 20000, LivingLabourMinutes: 600000, CapitalisedPence: 7800}, ErrTerminalCapitalUntraced},
 		{"extended, constant composition", ReproductionExtended,
-			CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7800}, nil},
+			CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, LivingLabourMinutes: 363960, CapitalisedPence: 7800}, nil},
 		{"mixed, enlarged with nothing capitalised", ReproductionMixed,
-			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 9000}, ErrTerminalModeMismatch},
+			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 9000, LivingLabourMinutes: 336000}, ErrTerminalModeMismatch},
 		{"mixed, nothing capitalised, C′ again", ReproductionMixed,
-			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800}, nil},
+			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200}, nil},
 		{"mixed, £30 capitalised", ReproductionMixed,
-			CommodityAugmented{ConstantPence: 39845, VariablePence: 5355, SurplusPence: 8353, CapitalisedPence: 3000}, nil},
+			CommodityAugmented{ConstantPence: 39845, VariablePence: 5355, SurplusPence: 8353, LivingLabourMinutes: 328992, CapitalisedPence: 3000}, nil},
 		{"mixed, £30 capitalised but capital not enlarged", ReproductionMixed,
-			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 12000, CapitalisedPence: 3000}, ErrTerminalCapitalUntraced},
+			CommodityAugmented{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 12000, LivingLabourMinutes: 408000, CapitalisedPence: 3000}, ErrTerminalCapitalUntraced},
 		{"simple, capital reshuffled into s", ReproductionSimple,
-			CommodityAugmented{ConstantPence: 37000, VariablePence: 5000, SurplusPence: 8000}, ErrTerminalCapitalUntraced},
+			CommodityAugmented{ConstantPence: 37000, VariablePence: 5000, SurplusPence: 8000, LivingLabourMinutes: 312000}, ErrTerminalCapitalUntraced},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -233,8 +233,12 @@ func TestVol2Ch03_ValidateTerminal_CapitalValueTraces(t *testing.T) {
 func TestVol2Ch03_Validate_OpeningIsANonNegativeSum(t *testing.T) {
 	t.Parallel()
 	open := func(c, v, s Pence, first bool) CommodityCircuit {
+		var minutes int64
+		if v == 5000 && s == 7800 {
+			minutes = 307200
+		}
 		return CommodityCircuit{
-			Initial:           OpeningCommodityCapital{ConstantPence: c, VariablePence: v, SurplusPence: s, PoundsTotal: 10000},
+			Initial:           OpeningCommodityCapital{ConstantPence: c, VariablePence: v, SurplusPence: s, PoundsTotal: 10000, LivingLabourMinutes: minutes},
 			Mode:              ReproductionSimple,
 			IsFirstInvestment: first,
 		}
