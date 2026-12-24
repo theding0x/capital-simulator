@@ -1655,7 +1655,7 @@ separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.m
 - **Cycle and credit.** Revenue passing through the bank never reads as accumulation. `CreditLimit` holds the drawers' reserve and the returns. Ch. 28's predominance of each kind of currency demand by cycle phase is `PredominantCurrencyDemand` (domain only, as is `InterestRunsCounterToGold`).
 - **The fork at M′.** `POST /v1/commodity-circuits/{id}/money-branching` computes reproduction fund, revenue and capitalised surplus; feeding the capitalised part into a new M—C is left to the caller.
 - **Spinning Mill hours.** Vol. II Ch. 1 §I's "3,000 hours, 1,500 surplus" cannot hold with §II's s = £78 on v = £50; the model keeps the money and derives 5,120 hours at the MELT.
-- **Open.** The Ch. 4 `Agent.money_balance` (pence) and the Ch. 6 `Capitalist.money_capital` (labour-minutes) remain two records of one capitalist's money.
+- **A capitalist's money is held once.** For an Agent of class `capitalist`, the labour-capitalist record with the same id holds the money (labour-minutes, 24 to the decimal penny); `Agent.money_balance` is read from it, rounded down, and `agents.money_balance` is zero (migration `00048`). Writing `money_balance` sets the record; a Ch. 4 circuit moves it. Other classes keep `agents.money_balance`.
 
 ### Node P warnings, second reflection pass (#598)
 
@@ -1667,8 +1667,6 @@ separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.m
 - **Price revolutions (Ch. 15/16).** The adjusted figures are realised gain, never negative; the price movement is reported as `price_transfer_pence`, any excess fall as `capital_lost_pence`.
 - **Organic change (Vol. III Ch. 7).** `original_variable`/`new_variable` let the rate rise with a relatively rising v.
 - Illustrative, not Marx's: the Ch. 13 labour-day splits, the Ch. 7 magnitude rows 0705/0707, and the Ch. 49 split of s.
-
-- **A capitalist's money is held once.** For an Agent of class `capitalist`, the labour-capitalist record with the same id holds the money (labour-minutes, 24 to the decimal penny); `Agent.money_balance` is read from it, rounded down, and `agents.money_balance` is zero (migration `00048`). Writing `money_balance` sets the record; a Ch. 4 circuit moves it. Other classes keep `agents.money_balance`.
 
 ### Node C′—M′ warnings, second reflection pass (#600)
 
