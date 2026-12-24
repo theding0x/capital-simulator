@@ -59,6 +59,29 @@ func TestIndustrialCapitalCircuitsCarryOneCPrime(t *testing.T) {
 	if got := post599(t, h.RecordExitCommodity, string(pc.ID), other); got != http.StatusConflict {
 		t.Errorf("divergent C′: status = %d, want 409", got)
 	}
+	if got := post599(t, h.RecordExitCommodity, strings.ToUpper(string(pc.ID)), other); got != http.StatusConflict && got != http.StatusNotFound {
+		t.Errorf("divergent C′ by uppercased id: status = %d, want it refused", got)
+	}
+	first, err := mem.CreateCommodityCircuit(ctx, circulation.CommodityCircuit{
+		Initial:           circulation.OpeningCommodityCapital{ConstantPence: 37200, VariablePence: 5000, PoundsTotal: 10000},
+		Mode:              circulation.ReproductionSimple,
+		IsFirstInvestment: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := mem.CreateProductiveCircuit(ctx, circulation.ProductiveCircuit{
+		ConstantPence: 37200, VariablePence: 5000, Mode: circulation.ReproductionSimple, MinCapitalisationIncrement: 100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := post599(t, h.CreateIndustrialCapital, "", capital(string(first.ID), string(fresh.ID))); got != http.StatusCreated {
+		t.Fatalf("first-investment capital: status = %d, want 201", got)
+	}
+	if got := post599(t, h.RecordExitCommodity, string(fresh.ID), other); got != http.StatusCreated {
+		t.Errorf("first C′ after a first investment: status = %d, want 201", got)
+	}
 	same := `{"value_original":42200,"value_surplus":7800,"living_labour_minutes":307200}`
 	if got := post599(t, h.RecordExitCommodity, string(pc.ID), same); got != http.StatusCreated {
 		t.Errorf("same C′: status = %d, want 201", got)

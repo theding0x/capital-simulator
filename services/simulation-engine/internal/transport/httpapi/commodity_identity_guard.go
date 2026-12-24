@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
@@ -56,7 +57,8 @@ func (h *Handler) cPrimeViews(ctx context.Context, ic circulation.IndustrialCapi
 			if err = absent(e); err != nil {
 				return nil, false, err
 			}
-		} else {
+		} else if !cc.IsFirstInvestment || cc.Initial.SurplusPence != 0 {
+			// A first investment without s opens on C: it records no C′.
 			views = append(views, circulation.CommodityCapitalView{CapitalValuePence: cc.Initial.ValueOriginalPence(), SurplusPence: cc.Initial.SurplusPence})
 		}
 	}
@@ -96,8 +98,9 @@ func (h *Handler) refuseDivergentCPrime(w http.ResponseWriter, r *http.Request, 
 		return true
 	}
 	for _, ic := range ics {
-		if form == moneyForm && string(ic.MoneyCircuitID) != id ||
-			form == productiveForm && string(ic.ProductiveCircuitID) != id {
+		// MySQL matches ids without regard to case, so this must too.
+		if form == moneyForm && !strings.EqualFold(string(ic.MoneyCircuitID), id) ||
+			form == productiveForm && !strings.EqualFold(string(ic.ProductiveCircuitID), id) {
 			continue
 		}
 		views, _, err := h.cPrimeViews(r.Context(), ic, form)
