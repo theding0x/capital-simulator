@@ -121,6 +121,7 @@ type CirculationCostStore interface {
 
 	CreateTransportLeg(ctx context.Context, leg costs.TransportLeg) (costs.TransportLeg, error)
 	ListTransportLegs(ctx context.Context, commodityID costs.CommodityID) ([]costs.TransportLeg, error)
+	GetTransportLeg(ctx context.Context, id costs.TransportLegID) (costs.TransportLeg, error)
 
 	AggregateForCapital(ctx context.Context, icID costs.IndustrialCapitalID, period string) (costs.AggregateResult, error)
 	SystemFauxFrais(ctx context.Context, period string) (costs.SystemFauxFraisResult, error)

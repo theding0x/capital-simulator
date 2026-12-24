@@ -463,6 +463,27 @@ func (m *MySQL) ListTransportLegs(ctx context.Context, commodityID costs.Commodi
 	return out, rows.Err()
 }
 
+// GetTransportLeg returns one leg by id.
+func (m *MySQL) GetTransportLeg(ctx context.Context, id costs.TransportLegID) (costs.TransportLeg, error) {
+	const q = `SELECT commodity_id, quantity, labour_cost_pence, means_of_transport_pence, surplus_pence
+		FROM transport_legs WHERE id = ?`
+	leg := costs.TransportLeg{ID: id}
+	var cid string
+	var labour, means, surplus int64
+	err := m.db.QueryRowContext(ctx, q, string(id)).Scan(&cid, &leg.Quantity, &labour, &means, &surplus)
+	if isNotFound(err) {
+		return costs.TransportLeg{}, ErrNotFound
+	}
+	if err != nil {
+		return costs.TransportLeg{}, err
+	}
+	leg.CommodityID = costs.CommodityID(cid)
+	leg.LabourCostPence = costs.Pence(labour)
+	leg.MeansOfTransportPence = costs.Pence(means)
+	leg.SurplusPence = costs.Pence(surplus)
+	return leg, nil
+}
+
 // --- Aggregate queries ------------------------------------------------------
 
 func (m *MySQL) AggregateForCapital(ctx context.Context, icID costs.IndustrialCapitalID, period string) (costs.AggregateResult, error) {

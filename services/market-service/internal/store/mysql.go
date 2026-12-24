@@ -200,14 +200,14 @@ func (m *MySQL) CreateExchange(ctx context.Context, e market.Exchange) (market.E
 	}
 	e.CreatedAt = m.now().UTC()
 	const q = `INSERT INTO exchanges
-		(id, giver_id, receiver_id, giver_commodity_id, giver_qty, receiver_commodity_id, receiver_qty, realised_value, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, giver_id, receiver_id, giver_commodity_id, giver_qty, receiver_commodity_id, receiver_qty, realised_value, created_at, giver_transport_leg_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`
 	_, err := m.db.ExecContext(ctx, q,
 		string(e.ID),
 		string(e.GiverID), string(e.ReceiverID),
 		string(e.GiverCommodityID), e.GiverQty,
 		string(e.ReceiverCommodityID), e.ReceiverQty,
-		int64(e.RealisedValue), e.CreatedAt,
+		int64(e.RealisedValue), e.CreatedAt, e.GiverTransportLegID,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -220,7 +220,7 @@ func (m *MySQL) CreateExchange(ctx context.Context, e market.Exchange) (market.E
 
 func (m *MySQL) GetExchange(ctx context.Context, id market.ExchangeID) (market.Exchange, error) {
 	const q = `SELECT id, giver_id, receiver_id, giver_commodity_id, giver_qty,
-		receiver_commodity_id, receiver_qty, realised_value, created_at
+		receiver_commodity_id, receiver_qty, realised_value, created_at, COALESCE(giver_transport_leg_id, '')
 		FROM exchanges WHERE id = ?`
 	return scanExchange(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -243,7 +243,7 @@ func (m *MySQL) RecordSettlementFailure(ctx context.Context, id market.ExchangeI
 // not yet closed, the least tried first and then the oldest.
 func (m *MySQL) ListUnsettledExchanges(ctx context.Context, limit int) ([]market.Exchange, error) {
 	const q = `SELECT id, giver_id, receiver_id, giver_commodity_id, giver_qty,
-		receiver_commodity_id, receiver_qty, realised_value, created_at
+		receiver_commodity_id, receiver_qty, realised_value, created_at, COALESCE(giver_transport_leg_id, '')
 		FROM exchanges WHERE settled_at IS NULL AND settle_attempts < ?
 		ORDER BY settle_attempts ASC, created_at ASC LIMIT ?`
 	rows, err := m.db.QueryContext(ctx, q, MaxSettlementAttempts, limit)
@@ -264,7 +264,7 @@ func (m *MySQL) ListUnsettledExchanges(ctx context.Context, limit int) ([]market
 
 func (m *MySQL) ListExchanges(ctx context.Context) ([]market.Exchange, error) {
 	const q = `SELECT id, giver_id, receiver_id, giver_commodity_id, giver_qty,
-		receiver_commodity_id, receiver_qty, realised_value, created_at
+		receiver_commodity_id, receiver_qty, realised_value, created_at, COALESCE(giver_transport_leg_id, '')
 		FROM exchanges ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -287,7 +287,7 @@ func scanExchange(row *sql.Row) (market.Exchange, error) {
 	var id, giverID, receiverID, giverCID, receiverCID string
 	var rv int64
 	err := row.Scan(&id, &giverID, &receiverID, &giverCID, &e.GiverQty,
-		&receiverCID, &e.ReceiverQty, &rv, &e.CreatedAt)
+		&receiverCID, &e.ReceiverQty, &rv, &e.CreatedAt, &e.GiverTransportLegID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return market.Exchange{}, ErrNotFound
 	}
@@ -308,7 +308,7 @@ func scanExchangeRow(rows *sql.Rows) (market.Exchange, error) {
 	var id, giverID, receiverID, giverCID, receiverCID string
 	var rv int64
 	if err := rows.Scan(&id, &giverID, &receiverID, &giverCID, &e.GiverQty,
-		&receiverCID, &e.ReceiverQty, &rv, &e.CreatedAt); err != nil {
+		&receiverCID, &e.ReceiverQty, &rv, &e.CreatedAt, &e.GiverTransportLegID); err != nil {
 		return market.Exchange{}, err
 	}
 	e.ID = market.ExchangeID(id)

@@ -86,6 +86,7 @@ export interface Exchange {
   receiver_commodity_id: string;
   receiver_qty: number;
   realised_value: number; // labour-minutes
+  giver_transport_leg_id?: string; // the carriage the goods sold went through
   created_at: string;
 }
 
@@ -119,6 +120,7 @@ export interface CreateOfferInput {
 }
 
 export interface CreateExchangeInput {
+  giver_transport_leg_id?: string;
   giver_id: string;
   receiver_id: string;
   giver_commodity_id: string;
@@ -465,14 +467,17 @@ export interface RunLabourProcessInput {
 // --- commodity-service types (Ch. 8: Constant & Variable Capital) ------------
 
 export interface ConstantCapitalInput {
-  original_value: number;       // LabourMinutes
+  original_value?: number;      // LabourMinutes; omit with commodity_id
   kind: "instrument" | "raw_material" | "auxiliary";
   service_life_days: number;    // 0 = consumed wholly in one cycle
+  commodity_id?: string;        // values original_value from the commodity
+  quantity?: number;
 }
 
 export interface VariableCapitalInput {
-  wage_value: number;           // LabourMinutes — value of labour-power
+  wage_value?: number;          // LabourMinutes — value of labour-power
   working_day: number;          // LabourMinutes — total hours worked
+  labour_power_purchase_id?: string; // reads wage_value from the purchase
 }
 
 export interface ProductValue {

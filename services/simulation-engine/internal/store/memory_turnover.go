@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"errors"
+	"fmt"
 
 	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	tv "github.com/theding0x/capital-simulator/services/simulation-engine/internal/turnover"
@@ -107,7 +107,7 @@ func (m *Memory) GetNumber(_ context.Context, id tv.TurnoverID) (tv.TurnoverNumb
 	}
 	tn, ok := m.turnoverNumbers[id]
 	if !ok {
-		return tv.TurnoverNumber{}, errors.New("no turnover number computed yet")
+		return tv.TurnoverNumber{}, fmt.Errorf("%w: no turnover number computed yet", ErrNotFound)
 	}
 	return tn, nil
 }

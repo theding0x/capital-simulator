@@ -33,9 +33,11 @@ type turnoverRequest struct {
 	TurnoverTimeMinutes *int64 `json:"turnover_time_minutes,omitempty"`
 	YearMinutes         *int64 `json:"year_minutes,omitempty"`
 	// MoneyCircuitID takes C = c + v, v and s' = s/v from a money circuit
-	// (#597, R-dee7fc); then none of them may be stated. n is still the
-	// caller's: a circuit records one circuit, not the turnovers of a year.
+	// (#597, R-dee7fc); then none of them may be stated.
 	MoneyCircuitID string `json:"money_circuit_id,omitempty"`
+	// TurnoverID takes n from the recorded number of a simulation-engine
+	// turnover; any n also stated must agree with it.
+	TurnoverID string `json:"turnover_id,omitempty"`
 }
 
 // resolveN returns n in tenths from whichever source the request gives,
@@ -95,6 +97,18 @@ func (h *Handler) CreateTurnoverAnalysis(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
+	}
+	if req.TurnoverID != "" {
+		recorded, ok := h.turnoverNumber(w, r, req.TurnoverID)
+		if !ok {
+			return
+		}
+		if (req.NTenths != nil || req.NBasisPoints != nil || req.TurnoverTimeMinutes != nil) && n != recorded {
+			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+				"the sources of n disagree: %d tenths stated, %d recorded for the turnover", n, recorded))
+			return
+		}
+		n = recorded
 	}
 	if req.MoneyCircuitID != "" {
 		if req.C != 0 || req.V != 0 || req.SRate != 0 {
