@@ -22,6 +22,7 @@ type createWorkingSessionRequest struct {
 	WageFormID            string `json:"wage_form_id,omitempty"`
 	DailyLabourPowerValue int64  `json:"daily_labour_power_value,omitempty"`
 	WorkingDayMinutes     int64  `json:"working_day_minutes"`
+	MinutesEmployed       *int64 `json:"minutes_employed,omitempty"`
 	OvertimeHours         int64  `json:"overtime_hours"`
 	OvertimeRatePence     int64  `json:"overtime_rate_pence"`
 	WagePeriod            string `json:"wage_period"`
@@ -29,8 +30,17 @@ type createWorkingSessionRequest struct {
 
 type workingSessionResponse struct {
 	agent.WorkingSession
-	HourlyPrice hourlyPriceResponse `json:"hourly_price"`
-	NominalWage agent.NominalWage   `json:"nominal_wage"`
+	HourlyPrice      hourlyPriceResponse `json:"hourly_price"`
+	OrdinaryPayExact agent.ExactPence    `json:"ordinary_pay_exact"`
+	NominalWage      agent.NominalWage   `json:"nominal_wage"`
+}
+
+// minutesEmployed defaults an omitted minutes_employed to the normal day.
+func minutesEmployed(requested *int64, normalDay int64) agent.LabourMinutes {
+	if requested == nil {
+		return agent.LabourMinutes(normalDay)
+	}
+	return agent.LabourMinutes(*requested)
 }
 
 func buildWorkingSessionResponse(s agent.WorkingSession) workingSessionResponse {
@@ -42,7 +52,8 @@ func buildWorkingSessionResponse(s agent.WorkingSession) workingSessionResponse 
 			Denominator: hp.Denominator,
 			AsFloat:     hp.AsFloat(),
 		},
-		NominalWage: agent.ComputeSessionWage(s),
+		OrdinaryPayExact: agent.ComputeOrdinaryPay(s),
+		NominalWage:      agent.ComputeSessionWage(s),
 	}
 }
 
@@ -88,6 +99,7 @@ func (h *Handler) CreateWorkingSession(w http.ResponseWriter, r *http.Request) {
 		WageFormID:            agent.WageFormID(req.WageFormID),
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: req.DailyLabourPowerValue},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: agent.LabourMinutes(req.WorkingDayMinutes)},
+		MinutesEmployed:       minutesEmployed(req.MinutesEmployed, req.WorkingDayMinutes),
 		OvertimeHours:         agent.OvertimeHours{Hours: req.OvertimeHours},
 		OvertimeRatePence:     agent.OvertimeRatePence{Pence: req.OvertimeRatePence},
 		WagePeriod:            agent.WagePeriod(req.WagePeriod),
@@ -140,10 +152,11 @@ func (h *Handler) ListWorkingSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 type nominalWageRequest struct {
-	DailyLabourPowerValue int64 `json:"daily_labour_power_value"`
-	WorkingDayMinutes     int64 `json:"working_day_minutes"`
-	OvertimeHours         int64 `json:"overtime_hours,omitempty"`
-	OvertimeRatePence     int64 `json:"overtime_rate_pence,omitempty"`
+	DailyLabourPowerValue int64  `json:"daily_labour_power_value"`
+	WorkingDayMinutes     int64  `json:"working_day_minutes"`
+	MinutesEmployed       *int64 `json:"minutes_employed,omitempty"`
+	OvertimeHours         int64  `json:"overtime_hours,omitempty"`
+	OvertimeRatePence     int64  `json:"overtime_rate_pence,omitempty"`
 
 	// Optional Ch. 25 reserve-army overlay (see agent.ReserveArmyPressure).
 	ReserveArmyMagnitude      int64 `json:"reserve_army_magnitude,omitempty"`
@@ -152,6 +165,7 @@ type nominalWageRequest struct {
 
 type nominalWageResponse struct {
 	NominalWage           agent.NominalWage `json:"nominal_wage"`
+	OrdinaryPayExact      agent.ExactPence  `json:"ordinary_pay_exact"`
 	ReserveArmyPressureBP int64             `json:"reserve_army_pressure_bp,omitempty"`
 	CompressedWagePence   int64             `json:"compressed_wage_pence,omitempty"`
 }
@@ -173,19 +187,24 @@ func (h *Handler) ComputeNominalWage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "working_day_minutes must be at least 60")
 		return
 	}
-	if req.OvertimeHours < 0 || req.OvertimeRatePence < 0 {
-		writeError(w, http.StatusBadRequest, "overtime values cannot be negative")
+	if req.DailyLabourPowerValue > agent.MaxDailyPence {
+		writeError(w, http.StatusBadRequest, agent.ErrDailyPenceTooLarge.Error())
 		return
 	}
 	session := agent.WorkingSession{
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: req.DailyLabourPowerValue},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: agent.LabourMinutes(req.WorkingDayMinutes)},
+		MinutesEmployed:       minutesEmployed(req.MinutesEmployed, req.WorkingDayMinutes),
 		OvertimeHours:         agent.OvertimeHours{Hours: req.OvertimeHours},
 		OvertimeRatePence:     agent.OvertimeRatePence{Pence: req.OvertimeRatePence},
 		WagePeriod:            agent.WagePeriodDaily,
 	}
+	if err := session.ValidateHours(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	nominal := agent.ComputeSessionWage(session)
-	resp := nominalWageResponse{NominalWage: nominal}
+	resp := nominalWageResponse{NominalWage: nominal, OrdinaryPayExact: agent.ComputeOrdinaryPay(session)}
 	if req.ReserveArmyMagnitude != 0 || req.ReserveArmyWorkforceTotal != 0 {
 		pressure := agent.ReserveArmyPressure{
 			Magnitude:      req.ReserveArmyMagnitude,

@@ -97,6 +97,7 @@ func TestComputeSessionWage_NoOvertime(t *testing.T) {
 		AgentID:               "worker1",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+		MinutesEmployed:       720,
 		OvertimeHours:         agent.OvertimeHours{Hours: 0},
 		OvertimeRatePence:     agent.OvertimeRatePence{Pence: 0},
 		WagePeriod:            agent.WagePeriodDaily,
@@ -115,6 +116,7 @@ func TestComputeSessionWage_WithOvertime(t *testing.T) {
 		AgentID:               "worker1",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+		MinutesEmployed:       720,
 		OvertimeHours:         agent.OvertimeHours{Hours: 2},
 		OvertimeRatePence:     agent.OvertimeRatePence{Pence: 4},
 		WagePeriod:            agent.WagePeriodDaily,
@@ -136,6 +138,7 @@ func TestComputeSessionWage_TenHourDayPaysDailyValue(t *testing.T) {
 		AgentID:               "worker1",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 600},
+		MinutesEmployed:       600,
 		WagePeriod:            agent.WagePeriodDaily,
 	}
 	if got := agent.ComputeSessionWage(s).Pence; got != 36 {
@@ -143,8 +146,8 @@ func TestComputeSessionWage_TenHourDayPaysDailyValue(t *testing.T) {
 	}
 }
 
-// Invariant: the nominal wage for the normal day equals the daily value of
-// labour-power whatever the day's length, so lengthening the day lowers only
+// Invariant: a labourer employed for exactly the normal day earns the daily
+// value of labour-power whatever that day's length, so lengthening the day lowers only
 // the hourly price (36/10 → 36/12 → 36/15), never the daily wage.
 func TestComputeSessionWage_NominalWageIndependentOfDayLength(t *testing.T) {
 	t.Parallel()
@@ -154,6 +157,7 @@ func TestComputeSessionWage_NominalWageIndependentOfDayLength(t *testing.T) {
 			AgentID:               "worker1",
 			DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 			WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: minutes},
+			MinutesEmployed:       minutes,
 			WagePeriod:            agent.WagePeriodDaily,
 		}
 		if got := agent.ComputeSessionWage(s).Pence; got != 36 {
@@ -171,6 +175,7 @@ func TestComputeSessionWage_TenHourDayWithOvertime(t *testing.T) {
 		AgentID:               "worker1",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 600},
+		MinutesEmployed:       600,
 		OvertimeHours:         agent.OvertimeHours{Hours: 2},
 		OvertimeRatePence:     agent.OvertimeRatePence{Pence: 4},
 		WagePeriod:            agent.WagePeriodDaily,
@@ -189,6 +194,7 @@ func TestComputeSessionWage_SubHourSessionDoesNotPanic(t *testing.T) {
 		AgentID:               "worker1",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 30},
+		MinutesEmployed:       30,
 		WagePeriod:            agent.WagePeriodDaily,
 	}
 	if err := s.Validate(); err != nil {
@@ -206,6 +212,7 @@ func TestWorkingSession_Validate_MissingAgentID(t *testing.T) {
 	s := agent.WorkingSession{
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+		MinutesEmployed:       720,
 		WagePeriod:            agent.WagePeriodDaily,
 	}
 	if err := s.Validate(); err == nil {
@@ -221,6 +228,7 @@ func TestWorkingSession_Validate_InvalidPeriod(t *testing.T) {
 		AgentID:               "worker1",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+		MinutesEmployed:       720,
 		WagePeriod:            agent.WagePeriod("monthly"),
 	}
 	if err := s.Validate(); err == nil {
@@ -236,6 +244,7 @@ func TestWorkingSession_Validate_WeeklyPeriod(t *testing.T) {
 		AgentID:               "worker1",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+		MinutesEmployed:       720,
 		OvertimeHours:         agent.OvertimeHours{Hours: 0},
 		OvertimeRatePence:     agent.OvertimeRatePence{Pence: 0},
 		WagePeriod:            agent.WagePeriodWeekly,
@@ -321,6 +330,7 @@ func TestWorkingSession_DailyPenceBound(t *testing.T) {
 		AgentID:               "5eed000000000000001900ff",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: agent.MaxDailyPence + 1},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 7},
+		MinutesEmployed:       7,
 		WagePeriod:            agent.WagePeriodDaily,
 	}
 	if err := s.Validate(); !errors.Is(err, agent.ErrDailyPenceTooLarge) {
@@ -332,5 +342,113 @@ func TestWorkingSession_DailyPenceBound(t *testing.T) {
 	}
 	if hp := agent.ComputeHourlyPrice(s.DailyLabourPowerValue, s.WorkingDayMinutes); hp.Numerator <= 0 {
 		t.Fatalf("numerator overflowed: %d", hp.Numerator)
+	}
+}
+
+// § "If, e.g., the working-day is 10 hours, and the daily value of labour-power
+// 3 shillings … If the labourer … works 12 hours, the price of labour remaining
+// the same, his daily wage now rises to 3 shillings 7 1/5 d." (43 1/5d.), and
+// with a 12-hour normal day "only 6 or 8 hours … only 2s. or 1s. 6d." (#594).
+func TestComputeSessionWage_FollowsMinutesEmployed(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name             string
+		normal, employed agent.LabourMinutes
+		exactNum, exactD int64
+		pence            int64
+	}{
+		{"10h price, 12h worked: 43 1/5d", 600, 720, 216, 5, 43},
+		{"12h price, 8h worked: 2s", 720, 480, 24, 1, 24},
+		{"12h price, 6h worked: 1s 6d", 720, 360, 18, 1, 18},
+		{"not employed", 720, 0, 0, 1, 0},
+		{"half penny rounds up", 720, 30, 3, 2, 2},
+		{"below half rounds down", 600, 605, 363, 10, 36},
+	}
+	for _, tc := range cases {
+		s := agent.WorkingSession{
+			AgentID:               "worker1",
+			DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
+			WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: tc.normal},
+			MinutesEmployed:       tc.employed,
+			WagePeriod:            agent.WagePeriodDaily,
+		}
+		if err := s.Validate(); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		exact := agent.ComputeOrdinaryPay(s)
+		if exact.Numerator != tc.exactNum || exact.Denominator != tc.exactD {
+			t.Errorf("%s: exact = %d/%d, want %d/%d", tc.name, exact.Numerator, exact.Denominator, tc.exactNum, tc.exactD)
+		}
+		if got := agent.ComputeSessionWage(s).Pence; got != tc.pence {
+			t.Errorf("%s: wage = %d, want %d", tc.name, got, tc.pence)
+		}
+	}
+}
+
+// Overtime begins where the normal day ends, so it cannot be combined with
+// ordinary-rate time that falls short of, or runs past, the normal day.
+func TestWorkingSession_Validate_OvertimeNeedsFullNormalDay(t *testing.T) {
+	t.Parallel()
+
+	s := agent.WorkingSession{
+		AgentID:               "worker1",
+		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
+		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+		OvertimeHours:         agent.OvertimeHours{Hours: 1},
+		OvertimeRatePence:     agent.OvertimeRatePence{Pence: 4},
+		WagePeriod:            agent.WagePeriodDaily,
+	}
+	for _, employed := range []agent.LabourMinutes{480, 780} {
+		s.MinutesEmployed = employed
+		if err := s.Validate(); !errors.Is(err, agent.ErrOvertimeOutsideNormalDay) {
+			t.Errorf("employed=%d: got %v, want ErrOvertimeOutsideNormalDay", employed, err)
+		}
+	}
+}
+
+// The minute, hour and rate bounds keep the wage arithmetic inside int64.
+func TestWorkingSession_Validate_Bounds(t *testing.T) {
+	t.Parallel()
+
+	base := agent.WorkingSession{
+		AgentID:               "worker1",
+		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
+		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+		MinutesEmployed:       720,
+		WagePeriod:            agent.WagePeriodDaily,
+	}
+	for name, mutate := range map[string]func(*agent.WorkingSession){
+		"negative employed":       func(s *agent.WorkingSession) { s.MinutesEmployed = -1 },
+		"employed over a week":    func(s *agent.WorkingSession) { s.MinutesEmployed = agent.MaxSessionMinutes + 1 },
+		"normal day over a week":  func(s *agent.WorkingSession) { s.WorkingDayMinutes.Minutes = agent.MaxSessionMinutes + 1 },
+		"overtime over a week":    func(s *agent.WorkingSession) { s.OvertimeHours.Hours = agent.MaxSessionMinutes/60 + 1 },
+		"overtime rate too large": func(s *agent.WorkingSession) { s.OvertimeRatePence.Pence = agent.MaxDailyPence + 1 },
+	} {
+		s := base
+		mutate(&s)
+		if err := s.Validate(); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+	top := base
+	top.DailyLabourPowerValue.Pence = agent.MaxDailyPence
+	top.WorkingDayMinutes.Minutes = 1
+	top.MinutesEmployed = agent.MaxSessionMinutes
+	if err := top.Validate(); err != nil {
+		t.Fatalf("extreme but valid session rejected: %v", err)
+	}
+	if got := agent.ComputeSessionWage(top).Pence; got != agent.MaxDailyPence*agent.MaxSessionMinutes {
+		t.Fatalf("wage overflowed: %d", got)
+	}
+}
+
+// A wage near the top of the range is compressed without wrapping int64.
+func TestReserveArmyPressure_LargeWageDoesNotOverflow(t *testing.T) {
+	t.Parallel()
+	p := agent.ReserveArmyPressure{Magnitude: 1, WorkforceTotal: 2}
+	nominal := int64(agent.MaxDailyPence) * agent.MaxSessionMinutes
+	if got, want := p.CompressPence(nominal), nominal/2+nominal%2; got != want {
+		t.Fatalf("compressed = %d, want %d", got, want)
 	}
 }
