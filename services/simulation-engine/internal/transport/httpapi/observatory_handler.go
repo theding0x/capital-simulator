@@ -107,8 +107,8 @@ type circulationDTO struct {
 		I  deptCVSDTO `json:"I"`
 		II deptCVSDTO `json:"II"`
 	} `json:"departments"`
-	KeystoneExchangePence int64 `json:"keystone_exchange_pence"` // what the people of I want of II's goods
-	DeptIIConstantPence   int64 `json:"dept_ii_constant_pence"`  // what II wants of I's goods
+	KeystoneExchangePence int64 `json:"keystone_exchange_pence"` // what the people of I buy from II
+	DeptIIConstantPence   int64 `json:"dept_ii_constant_pence"`  // what II buys from I
 	AccumulationRateBP    int64 `json:"accumulation_rate_bp"`
 	Extended              bool  `json:"extended"`
 

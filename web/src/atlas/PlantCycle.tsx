@@ -38,7 +38,7 @@ export function PlantCycle({ circulation }: { circulation: CirculationSnapshot }
       <h4 className="pc-h">The plant by completed years of use</h4>
       <div className="pc-ages">
         {columns.map((a) => (
-          <div key={a.key} className="pc-col" title={`${a.late ? "Scrapped, awaiting replacement" : `${a.label} years`}: ${formatPence(a.pence)}`}>
+          <div key={a.key} className="pc-col" title={`${a.late ? "Awaiting replacement" : `${a.label} years`}: ${formatPence(a.pence)}`}>
             <span className="pc-val">{a.pence > 0 ? `${Math.round(share(a.pence, plant) / 100)}%` : ""}</span>
             <div className="pc-well">
               <i className={a.late ? "late" : bunch.includes(Number(a.key)) ? "bunch" : ""} style={{ height: `${(a.pence / tallest) * 100}%` }} />
@@ -52,7 +52,7 @@ export function PlantCycle({ circulation }: { circulation: CirculationSnapshot }
           ? `Plant of ${bunch.length} ages is about equally large, together ${formatBP(share(bunched, plant))} of the whole. The first of it falls due `
           : `The largest bunch in use is ${formatBP(share(bunched, plant))} of the plant. It falls due `}
         {left === 0 ? "this year" : left === 1 ? "next year" : `in ${left} years`}, unless a crisis scraps it first.
-        {awaiting > 0 && ` The column marked ✕ was scrapped in last year’s crisis and is replaced this year.`}
+        {awaiting > 0 && ` The column marked ✕ was scrapped in a crisis, or was worn out when no new plant could be had. It is replaced as soon as there is plant to buy.`}
       </p>
 
       <h4 className="pc-h">Renewal and new investment, as a share of the capital advanced</h4>
@@ -102,10 +102,9 @@ export function PlantCycle({ circulation }: { circulation: CirculationSnapshot }
         crisis breaks out in the first 200 years, unless a lever brings one on. Marx himself writes that{" "}
         <em>&ldquo;periods in which capital is invested differ greatly and far from coincide in time&rdquo;</em>{" "}
         (Ch. 9), but that a crisis &ldquo;always forms the starting-point of large new investments&rdquo;. With the
-        assumed figures drawn at random, 181 of 300 trial runs had eight crises or more. In the
-        default run they come every ten years from year 14 to year 94. After that a wave of investment still
-        raises wages, but too little to keep the mass of surplus-value from growing. They return after year
-        1,800, when the labouring population has reached the model&rsquo;s ceiling.
+        assumed figures drawn at random, 124 of 300 trial runs had eight crises or more in 200 years, and 95 had none.
+        In the default run they come every ten years from year 14 to year 104. After that a wave of investment still
+        raises wages, but too little to keep the mass of surplus-value from growing.
       </p>
       <p className="gr-links">
         Work the examples: <a href="#/chapters/v2-ch08">Ch. 8, fixed capital</a>

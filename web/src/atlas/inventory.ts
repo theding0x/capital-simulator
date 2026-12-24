@@ -248,7 +248,7 @@ export const INVENTORY: InventoryEntry[] = [
   R(2, "III — Total Social Capital", 20, "Simple Reproduction", ["whole"], "done", ["T1"], "sim",
     "★ The two-Department reproduction scheme — I(v+s)↔II(c), the three great exchanges — a prime new live diagram."),
   R(2, "III — Total Social Capital", 21, "Accumulation and Reproduction on an Extended Scale", ["whole","ΔM"], "done", ["T1"], "sim",
-    "★ Extended-reproduction growth (Dept-I-leads asymmetry; the composition shift over cycles)."),
+    "★ Extended-reproduction growth (either Department may lead; the lead is a result), and on the Atlas the trades that drift apart."),
 
   /* ─────────────── VOLUME III — The Totality ─────────────── */
   R(3, "I — Surplus-Value into Profit", 1, "Cost-Price and Profit", ["ΔM"], "partial", ["T2","T3"], "finance",

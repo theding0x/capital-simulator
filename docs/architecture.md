@@ -1577,9 +1577,21 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
   price (Ch. 16–18); the surplus-value divided by place of work and by title (Ch. 21–24); the rate of
   interest and the idle money over the last 60 years (Ch. 22, 30, 32); and the prices of a
   share and of a government stock, with the paper value of the whole capital (Ch. 25, 29).
-- Vol. II shows the proportion between the departments that reproduction
-  *requires*, with Department I at (C + ΔC) ÷ (C + V + S). It does not sort the
-  14 trades.
+- **The two departments (`observatory/market.go`, Vol. II Ch. 20–21).** Every trade belongs to one: bakery, brewery,
+  pottery, matches and calico printing make means of consumption (II), the other nine means of production (I).
+  Everything sells at its price of production, and the seller is credited in full. What is not bought stays in stock.
+  When means of production run short, materials for current production come first, and plant and new
+  materials are rationed alike (`supplied_ppm`). When means of consumption run short, capitalists accumulate what they
+  cannot consume. New capital follows ten years of sales, less a tenth of the unsold stock. The lever m sets how far:
+  at 0% each department keeps its own profit. A department crashes when its unsold goods exceed a year's product. It
+  then closes the works in excess of the proportion (at most half), and what is set free goes to the other
+  department. A crash writes off a quarter of its unsold goods, a general crisis a quarter of all.
+  What is put aside = money + unsold goods − income without goods to buy, and the money changes by no more than £1 a
+  year except in crashes. The default run has shortages in years 4, 5, 6, 15, 16, 25 and 35 and no crash before
+  year 880; at m = 0 Department II crashes 19 times in 200 years.
+- Three exhibits show it (`web/src/atlas/Reproduction.tsx`): the departments with their trades and what they buy
+  from each other; what was made, bought and left unsold over the last 60 years; and the share of each trade in the
+  capital at the opening and now.
 - **Farming and rent (`observatory/farm.go`, Vol. III Ch. 37–46).** The fourteenth capital is farming:
   £4,000 at 75c + 25v, turned over once a year. Each year it is laid out on the five soils of Engels's
   Table XI, always at the best yield still open. The first investment on a soil is £70, each later one
@@ -1591,7 +1603,7 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
   Differential rent is taken from all trades, absolute rent from the farm alone. Rent is at most S; beyond that both
   parts are cut in proportion (`rent.reduced`). Landowners consume their rent, so it slows accumulation.
 - **The money form (`circulation.money_series`, Vol. II Ch. 2, 8, 15, 17)** is what capitals must hold in money as
-  the year opens: the purchase fund, the wear fund, money recovered from scrapped plant, and the hoards.
+  the year opens: the purchase fund, the wear fund, money waiting for plant that was scrapped or could not be had, and the hoards.
   `freed_by_ten_days_pence` is the money set free if every trade sold ten days sooner.
 - **The end of Vol. III.** After the exhibits of credit come ground-rent (`RentTerrain.tsx`), then revenues and
   classes (`Revenues.tsx`, Ch. 48–52): wages, interest, profit of enterprise and rent, drawn once
@@ -1607,15 +1619,16 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
   mean rate of ten years. Without idle money there is no rate, and the figures are null.
 - Rent is a deduction from surplus-value, so wages + interest + profit of enterprise + rent = v + s, to the penny.
 - Known limits: the figures above are calibrations, and the cycle is sensitive to
-  them. In the default run rent takes 12% of the surplus-value at the opening, 15% in year 60, 31% in year 200 and 67%
-  in year 600. By about year 1,000 it takes the whole, and accumulation ends. After year 104 there is no crisis until
-  a further group between years 672 and 974. This follows from the assumed 7% fall of yields, not from a law of Marx's.
-  The lever tests it: rent takes 3% of the surplus-value in year 200 without a fall, 12% at 3%, 28% at 5% and 50% at 10%. Without farming in the field the run is that of step 4 (13 capitals, no rent). Production goes on through a crisis.
+  them. In the default run rent takes 12% of the surplus-value at the opening, 18% in year 60, 30% in year 200 and 73%
+  in year 600. From about year 1,430 it takes the whole, and accumulation ends. After year 104 there is no general crisis.
+  This follows from the assumed 7% fall of yields, not from a law of Marx's.
+  The lever tests it: rent takes 5% of the surplus-value in year 200 without a fall, 16% at 3%, 31% at 5% and 38% at 10%. Without farming in the field the run is that of step 4 (13 capitals, no rent). Production goes on through a crisis.
   The falling-rate line is thinned in a long run; the list of crises is not.
   A capital whose workers add no more than their wage shows no
-  surplus-value, not a loss. Shares of the total capital hardly change at
-  full mobility. The mobility lever takes the degree of equalisation as given; the
-  movement of capital between trades is not simulated.
+  surplus-value, not a loss. The mobility lever equalises profits directly; new capital follows
+  sales, not rates of profit, because there are no market prices. Within a department all trades are
+  treated alike, so single capitals neither merge nor fail (#638). That the default run has no early crash is not
+  robust: with the assumed figures drawn at random a department crashed within 200 years in 198 of 300 runs.
   The reserve army presses on the wage one period late, so a large move of the
   wage lever makes the rate of profit swing for about five periods.
   Accumulation stops when the total capital advanced would pass £1 trillion.
@@ -1623,4 +1636,5 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
 The persisted `AdvanceGeneralLaw` of `internal/simulation` is unchanged and
 separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.md`,
 `2026-12-23-atlas-general-rate-design.md`, `2026-12-23-atlas-turnover-design.md`,
-`2026-12-23-atlas-credit-design.md` and `2026-12-23-atlas-rent-and-return-design.md`.
+`2026-12-23-atlas-credit-design.md`, `2026-12-23-atlas-rent-and-return-design.md` and
+`2026-12-23-atlas-reproduction-design.md`.

@@ -1,6 +1,6 @@
 # Atlas: reproduction year by year (step 6)
 
-Status: proposed, awaiting Aaron's approval. No code yet.
+Status: approved by Aaron on 2026-12-24 as written, and built in the same pull request (#648). The section "As built" lists where the code differs from the text.
 Plan: <https://claude.ai/artifact/PeueYGEeEMMbafxLWaQB3F>
 Follows: `2026-12-23-atlas-rent-and-return-design.md` (step 5, merged as #647)
 Issues: #641 (its turnover half was settled by step 3), part of #638 and, in the panel of Vol. II Ch. 21, #604, #605, #606, #607, #620
@@ -177,8 +177,8 @@ All in the Vol. II section. They follow the exhibits on plant and money, because
 ### 1. The two departments (rebuilt)
 
 - Two bars of c + v + profit and rent, now summed from the trades. Each bar lists its trades.
-- Between them the actual exchange. At the opening the workers, capitalists and landlords of I want £6,240 of consumption goods, and II wants £6,170 of means of
-  production. In year 2 it is £7,650 against £9,390. The difference is named, not hidden.
+- Between them the actual exchange. At the opening the workers, capitalists and landlords of I buy £6,784 of consumption goods, and II buys £6,167 of means of
+  production. In year 2 it is £7,150 against £9,394. The difference is named, not hidden.
 - A scale with two marks: the share in which the departments **stand**, and the share that **sales** call for.
 - The sentence that the scheme is "drawn as if" everything were invested goes, together with "Who buys the product meanwhile is not yet simulated."
 
@@ -272,3 +272,33 @@ Steps 2 to 4 go into one pull request, as in steps 4 and 5.
 - In the browser at 390, 768 and 1440 px, and by keyboard.
 
 The model will use integers throughout. The trial used some floating-point numbers for the division between departments, so figures may differ slightly.
+
+## As built
+
+The figures above are those of the trial calculation. The model gives nearly the same: total capital £315,059 at year 60 and £3.913m at year 200, crises at 14, 24 …
+104, no crash, and shortages in years 4, 5, 6, 15, 16, 25 and 35. It differs in these points:
+
+- **A cap on closures.** A crash closes at most half of a department's works. Without the cap, Department II would vanish altogether with accumulation at 100%, the longest
+  working day, a wage of £1 and no mobility. The cap binds only with the levers near their ends.
+- **Income without goods.** Wages and rent alone can exceed the consumption goods to be had: by default only after about year 840, at mobility 0% from about year
+  490, with accumulation at 100% from about year 255. Prices do not react, so the income stays on account as `unspent_pence`. The account line then has a third
+  term: put aside = money + unsold goods − income without goods to buy.
+- **Sales as a signal count orders.** When goods run out, the ten-year average counts what wages and rent would still have bought. Otherwise a lack of goods would
+  look like a lack of demand.
+- **Materials of closed works.** The outlay on them that is no longer needed is also taken out of what the department is short of. The trial left this out.
+- **The two sides of the exchange** use each trade's own accumulated profit. The figures in exhibit 1 are the ones built.
+- **The mobility lever, as built:**
+
+  | Mobility | Crashes in 200 years | Total capital, year 60 | Year 200 |
+  |---|---|---|---|
+  | 100% | none | £315,059 | £3.91m |
+  | 75% | 1 | £314,627 | £3.73m |
+  | 50% | 11 | £283,086 | £3.15m |
+  | 25% | 17 | £254,383 | £2.72m |
+  | 0% | 19, the first in year 6 | £204,496 | £2.52m |
+
+- **The late run.** General crises do not return after year 1,800, as they did in step 3. By default the first crash of a department comes in year 880, and
+  crashes are frequent after year 1,988.
+- **How robust it is.** In 300 runs with five assumed figures drawn at random (life of plant 8–12 years, opening ages spread over 3–7 years, 25–55% of accumulation
+  invested at once, release of hoards 2–4, labour on new plant 50–70%), 124 had eight general crises or more within 200 years, 95 had none, and in 198 a
+  department crashed. Both cards say so. With evenly spread ages of plant there is no crisis, no crash and no shortage in 400 years.

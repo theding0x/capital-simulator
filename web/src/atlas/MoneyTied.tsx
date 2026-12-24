@@ -1,11 +1,12 @@
 import type { CirculationSnapshot, FieldCapital, MoneyYear } from "../types";
 import { formatBP, formatPence, formatPenceShort } from "./animation";
+import { accumulatedPence } from "./Reproduction";
 import { YearPlot } from "./YearPlot";
 
 const LAYERS: { key: "purchase_pence" | "wear_pence" | "awaiting_pence" | "hoard_pence"; tone: string; label: string }[] = [
   { key: "purchase_pence", tone: "mt-purchase", label: "purchase money" },
   { key: "wear_pence", tone: "mt-wear", label: "wear fund" },
-  { key: "awaiting_pence", tone: "mt-awaiting", label: "recovered from scrapped plant" },
+  { key: "awaiting_pence", tone: "mt-awaiting", label: "waiting for plant" },
   { key: "hoard_pence", tone: "mt-hoard", label: "hoards" },
 ];
 const held = (y: MoneyYear) => LAYERS.reduce((t, l) => t + y[l.key], 0);
@@ -32,7 +33,7 @@ export function MoneyTied({
 
   const profit = capitals.reduce((t, k) => t + k.profit_pence, 0);
   const rent = capitals.reduce((t, k) => t + k.rent_pence, 0);
-  const accumulated = Math.round((profit * c.accumulation_rate_bp) / 10000);
+  const accumulated = accumulatedPence(capitals, c.accumulation_rate_bp);
   const surplus = profit + rent;
   const uses = [
     { label: "consumed by capitalists", pence: profit - accumulated, tone: "mt-capitalists" },
@@ -91,7 +92,7 @@ export function MoneyTied({
       </YearPlot>
       <p className="gr-note">
         The wear fund grows as the plant ages, and is spent when plant is replaced. After a crisis, what the scrapped
-        plant had already given back waits for a year. Now {formatPence(reserve)} waits to replace plant, and{" "}
+        plant had already given back waits for a year, and so does the money for plant that is not to be had. Now {formatPence(reserve)} waits to replace plant, and{" "}
         {formatPence(now.hoard_pence)} lies in hoards. On this page banks lend the hoards and the year&rsquo;s
         accumulation, but not the wear fund.{" "}
         {interest >= 50 &&

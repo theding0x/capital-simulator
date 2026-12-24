@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AggregateVitals, FieldCapital } from "../types";
 import { api } from "../api";
 import { formatBP, formatPence } from "./animation";
+import { jumpTo } from "./jump";
 import { Lever } from "./Levers";
 
 /** One capital, or the total social capital, as both readings need it. */
@@ -324,8 +325,9 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
           <em>
             &ldquo;to a greater or lesser degree, depending on the extent of capitalist development&rdquo;
           </em>{" "}
-          (Ch. 10). The lever sets that degree. The movement of capital between trades which brings it
-          about is not simulated.
+          (Ch. 10). The lever sets that degree. It also sets how far new capital leaves the trade that
+          earned it and follows sales instead: see <button type="button" className="rp-jump" onClick={jumpTo("trades-drift")}>The trades drift apart</button>{" "}
+          in Volume II. Profits are equalised by the lever directly, not through that movement.
         </p>
       </div>
 
