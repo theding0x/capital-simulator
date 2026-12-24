@@ -1585,7 +1585,7 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
   cannot consume. New capital follows ten years of sales, less a tenth of the unsold stock. The lever m sets how far:
   at 0% each department keeps its own profit. A department crashes when its unsold goods exceed a year's product. It
   then closes the works in excess of the proportion (at most half), and what is set free goes to the other
-  department. A crash writes off a quarter of its unsold goods, a general crisis a quarter of all.
+  department. A crash writes off a quarter of its unsold goods, a general crisis a quarter of all, as far as the hoards reach.
   What is put aside = money + unsold goods − income without goods to buy, and the money changes by no more than £1 a
   year except in crashes. The default run has shortages in years 4, 5, 6, 15, 16, 25 and 35 and no crash before
   year 880; at m = 0 Department II crashes 19 times in 200 years.

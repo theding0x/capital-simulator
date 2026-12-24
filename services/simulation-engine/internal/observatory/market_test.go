@@ -60,6 +60,9 @@ func TestMarketAccountsForEveryGood(t *testing.T) {
 						t.Fatalf("year %d, department %d: %+v from a stock of %d", year, d+1, y, e.market.stock[d])
 					}
 				}
+				if x := a.exchange; x.fromII > m.II.BoughtPence || x.fromI > m.I.BoughtPence {
+					t.Fatalf("year %d: %d and %d pass between the departments, of %d and %d sold", year, x.fromII, x.fromI, m.II.BoughtPence, m.I.BoughtPence)
+				}
 				if m.SuppliedPPM < 0 || m.SuppliedPPM > ppm || m.SuppliedPPM < ppm && m.I.WantedPence <= m.I.MadePence+e.market.stock[0] {
 					t.Fatalf("year %d: %d ppm supplied of %+v", year, m.SuppliedPPM, m.I)
 				}
@@ -146,6 +149,9 @@ func TestImmobileCapitalCrashes(t *testing.T) {
 				first = year
 			}
 			// Now and then it only writes goods off, and closes nothing.
+			if closed := m.I.ClosedPence + m.II.ClosedPence; (f.Freed > 0) != (closed > 0) || closed < f.Freed {
+				t.Errorf("year %d: crash frees %d of %d closed", year, f.Freed, closed)
+			}
 			if (f.Freed > 0) != (m.ReturnedPence > 0) {
 				t.Errorf("year %d: crash frees %d and returns %d", year, f.Freed, m.ReturnedPence)
 			}
@@ -276,5 +282,41 @@ func TestMarketNeedsTwoDepartments(t *testing.T) {
 	c := r.Snapshot().Circulation
 	if c.StandingShareBP != 0 || c.KeystoneExchangePence != 0 || c.Market[0].I != (DeptMarket{}) {
 		t.Errorf("one capital alone gives %+v", c)
+	}
+}
+
+// Where consumption goods run short, more is accumulated than the rate, and the snapshot
+// says so: at 0% capitalists of the first year still cannot consume all of their profit.
+func TestSnapshotShowsForcedAccumulation(t *testing.T) {
+	t.Parallel()
+	e := seedEconomy()
+	e.abode.AccumulationRateBP = 0
+	a := e.assess()
+	circ := DeriveCirculation(a, 0)
+	if missing := a.exchange.wanted[1] - a.exchange.made[1] - e.market.stock[1]; missing <= 0 || circ.AccumulatedPence < missing ||
+		circ.AccumulatedPence > missing+missing/50 { // what is accumulated also hires workers, who buy goods
+
+		t.Errorf("%d accumulated, goods worth %d are missing", circ.AccumulatedPence, missing)
+	}
+}
+
+// A loss on unsold goods is written off only as far as the hoards reach, those of the
+// department first.
+func TestWriteOffStopsAtTheHoards(t *testing.T) {
+	t.Parallel()
+	e := seedEconomy()
+	for i := range e.capitals {
+		e.capitals[i].HoardPence = 100
+	}
+	if got := e.writeOff(1, 700); got != 700 {
+		t.Fatalf("wrote off %d of 700", got)
+	}
+	for _, k := range e.capitals {
+		if k.Department == DepartmentII && k.HoardPence != 0 {
+			t.Errorf("%s keeps %d although others bear a loss of its department", k.Name, k.HoardPence)
+		}
+	}
+	if got := e.writeOff(1, 5000); got != 700 {
+		t.Errorf("wrote off %d of the 700 left", got)
 	}
 }

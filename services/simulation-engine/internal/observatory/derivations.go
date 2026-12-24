@@ -35,6 +35,9 @@ type CirculationSnapshot struct {
 	// Both are 0 without two departments.
 	StandingShareBP  int64
 	CalledForShareBP int64
+	// AccumulatedPence is the profit accumulated this year. Where consumption goods run short
+	// it exceeds the accumulation rate, because capitalists cannot consume the rest.
+	AccumulatedPence int64
 	// ReservesPence is all that is put aside as the year closes: hoards, the wear fund and
 	// what waits for plant. UnspentPence sums the incomes for which there were no goods. The
 	// two together, less the unsold goods, are MoneyPutAsidePence.
@@ -243,6 +246,9 @@ func DeriveCirculation(a assessment, alphaBP int64) CirculationSnapshot {
 	x := a.exchange
 	snap.KeystoneExchangePence, snap.DeptIIConstantPence = x.fromII, x.fromI
 	snap.AccumulationRateBP = alphaBP
+	for _, pence := range a.accumulated {
+		snap.AccumulatedPence += pence
+	}
 	snap.StandingShareBP = RateBP(x.made[0], x.made.sum())
 	snap.CalledForShareBP = mulDiv(x.calledFor, 10000, ppm)
 	return snap

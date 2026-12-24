@@ -5561,6 +5561,7 @@ export interface CirculationSnapshot {
   cycle_series: CycleYear[];
   money_series: MoneyYear[]; // the same years
   freed_by_ten_days_pence: number; // if every trade sold ten days sooner
+  accumulated_pence: number; // this year's profit; more than the rate where goods to consume run short
   standing_share_bp: number; // of the product, made by Department I
   called_for_share_bp: number; // the same, as sales call for it
   reserves_pence: number; // put aside as the year closes
@@ -5585,6 +5586,7 @@ export interface DeptMarket {
   bought_pence: number;
   written_off_pence: number;
   unsold_pence: number; // as the year closes
+  closed_pence: number; // the capital of works closed in a crash
 }
 
 // The money form of all capitals at the start of a year (Vol. II Ch. 2, 8, 15).
@@ -5592,7 +5594,7 @@ export interface MoneyYear {
   period: number;
   purchase_pence: number; // for materials and labour-power
   wear_pence: number; // recovered from plant in use
-  awaiting_pence: number; // recovered from plant scrapped in a crisis
+  awaiting_pence: number; // recovered from plant that was scrapped in a crisis or could not be replaced
   hoard_pence: number;
   crisis: boolean;
 }

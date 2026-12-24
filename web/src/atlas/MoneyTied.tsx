@@ -1,6 +1,5 @@
 import type { CirculationSnapshot, FieldCapital, MoneyYear } from "../types";
 import { formatBP, formatPence, formatPenceShort } from "./animation";
-import { accumulatedPence } from "./Reproduction";
 import { YearPlot } from "./YearPlot";
 
 const LAYERS: { key: "purchase_pence" | "wear_pence" | "awaiting_pence" | "hoard_pence"; tone: string; label: string }[] = [
@@ -33,7 +32,7 @@ export function MoneyTied({
 
   const profit = capitals.reduce((t, k) => t + k.profit_pence, 0);
   const rent = capitals.reduce((t, k) => t + k.rent_pence, 0);
-  const accumulated = accumulatedPence(capitals, c.accumulation_rate_bp);
+  const accumulated = c.accumulated_pence;
   const surplus = profit + rent;
   const uses = [
     { label: "consumed by capitalists", pence: profit - accumulated, tone: "mt-capitalists" },

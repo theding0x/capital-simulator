@@ -120,8 +120,9 @@ func NewDepartmentIGrowthLeadID() DepartmentIGrowthLeadID {
 //
 //	I(v + Δv + consumed_s_I) == II(c + Δc)
 //
-// It is stored with the scheme and never recomputed on reading. A scheme that
-// was only created is false until its first year is reckoned.
+// It is stored with the scheme and never recomputed on reading. A scheme
+// created through the API is false until its first year is reckoned; the seeds carry
+// the verdict on their first year.
 //
 // TickCount advances each time TickExtendedScheme is called.
 type ExtendedReproductionScheme struct {

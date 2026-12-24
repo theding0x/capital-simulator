@@ -121,6 +121,7 @@ type circulationDTO struct {
 	MoneySeries         []moneyYearDTO `json:"money_series"`            // the same years
 	FreedByTenDaysPence int64          `json:"freed_by_ten_days_pence"` // if every trade sold ten days sooner
 
+	AccumulatedPence   int64           `json:"accumulated_pence"`     // this year's profit; more than the rate where goods to consume run short
 	StandingShareBP    int64           `json:"standing_share_bp"`     // of the product, made by Department I
 	CalledForShareBP   int64           `json:"called_for_share_bp"`   // the same, as sales call for it
 	ReservesPence      int64           `json:"reserves_pence"`        // put aside as the year closes
@@ -145,6 +146,7 @@ type deptMarketDTO struct {
 	BoughtPence     int64 `json:"bought_pence"`
 	WrittenOffPence int64 `json:"written_off_pence"`
 	UnsoldPence     int64 `json:"unsold_pence"` // as the year closes
+	ClosedPence     int64 `json:"closed_pence"` // the capital of works closed in a crash
 }
 
 // moneyYearDTO is the money form of all capitals at the start of a year.
@@ -152,7 +154,7 @@ type moneyYearDTO struct {
 	Period        int64 `json:"period"`
 	PurchasePence int64 `json:"purchase_pence"` // for materials and labour-power
 	WearPence     int64 `json:"wear_pence"`     // recovered from plant in use
-	AwaitingPence int64 `json:"awaiting_pence"` // recovered from plant scrapped in a crisis
+	AwaitingPence int64 `json:"awaiting_pence"` // recovered from plant that was scrapped in a crisis or could not be replaced
 	HoardPence    int64 `json:"hoard_pence"`
 	Crisis        bool  `json:"crisis"`
 }
@@ -401,6 +403,7 @@ func mapCirculationDTO(c observatory.CirculationSnapshot) circulationDTO {
 		CycleSeries:           make([]cycleYearDTO, len(c.Plant.Cycle)),
 		MoneySeries:           make([]moneyYearDTO, len(c.Plant.Money)),
 		FreedByTenDaysPence:   c.Plant.FreedByTenDaysPence,
+		AccumulatedPence:      c.AccumulatedPence,
 		StandingShareBP:       c.StandingShareBP,
 		CalledForShareBP:      c.CalledForShareBP,
 		ReservesPence:         c.ReservesPence,

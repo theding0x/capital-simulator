@@ -52,8 +52,8 @@ type exchange struct {
 	needed    pair  // the capital that would turn out what sales call for, up to a factor
 	crash     [2]bool
 
-	// The two sides of the exchange between the departments: what the workers, capitalists
-	// and landlords of I want of consumption goods, and what II wants of means of production.
+	// The two sides of the exchange between the departments: the consumption goods that the
+	// workers, capitalists and landlords of I buy, and the means of production that II buys.
 	fromII, fromI int64
 }
 
@@ -117,6 +117,8 @@ func (e economy) trade(a *assessment) {
 	for d := range x.bought {
 		x.bought[d] = min(x.bought[d], offered[d])
 	}
+	// Where goods run out, the buyers of both departments get the same part of what they want.
+	x.fromII = mulDiv(x.fromII, x.bought[1], x.orders[1])
 	for i := range a.Capitals {
 		a.Capitals[i].FromOthersPence = a.accumulated[i] - a.saved[i]
 	}
@@ -216,7 +218,7 @@ func (a assessment) purchases(each []flows) pair {
 	return p
 }
 
-// between sums what I wants of II and II of I.
+// between sums what I spends on the goods of II, and II on those of I.
 func (a assessment) between(each []flows) (fromII, fromI int64) {
 	for i, k := range a.Capitals {
 		if k.Department == DepartmentII {
@@ -259,7 +261,7 @@ func (e *economy) clear(a assessment, total *flows) MarketYear {
 		return y
 	}
 	next := market{crashed: x.crash, unspent: e.market.unspent}
-	var writtenOff pair
+	var writtenOff, closed pair
 	for d := range next.stock {
 		next.stock[d] = max(x.made[d]+e.market.stock[d]-x.bought[d], 0)
 		next.unspent += x.orders[d] - x.bought[d]
@@ -271,7 +273,8 @@ func (e *economy) clear(a assessment, total *flows) MarketYear {
 	}
 	for d := range x.crash {
 		if x.crash[d] {
-			materials := e.closeWorks(a, d, total)
+			materials, worth := e.closeWorks(a, d, total)
+			closed[d] = worth
 			next.stock[0] += materials
 			y.ReturnedPence += materials
 		}
@@ -282,7 +285,7 @@ func (e *economy) clear(a assessment, total *flows) MarketYear {
 	dept := func(d int) DeptMarket {
 		return DeptMarket{
 			MadePence: x.made[d], WantedPence: x.wanted[d], BoughtPence: x.bought[d],
-			WrittenOffPence: writtenOff[d], UnsoldPence: next.stock[d],
+			WrittenOffPence: writtenOff[d], UnsoldPence: next.stock[d], ClosedPence: closed[d],
 		}
 	}
 	y.I, y.II = dept(0), dept(1)
@@ -317,8 +320,9 @@ func (e *economy) writeOff(d int, loss int64) int64 {
 // in consequence of which some capital of II would get transferred to I" (Vol. II Ch. 21).
 // Plant is lost as far as its value has not been recovered. The rest of the capital, with
 // the closed works' part of the hoards, passes to the hoards of the other department. It
-// returns the materials set free, which come back to the market as goods of Department I.
-func (e *economy) closeWorks(a assessment, d int, total *flows) int64 {
+// returns the materials set free, which come back to the market as goods of Department I,
+// and the capital closed. Where the department does not exceed the proportion, both are 0.
+func (e *economy) closeWorks(a assessment, d int, total *flows) (materials, worth int64) {
 	x := a.exchange
 	closed := min(max(ppm-mulDiv(x.proportional(d, x.capital.sum()), ppm, x.capital[d]), 0), maxClosedPPM)
 	cut := func(sum *int64) int64 {
@@ -326,7 +330,7 @@ func (e *economy) closeWorks(a assessment, d int, total *flows) int64 {
 		*sum -= part
 		return part
 	}
-	var materials, freed, hoards int64
+	var freed, lost, hoards int64
 	others := make([]int64, len(e.capitals))
 	for i := range e.capitals {
 		k := &e.capitals[i]
@@ -349,7 +353,7 @@ func (e *economy) closeWorks(a assessment, d int, total *flows) int64 {
 			gone := cut(&b.pence)
 			recovered := mulDiv(gone, b.age, e.cal.plantLife)
 			freed += recovered
-			total.Destroyed += gone - recovered
+			lost += gone - recovered
 		}
 		k.settle(e.cal)
 	}
@@ -357,7 +361,8 @@ func (e *economy) closeWorks(a assessment, d int, total *flows) int64 {
 		e.capitals[i].HoardPence += part
 	}
 	total.Freed += freed
-	return materials
+	total.Destroyed += lost
+	return materials, freed + lost
 }
 
 // DeptMarket is a year of the market for the goods of one department.
@@ -367,6 +372,7 @@ type DeptMarket struct {
 	BoughtPence     int64
 	WrittenOffPence int64
 	UnsoldPence     int64 // as the year closes
+	ClosedPence     int64 // the capital of works closed in a crash
 }
 
 // MarketYear is a year of exchange between the departments.

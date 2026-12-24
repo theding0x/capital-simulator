@@ -302,3 +302,9 @@ The figures above are those of the trial calculation. The model gives nearly the
 - **How robust it is.** In 300 runs with five assumed figures drawn at random (life of plant 8–12 years, opening ages spread over 3–7 years, 25–55% of accumulation
   invested at once, release of hoards 2–4, labour on new plant 50–70%), 124 had eight general crises or more within 200 years, 95 had none, and in 198 a
   department crashed. Both cards say so. With evenly spread ages of plant there is no crisis, no crash and no shortage in 400 years.
+- **What the exhibits had to add.** The profit accumulated is sent as `accumulated_pence`, because it exceeds the accumulation rate where consumption goods run
+  short (with accumulation at 0% already in the first year). A loss is written off only as far as the hoards reach: in the default crisis of year 44 it is 22%
+  of the unsold goods, not 25%. A crash can find no works in excess of the proportion. Then it writes off goods and closes nothing.
+- **Within a department** new capital is always divided by the capital advanced, also at mobility 0%. The lever governs only the movement between departments.
+- **Tests at the limits** of all levers run for 1,000 years, not 10,000. The default run and the runs without crises are tested over 10,000 years. The reviewer also
+  tried 72 combinations of levers for 4,000 years each and found no overflow and no negative capital or hoard.

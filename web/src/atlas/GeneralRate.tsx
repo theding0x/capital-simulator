@@ -325,8 +325,8 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
           <em>
             &ldquo;to a greater or lesser degree, depending on the extent of capitalist development&rdquo;
           </em>{" "}
-          (Ch. 10). The lever sets that degree. It also sets how far new capital leaves the trade that
-          earned it and follows sales instead: see <button type="button" className="rp-jump" onClick={jumpTo("trades-drift")}>The trades drift apart</button>{" "}
+          (Ch. 10). The lever sets that degree. It also sets how far new capital leaves the department
+          that earned it and follows sales instead: see <button type="button" className="rp-jump" onClick={jumpTo("trades-drift")}>The trades drift apart</button>{" "}
           in Volume II. Profits are equalised by the lever directly, not through that movement.
         </p>
       </div>

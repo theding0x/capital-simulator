@@ -179,7 +179,7 @@ function exchangeText(gap: number, extended: boolean): string {
   const rule = `In Marx’s schemes the two sides are equal${extended ? ", also when capital is accumulated" : ""}.`;
   if (Math.abs(gap) < 100) return `${rule} This year they are.`;
   const [buyer, seller] = gap > 0 ? ["II", "I"] : ["I", "II"];
-  return `${rule} Here Department ${buyer} buys ${formatPence(Math.abs(gap))} more from ${seller} than it sells to ${seller}. It pays for that much out of what was saved before. Plant is not renewed evenly, so the difference changes from year to year.`;
+  return `${rule} Here Department ${buyer} buys ${formatPence(Math.abs(gap))} more from ${seller} than it sells to ${seller}. The difference must be paid in money or on credit. Plant is not renewed evenly, so the difference changes from year to year.`;
 }
 
 const SERIES: { key: "made_pence" | "bought_pence" | "unsold_pence"; line: string; label: string }[] = [
@@ -193,6 +193,7 @@ function MadeAndBought({ circulation: c }: { circulation: CirculationSnapshot })
   if (years.length === 0) return null;
   const now = years[years.length - 1];
   const unsold = now.I.unsold_pence + now.II.unsold_pence;
+  const unspent = c.unspent_pence >= 100; // less is a remainder of rounding
   const crash = years.filter((y) => y.crashed_departments.length > 0).pop();
 
   return (
@@ -202,14 +203,16 @@ function MadeAndBought({ circulation: c }: { circulation: CirculationSnapshot })
       <p className="strat-gloss">
         Goods that find no buyer stay with their sellers. Production goes on meanwhile, until <em>&ldquo;it is
         discovered that the previous streams had been absorbed only apparently by consumption&rdquo;</em> (Ch. 2).
-        Goods that do not exist cannot be bought: then plant and materials are rationed.
+        Goods that do not exist cannot be bought: plant and new materials are then rationed, or capitalists
+        accumulate what they cannot consume.
       </p>
       {DEPARTMENTS.map((d) => (
         <MarketPlot key={d.key} department={d.key} makes={d.makes} years={years} />
       ))}
       <p className="gr-note">
-        In a crisis nothing is invested and a quarter of the unsold goods is written off. A department crashes when its
-        unsold goods exceed a year&rsquo;s product: it then closes works as well.{" "}
+        In a crisis nothing is invested and up to a quarter of the unsold goods is written off, as far as the hoards can
+        bear the loss. A department crashes when its unsold goods exceed a year&rsquo;s product. It then also closes the works
+        by which it exceeds the proportion, if there are any.{" "}
         {crash
           ? `Department ${crash.crashed_departments.join(" and ")} last crashed in year ${crash.period}.`
           : "In the years shown neither department has crashed."}{" "}
@@ -228,7 +231,7 @@ function MadeAndBought({ circulation: c }: { circulation: CirculationSnapshot })
         <span>
           + unsold goods <b>{formatPence(unsold)}</b>
         </span>
-        {c.unspent_pence > 0 && (
+        {unspent && (
           <span>
             &minus; income without goods to buy <b>{formatPence(c.unspent_pence)}</b>
           </span>
@@ -237,7 +240,7 @@ function MadeAndBought({ circulation: c }: { circulation: CirculationSnapshot })
       <p className="gr-note">
         Capitalists together can put aside no more money than there is. What their accounts show beyond it is somebody
         else&rsquo;s unsold goods, for which the seller has been credited in advance.
-        {c.unspent_pence > 0 &&
+        {unspent &&
           " Wages and rent have also exceeded the consumption goods to be had. That income could not be spent, and since prices do not react here, it stays on account."}
       </p>
     </section>
@@ -251,7 +254,10 @@ function MarketPlot({ department, makes, years }: { department: Department; make
   const top = Math.max(...years.flatMap((y) => SERIES.map((s) => of(y)[s.key])), 1) * 1.08;
   const x = (i: number) => ((years[i].period - first) / (last - first)) * 100;
   const y = (pence: number) => 100 - (pence / top) * 100;
-  const short = (m: MarketYear) => department === "I" && m.supplied_ppm < FULL_PPM;
+  // Of I, plant and new materials are rationed. Of II, capitalists go without and accumulate instead.
+  const offered = (m: MarketYear) => of(m).bought_pence + of(m).written_off_pence + of(m).unsold_pence;
+  const short = (m: MarketYear) =>
+    department === "I" ? m.supplied_ppm < FULL_PPM : of(m).wanted_pence - offered(m) >= 100;
   const kindOf = (m: MarketYear): YearMark["kind"] | null =>
     m.crashed_departments.includes(department) ? "crash" : m.crisis ? "crisis" : short(m) ? "shortage" : null;
   const marks = years.flatMap((m) => {
@@ -287,13 +293,19 @@ function MarketPlot({ department, makes, years }: { department: Department; make
                   <i className={`yp-key ${s.line}`} /> {s.label} {formatPence(of(m)[s.key])}
                 </span>
               ))}
-              {m.crashed_departments.includes(department) && <span>crash: works are closed</span>}
+              {m.crashed_departments.includes(department) && (
+                <span>
+                  crash: {of(m).closed_pence > 0 ? `works worth ${formatPence(of(m).closed_pence)} are closed` : "no works are closed"}
+                </span>
+              )}
               {m.crisis && <span>crisis: nothing is invested</span>}
               {of(m).written_off_pence > 0 && <span>{formatPence(of(m).written_off_pence)} written off</span>}
               {short(m) && (
                 <span>
-                  shortage: {formatPence(of(m).wanted_pence)} wanted, {formatBP(m.supplied_ppm / 100)} of the plant and new
-                  materials to be had
+                  shortage: {formatPence(of(m).wanted_pence)} wanted,{" "}
+                  {department === "I"
+                    ? `${formatBP(m.supplied_ppm / 100)} of the plant and new materials to be had`
+                    : `${formatPence(offered(m))} to be had; capitalists accumulate what they cannot consume`}
                 </span>
               )}
             </>
@@ -324,10 +336,8 @@ function TradesDrift({ circulation: c, capitals }: Props) {
   const sum = (d: Department, key: "opening_share_bp" | "share_bp" | "invested_from_others_pence") =>
     inDepartment(capitals, d).reduce((t, k) => t + k[key], 0);
 
-  const accumulated = accumulatedPence(capitals, c.accumulation_rate_bp);
   const leaves = capitals.reduce((t, k) => t + Math.max(-k.invested_from_others_pence, 0), 0);
   const toI = sum("I", "invested_from_others_pence");
-  const toII = sum("II", "invested_from_others_pence");
 
   return (
     <section className="gr-card" data-testid="trades-drift" tabIndex={-1}>
@@ -377,7 +387,7 @@ function TradesDrift({ circulation: c, capitals }: Props) {
         </div>
       ))}
       <p className="gr-note">
-        {movementText(accumulated, leaves, toI, toII)} How far new capital may leave its trade is set by the lever{" "}
+        {movementText(c.accumulated_pence, leaves, toI)} How far new capital may leave its department is set by the lever{" "}
         <button type="button" className="rp-jump" onClick={jumpTo("lever-mobility")}>
           mobility of capital
         </button>
@@ -387,23 +397,16 @@ function TradesDrift({ circulation: c, capitals }: Props) {
   );
 }
 
-/** The accumulation of the year. Where consumption goods run short, capitalists accumulate
- *  more than the rate, and the trades together then receive more than they set aside. */
-export function accumulatedPence(capitals: FieldCapital[], rateBP: number): number {
-  const profit = capitals.reduce((t, k) => t + k.profit_pence, 0);
-  const more = capitals.reduce((t, k) => t + k.invested_from_others_pence, 0);
-  return Math.round((profit * rateBP) / 10000) + more;
-}
-
-function movementText(accumulated: number, leaves: number, toI: number, toII: number): string {
+function movementText(accumulated: number, leaves: number, toI: number): string {
   if (accumulated < 100) return "This year nothing is accumulated.";
   const start = `This year ${formatPence(accumulated)} of profit is accumulated.`;
-  if (leaves < 100) return `${start} All of it stays in the trade that earned it.`;
-  const net =
-    toI >= 100 && toI > toII
-      ? ` On balance Department I gains ${formatPence(toI)}.`
-      : toII >= 100
-        ? ` On balance Department II gains ${formatPence(toII)}.`
-        : " Between the departments the movement is even.";
-  return `${start} ${formatPence(leaves)} of it leaves the trade that earned it.${net}`;
+  const moved =
+    Math.abs(toI) < 100
+      ? "Each department keeps what it accumulates."
+      : `${formatPence(Math.abs(toI))} of it moves from Department ${toI > 0 ? "II to I" : "I to II"}.`;
+  const within =
+    leaves - Math.abs(toI) < 100
+      ? ""
+      : ` Within a department it is divided by the size of the capitals, so that in all ${formatPence(leaves)} leaves the trade that earned it.`;
+  return `${start} ${moved}${within}`;
 }
