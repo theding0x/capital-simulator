@@ -3452,7 +3452,8 @@ export interface DepartmentIGrowthLead {
   cycle_number: number;
   dept_i_growth_bps: number;
   dept_ii_growth_bps: number;
-  lead_confirmed: boolean;
+  lead_bps: number; // I − II, negative when Dept II grew faster
+  lead_confirmed: boolean; // Dept I grew faster in this year
 }
 
 // Vol. III Ch. 1 — Cost-Price and Profit. Magnitudes are LabourMinutes; Marx's

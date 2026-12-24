@@ -484,14 +484,15 @@ type SimpleReproductionSchemeStore interface {
 // ExtendedReproductionStore — Vol. II Ch. 21: Accumulation and Reproduction on
 // an Extended Scale. It manages ExtendedReproductionScheme (root),
 // Reinvestment (per-cycle surplus split), MultiPeriodScheme (cross-period
-// analysis), CompositionShift (rising c/v ratio), ExtendedMoneyRequirement
+// analysis), CompositionShift (c/v per department), ExtendedMoneyRequirement
 // (money needed for growing circulation), and DepartmentIGrowthLead
-// (confirmation that Dept I grows faster than Dept II).
+// (the difference in growth between the departments, with its sign).
 type ExtendedReproductionStore interface {
 	// CreateExtendedReproductionScheme persists a new scheme with accumulation rates.
 	CreateExtendedReproductionScheme(ctx context.Context, s repro.ExtendedReproductionScheme) (repro.ExtendedReproductionScheme, error)
 	// GetExtendedReproductionScheme returns the scheme with both departments
-	// assembled (when present) and IsBalanced recomputed.
+	// assembled (when present). IsBalanced is the stored verdict of the year last
+	// reckoned; it is never recomputed on reading.
 	GetExtendedReproductionScheme(ctx context.Context, id repro.ExtendedReproductionSchemeID) (repro.ExtendedReproductionScheme, error)
 	// ListExtendedReproductionSchemes returns all schemes. When period is non-empty
 	// only schemes whose period field matches are returned. Never returns nil.
@@ -506,9 +507,10 @@ type ExtendedReproductionStore interface {
 	// ListReinvestments returns all Reinvestment records for a scheme in
 	// ascending cycle_number order. Returns an empty slice (never nil) if none.
 	ListReinvestments(ctx context.Context, schemeID repro.ExtendedReproductionSchemeID) ([]repro.Reinvestment, error)
-	// TickExtendedScheme advances one accumulation cycle: computes Reinvestment
-	// for each department, advances DepartmentalCapital values, updates IsBalanced
-	// and increments TickCount atomically.
+	// TickExtendedScheme advances one accumulation cycle atomically with
+	// reproduction.AdvanceExtendedYear: it records the Reinvestment of each
+	// department, advances DepartmentalCapital values, and stores IsBalanced, the
+	// derived rate of Dept II and TickCount.
 	// Returns ErrNotFound if scheme or departments are missing.
 	TickExtendedScheme(ctx context.Context, schemeID repro.ExtendedReproductionSchemeID) (repro.ExtendedReproductionScheme, error)
 	// GetExtendedMoneyRequirement computes the money requirement for the scheme

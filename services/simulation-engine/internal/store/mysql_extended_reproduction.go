@@ -36,12 +36,12 @@ func (m *MySQL) CreateExtendedReproductionScheme(ctx context.Context, s repro.Ex
 }
 
 func (m *MySQL) GetExtendedReproductionScheme(ctx context.Context, id repro.ExtendedReproductionSchemeID) (repro.ExtendedReproductionScheme, error) {
-	const q = `SELECT id, period, accumulation_rate_i_bps, accumulation_rate_ii_bps, tick_count
+	const q = `SELECT id, period, accumulation_rate_i_bps, accumulation_rate_ii_bps, is_balanced, tick_count
 		FROM extended_reproduction_schemes WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	var s repro.ExtendedReproductionScheme
 	var sid string
-	if err := row.Scan(&sid, &s.Period, &s.AccumulationRateIBps, &s.AccumulationRateIIBps, &s.TickCount); err != nil {
+	if err := row.Scan(&sid, &s.Period, &s.AccumulationRateIBps, &s.AccumulationRateIIBps, &s.IsBalanced, &s.TickCount); err != nil {
 		if err == sql.ErrNoRows {
 			return repro.ExtendedReproductionScheme{}, ErrNotFound
 		}
@@ -62,14 +62,6 @@ func (m *MySQL) GetExtendedReproductionScheme(ctx context.Context, id repro.Exte
 	} else if err != ErrNotFound {
 		return repro.ExtendedReproductionScheme{}, err
 	}
-
-	// Recompute IsBalanced if both departments present.
-	if s.DepartmentI != nil && s.DepartmentII != nil {
-		// Use a zero reinvestment for the balance check at rest (no pending tick).
-		rI := repro.Reinvestment{}
-		rII := repro.Reinvestment{}
-		s.IsBalanced = repro.ComputeExtendedBalance(*s.DepartmentI, *s.DepartmentII, rI, rII)
-	}
 	return s, nil
 }
 
@@ -80,11 +72,11 @@ func (m *MySQL) ListExtendedReproductionSchemes(ctx context.Context, period stri
 	)
 	if period != "" {
 		rows, err = m.db.QueryContext(ctx,
-			`SELECT id, period, accumulation_rate_i_bps, accumulation_rate_ii_bps, tick_count
+			`SELECT id, period, accumulation_rate_i_bps, accumulation_rate_ii_bps, is_balanced, tick_count
 			FROM extended_reproduction_schemes WHERE period = ? ORDER BY id`, period)
 	} else {
 		rows, err = m.db.QueryContext(ctx,
-			`SELECT id, period, accumulation_rate_i_bps, accumulation_rate_ii_bps, tick_count
+			`SELECT id, period, accumulation_rate_i_bps, accumulation_rate_ii_bps, is_balanced, tick_count
 			FROM extended_reproduction_schemes ORDER BY id`)
 	}
 	if err != nil {
@@ -95,7 +87,7 @@ func (m *MySQL) ListExtendedReproductionSchemes(ctx context.Context, period stri
 	for rows.Next() {
 		var s repro.ExtendedReproductionScheme
 		var sid string
-		if err2 := rows.Scan(&sid, &s.Period, &s.AccumulationRateIBps, &s.AccumulationRateIIBps, &s.TickCount); err2 != nil {
+		if err2 := rows.Scan(&sid, &s.Period, &s.AccumulationRateIBps, &s.AccumulationRateIIBps, &s.IsBalanced, &s.TickCount); err2 != nil {
 			return nil, err2
 		}
 		s.ID = repro.ExtendedReproductionSchemeID(sid)
@@ -111,11 +103,6 @@ func (m *MySQL) ListExtendedReproductionSchemes(ctx context.Context, period stri
 			s.DepartmentII = &deptII
 		} else if e != ErrNotFound {
 			return nil, e
-		}
-		if s.DepartmentI != nil && s.DepartmentII != nil {
-			rI := repro.Reinvestment{}
-			rII := repro.Reinvestment{}
-			s.IsBalanced = repro.ComputeExtendedBalance(*s.DepartmentI, *s.DepartmentII, rI, rII)
 		}
 		out = append(out, s)
 	}
@@ -261,13 +248,12 @@ func (m *MySQL) TickExtendedScheme(ctx context.Context, schemeID repro.ExtendedR
 	defer func() { _ = tx.Rollback() }()
 
 	// Lock and read the scheme row.
-	var sid, period string
-	var rateI, rateII, tickCount int64
+	s := repro.ExtendedReproductionScheme{ID: schemeID}
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id, period, accumulation_rate_i_bps, accumulation_rate_ii_bps, tick_count
+		`SELECT period, accumulation_rate_i_bps, tick_count
 		 FROM extended_reproduction_schemes WHERE id = ? FOR UPDATE`,
 		string(schemeID),
-	).Scan(&sid, &period, &rateI, &rateII, &tickCount); err != nil {
+	).Scan(&s.Period, &s.AccumulationRateIBps, &s.TickCount); err != nil {
 		if err == sql.ErrNoRows {
 			return repro.ExtendedReproductionScheme{}, ErrNotFound
 		}
@@ -284,65 +270,45 @@ func (m *MySQL) TickExtendedScheme(ctx context.Context, schemeID repro.ExtendedR
 		return repro.ExtendedReproductionScheme{}, err
 	}
 
-	cycleNumber := tickCount + 1
+	s.DepartmentI, s.DepartmentII = &deptI, &deptII
 
-	// Compute reinvestments.
-	rI, err := repro.ComputeReinvestment(deptI, rateI)
+	year, err := repro.AdvanceExtendedYear(s)
 	if err != nil {
 		return repro.ExtendedReproductionScheme{}, err
 	}
-	rI.SchemeID = schemeID
-	rI.CycleNumber = cycleNumber
-
-	rII, err := repro.ComputeReinvestment(deptII, rateII)
-	if err != nil {
-		return repro.ExtendedReproductionScheme{}, err
-	}
-	rII.SchemeID = schemeID
-	rII.CycleNumber = cycleNumber
+	next := year.Next
 
 	// Insert reinvestment rows.
 	const insertReinvest = `INSERT INTO reinvestments
 		(id, scheme_id, department, delta_constant_pence, delta_variable_pence, consumed_surplus_pence, cycle_number, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-	if _, err := tx.ExecContext(ctx, insertReinvest,
-		string(rI.ID), string(schemeID), string(rI.Department),
-		rI.DeltaConstantPence, rI.DeltaVariablePence, rI.ConsumedSurplusPence, rI.CycleNumber, m.now(),
-	); err != nil {
-		return repro.ExtendedReproductionScheme{}, err
-	}
-	if _, err := tx.ExecContext(ctx, insertReinvest,
-		string(rII.ID), string(schemeID), string(rII.Department),
-		rII.DeltaConstantPence, rII.DeltaVariablePence, rII.ConsumedSurplusPence, rII.CycleNumber, m.now(),
-	); err != nil {
-		return repro.ExtendedReproductionScheme{}, err
+	for _, r := range []repro.Reinvestment{year.ReinvestmentI, year.ReinvestmentII} {
+		if _, err := tx.ExecContext(ctx, insertReinvest,
+			string(r.ID), string(schemeID), string(r.Department),
+			r.DeltaConstantPence, r.DeltaVariablePence, r.ConsumedSurplusPence, r.CycleNumber, m.now(),
+		); err != nil {
+			return repro.ExtendedReproductionScheme{}, err
+		}
 	}
 
 	// Advance departmental capitals.
-	newDeptI := repro.ComputeNextPeriodCapital(deptI, rI)
-	newDeptII := repro.ComputeNextPeriodCapital(deptII, rII)
-
 	const updateDept = `UPDATE extended_departmental_capitals
 		SET constant_pence = ?, variable_pence = ?, surplus_pence = ?, total_pence = ?
 		WHERE scheme_id = ? AND department = ?`
-	if _, err := tx.ExecContext(ctx, updateDept,
-		newDeptI.ConstantPence, newDeptI.VariablePence, newDeptI.SurplusPence, newDeptI.TotalPence,
-		string(schemeID), string(repro.DepartmentI),
-	); err != nil {
-		return repro.ExtendedReproductionScheme{}, err
-	}
-	if _, err := tx.ExecContext(ctx, updateDept,
-		newDeptII.ConstantPence, newDeptII.VariablePence, newDeptII.SurplusPence, newDeptII.TotalPence,
-		string(schemeID), string(repro.DepartmentII),
-	); err != nil {
-		return repro.ExtendedReproductionScheme{}, err
+	for _, d := range []*repro.DepartmentalCapital{next.DepartmentI, next.DepartmentII} {
+		if _, err := tx.ExecContext(ctx, updateDept,
+			d.ConstantPence, d.VariablePence, d.SurplusPence, d.TotalPence,
+			string(schemeID), string(d.Department),
+		); err != nil {
+			return repro.ExtendedReproductionScheme{}, err
+		}
 	}
 
 	// Update scheme.
-	isBalanced := repro.ComputeExtendedBalance(newDeptI, newDeptII, rI, rII)
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE extended_reproduction_schemes SET is_balanced = ?, tick_count = ? WHERE id = ?`,
-		isBalanced, cycleNumber, string(schemeID),
+		`UPDATE extended_reproduction_schemes
+		 SET accumulation_rate_ii_bps = ?, is_balanced = ?, tick_count = ? WHERE id = ?`,
+		next.AccumulationRateIIBps, next.IsBalanced, next.TickCount, string(schemeID),
 	); err != nil {
 		return repro.ExtendedReproductionScheme{}, err
 	}
@@ -351,16 +317,7 @@ func (m *MySQL) TickExtendedScheme(ctx context.Context, schemeID repro.ExtendedR
 		return repro.ExtendedReproductionScheme{}, err
 	}
 
-	return repro.ExtendedReproductionScheme{
-		ID:                    repro.ExtendedReproductionSchemeID(sid),
-		Period:                period,
-		DepartmentI:           &newDeptI,
-		DepartmentII:          &newDeptII,
-		AccumulationRateIBps:  rateI,
-		AccumulationRateIIBps: rateII,
-		IsBalanced:            isBalanced,
-		TickCount:             cycleNumber,
-	}, nil
+	return next, nil
 }
 
 // getExtendedDeptForUpdate reads a departmental capital row with SELECT FOR UPDATE.
@@ -464,21 +421,12 @@ func (m *MySQL) CreateMultiPeriodScheme(ctx context.Context, mp repro.MultiPerio
 			return repro.MultiPeriodScheme{}, err
 		}
 
-		var deptIGrowth, deptIIGrowth int64
-		if prev.DepartmentI != nil && curr.DepartmentI != nil {
-			deptIGrowth = repro.ComputeGrowthBps(*prev.DepartmentI, *curr.DepartmentI)
-		}
-		if prev.DepartmentII != nil && curr.DepartmentII != nil {
-			deptIIGrowth = repro.ComputeGrowthBps(*prev.DepartmentII, *curr.DepartmentII)
-		}
-		leadConfirmed := deptIGrowth > deptIIGrowth
-
-		glID := repro.NewDepartmentIGrowthLeadID()
+		gl := repro.ComputeGrowthLead(prev, curr)
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO dept_i_growth_leads
 			(id, multi_period_id, cycle_number, dept_i_growth_bps, dept_ii_growth_bps, lead_confirmed, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			string(glID), string(mp.ID), cycle, deptIGrowth, deptIIGrowth, leadConfirmed, m.now(),
+			string(gl.ID), string(mp.ID), cycle, gl.DeptIGrowthBps, gl.DeptIIGrowthBps, gl.LeadConfirmed, m.now(),
 		); err != nil {
 			return repro.MultiPeriodScheme{}, err
 		}
@@ -567,6 +515,7 @@ func (m *MySQL) ListGrowthLeads(ctx context.Context, mpID repro.MultiPeriodSchem
 		}
 		gl.ID = repro.DepartmentIGrowthLeadID(glID)
 		gl.MultiPeriodID = repro.MultiPeriodSchemeID(mpid)
+		gl.LeadBps = gl.DeptIGrowthBps - gl.DeptIIGrowthBps
 		out = append(out, gl)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CycleNumber < out[j].CycleNumber })

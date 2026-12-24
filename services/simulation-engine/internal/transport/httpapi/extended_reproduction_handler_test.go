@@ -731,3 +731,72 @@ func TestHandleListEndpoints_NeverReturnNull(t *testing.T) {
 		t.Fatal("growth-lead must not return null — got null")
 	}
 }
+
+// --- Marx's second illustration through the API ------------------------------
+
+func TestHandleExtendedReproduction_SecondIllustration(t *testing.T) {
+	t.Parallel()
+	h := newExtendedHandler(t)
+
+	build := func(cI, vI, cII, vII int64) string {
+		id, _ := createExtendedSchemeInner(t, h, `{"period":"Second illustration","accumulation_rate_i_bps":5000}`)
+		for _, d := range []struct {
+			code string
+			c, v int64
+		}{{"department_i", cI, vI}, {"department_ii", cII, vII}} {
+			body := fmt.Sprintf(`{"department":%q,"constant_pence":%d,"variable_pence":%d,"surplus_pence":%d,"total_pence":%d}`,
+				d.code, d.c, d.v, d.v, d.c+2*d.v)
+			if code := addExtendedDeptInner(t, h, id, body); code != http.StatusCreated {
+				t.Fatalf("add %s: %d", d.code, code)
+			}
+		}
+		return id
+	}
+	before := build(5000, 1000, 1430, 285)
+	after := build(5000, 1000, 1430, 285)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/reproduction/extended/schemes/"+after+"/tick", nil)
+	req.SetPathValue("id", after)
+	w := httptest.NewRecorder()
+	h.handleTickExtendedScheme(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("tick: %d: %s", w.Code, w.Body.String())
+	}
+
+	// GET returns the verdict and the derived rate that the tick stored.
+	req = httptest.NewRequest(http.MethodGet, "/v1/reproduction/extended/schemes/"+after, nil)
+	req.SetPathValue("id", after)
+	w = httptest.NewRecorder()
+	h.handleGetExtendedReproductionScheme(w, req)
+	var got extendedReproductionSchemeResponse
+	if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !got.IsBalanced || got.AccumulationRateIIBps != 6456 ||
+		got.DepartmentI.ConstantPence != 5417 || got.DepartmentI.VariablePence != 1083 ||
+		got.DepartmentII.ConstantPence != 1583 || got.DepartmentII.VariablePence != 316 {
+		t.Fatalf("after year 1: %+v, I %+v, II %+v", got, *got.DepartmentI, *got.DepartmentII)
+	}
+
+	// Dept II grew faster, so the lead is negative.
+	req = httptest.NewRequest(http.MethodPost, "/v1/reproduction/extended/multi-period",
+		bytes.NewBufferString(fmt.Sprintf(`{"label":"second illustration","scheme_ids":[%q,%q]}`, before, after)))
+	w = httptest.NewRecorder()
+	h.handleCreateMultiPeriodScheme(w, req)
+	var mp multiPeriodSchemeResponse
+	if err := json.NewDecoder(w.Body).Decode(&mp); err != nil {
+		t.Fatalf("decode multi-period: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/v1/reproduction/extended/multi-period/"+mp.ID+"/growth-lead", nil)
+	req.SetPathValue("id", mp.ID)
+	w = httptest.NewRecorder()
+	h.handleGetGrowthLead(w, req)
+	var leads []map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&leads); err != nil || len(leads) != 1 {
+		t.Fatalf("leads: %v, %v", leads, err)
+	}
+	// I 7,000 → 7,583; II 2,000 → 2,215.
+	if leads[0]["lead_bps"] != float64(832-1075) || leads[0]["lead_confirmed"] != false {
+		t.Fatalf("lead: %v", leads[0])
+	}
+}
