@@ -3855,6 +3855,25 @@ export interface OrganicCompositionResponse {
 
 // Vol. III Ch. 9 — Formation of a General Rate of Profit.
 
+// GeneralRateInput is the body of the general-rate and social-aggregate posts.
+// A sphere either states c, v and s_rate or names a money circuit; merchant's
+// capital comes from one of the three sources, or none. Figures stated beside
+// stored records are in decimal pence.
+export interface GeneralRateInput {
+  spheres: {
+    name?: string;
+    c?: number;
+    v?: number;
+    s_rate?: number;
+    used_up_c?: number;
+    money_circuit_id?: string;
+  }[];
+  commercial_capital?: number;
+  commercial_capital_ids?: string[];
+  merchant_turnover_id?: string;
+  annual_purchases?: number; // goes with merchant_turnover_id
+}
+
 // GeneralProfitRateResponse mirrors avgprofit.GeneralProfitRate.
 export interface GeneralProfitRateResponse {
   id: string;

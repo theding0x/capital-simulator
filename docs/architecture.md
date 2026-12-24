@@ -1680,3 +1680,4 @@ The common contradiction was a magnitude that the law says is determined elsewhe
 - **The fork at M′** capitalises at most s; the above-value remainder is `price_transfer_pence`.
 - **Circulation deductions** can read s from the capital's own circuit (`surplus_source=circuit`), converted to 240 pence per pound.
 - **Without a circuit id** the finance figures remain the caller's, so that Marx's examples stand alone.
+- **The general rate from records.** A sphere may name a `money_circuit_id`, and merchant's capital may come from `commercial_capital_ids`, or from `merchant_turnover_id` with `annual_purchases` (B = purchases / n, rounded up).
