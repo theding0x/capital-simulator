@@ -108,3 +108,12 @@ func TestAggregate_SurplusFromCircuit(t *testing.T) {
 		t.Errorf("unknown source: %d %s", w.Code, w.Body)
 	}
 }
+
+// A quantity too large to value is refused here, not passed to commodity-service.
+func TestComputePrice_BoundsUnitQty(t *testing.T) {
+	t.Parallel()
+	w := postPrice(priceHandler(t), `{"commodity_id":"linen","money_commodity_id":"money","unit_qty":1000000001}`)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}

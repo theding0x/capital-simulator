@@ -600,7 +600,10 @@ function MoneyPanel({
     setPriceBusy(true);
     setPriceErr(null);
     try {
-      await api.computePrice(priceInput);
+      await api.computePrice({
+        ...priceInput,
+        money_commodity_id: moneyCommodity?.commodity_id ?? "",
+      });
       onChanged();
     } catch (e) {
       setPriceErr(e instanceof Error ? e.message : String(e));
@@ -693,20 +696,10 @@ function MoneyPanel({
           </label>
           <label>
             <span>Money commodity</span>
-            <select
-              value={priceInput.money_commodity_id}
-              onChange={(e) =>
-                setPriceInput({ ...priceInput, money_commodity_id: e.target.value })
-              }
-              required
-            >
-              <option value="">—</option>
-              {commodities.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <input
+              value={mcComm?.name ?? moneyCommodity?.commodity_id ?? "none has crystallised yet"}
+              readOnly
+            />
           </label>
           <label>
             <span>Unit qty</span>
@@ -719,7 +712,7 @@ function MoneyPanel({
             />
           </label>
           <div className="span2 form-actions">
-            <button type="submit" className="primary" disabled={priceBusy}>
+            <button type="submit" className="primary" disabled={priceBusy || !moneyCommodity}>
               {priceBusy ? "Computing…" : "Compute & store price"}
             </button>
             {priceErr && <span className="error">{priceErr}</span>}

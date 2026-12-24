@@ -153,7 +153,8 @@ func (h *Handler) ListCirculationCosts(w http.ResponseWriter, r *http.Request) {
 // AggregateCirculationCosts handles GET /v1/circulation-costs/aggregate.
 // The deductions come out of surplus-value: surplus_value_pence states it in
 // this service's pence (240 per £), and surplus_source=circuit reads instead
-// the s of the capital's own commodity circuit in simulation-engine.
+// the s of the capital's own commodity circuit in simulation-engine. That s is
+// the circuit's opening C′, whatever period the deductions are summed over.
 func (h *Handler) AggregateCirculationCosts(w http.ResponseWriter, r *http.Request) {
 	icID := costs.IndustrialCapitalID(r.URL.Query().Get("industrial_capital_id"))
 	if icID == "" {

@@ -477,6 +477,10 @@ func (h *Handler) ComputePrice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unit_qty must be positive")
 		return
 	}
+	if req.UnitQty > maxPriceUnitQty {
+		writeError(w, http.StatusUnprocessableEntity, "unit_qty may be at most 1000000000")
+		return
+	}
 	value, moneyValue, ok := h.priceValues(w, r, req)
 	if !ok {
 		return
@@ -554,6 +558,9 @@ func writeStoreError(w http.ResponseWriter, err error) {
 	}
 }
 
+// maxPriceUnitQty keeps a quantity's value inside what commodity-service can state.
+const maxPriceUnitQty = 1_000_000_000
+
 // priceValues returns the value of unit_qty of the commodity and of one unit of
 // the money-commodity, writing the error response itself when it cannot.
 func (h *Handler) priceValues(w http.ResponseWriter, r *http.Request, req computePriceRequest) (value, moneyValue int64, ok bool) {
@@ -563,7 +570,8 @@ func (h *Handler) priceValues(w http.ResponseWriter, r *http.Request, req comput
 		writeError(w, http.StatusConflict, "no commodity has crystallised as money; there is nothing to express a price in")
 		return 0, 0, false
 	case err != nil:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		h.Logger.Error("read money commodity", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not read the money-commodity")
 		return 0, 0, false
 	case mc.CommodityID != req.MoneyCommodityID:
 		writeError(w, http.StatusConflict, "money_commodity_id is not the money-commodity")
