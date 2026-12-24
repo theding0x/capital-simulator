@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 	"time"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
@@ -93,6 +94,23 @@ type CommercialProfit struct {
 	AdjustedRateBP    int64              `json:"adjusted_rate_bp"`   // s/(C_productive+C_commercial) in bp, round-half-up
 	NewValueCreated   int64              `json:"new_value_created"`  // always 0
 	CreatedAt         time.Time          `json:"created_at"`
+	// MoneyCircuitID optionally names the simulation-engine money circuit whose
+	// realised surplus the merchant's share is deducted from (#596).
+	MoneyCircuitID string `json:"money_circuit_id,omitempty"`
+}
+
+// MerchantShare is the part of s that falls to the merchant's capital,
+// round_half_up(s × Cc / (Cp + Cc)) (Vol. III Ch. 17). It is the deduction the
+// record makes from the surplus-value realised in the circuit. math/big keeps
+// the product from overflowing on caller-supplied magnitudes.
+func (c CommercialProfit) MerchantShare() Pence {
+	total := new(big.Int).Add(big.NewInt(int64(c.ProductiveCapital)), big.NewInt(int64(c.CommercialCapital)))
+	if total.Sign() <= 0 {
+		return 0
+	}
+	num := new(big.Int).Mul(big.NewInt(int64(c.SurplusValue)), big.NewInt(int64(c.CommercialCapital)))
+	num.Lsh(num, 1).Add(num, total)
+	return Pence(num.Quo(num, total.Lsh(total, 1)).Int64())
 }
 
 // NewCommercialProfit constructs a CommercialProfit from the productive capital,
