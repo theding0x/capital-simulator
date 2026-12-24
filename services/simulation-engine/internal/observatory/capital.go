@@ -17,6 +17,7 @@ const defaultSurplusRateBP = 10000
 // number would not suit that part; 0 keeps the seeded one.
 type trade struct {
 	name          string
+	department    Department
 	surplusRateBP int64
 	turnovers     int64
 	days          TurnoverDays
@@ -49,20 +50,39 @@ type TurnoverDays struct {
 // Ch. 12) and must then be sold; tanning alone takes one and a half to two months
 // (Ch. 13); the steelworks turns over as often as the textile mill.
 var trades = map[circulation.IndustrialCapitalID]trade{
-	"5eed000000000000000401": {"Spinning mill", 15385, 0, TurnoverDays{7, 0, 10, 45, 10}}, // £80 ÷ £52 (Vol. I Ch. 9)
-	"5eed000000000000009001": {"Tannery", defaultSurplusRateBP, 5, TurnoverDays{10, 45, 3, 9, 5}},
-	"5eed000000000000009011": {"Steelworks", 14000, 4, TurnoverDays{20, 0, 10, 50, 10}}, // 12-hour shifts (Ch. 10)
-	"5eed000000000000009021": {"Textile mill", defaultSurplusRateBP, 0, TurnoverDays{12, 0, 8, 60, 10}},
-	"5eed000000000000009101": {"Bakery", 14000, 0, TurnoverDays{1, 0, 20, 1, 8}},           // 12 hours net of rest (Ch. 10)
-	"5eed000000000000009111": {"Lucifer matches", 17000, 0, TurnoverDays{5, 5, 5, 35, 10}}, // 12 to 15 hours, 13.5 taken (Ch. 10)
-	"5eed000000000000009121": {"Pottery", defaultSurplusRateBP, 0, TurnoverDays{15, 15, 5, 45, 10}},
-	"5eed000000000000009131": {"Brickfield", defaultSurplusRateBP, 0, TurnoverDays{10, 40, 5, 55, 10}},
-	"5eed000000000000009141": {"Calico print and dye", 11000, 0, TurnoverDays{15, 10, 5, 50, 10}}, // 10½ hours (Ch. 10)
-	"5eed000000000000009151": {"Brewery", defaultSurplusRateBP, 0, TurnoverDays{10, 60, 30, 10, 10}},
-	"5eed000000000000009161": {"Colliery", 6000, 8, TurnoverDays{5, 0, 5, 30, 5}}, // 8-hour shifts (Ch. 15)
-	"5eed000000000000009171": {"Gas-works", defaultSurplusRateBP, 6, TurnoverDays{1, 0, 9, 45, 5}},
-	"5eed000000000000009181": {"Locomotive works", defaultSurplusRateBP, 2, TurnoverDays{90, 0, 15, 60, 15}},
-	farmID:                   {"Farming", defaultSurplusRateBP, 1, TurnoverDays{90, 180, 30, 45, 15}}, // one harvest a year (Vol. II Ch. 13)
+	"5eed000000000000000401": {"Spinning mill", DepartmentI, 15385, 0, TurnoverDays{7, 0, 10, 45, 10}}, // £80 ÷ £52 (Vol. I Ch. 9)
+	"5eed000000000000009001": {"Tannery", DepartmentI, defaultSurplusRateBP, 5, TurnoverDays{10, 45, 3, 9, 5}},
+	"5eed000000000000009011": {"Steelworks", DepartmentI, 14000, 4, TurnoverDays{20, 0, 10, 50, 10}}, // 12-hour shifts (Ch. 10)
+	"5eed000000000000009021": {"Textile mill", DepartmentI, defaultSurplusRateBP, 0, TurnoverDays{12, 0, 8, 60, 10}},
+	"5eed000000000000009101": {"Bakery", DepartmentII, 14000, 0, TurnoverDays{1, 0, 20, 1, 8}},           // 12 hours net of rest (Ch. 10)
+	"5eed000000000000009111": {"Lucifer matches", DepartmentII, 17000, 0, TurnoverDays{5, 5, 5, 35, 10}}, // 12 to 15 hours, 13.5 taken (Ch. 10)
+	"5eed000000000000009121": {"Pottery", DepartmentII, defaultSurplusRateBP, 0, TurnoverDays{15, 15, 5, 45, 10}},
+	"5eed000000000000009131": {"Brickfield", DepartmentI, defaultSurplusRateBP, 0, TurnoverDays{10, 40, 5, 55, 10}},
+	"5eed000000000000009141": {"Calico print and dye", DepartmentII, 11000, 0, TurnoverDays{15, 10, 5, 50, 10}}, // 10½ hours (Ch. 10)
+	"5eed000000000000009151": {"Brewery", DepartmentII, defaultSurplusRateBP, 0, TurnoverDays{10, 60, 30, 10, 10}},
+	"5eed000000000000009161": {"Colliery", DepartmentI, 6000, 8, TurnoverDays{5, 0, 5, 30, 5}}, // 8-hour shifts (Ch. 15)
+	"5eed000000000000009171": {"Gas-works", DepartmentI, defaultSurplusRateBP, 6, TurnoverDays{1, 0, 9, 45, 5}},
+	"5eed000000000000009181": {"Locomotive works", DepartmentI, defaultSurplusRateBP, 2, TurnoverDays{90, 0, 15, 60, 15}},
+	farmID:                   {"Farming", DepartmentI, defaultSurplusRateBP, 1, TurnoverDays{90, 180, 30, 45, 15}}, // one harvest a year (Vol. II Ch. 13)
+}
+
+// Department is one of the two great departments of social production: I makes means
+// of production, II means of consumption (Vol. II Ch. 20 §2). Every trade is counted
+// wholly in one, though some goods serve both ends: grain is sold to the brewery and
+// the bakery, and cloth to the calico printer, so farming and the textile mill are in I.
+type Department string
+
+const (
+	DepartmentI  Department = "I"
+	DepartmentII Department = "II"
+)
+
+// index is the place of the department in a pair of figures.
+func (d Department) index() int {
+	if d == DepartmentII {
+		return 1
+	}
+	return 0
 }
 
 // Capital is one capital of the Atlas economy: the seeded orbit, with its
@@ -70,11 +90,13 @@ var trades = map[circulation.IndustrialCapitalID]trade{
 type Capital struct {
 	circulation.FieldCapital
 	Name             string // the trade
-	ConstantPence    int64  // c: a year's materials and the wear of the plant
-	VariablePence    int64  // v
-	OwnSurplusRateBP int64  // s′ᵢ as seeded; fixes its ratio to the other capitals
-	SurplusRateBP    int64  // s′ᵢ now: what a worker adds beyond the wage paid, over that wage
-	TurnoversPerYear int64  // of its circulating capital
+	Department       Department
+	OpeningPence     int64 // the capital advanced as seeded
+	ConstantPence    int64 // c: a year's materials and the wear of the plant
+	VariablePence    int64 // v
+	OwnSurplusRateBP int64 // s′ᵢ as seeded; fixes its ratio to the other capitals
+	SurplusRateBP    int64 // s′ᵢ now: what a worker adds beyond the wage paid, over that wage
+	TurnoversPerYear int64 // of its circulating capital
 	Days             TurnoverDays
 	CirculatingPence int64 // the materials used in a year: c less wear
 	// ModernVariablePence is the v it would need if all its plant were of the latest
@@ -82,15 +104,21 @@ type Capital struct {
 	ModernVariablePence int64
 	HoardPence          int64 // latent money-capital, not yet advanced
 	plant               []batch
-	awaiting            int64 // recovered from plant scrapped in a crisis, to be spent next year
+	awaiting            int64 // set aside for plant scrapped in a crisis or not to be had, to be spent next year
 	shortfall           int64 // what replacing that plant needs beyond this, from the hoard
 	ProfitPence         int64 // what it receives of the total surplus-value: at full mobility, the average profit
 	RentPence           int64 // what its product pays to the landowner beyond that; farming alone pays rent
 	AverageProfitPence  int64 // the average profit on its advance, whatever it receives
+	// FromOthersPence is the new capital it receives this year less the profit it
+	// accumulates itself; negative where profit leaves the trade (market.go).
+	FromOthersPence int64
 }
 
 // PricePence is the price of the year's product: cost-price, profit and rent.
 func (k Capital) PricePence() int64 { return int64(k.CostPricePence) + k.ProfitPence + k.RentPence }
+
+// GrowthPPM is the capital now over the capital as seeded, in millionths.
+func (k Capital) GrowthPPM() int64 { return mulDiv(int64(k.TotalPence), ppm, k.OpeningPence) }
 
 // newCapitals divides each seeded capital by its own rate of surplus-value:
 // v = s ÷ s′ᵢ and c = cost-price − v, and lays out its plant.
@@ -99,7 +127,7 @@ func newCapitals(seed []circulation.FieldCapital, cal calibration) []Capital {
 	for i, fc := range seed {
 		t, ok := trades[fc.ID]
 		if !ok {
-			t = trade{name: string(fc.ID), surplusRateBP: defaultSurplusRateBP}
+			t = trade{name: string(fc.ID), department: DepartmentI, surplusRateBP: defaultSurplusRateBP}
 		}
 		if t.turnovers == 0 {
 			t.turnovers = max(fc.TurnoverNumber, 1)
@@ -109,6 +137,8 @@ func newCapitals(seed []circulation.FieldCapital, cal calibration) []Capital {
 		out[i] = Capital{
 			FieldCapital:     fc,
 			Name:             t.name,
+			Department:       t.department,
+			OpeningPence:     int64(fc.TotalPence),
 			ConstantPence:    cost - v,
 			VariablePence:    v,
 			OwnSurplusRateBP: t.surplusRateBP,
@@ -137,6 +167,14 @@ func mulDiv(a, b, den int64) int64 {
 		return math.MaxInt64
 	}
 	return int64(q)
+}
+
+// signedMulDiv is mulDiv for an a that may be negative.
+func signedMulDiv(a, b, den int64) int64 {
+	if a < 0 {
+		return -mulDiv(-a, b, den)
+	}
+	return mulDiv(a, b, den)
 }
 
 // shareOut divides total in proportion to the weights so that the parts sum to

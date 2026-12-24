@@ -18,10 +18,10 @@ type DeptCVS struct {
 	S int64 `json:"s"`
 }
 
-// CirculationSnapshot is the Vol. II reproduction-scheme view: the proportion
-// between the departments which reproduction requires. The two exchange figures
-// are the sides of the condition I(v + Δv + consumed s) = II(c + Δc); without
-// accumulation it is I(v + s) = II(c).
+// CirculationSnapshot is the Vol. II reproduction-scheme view: the two departments as
+// their trades make them. The two exchange figures are the sides of the condition
+// I(v + Δv + consumed s) = II(c + Δc) as the year has them: what the people of I want of
+// consumption goods, and what II wants of means of production.
 type CirculationSnapshot struct {
 	Departments struct {
 		I  DeptCVS `json:"I"`
@@ -31,14 +31,25 @@ type CirculationSnapshot struct {
 	DeptIIConstantPence   int64 `json:"dept_ii_constant_pence"`
 	AccumulationRateBP    int64 `json:"accumulation_rate_bp"`
 	Extended              bool  `json:"extended"`
-	Plant                 PlantSnapshot
+	// The part of the product that Department I makes, and the part that sales call for.
+	// Both are 0 without two departments.
+	StandingShareBP  int64
+	CalledForShareBP int64
+	// ReservesPence is all that is put aside as the year closes: hoards, the wear fund and
+	// what waits for plant. UnspentPence sums the incomes for which there were no goods. The
+	// two together, less the unsold goods, are MoneyPutAsidePence.
+	ReservesPence      int64
+	UnspentPence       int64
+	MoneyPutAsidePence int64
+	Market             []MarketYear // the latest years, ending with the present
+	Plant              PlantSnapshot
 }
 
 // PlantSnapshot is the fixed capital of the whole economy and its turnover (Vol. II
 // Ch. 8–9).
 type PlantSnapshot struct {
 	ByAge         []int64     // plant by completed years of use, at the start of the year
-	AwaitingPence int64       // recovered from plant scrapped in last year's crisis, not yet spent
+	AwaitingPence int64       // set aside for plant scrapped in a crisis or not to be had, not yet spent
 	HoardPence    int64       // latent money-capital, outside the capital advanced
 	HoardedPence  int64       // added to the hoard this year, less what is drawn; may be negative
 	Cycle         []CycleYear // the latest years, ending with the present
@@ -54,7 +65,7 @@ type MoneyYear struct {
 	Period        int64
 	PurchasePence int64 // to buy a year's materials and labour-power, × buying days ÷ 360
 	WearPence     int64 // recovered from plant still in use (Vol. II Ch. 8)
-	AwaitingPence int64 // recovered from plant scrapped in a crisis
+	AwaitingPence int64 // set aside for plant scrapped in a crisis or not to be had
 	HoardPence    int64 // latent money-capital (Vol. II Ch. 2)
 	Crisis        bool
 }
@@ -213,29 +224,27 @@ func withYear(crises []CrisisRecord, a assessment, f flows, period, rateBefore i
 	return out
 }
 
-// DeriveCirculation divides the social product C + V + S between Department I
-// (means of production) and Department II (means of consumption) in the
-// proportion reproduction requires (Vol. II Ch. 20–21). Department I must
-// replace all constant capital and supply what is accumulated, so its share is
-// (C + ΔC) ÷ (C + V + S). Both departments carry the social composition.
+// DeriveCirculation sums each department's c, v and s from its trades, s being the profit
+// and rent they receive, so that c + v + s is the price of its product (Vol. II Ch. 20–21).
+// The two sides of the exchange between the departments need not agree: reproduction only
+// succeeds if they happen to.
 func DeriveCirculation(a assessment, alphaBP int64) CirculationSnapshot {
-	product := a.C + a.V + a.S
-	needed := a.C + a.NewConstantPence
-	dI := DeptCVS{
-		C: mulDiv(a.C, needed, product),
-		V: mulDiv(a.V, needed, product),
-		S: mulDiv(a.S, needed, product),
-	}
-	dII := DeptCVS{C: a.C - dI.C, V: a.V - dI.V, S: a.S - dI.S}
-	newCI := mulDiv(a.NewConstantPence, needed, product)
-
 	var snap CirculationSnapshot
-	snap.Departments.I = dI
-	snap.Departments.II = dII
-	snap.KeystoneExchangePence = dI.V + dI.S - newCI
-	snap.DeptIIConstantPence = dII.C + a.NewConstantPence - newCI
+	for i, k := range a.Capitals {
+		d := &snap.Departments.I
+		if k.Department == DepartmentII {
+			d = &snap.Departments.II
+		}
+		d.C += k.ConstantPence
+		d.V += k.VariablePence
+		d.S += k.ProfitPence + k.RentPence
+		snap.Extended = snap.Extended || a.saved[i] > 0
+	}
+	x := a.exchange
+	snap.KeystoneExchangePence, snap.DeptIIConstantPence = x.fromII, x.fromI
 	snap.AccumulationRateBP = alphaBP
-	snap.Extended = a.NewConstantPence+a.NewVariablePence > 0
+	snap.StandingShareBP = RateBP(x.made[0], x.made.sum())
+	snap.CalledForShareBP = mulDiv(x.calledFor, 10000, ppm)
 	return snap
 }
 

@@ -17,9 +17,9 @@ func atAlpha(alphaBP int64) assessment {
 	return e.applyLevers(simulation.LeverUpdate{AccumulationRateBP: &alphaBP}).assess()
 }
 
-// The departments are the social product, divided so that reproduction can
-// proceed: I(v + Δv + consumed s) = II(c + Δc), at every rate of accumulation.
-func TestDeriveCirculation_ConditionOfReproduction(t *testing.T) {
+// The departments are their trades summed, at the prices of their products, and
+// together the whole social product.
+func TestDeriveCirculation_SumsTheTrades(t *testing.T) {
 	t.Parallel()
 	for _, alpha := range []int64{0, 5000, 10000} {
 		a := atAlpha(alpha)
@@ -28,17 +28,11 @@ func TestDeriveCirculation_ConditionOfReproduction(t *testing.T) {
 		if dI.C+dII.C != a.C || dI.V+dII.V != a.V || dI.S+dII.S != a.S {
 			t.Errorf("α=%d: departments %+v %+v do not sum to %d/%d/%d", alpha, dI, dII, a.C, a.V, a.S)
 		}
-		if abs(snap.KeystoneExchangePence-snap.DeptIIConstantPence) > 3 {
-			t.Errorf("α=%d: exchange %d ⇄ %d", alpha, snap.KeystoneExchangePence, snap.DeptIIConstantPence)
+		if made := a.exchange.made; dI.C+dI.V+dI.S != made[0] || dII.C+dII.V+dII.S != made[1] {
+			t.Errorf("α=%d: departments %+v %+v made %v", alpha, dI, dII, made)
 		}
-		if snap.Extended != (alpha > 0) {
-			t.Errorf("α=%d: extended = %v", alpha, snap.Extended)
-		}
-		if alpha == 0 && (snap.KeystoneExchangePence != dI.V+dI.S || snap.DeptIIConstantPence != dII.C) {
-			t.Errorf("simple reproduction must exchange I(v+s) for II(c)")
-		}
-		if alpha > 0 && dI.V+dI.S <= dII.C {
-			t.Errorf("α=%d: extended reproduction needs I(v+s) > II(c) (Ch. 21), got %d and %d", alpha, dI.V+dI.S, dII.C)
+		if got := RateBP(dI.C+dI.V+dI.S, a.C+a.V+a.S); snap.StandingShareBP != got {
+			t.Errorf("α=%d: stands at %d bp, want %d", alpha, snap.StandingShareBP, got)
 		}
 	}
 }

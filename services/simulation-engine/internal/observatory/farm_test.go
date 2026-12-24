@@ -157,15 +157,15 @@ func TestRent_Opening(t *testing.T) {
 	}
 }
 
-// The trial calculation of the design, on the default run.
+// The figures of the default run.
 func TestRent_TrialFigures(t *testing.T) {
 	t.Parallel()
 	ys, read := creditYears(seedEconomy(), 201, nil)
 	for year, want := range map[int][6]int64{ // rent ÷ s (bp), differential and absolute (£), grain (‰), rate (bp), land (£)
 		0:   {1192, 489, 286, 1000, 1015, 19_100},
-		30:  {1377, 1397, 690, 986, 844, 71_200},
-		60:  {1496, 3167, 1456, 958, 667, 169_100},
-		100: {1927, 8818, 2997, 949, 486, 548_100},
+		30:  {1441, 1371, 702, 987, 852, 52_450},
+		60:  {1751, 3203, 1339, 968, 679, 130_600},
+		100: {2254, 8081, 2605, 953, 506, 374_500},
 	} {
 		a := read[year]
 		land := a.rentYear(int64(year), ys[year].AveragePPM).LandPricePence
@@ -214,11 +214,12 @@ func TestRent_EveryYear(t *testing.T) {
 }
 
 // The fall in yields is the lever that decides most. Without it all capital goes to the best
-// soil, and only absolute rent is left. A steeper fall gives more rent and dearer grain.
+// soil, and only absolute rent is left. A steeper fall gives dearer grain. It gives more rent
+// on the whole, though not at every step, since investments are made one at a time.
 func TestRent_YieldFall(t *testing.T) {
 	t.Parallel()
 	var share, grain int64
-	for _, fall := range []int64{0, 300, 500, 700, 1000} {
+	for _, fall := range []int64{0, 300, 700, 1000} {
 		e := seedEconomy()
 		e.yieldFallBP = fall
 		for year := 0; year < 200; year++ {

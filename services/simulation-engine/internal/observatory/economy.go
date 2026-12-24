@@ -28,7 +28,10 @@ const (
 	growthYears    = 10
 	// openingGrowth, 5%, stands for the growth of capital before the run opens.
 	openingGrowth = 50_000
-	growthUnit    = 1_000_000
+	// crisisGrowthPercent is the least growth of the capital advanced, in a year, that a
+	// crisis presupposes. A calibration.
+	crisisGrowthPercent = 1
+	growthUnit          = 1_000_000
 	// milli counts the labouring population in thousandths of a worker, so that
 	// slow growth is not lost to rounding.
 	milli = 1000
@@ -77,6 +80,7 @@ type economy struct {
 	openingGrain  int64   // the price of grain at the opening; 0 without farming
 	growth        []int64 // of the capital advanced in the last growthYears × growthUnit
 	last          reading // the year before, against which a crisis shows itself
+	market        market  // what the departments have sold and what lies unsold
 }
 
 // reading is what the test for a crisis remembers of a year.
@@ -103,11 +107,14 @@ type assessment struct {
 	// that "hamper, retard, and partly paralyse this fall" (Vol. III Ch. 14).
 	WithoutCausesBP int64
 	plantPrice      int64
-	accumulated     []int64 // per capital
+	saved           []int64 // the profit each capital accumulates
+	accumulated     []int64 // the same sum as new capital moves it between the trades
+	full            bool    // the run has reached maxAdvancedPence and accumulates no more
+	exchange        exchange
 
 	// The part of S accumulated this period, as it would divide into new c and new v
-	// if it were all invested at once. The departments are shown in that proportion;
-	// what is hoarded meanwhile, and who buys the product, is left to credit.
+	// if it were all invested at once. The opening proportion of the departments is
+	// drawn from it, before any sales are known.
 	NewConstantPence int64
 	NewVariablePence int64
 }
@@ -146,6 +153,7 @@ func newCalibratedEconomy(seed simulation.AbodeState, field []circulation.FieldC
 	e.setSupply(mulDiv(employedMilli, seed.WorkerSupply, seedEmployed))
 	e.openingRatio = e.modernRatio()
 	opening := e.assess()
+	e.market = openingMarket(opening)
 	e.openingRateBP = opening.Readout.RateOfExploitationBP
 	e.openingGrain = opening.Rent.grainPrice()
 	return e
@@ -219,11 +227,11 @@ func (e economy) newValuePerWorker(k Capital) int64 {
 // shown.
 func (e economy) assess() assessment {
 	a := assessment{
-		Capitals:    make([]Capital, len(e.capitals)),
-		C:           int64(e.abode.ConstantPence),
-		V:           int64(e.abode.VariablePence),
-		accumulated: make([]int64, len(e.capitals)),
-		plantPrice:  plantPrice(e.plantPrice, e.openingRatio, e.modernRatio()),
+		Capitals:   make([]Capital, len(e.capitals)),
+		C:          int64(e.abode.ConstantPence),
+		V:          int64(e.abode.VariablePence),
+		saved:      make([]int64, len(e.capitals)),
+		plantPrice: plantPrice(e.plantPrice, e.openingRatio, e.modernRatio()),
 	}
 	copy(a.Capitals, e.capitals)
 
@@ -261,16 +269,18 @@ func (e economy) assess() assessment {
 		}
 		sum := mulDiv(profit, e.abode.AccumulationRateBP, 10000)
 		newV := mulDiv(mulDiv(sum, e.cal.hiringBP, 10000), k.VariablePence, k.ConstantPence+k.VariablePence)
-		a.accumulated[i] = sum
+		a.saved[i] = sum
 		a.NewVariablePence += newV
 		a.NewConstantPence += sum - newV
 		accumulated += sum + k.HoardPence
 	}
 	if a.Advanced+accumulated > maxAdvancedPence {
-		clear(a.accumulated)
+		clear(a.saved)
+		a.full = true
 		a.NewConstantPence, a.NewVariablePence = 0, 0
 	}
 	a.Readout = e.readout(a, wage)
+	e.trade(&a)
 	return a
 }
 
@@ -278,10 +288,11 @@ func (e economy) assess() assessment {
 // Marx calls absolute over-production of capital: "the increased capital C + ΔC would
 // produce no more, or even less, profit than capital C before its expansion by ΔC",
 // owing to "a rise in the money-value of the variable capital (because of increased
-// wages)" (Vol. III Ch. 15 §3). No crisis follows directly on another.
+// wages)" (Vol. III Ch. 15 §3). C must have grown by crisisGrowthPercent, so that a rise
+// of a few pence is not taken for expansion. No crisis follows directly on another.
 func (e economy) breaksOut(a assessment, wage int64) bool {
 	return e.last.known && !e.last.crisis &&
-		a.Advanced > e.last.advanced && a.S <= e.last.surplus && wage > e.last.wage
+		(a.Advanced-e.last.advanced)*100 >= e.last.advanced*crisisGrowthPercent && a.S <= e.last.surplus && wage > e.last.wage
 }
 
 func (e economy) withoutCauses(a assessment) int64 {
@@ -344,7 +355,8 @@ func (e economy) readout(a assessment, wage int64) simulation.AbodeReadout {
 }
 
 // advance moves the economy one year on from its own assessment: every capital
-// renews its plant and invests, or in a crisis writes it down; the labouring
+// renews its plant and invests, or in a crisis writes it down; what is not sold stays in
+// stock, is written off or closes works (market.go); the labouring
 // population follows the growth of capital; and the reserve army now standing
 // presses on the next wage. It does not alter e.
 func (e economy) advance(a assessment) economy {
@@ -354,18 +366,20 @@ func (e economy) advance(a assessment) economy {
 
 // move is advance with the sums that moved.
 func (e economy) move(a assessment) (economy, flows) {
+	next, total, _ := e.moveMarket(a)
+	return next, total
+}
+
+// moveMarket is move with the year's record of the market.
+func (e economy) moveMarket(a assessment) (economy, flows, MarketYear) {
 	next := e
-	next.capitals = make([]Capital, len(e.capitals))
+	capitals, each := e.works(a, a.accumulated, a.exchange.supplied)
+	next.capitals = capitals
 	var total flows
-	for i, k := range e.capitals {
-		var f flows
-		if a.Crisis {
-			next.capitals[i], f = k.crisis(e.cal, a.accumulated[i], a.plantPrice)
-		} else {
-			next.capitals[i], f = k.year(e.cal, a.accumulated[i], a.plantPrice)
-		}
+	for _, f := range each {
 		total.add(f)
 	}
+	year := next.clear(a, &total)
 	next.sumStock()
 	next.plantPrice = a.plantPrice
 	next.growth = e.growthWith(a.Advanced)
@@ -373,7 +387,7 @@ func (e economy) move(a assessment) (economy, flows) {
 	next.pressureBP = a.Readout.ReserveArmyPressureBP
 	next.last = reading{advanced: a.Advanced, surplus: a.S, wage: a.Readout.WagePence, crisis: a.Crisis, known: true}
 	next.abode.Period++
-	return next, total
+	return next, total, year
 }
 
 // growthWith is the record of the growth of capital with the year now read added.

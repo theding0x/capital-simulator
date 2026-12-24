@@ -52,6 +52,13 @@ type fieldCapitalDTO struct {
 	// The average profit on total_pence, which profit_pence equals at full mobility.
 	AverageProfitPence int64 `json:"average_profit_pence"`
 	RentPence          int64 `json:"rent_pence"` // paid to landowners, by farming alone
+
+	Department     string `json:"department"`       // "I" or "II"
+	OpeningShareBP int64  `json:"opening_share_bp"` // of the total capital
+	ShareBP        int64  `json:"share_bp"`
+	GrowthPPM      int64  `json:"growth_ppm"` // its capital now ÷ at the opening
+	// New capital received this year less the profit it accumulates itself.
+	InvestedFromOthersPence int64 `json:"invested_from_others_pence"`
 }
 
 type aggregateVitalsDTO struct {
@@ -100,8 +107,8 @@ type circulationDTO struct {
 		I  deptCVSDTO `json:"I"`
 		II deptCVSDTO `json:"II"`
 	} `json:"departments"`
-	KeystoneExchangePence int64 `json:"keystone_exchange_pence"`
-	DeptIIConstantPence   int64 `json:"dept_ii_constant_pence"`
+	KeystoneExchangePence int64 `json:"keystone_exchange_pence"` // what the people of I want of II's goods
+	DeptIIConstantPence   int64 `json:"dept_ii_constant_pence"`  // what II wants of I's goods
 	AccumulationRateBP    int64 `json:"accumulation_rate_bp"`
 	Extended              bool  `json:"extended"`
 
@@ -113,6 +120,31 @@ type circulationDTO struct {
 
 	MoneySeries         []moneyYearDTO `json:"money_series"`            // the same years
 	FreedByTenDaysPence int64          `json:"freed_by_ten_days_pence"` // if every trade sold ten days sooner
+
+	StandingShareBP    int64           `json:"standing_share_bp"`     // of the product, made by Department I
+	CalledForShareBP   int64           `json:"called_for_share_bp"`   // the same, as sales call for it
+	ReservesPence      int64           `json:"reserves_pence"`        // put aside as the year closes
+	UnspentPence       int64           `json:"unspent_pence"`         // incomes that found no goods, of all years
+	MoneyPutAsidePence int64           `json:"money_put_aside_pence"` // the two, less the unsold goods
+	MarketSeries       []marketYearDTO `json:"market_series"`         // the last 60 years
+}
+
+// marketYearDTO is a year of exchange between the departments.
+type marketYearDTO struct {
+	Period             int64         `json:"period"`
+	I                  deptMarketDTO `json:"I"`
+	II                 deptMarketDTO `json:"II"`
+	SuppliedPPM        int64         `json:"supplied_ppm"` // of the plant and new materials wanted
+	Crisis             bool          `json:"crisis"`
+	CrashedDepartments []string      `json:"crashed_departments"`
+}
+
+type deptMarketDTO struct {
+	MadePence       int64 `json:"made_pence"`
+	WantedPence     int64 `json:"wanted_pence"`
+	BoughtPence     int64 `json:"bought_pence"`
+	WrittenOffPence int64 `json:"written_off_pence"`
+	UnsoldPence     int64 `json:"unsold_pence"` // as the year closes
 }
 
 // moneyYearDTO is the money form of all capitals at the start of a year.
@@ -278,6 +310,10 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 		IntervalMS: snapshotIntervalMS,
 		Capitals:   make([]fieldCapitalDTO, len(snap.Field)),
 	}
+	var opening int64
+	for _, fc := range snap.Field {
+		opening += fc.OpeningPence
+	}
 	for i, fc := range snap.Field {
 		resp.Capitals[i] = fieldCapitalDTO{
 			ID:                   string(fc.ID),
@@ -302,6 +338,12 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 			MerchantProfitPence:  fc.MerchantProfitPence(),
 			AverageProfitPence:   fc.AverageProfitPence,
 			RentPence:            fc.RentPence,
+
+			Department:              string(fc.Department),
+			OpeningShareBP:          observatory.RateBP(fc.OpeningPence, opening),
+			ShareBP:                 observatory.RateBP(int64(fc.TotalPence), snap.SumTotal),
+			GrowthPPM:               fc.GrowthPPM(),
+			InvestedFromOthersPence: fc.FromOthersPence,
 		}
 	}
 	// The field aggregate is summed once in Run.Snapshot under the lock; reuse it.
@@ -359,6 +401,23 @@ func mapCirculationDTO(c observatory.CirculationSnapshot) circulationDTO {
 		CycleSeries:           make([]cycleYearDTO, len(c.Plant.Cycle)),
 		MoneySeries:           make([]moneyYearDTO, len(c.Plant.Money)),
 		FreedByTenDaysPence:   c.Plant.FreedByTenDaysPence,
+		StandingShareBP:       c.StandingShareBP,
+		CalledForShareBP:      c.CalledForShareBP,
+		ReservesPence:         c.ReservesPence,
+		UnspentPence:          c.UnspentPence,
+		MoneyPutAsidePence:    c.MoneyPutAsidePence,
+		MarketSeries:          make([]marketYearDTO, len(c.Market)),
+	}
+	for i, y := range c.Market {
+		dto.MarketSeries[i] = marketYearDTO{
+			Period: y.Period, I: deptMarketDTO(y.I), II: deptMarketDTO(y.II),
+			SuppliedPPM: y.SuppliedPPM, Crisis: y.Crisis, CrashedDepartments: []string{},
+		}
+		for d, name := range []observatory.Department{observatory.DepartmentI, observatory.DepartmentII} {
+			if y.Crashed[d] {
+				dto.MarketSeries[i].CrashedDepartments = append(dto.MarketSeries[i].CrashedDepartments, string(name))
+			}
+		}
 	}
 	for i, y := range c.Plant.Money {
 		dto.MoneySeries[i] = moneyYearDTO(y)
