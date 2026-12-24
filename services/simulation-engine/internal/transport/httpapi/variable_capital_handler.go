@@ -8,6 +8,7 @@ import (
 	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
 	val "github.com/theding0x/capital-simulator/services/simulation-engine/internal/valorisation"
+	wp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/workperiod"
 )
 
 // Vol. II Ch. 16 — The Turnover of Variable Capital.
@@ -24,6 +25,9 @@ type createVariableCapitalAdvanceRequest struct {
 	// YearMinutes names the year n is reckoned against: 504000 (Ch. 16's
 	// "year of 50 weeks", the default) or 525600 (Ch. 7's 365-day year).
 	YearMinutes int64 `json:"year_minutes"`
+	// WorkingPeriodID is optional. Given, the turnover period must be at least
+	// as long as that Ch. 12 working period.
+	WorkingPeriodID string `json:"working_period_id"`
 }
 
 type recordPerCircuitRateRequest struct {
@@ -45,6 +49,9 @@ type variableCapitalAdvanceResponse struct {
 	Pence                       int64  `json:"pence"`
 	TurnoverPeriodMinutes       int64  `json:"turnover_period_minutes"`
 	TurnoversPerYearBasisPoints int64  `json:"turnovers_per_year_basis_points"`
+	// WorkingPeriodAdvance is returned on creation when working_period_id was
+	// given; it is checked, not stored.
+	WorkingPeriodAdvance *val.WorkingPeriodAdvance `json:"working_period_advance,omitempty"`
 }
 
 type perCircuitSurplusRateResponse struct {
@@ -164,6 +171,24 @@ func (h *Handler) CreateVariableCapitalAdvance(w http.ResponseWriter, r *http.Re
 		h.writeServerError(w, err)
 		return
 	}
+	var link *val.WorkingPeriodAdvance
+	if req.WorkingPeriodID != "" {
+		period, err := h.WorkingPeriods.GetWorkingPeriod(r.Context(), wp.WorkingPeriodID(req.WorkingPeriodID))
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, "working_period_id names no working period")
+			return
+		}
+		if err != nil {
+			h.writeServerError(w, err)
+			return
+		}
+		l, err := val.NewWorkingPeriodAdvance(adv, req.WorkingPeriodID, period.WorkingDayCount, period.WorkingDayLengthMinutes)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		link = &l
+	}
 	created, err := h.AnnualSurplusRates.CreateAdvance(r.Context(), adv)
 	if err != nil {
 		if errors.Is(err, store.ErrAlreadyExists) {
@@ -174,7 +199,9 @@ func (h *Handler) CreateVariableCapitalAdvance(w http.ResponseWriter, r *http.Re
 		return
 	}
 	w.Header().Set("Location", "/v1/variable-capital-advances/"+string(created.ID))
-	writeJSON(w, http.StatusCreated, advanceToResponse(created))
+	resp := advanceToResponse(created)
+	resp.WorkingPeriodAdvance = link
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 // GetVariableCapitalAdvance handles GET /v1/variable-capital-advances/{id}.
@@ -261,9 +288,24 @@ func (h *Handler) ComputeAnnualSurplusRateHandler(w http.ResponseWriter, r *http
 		h.writeServerError(w, err)
 		return
 	}
+	// interruption_minutes is the whole time the working period stood idle in
+	// the year; it lowers n in proportion (Ch. 16 §II).
+	n := adv.TurnoversPerYearBasisPoints
+	if q := r.URL.Query().Get("interruption_minutes"); q != "" {
+		idle, err := strconv.ParseInt(q, 10, 64)
+		if err != nil || idle < 0 {
+			writeError(w, http.StatusBadRequest, "interruption_minutes must be a non-negative integer")
+			return
+		}
+		year, ok := adv.ImpliedYear()
+		if !ok {
+			year = pkgturnover.MarxYear
+		}
+		n = val.TurnoversAfterInterruption(n, idle, int64(year))
+	}
 	annualRate := val.ComputeAnnualSurplusRate(
 		advanceID,
-		adv.TurnoversPerYearBasisPoints,
+		n,
 		pcRate.BasisPoints,
 		period,
 	)

@@ -25,7 +25,7 @@ func newCCHandler(t *testing.T) *httpapi.Handler {
 // and returns the created circuit's id.
 func createSpinningMill1871(t *testing.T, h *httpapi.Handler) string {
 	t.Helper()
-	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"pounds_total":10000,"mode":"simple"}`
+	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"living_labour_minutes":307200,"pounds_total":10000,"mode":"simple"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -49,7 +49,7 @@ func createSpinningMill1871(t *testing.T, h *httpapi.Handler) string {
 func TestCreateCommodityCircuit_Created(t *testing.T) {
 	t.Parallel()
 	h := newCCHandler(t)
-	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"pounds_total":10000,"mode":"simple"}`
+	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"living_labour_minutes":307200,"pounds_total":10000,"mode":"simple"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -118,7 +118,7 @@ func TestCreateCommodityCircuit_FirstInvestmentStillNonNegative(t *testing.T) {
 	h := newCCHandler(t)
 	for name, body := range map[string]string{
 		"negative s": `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":-7800,"pounds_total":10000,"mode":"simple","is_first_investment":true}`,
-		"overflow":   `{"constant_pence":9223372036854775807,"variable_pence":0,"surplus_pence":1,"pounds_total":10000,"mode":"simple","is_first_investment":true}`,
+		"overflow":   `{"constant_pence":9223372036854775807,"variable_pence":0,"surplus_pence":1,"living_labour_minutes":24,"pounds_total":10000,"mode":"simple","is_first_investment":true}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -290,7 +290,7 @@ func TestRecordPartialSale_ExceedsCommodityCapital(t *testing.T) {
 func TestRecordPartialSale_IndivisibleCommodityCapital(t *testing.T) {
 	t.Parallel()
 	h := newCCHandler(t)
-	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"pounds_total":0,"mode":"simple"}`
+	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"living_labour_minutes":307200,"pounds_total":0,"mode":"simple"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -362,7 +362,7 @@ func postMPSource(h *httpapi.Handler, id, body string) *httptest.ResponseRecorde
 // are illustrative, with s = £78.
 func createColliery(t *testing.T, h *httpapi.Handler) string {
 	t.Helper()
-	body := `{"constant_pence":10000,"variable_pence":5000,"surplus_pence":7800,"pounds_total":1000,"mode":"simple"}`
+	body := `{"constant_pence":10000,"variable_pence":5000,"surplus_pence":7800,"living_labour_minutes":307200,"pounds_total":1000,"mode":"simple"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -459,7 +459,7 @@ func postClose(t *testing.T, h *httpapi.Handler, id, body string) *httptest.Resp
 	return w
 }
 
-const simpleTerminalBody = `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"capitalised_pence":0,"pounds_total":10000}`
+const simpleTerminalBody = `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"living_labour_minutes":307200,"capitalised_pence":0,"pounds_total":10000}`
 
 // TestCloseCommodityCircuit_SimpleReproduction sells the Spinning Mill 1871
 // C′ at value in Marx's three tranches, then closes it with the same C′:
@@ -523,7 +523,7 @@ func TestCloseCommodityCircuit_SimpleModeMismatch(t *testing.T) {
 	id := createSpinningMill1871(t, h)
 	sellMarxTranches(t, h, id, [3]int64{37200, 5000, 7800})
 
-	body := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"capitalised_pence":7800,"pounds_total":11848}`
+	body := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"living_labour_minutes":363960,"capitalised_pence":7800,"pounds_total":11848}`
 	if w := postClose(t, h, id, body); w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
@@ -535,7 +535,7 @@ func TestCloseCommodityCircuit_SimpleModeMismatch(t *testing.T) {
 func TestCloseCommodityCircuit_ExtendedReproduction(t *testing.T) {
 	t.Parallel()
 	h := newCCHandler(t)
-	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"pounds_total":10000,"mode":"extended"}`
+	body := `{"constant_pence":37200,"variable_pence":5000,"surplus_pence":7800,"living_labour_minutes":307200,"pounds_total":10000,"mode":"extended"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/commodity-circuits", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -551,7 +551,7 @@ func TestCloseCommodityCircuit_ExtendedReproduction(t *testing.T) {
 	if w := postClose(t, h, id, simpleTerminalBody); w.Code != http.StatusBadRequest {
 		t.Errorf("not enlarged: status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}
-	enlarged := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"capitalised_pence":7800,"pounds_total":11848}`
+	enlarged := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"living_labour_minutes":363960,"capitalised_pence":7800,"pounds_total":11848}`
 	// #559 R-39f5a6: the £78 has no material elements yet (409).
 	if w := postClose(t, h, id, enlarged); w.Code != http.StatusConflict {
 		t.Errorf("no additional means: status = %d, want 409; body: %s", w.Code, w.Body.String())
@@ -560,7 +560,7 @@ func TestCloseCommodityCircuit_ExtendedReproduction(t *testing.T) {
 	if w := postMPSource(h, id, `{"source_kind":"producer_circuit","source_commodity_circuit_id":"`+colliery+`","additional_means_pence":7800}`); w.Code != http.StatusCreated {
 		t.Fatalf("link colliery: status = %d; body: %s", w.Code, w.Body.String())
 	}
-	over := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"capitalised_pence":7801,"pounds_total":11848}`
+	over := `{"constant_pence":44076,"variable_pence":5924,"surplus_pence":9241,"living_labour_minutes":363960,"capitalised_pence":7801,"pounds_total":11848}`
 	if w := postClose(t, h, id, over); w.Code != http.StatusBadRequest {
 		t.Errorf("capitalised > s: status = %d, want 400; body: %s", w.Code, w.Body.String())
 	}

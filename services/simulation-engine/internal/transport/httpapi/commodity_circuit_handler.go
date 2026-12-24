@@ -18,6 +18,8 @@ type openingCommodityCapitalResponse struct {
 	ValueOriginalPence int64 `json:"value_original_pence"`
 	Total              int64 `json:"total"`
 	PoundsTotal        int64 `json:"pounds_total"`
+
+	LivingLabourMinutes int64 `json:"living_labour_minutes"`
 }
 
 type commodityAugmentedResponse struct {
@@ -30,6 +32,8 @@ type commodityAugmentedResponse struct {
 	PoundsTotal        int64  `json:"pounds_total"`
 	IsExtended         bool   `json:"is_extended"`
 	ClosedAt           string `json:"closed_at"`
+
+	LivingLabourMinutes int64 `json:"living_labour_minutes"`
 }
 
 type valueCompositionResponse struct {
@@ -142,6 +146,8 @@ func toCommodityCircuitResponse(cc circulation.CommodityCircuit) commodityCircui
 			ValueOriginalPence: int64(cc.Initial.ValueOriginalPence()),
 			Total:              int64(cc.Initial.Total()),
 			PoundsTotal:        cc.Initial.PoundsTotal,
+
+			LivingLabourMinutes: cc.Initial.LivingLabourMinutes,
 		},
 		Mode:              string(cc.Mode),
 		IsFirstInvestment: cc.IsFirstInvestment,
@@ -164,6 +170,8 @@ func toCommodityCircuitResponse(cc circulation.CommodityCircuit) commodityCircui
 			PoundsTotal:        aug.PoundsTotal,
 			IsExtended:         aug.IsExtended(cc.Initial.Total()),
 			ClosedAt:           aug.ClosedAt.UTC().Format(time.RFC3339),
+
+			LivingLabourMinutes: aug.LivingLabourMinutes,
 		}
 	}
 
@@ -181,6 +189,8 @@ func (h *Handler) CreateCommodityCircuit(w http.ResponseWriter, r *http.Request)
 		Mode              string `json:"mode"`
 		IsFirstInvestment bool   `json:"is_first_investment"`
 		SocialCapitalLens bool   `json:"social_capital_lens"`
+
+		LivingLabourMinutes int64 `json:"living_labour_minutes"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -206,6 +216,8 @@ func (h *Handler) CreateCommodityCircuit(w http.ResponseWriter, r *http.Request)
 			VariablePence: circulation.Pence(req.VariablePence),
 			SurplusPence:  circulation.Pence(req.SurplusPence),
 			PoundsTotal:   req.PoundsTotal,
+
+			LivingLabourMinutes: req.LivingLabourMinutes,
 		},
 		Mode:              circulation.ReproductionMode(req.Mode),
 		IsFirstInvestment: req.IsFirstInvestment,
@@ -390,6 +402,8 @@ func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) 
 		CapitalisedPence int64  `json:"capitalised_pence"`
 		PoundsTotal      int64  `json:"pounds_total"`
 		ClosedAt         string `json:"closed_at,omitempty"`
+
+		LivingLabourMinutes int64 `json:"living_labour_minutes"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -406,6 +420,8 @@ func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) 
 		SurplusPence:     circulation.Pence(req.SurplusPence),
 		CapitalisedPence: circulation.Pence(req.CapitalisedPence),
 		PoundsTotal:      req.PoundsTotal,
+
+		LivingLabourMinutes: req.LivingLabourMinutes,
 	}
 	if req.ClosedAt != "" {
 		t, err := time.Parse(time.RFC3339, req.ClosedAt)
@@ -431,7 +447,7 @@ func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if errors.Is(err, circulation.ErrTerminalModeMismatch) || errors.Is(err, circulation.ErrCapitalisedExceedsSurplus) || errors.Is(err, circulation.ErrTerminalOverflow) ||
-			errors.Is(err, circulation.ErrTerminalCapitalUntraced) {
+			errors.Is(err, circulation.ErrTerminalCapitalUntraced) || errors.Is(err, circulation.ErrSurplusNotFromLabour) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -511,6 +527,7 @@ func isCommodityCircuitValidationError(err error) bool {
 	return errors.Is(err, circulation.ErrNotCommodityCapital) ||
 		errors.Is(err, circulation.ErrNegativeCommodityComponent) ||
 		errors.Is(err, circulation.ErrOpeningOverflow) ||
+		errors.Is(err, circulation.ErrSurplusNotFromLabour) ||
 		errors.Is(err, circulation.ErrInsufficientMaterialBase) ||
 		errors.Is(err, circulation.ErrUnsourcedMeansOfProduction) ||
 		isValidationError(err)

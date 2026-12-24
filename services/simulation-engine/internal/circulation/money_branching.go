@@ -22,24 +22,28 @@ var (
 //     circuit as the next M—C(L+MP).
 //   - RevenuePence leaves the circuit as individual consumption via c—m—c.
 //   - CapitalisedPence is surplus-value re-advanced as additional capital
-//     (extended reproduction).
+//     (extended reproduction); it never exceeds s.
+//   - PriceTransferPence is what M′ fetched above c + v + s and was not spent
+//     as revenue: value passed from the buyer, not surplus-value (L-CM2).
 //
-// Invariant: ReproductionFundPence + RevenuePence + CapitalisedPence == RealisedPence.
+// Invariant: ReproductionFundPence + RevenuePence + CapitalisedPence +
+// PriceTransferPence == RealisedPence.
 type MoneyBranching struct {
 	CommodityCircuitID    CommodityCircuitID `json:"commodity_circuit_id"`
 	RealisedPence         Pence              `json:"realised_pence"`
 	ReproductionFundPence Pence              `json:"reproduction_fund_pence"`
 	RevenuePence          Pence              `json:"revenue_pence"`
 	CapitalisedPence      Pence              `json:"capitalised_pence"`
+	PriceTransferPence    Pence              `json:"price_transfer_pence"`
 }
 
-// Validate checks that no component is negative and the three branches
+// Validate checks that no component is negative and the branches
 // exhaust the realised money exactly.
 func (b MoneyBranching) Validate() error {
-	if b.RealisedPence < 0 || b.ReproductionFundPence < 0 || b.RevenuePence < 0 || b.CapitalisedPence < 0 {
+	if b.RealisedPence < 0 || b.ReproductionFundPence < 0 || b.RevenuePence < 0 || b.CapitalisedPence < 0 || b.PriceTransferPence < 0 {
 		return ErrBranchingNegative
 	}
-	if b.ReproductionFundPence+b.RevenuePence+b.CapitalisedPence != b.RealisedPence {
+	if b.ReproductionFundPence+b.RevenuePence+b.CapitalisedPence+b.PriceTransferPence != b.RealisedPence {
 		return ErrBranchingUnbalanced
 	}
 	return nil
@@ -56,12 +60,14 @@ func (b MoneyBranching) Validate() error {
 // reproduction fund replaces the capital-value c + v, and the rest of M′ is
 // the surplus fund that revenuePence and the capitalised remainder divide.
 // Where prices departed from values the surplus fund differs from s by the
-// price-value divergence, a transfer between buyer and seller (L-CM2); a sale
-// so far below value that M′ cannot replace c + v leaves no surplus fund and
+// price-value divergence, a transfer between buyer and seller (L-CM2). Only s
+// can be capitalised, as ValidateTerminal also requires; what remains of an
+// above-value surplus fund is PriceTransferPence. A sale so far below value that M′ cannot replace c + v leaves no surplus fund and
 // returns ErrBranchingCapitalUnreplaced.
 //
 // Simple reproduction requires the whole surplus fund to go to revenue,
 // extended reproduction none of it; mixed allows any split.
+// Revenue may spend the transfer as well as s.
 func (c CommodityCircuit) BranchMoney(revenuePence Pence) (MoneyBranching, error) {
 	if err := c.EnsureRealised(); err != nil {
 		return MoneyBranching{}, err
@@ -88,12 +94,14 @@ func (c CommodityCircuit) BranchMoney(revenuePence Pence) (MoneyBranching, error
 			return MoneyBranching{}, ErrBranchingModeMismatch
 		}
 	}
+	capitalised := min(surplus-revenuePence, c.Initial.SurplusPence)
 	b := MoneyBranching{
 		CommodityCircuitID:    c.ID,
 		RealisedPence:         realised,
 		ReproductionFundPence: fund,
 		RevenuePence:          revenuePence,
-		CapitalisedPence:      surplus - revenuePence,
+		CapitalisedPence:      capitalised,
+		PriceTransferPence:    surplus - revenuePence - capitalised,
 	}
 	return b, b.Validate()
 }

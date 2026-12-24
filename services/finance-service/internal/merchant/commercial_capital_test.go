@@ -101,32 +101,6 @@ func TestNewCommercialCapital_LinenMerchant(t *testing.T) {
 	}
 }
 
-// TestNewCommercialCapital_AllFunctions verifies that all four CommercialCapitalFunction
-// values produce SurplusValueProduced == 0, since none of the four functions
-// creates new value (§1–§4 invariant).
-func TestNewCommercialCapital_AllFunctions(t *testing.T) {
-	t.Parallel()
-
-	for _, fn := range []CommercialCapitalFunction{
-		FunctionRealisation,
-		FunctionStorage,
-		FunctionTransport,
-		FunctionDistribution,
-	} {
-		fn := fn
-		t.Run("", func(t *testing.T) {
-			t.Parallel()
-			cc, err := NewCommercialCapital(300000, "linen", fn)
-			if err != nil {
-				t.Fatalf("NewCommercialCapital(fn=%d): %v", fn, err)
-			}
-			if cc.SurplusValueProduced != 0 {
-				t.Errorf("fn=%d: SurplusValueProduced = %d, want 0", fn, cc.SurplusValueProduced)
-			}
-		})
-	}
-}
-
 // TestNewCommercialCapital_NonPositiveMoney verifies that moneyAdvanced == 0 and
 // moneyAdvanced < 0 both return ErrNonPositiveMoney.
 func TestNewCommercialCapital_NonPositiveMoney(t *testing.T) {

@@ -4,7 +4,10 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
 	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
+	"github.com/theding0x/capital-simulator/pkg/value"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/pnode"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/profit"
 )
@@ -60,4 +63,10 @@ func (h *Handler) turnoverNumber(w http.ResponseWriter, r *http.Request, turnove
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	}
 	return 0, false
+}
+
+// circuitPence expresses a circuit's labour-time in decimal pence, rounding
+// down so that no surplus-value is overstated.
+func circuitPence(m value.LabourMinutes) decpence.Pence {
+	return decpence.Pence(int64(m) / (money.LabourMinutesPerPound / decpence.PerPound))
 }

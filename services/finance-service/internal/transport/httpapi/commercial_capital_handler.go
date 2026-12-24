@@ -17,7 +17,8 @@ type commercialCapitalRequest struct {
 }
 
 // CreateCommercialCapital handles POST /v1/merchant/commercial-capital. Returns
-// 400 on bad JSON, 422 on ErrNonPositiveMoney, 201 + Location on success.
+// 400 on bad JSON, 422 on ErrNonPositiveMoney or
+// ErrIncidentalFunction, 201 + Location on success.
 func (h *Handler) CreateCommercialCapital(w http.ResponseWriter, r *http.Request) {
 	var req commercialCapitalRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -31,7 +32,7 @@ func (h *Handler) CreateCommercialCapital(w http.ResponseWriter, r *http.Request
 		merchant.CommercialCapitalFunction(req.Function),
 	)
 	if err != nil {
-		if errors.Is(err, merchant.ErrNonPositiveMoney) {
+		if errors.Is(err, merchant.ErrNonPositiveMoney) || errors.Is(err, merchant.ErrIncidentalFunction) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

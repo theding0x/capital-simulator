@@ -2,6 +2,7 @@ package surplusrate
 
 import (
 	"errors"
+	"math"
 	"testing"
 )
 
@@ -64,5 +65,16 @@ func TestZeroOrNegativeVariableIsRejected(t *testing.T) {
 		if _, err := BasisPoints(100, v); !errors.Is(err, ErrZeroVariable) {
 			t.Errorf("BasisPoints(100,%d) err = %v, want ErrZeroVariable", v, err)
 		}
+	}
+}
+
+// Magnitudes arrive over HTTP: a huge s saturates and never wraps.
+func TestBasisPoints_DoesNotWrap(t *testing.T) {
+	t.Parallel()
+	if got, err := BasisPoints(1_000_000_000_000_000, 1); err != nil || got != math.MaxInt64 {
+		t.Errorf("BasisPoints(1e15, 1) = %d, %v; want MaxInt64", got, err)
+	}
+	if got, _ := BasisPoints(1_000_000_000_000_000, 1_000_000_000_000_000); got != 10_000 {
+		t.Errorf("BasisPoints(1e15, 1e15) = %d, want 10000", got)
 	}
 }

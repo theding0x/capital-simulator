@@ -240,6 +240,16 @@ func (h *Handler) ListProductiveCircuits(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, out)
 }
 
+// writeSurplusClaimError answers a refused claim on surplus-value with 422 and
+// reports whether it did.
+func writeSurplusClaimError(w http.ResponseWriter, err error) bool {
+	if errors.Is(err, circulation.ErrSurplusExceeded) || errors.Is(err, circulation.ErrNoCommodityCapital) {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return true
+	}
+	return false
+}
+
 // RecordRevenue handles POST /v1/productive-circuits/{id}/revenue.
 func (h *Handler) RecordRevenue(w http.ResponseWriter, r *http.Request) {
 	id := circulation.ProductiveCircuitID(r.PathValue("id"))
@@ -270,6 +280,9 @@ func (h *Handler) RecordRevenue(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "productive circuit not found")
 			return
 		}
+		if writeSurplusClaimError(w, err) {
+			return
+		}
 		h.writeServerError(w, err)
 		return
 	}
@@ -298,6 +311,9 @@ func (h *Handler) AccumulateLatentCapital(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "productive circuit not found")
+			return
+		}
+		if writeSurplusClaimError(w, err) {
 			return
 		}
 		h.writeServerError(w, err)
@@ -383,6 +399,9 @@ func (h *Handler) DepositReserve(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "productive circuit not found")
 			return
 		}
+		if writeSurplusClaimError(w, err) {
+			return
+		}
 		h.writeServerError(w, err)
 		return
 	}
@@ -456,6 +475,9 @@ func (h *Handler) RecordExitCommodity(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := c.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.refuseDivergentCPrime(w, r, productiveForm, string(id), circulation.CommodityCapitalView{CapitalValuePence: c.ValueOriginal, SurplusPence: c.ValueSurplus}) {
 		return
 	}
 	recorded, err := h.ProductiveCircuits.RecordExitCommodity(r.Context(), id, c.ValueOriginal, c.ValueSurplus, c.LivingLabourMinutes)

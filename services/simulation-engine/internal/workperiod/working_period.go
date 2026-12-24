@@ -101,6 +101,10 @@ type WorkingPeriod struct {
 	Interruptions           []WorkingPeriodInterruption   `json:"interruptions,omitempty"`
 	Shortenings             []WorkingPeriodShortening     `json:"shortenings,omitempty"`
 	CreditFinancing         *WorkingPeriodCreditFinancing `json:"credit_financing,omitempty"`
+	// ProductionDaysCount is the span the capital is locked in production
+	// (Ch. 13), when natural processes make it longer than the working-days.
+	// 0 means the two coincide.
+	ProductionDaysCount int64 `json:"production_days_count"`
 	// PrematureDeliveryDiscountBasisPoints is the adjustment to the realised
 	// price of a commodity delivered before its natural working period is
 	// complete (see CheckNaturalFloor). 0 means not premature.
@@ -118,6 +122,15 @@ func (wp WorkingPeriod) Multiplier() int64 {
 	return wp.WorkingDayCount
 }
 
+// ErrProductionSpanTooShort refuses a production span that could not hold the
+// period's own working-days.
+var ErrProductionSpanTooShort = errors.New("working_period: production_days_count must be 0 or at least working_day_count")
+
+// SpanDays is the production span in days: what a natural floor constrains.
+func (wp WorkingPeriod) SpanDays() int64 {
+	return max(wp.ProductionDaysCount, wp.WorkingDayCount)
+}
+
 // Validate reports whether the WorkingPeriod is internally consistent.
 func (wp WorkingPeriod) Validate() error {
 	if wp.IndustrialCapitalID == "" {
@@ -128,6 +141,9 @@ func (wp WorkingPeriod) Validate() error {
 	}
 	if wp.WorkingDayCount <= 0 {
 		return errors.New("working_period: working_day_count must be positive")
+	}
+	if wp.ProductionDaysCount != 0 && wp.ProductionDaysCount < wp.WorkingDayCount {
+		return ErrProductionSpanTooShort
 	}
 	if wp.Mode != ModeDiscrete && wp.Mode != ModeConnected {
 		return errors.New("working_period: mode must be 'discrete' or 'connected'")

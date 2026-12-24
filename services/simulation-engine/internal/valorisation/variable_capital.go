@@ -255,8 +255,8 @@ type AnnualSurplusRateContrast struct {
 }
 
 // WorkingPeriodAdvance links a VariableCapitalAdvance to a Ch. 12 working
-// period, recording the advance multiplier for connected-mode production.
-// For discrete-mode production the multiplier is always 1.
+// period. AdvanceMultiplier is the period's count of working-days, in either
+// mode (workperiod.WorkingPeriod.Multiplier: Marx's twelve to one).
 type WorkingPeriodAdvance struct {
 	ID                       WorkingPeriodAdvanceID   `json:"id"`
 	VariableCapitalAdvanceID VariableCapitalAdvanceID `json:"variable_capital_advance_id"`
@@ -350,15 +350,46 @@ func ComputeAnnualSurplusRateContrast(
 	}
 }
 
+// ErrTurnoverShorterThanWorkingPeriod refuses a variable capital that would
+// return before the product it was laid out on is finished.
+var ErrTurnoverShorterThanWorkingPeriod = errors.New("valorisation: turnover_period_minutes is shorter than the working period")
+
+// NewWorkingPeriodAdvance binds adv to a working period of days working-days of
+// dayMinutes each. The period is a floor on the turnover period (Ch. 12/16).
+func NewWorkingPeriodAdvance(adv VariableCapitalAdvance, workingPeriodID string, days, dayMinutes int64) (WorkingPeriodAdvance, error) {
+	if days <= 0 || dayMinutes <= 0 || days > adv.TurnoverPeriodMinutes/dayMinutes {
+		return WorkingPeriodAdvance{}, ErrTurnoverShorterThanWorkingPeriod
+	}
+	return WorkingPeriodAdvance{
+		ID:                       NewWorkingPeriodAdvanceID(),
+		VariableCapitalAdvanceID: adv.ID,
+		WorkingPeriodID:          workingPeriodID,
+		AdvanceMultiplier:        days,
+	}, nil
+}
+
+// TurnoversAfterInterruption reduces n (in basis points) by n × d / year, where
+// d is the whole time interrupted during the year. A year wholly interrupted
+// leaves no turnover.
+func TurnoversAfterInterruption(nBasisPoints, interruptedMinutes, yearMinutes int64) int64 {
+	if interruptedMinutes <= 0 || yearMinutes <= 0 {
+		return nBasisPoints
+	}
+	return mulDivHalfUp(nBasisPoints, max(yearMinutes-interruptedMinutes, 0), yearMinutes)
+}
+
 // PriceAdjustedAnnualRate records how a Ch. 15 value revolution on output
-// shifts the Ch. 16 annual rate of surplus-value (issue #222). A price change
-// of PriceBasisPointsChange on the realised product re-prices the value added
-// (v + s); because the advance is fixed, the whole swing accrues to surplus
-// measured against the original advance, which is then re-annualised by n.
+// shifts what the Ch. 16 annual rate is realised as (issue #222). The
+// surplus-value itself is made in production (BaseSurplusPence); a change of
+// price only moves money in circulation (PriceTransferPence). The adjusted
+// figures are the realised gain over the advance. A fall that exceeds the
+// surplus leaves no gain, and the excess is capital-value lost.
 type PriceAdjustedAnnualRate struct {
 	VariablePence                 Pence `json:"variable_pence"`
 	BaseSurplusPence              Pence `json:"base_surplus_pence"`
 	PriceBasisPointsChange        int64 `json:"price_basis_points_change"`
+	PriceTransferPence            Pence `json:"price_transfer_pence"`
+	CapitalLostPence              Pence `json:"capital_lost_pence"`
 	AdjustedSurplusPence          Pence `json:"adjusted_surplus_pence"`
 	NBasisPoints                  int64 `json:"n_basis_points"`
 	BasePerCircuitBasisPoints     int64 `json:"base_per_circuit_basis_points"`
@@ -367,31 +398,39 @@ type PriceAdjustedAnnualRate struct {
 	AdjustedAnnualBasisPoints     int64 `json:"adjusted_annual_basis_points"`
 }
 
-// ComputeAdjustedAnnualRate applies a value-revolution price change (priceBP, in
-// basis points, signed) to the per-circuit surplus and re-annualises by n.
-// AdjustedSurplus = baseSurplus + (v + baseSurplus) × priceBP / 10000; the
-// per-circuit and annual rates are recomputed from it. A non-positive variable
-// capital yields zero rates (issue #222).
+// ComputeAdjustedAnnualRate re-prices the value added (v + s) by priceBP (basis
+// points, signed) and re-annualises the gain realised by n. A non-positive
+// variable capital yields zero rates.
 func ComputeAdjustedAnnualRate(variablePence, baseSurplusPence Pence, nBasisPoints, priceBasisPointsChange int64) PriceAdjustedAnnualRate {
 	v := int64(variablePence)
 	s := int64(baseSurplusPence)
-	adjustedSurplus := s + (v+s)*priceBasisPointsChange/10_000
+	change := priceBasisPointsChange
+	if change < 0 {
+		change = -change
+	}
+	transfer := mulDivHalfUp(v+s, change, 10_000)
+	if priceBasisPointsChange < 0 {
+		transfer = -transfer
+	}
+	realised := max(s+transfer, 0)
 
 	var basePerCircuit, adjPerCircuit int64
 	if v > 0 {
-		basePerCircuit = 10_000 * s / v
-		adjPerCircuit = 10_000 * adjustedSurplus / v
+		basePerCircuit = mulDivHalfUp(10_000, s, v)
+		adjPerCircuit = mulDivHalfUp(10_000, realised, v)
 	}
 	return PriceAdjustedAnnualRate{
 		VariablePence:                 variablePence,
 		BaseSurplusPence:              baseSurplusPence,
 		PriceBasisPointsChange:        priceBasisPointsChange,
-		AdjustedSurplusPence:          Pence(adjustedSurplus),
+		PriceTransferPence:            Pence(transfer),
+		CapitalLostPence:              Pence(max(-(s + transfer), 0)),
+		AdjustedSurplusPence:          Pence(realised),
 		NBasisPoints:                  nBasisPoints,
 		BasePerCircuitBasisPoints:     basePerCircuit,
 		AdjustedPerCircuitBasisPoints: adjPerCircuit,
-		BaseAnnualBasisPoints:         nBasisPoints * basePerCircuit / 10_000,
-		AdjustedAnnualBasisPoints:     nBasisPoints * adjPerCircuit / 10_000,
+		BaseAnnualBasisPoints:         mulDivHalfUp(nBasisPoints, basePerCircuit, 10_000),
+		AdjustedAnnualBasisPoints:     mulDivHalfUp(nBasisPoints, adjPerCircuit, 10_000),
 	}
 }
 

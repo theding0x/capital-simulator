@@ -23,10 +23,20 @@ func newCapitaliseCircuit(t *testing.T, mode circulation.ReproductionMode) (*sto
 	return m, pc.ID
 }
 
+// newHoardCircuit is a mill whose C' is recorded, so there is a £78 to hoard.
+func newHoardCircuit(t *testing.T, mode circulation.ReproductionMode) (*store.Memory, circulation.ProductiveCircuitID) {
+	t.Helper()
+	m, id := newCapitaliseCircuit(t, mode)
+	if _, err := m.RecordExitCommodity(context.Background(), id, millOriginal, millSurplus, millMinutes); err != nil {
+		t.Fatalf("record C': %v", err)
+	}
+	return m, id
+}
+
 func TestMemory_Capitalise_DrawsDownHoardAndGrowsP(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	m, id := newCapitaliseCircuit(t, circulation.ReproductionExtended)
+	m, id := newHoardCircuit(t, circulation.ReproductionExtended)
 	if _, err := m.Accumulate(ctx, id, 7800); err != nil {
 		t.Fatalf("accumulate: %v", err)
 	}
@@ -48,7 +58,7 @@ func TestMemory_Capitalise_DrawsDownHoardAndGrowsP(t *testing.T) {
 func TestMemory_Capitalise_RejectsMoreThanHoard(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	m, id := newCapitaliseCircuit(t, circulation.ReproductionExtended)
+	m, id := newHoardCircuit(t, circulation.ReproductionExtended)
 	if _, err := m.Accumulate(ctx, id, 7800); err != nil {
 		t.Fatalf("accumulate: %v", err)
 	}
@@ -65,7 +75,7 @@ func TestMemory_Capitalise_RejectsMoreThanHoard(t *testing.T) {
 func TestMemory_Capitalise_RejectsSimpleReproduction(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	m, id := newCapitaliseCircuit(t, circulation.ReproductionSimple)
+	m, id := newHoardCircuit(t, circulation.ReproductionSimple)
 	if _, err := m.Accumulate(ctx, id, 7800); err != nil {
 		t.Fatalf("accumulate: %v", err)
 	}
@@ -77,7 +87,7 @@ func TestMemory_Capitalise_RejectsSimpleReproduction(t *testing.T) {
 func TestMemory_Capitalise_RejectsNonConservedSplit(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	m, id := newCapitaliseCircuit(t, circulation.ReproductionExtended)
+	m, id := newHoardCircuit(t, circulation.ReproductionExtended)
 	if _, err := m.Accumulate(ctx, id, 7800); err != nil {
 		t.Fatalf("accumulate: %v", err)
 	}

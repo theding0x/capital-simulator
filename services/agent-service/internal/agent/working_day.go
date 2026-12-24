@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 // PhysicalMaxMinutes is the hard ceiling for any working day: 24 h × 60 min.
@@ -49,9 +50,17 @@ type WorkingDay struct {
 	CreatedAt              time.Time              `json:"created_at"`
 }
 
+// Partition is the day as the shared L-P1 split (value.DayPartition).
+func (wd WorkingDay) Partition() value.DayPartition {
+	return value.DayPartition{
+		Necessary: value.LabourMinutes(wd.NecessaryLabourMinutes),
+		Surplus:   value.LabourMinutes(wd.SurplusLabourMinutes),
+	}
+}
+
 // TotalMinutes returns necessary + surplus labour time in minutes.
 func (wd WorkingDay) TotalMinutes() int64 {
-	return int64(wd.NecessaryLabourMinutes) + int64(wd.SurplusLabourMinutes)
+	return int64(wd.Partition().Total())
 }
 
 // RateOfSurplusValue returns s/v — the degree of exploitation. Validate

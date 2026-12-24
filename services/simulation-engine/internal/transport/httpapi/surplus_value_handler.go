@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/labour"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/production"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/surplus"
@@ -128,6 +129,7 @@ type surplusValueRateResponse struct {
 	SurplusValueMinutes    int64   `json:"surplus_value_minutes"`
 	TotalCapitalAdvanced   int64   `json:"total_capital_advanced"`
 	RateOfSurplusValue     float64 `json:"rate_of_surplus_value"`
+	RateOfSurplusValueBP   int64   `json:"rate_of_surplus_value_bp"`
 	RateOfProfit           float64 `json:"rate_of_profit"`
 	MillCritiqueHolds      bool    `json:"mill_critique_holds"`
 }
@@ -173,12 +175,14 @@ func (h *Handler) GetSurplusValueRate(w http.ResponseWriter, r *http.Request) {
 	}
 	rsv := surplus.RateSurplusValue(labour.LabourMinutes(surplusLabour), labour.LabourMinutes(necessaryLabour))
 	rop := surplus.RateOfProfit(labour.LabourMinutes(surplusValue), labour.LabourMinutes(totalCapital))
+	rsvBP, _ := surplusrate.BasisPoints(surplusLabour, necessaryLabour)
 	writeJSON(w, http.StatusOK, surplusValueRateResponse{
 		SurplusLabourMinutes:   surplusLabour,
 		NecessaryLabourMinutes: necessaryLabour,
 		SurplusValueMinutes:    surplusValue,
 		TotalCapitalAdvanced:   totalCapital,
 		RateOfSurplusValue:     rsv,
+		RateOfSurplusValueBP:   rsvBP,
 		RateOfProfit:           rop,
 		MillCritiqueHolds:      rop < rsv,
 	})

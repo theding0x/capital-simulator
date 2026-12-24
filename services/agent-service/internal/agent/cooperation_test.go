@@ -123,20 +123,13 @@ func TestCollectiveWorkingDay_Para7_100Men(t *testing.T) {
 //	a greater outlay of capital than does the payment of a smaller number of
 //	men, week by week."
 //
-// MinimumCapital(300) / MinimumCapital(10) = 30, matching Marx's ratio.
-func TestMinimumCapital_Para8_300vs10Ratio(t *testing.T) {
+// The point is the simultaneity of the advance: the wages of all 300 must be in
+// hand at once. Marx states no ratio, so only the linear law is asserted.
+func TestMinimumCapital_Para8_SimultaneousAdvance(t *testing.T) {
 	t.Parallel()
-	wage := agent.Pence(720) // 6 shillings = 72 pence; pence-scaling is irrelevant for the ratio.
-	mc300 := agent.MinimumCapital(300, wage)
-	mc10 := agent.MinimumCapital(10, wage)
-	if mc300 != agent.Pence(300)*wage {
-		t.Fatalf("MinimumCapital(300, %d) = %d, want %d", wage, mc300, agent.Pence(300)*wage)
-	}
-	if mc10 != agent.Pence(10)*wage {
-		t.Fatalf("MinimumCapital(10, %d) = %d, want %d", wage, mc10, agent.Pence(10)*wage)
-	}
-	if mc300/mc10 != 30 {
-		t.Fatalf("ratio mc300/mc10 = %d, want 30", mc300/mc10)
+	wage := agent.Pence(36) // 3 s., the day's value of labour-power
+	if got := agent.MinimumCapital(300, wage); got != 10_800 {
+		t.Fatalf("MinimumCapital(300, %d) = %d, want 10800 (£45)", wage, got)
 	}
 }
 

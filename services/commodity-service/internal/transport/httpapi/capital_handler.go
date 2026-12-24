@@ -169,6 +169,7 @@ type createProductionAccountRequest struct {
 type productionAccountResponse struct {
 	commodity.ProductionAccount
 	RateOfSurplusValue float64                 `json:"rate_of_surplus_value"`
+	RateBasisPoints    int64                   `json:"rate_of_surplus_value_bp"`
 	ValueProduct       commodity.ValueProduct  `json:"value_product"`
 	ExpandedCapital    commodity.LabourMinutes `json:"expanded_capital"`
 	SurplusProduceFrac float64                 `json:"surplus_produce_fraction"`
@@ -176,9 +177,11 @@ type productionAccountResponse struct {
 
 func buildAccountResponse(a commodity.ProductionAccount) productionAccountResponse {
 	rate, _ := a.Rate()
+	bp, _ := commodity.ComputeRateBasisPoints(a.Surplus, a.Variable)
 	return productionAccountResponse{
 		ProductionAccount:  a,
 		RateOfSurplusValue: float64(rate),
+		RateBasisPoints:    bp,
 		ValueProduct:       a.ValueProduct(),
 		ExpandedCapital:    a.ExpandedCapital(),
 		SurplusProduceFrac: commodity.SurplusProduceRatio(

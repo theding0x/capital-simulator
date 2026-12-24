@@ -9,6 +9,9 @@ import (
 // Ch. 49 fixture: aggregate annual social capital c=6000, v=1500, s=1500.
 // Total value 9000; new value 3000. Surplus-value partition: profit of
 // enterprise 900 + interest 300 + ground-rent 300 = 1500.
+// The 6000c + 1500v + 1500s aggregate is Marx's (I 4000+1000+1000, II
+// 2000+500+500). The split of s into 900 profit of enterprise, 300 interest and
+// 300 rent is illustrative: Marx gives none.
 func ch49Composition() AnnualValueComposition {
 	return AnnualValueComposition{
 		ConstantCapitalLabourMinutes: 6000,

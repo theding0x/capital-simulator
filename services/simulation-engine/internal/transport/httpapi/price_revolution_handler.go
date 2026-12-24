@@ -303,6 +303,11 @@ func (h *Handler) GetAdjustedAnnualRate(w http.ResponseWriter, r *http.Request) 
 		}
 		nBP = parsed
 	}
+	if variablePence > int64(val.MaxAdvancePence) || surplusPence > int64(val.MaxAdvancePence) ||
+		nBP > int64(val.MaxAdvancePence) {
+		writeError(w, http.StatusBadRequest, "variable_pence, surplus_pence and n_basis_points must not exceed 1000000000")
+		return
+	}
 	result := val.ComputeAdjustedAnnualRate(val.Pence(variablePence), val.Pence(surplusPence), nBP, rec.Event.BasisPointsChange)
 	writeJSON(w, http.StatusOK, result)
 }

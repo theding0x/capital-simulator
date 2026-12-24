@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
@@ -10,7 +11,9 @@ import (
 
 // commercialProfitRequest is the body for POST /v1/merchant/commercial-profit.
 // The caller supplies productive_capital and commercial_capital (pence, both > 0)
-// and surplus_value (pence, >= 0).
+// and surplus_value (pence, >= 0). With money_circuit_id, surplus_value is the
+// s that circuit produced in P (a stated one must equal it) and an omitted
+// productive_capital is its c + v.
 type commercialProfitRequest struct {
 	ProductiveCapital merchant.Pence `json:"productive_capital"`
 	CommercialCapital merchant.Pence `json:"commercial_capital"`
@@ -28,13 +31,31 @@ func (h *Handler) CreateCommercialProfit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if req.MoneyCircuitID != "" {
+		c, ok := h.circuitCapital(w, r, req.MoneyCircuitID)
+		if !ok {
+			return
+		}
+		s := circuitPence(c.S)
+		if req.SurplusValue != 0 && req.SurplusValue != s {
+			writeError(w, http.StatusUnprocessableEntity,
+				fmt.Sprintf("surplus_value %d disagrees with the %d produced in the money circuit", req.SurplusValue, s))
+			return
+		}
+		req.SurplusValue = s
+		if req.ProductiveCapital == 0 {
+			req.ProductiveCapital = circuitPence(c.C) + circuitPence(c.V)
+		}
+	}
+
 	cp, err := merchant.NewCommercialProfit(
 		req.ProductiveCapital,
 		req.CommercialCapital,
 		req.SurplusValue,
 	)
 	if err != nil {
-		if errors.Is(err, merchant.ErrNonPositiveCapital) || errors.Is(err, merchant.ErrNegativeSurplusValue) {
+		if errors.Is(err, merchant.ErrNonPositiveCapital) || errors.Is(err, merchant.ErrNegativeSurplusValue) ||
+			errors.Is(err, merchant.ErrMagnitudeTooLarge) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
@@ -92,10 +113,13 @@ type priceFormationRequest struct {
 	SurplusValue     merchant.Pence `json:"surplus_value"`
 	MerchantCapital  merchant.Pence `json:"merchant_capital"`
 	CirculationCosts merchant.Pence `json:"circulation_costs"`
+	// MoneyCircuitID takes c, v and s from a money circuit; then none may be
+	// stated.
+	MoneyCircuitID string `json:"money_circuit_id"`
 }
 
 // ComputeCommercialPriceFormation handles POST /v1/merchant/price-formation
-// (Vol. III Ch. 17). It is a pure calculator: no store call. It returns the
+// (Vol. III Ch. 17). It is a pure calculator: nothing is stored. It returns the
 // adjusted general rate, the split of s between industrial and merchant's
 // capital, the industrial price (below value) and the merchant's price (value
 // plus any circulation costs). 400 on bad JSON, 422 on a refused magnitude, 200 otherwise.
@@ -105,6 +129,17 @@ func (h *Handler) ComputeCommercialPriceFormation(w http.ResponseWriter, r *http
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.MoneyCircuitID != "" {
+		if req.ConstantCapital != 0 || req.VariableCapital != 0 || req.SurplusValue != 0 {
+			writeError(w, http.StatusUnprocessableEntity, "give money_circuit_id or constant_capital, variable_capital and surplus_value, not both")
+			return
+		}
+		c, ok := h.circuitCapital(w, r, req.MoneyCircuitID)
+		if !ok {
+			return
+		}
+		req.ConstantCapital, req.VariableCapital, req.SurplusValue = circuitPence(c.C), circuitPence(c.V), circuitPence(c.S)
 	}
 	f, err := merchant.NewCommodityCapitalForm(req.ConstantCapital, req.VariableCapital, req.SurplusValue)
 	if err != nil {

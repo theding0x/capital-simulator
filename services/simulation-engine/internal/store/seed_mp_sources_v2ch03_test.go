@@ -30,7 +30,7 @@ func TestSeed_V2Ch03_MPSourcesTraceToCircuits(t *testing.T) {
 	}
 	supplier := &circulation.CommodityCircuit{
 		ID:      colliery,
-		Initial: circulation.OpeningCommodityCapital{ConstantPence: 10000, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 1000},
+		Initial: circulation.OpeningCommodityCapital{ConstantPence: 10000, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 1000},
 		Mode:    circulation.ReproductionSimple,
 	}
 	if err := supplier.Validate(); err != nil {
@@ -40,7 +40,7 @@ func TestSeed_V2Ch03_MPSourcesTraceToCircuits(t *testing.T) {
 	mill := func(id circulation.CommodityCircuitID, mode circulation.ReproductionMode) circulation.CommodityCircuit {
 		cc := circulation.CommodityCircuit{
 			ID:      id,
-			Initial: circulation.OpeningCommodityCapital{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 10000},
+			Initial: circulation.OpeningCommodityCapital{ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 10000},
 			Mode:    mode,
 		}
 		for _, q := range []int64{7440, 1000, 1560} {
@@ -76,7 +76,7 @@ func TestSeed_V2Ch03_MPSourcesTraceToCircuits(t *testing.T) {
 		t.Errorf("030b coal source: %v", err)
 	}
 	extended.MPSources = []circulation.MeansOfProductionSource{src}
-	cDoublePrime := circulation.CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, CapitalisedPence: 7800, PoundsTotal: 11848}
+	cDoublePrime := circulation.CommodityAugmented{ConstantPence: 44076, VariablePence: 5924, SurplusPence: 9241, LivingLabourMinutes: 363960, CapitalisedPence: 7800, PoundsTotal: 11848}
 	if _, err := extended.Close(cDoublePrime); err != nil {
 		t.Errorf("seeded C″ of 030b does not close: %v", err)
 	}

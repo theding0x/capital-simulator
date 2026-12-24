@@ -15,6 +15,11 @@ type fixedSurplus struct{ s pnode.Surplus }
 
 func (f fixedSurplus) SurplusOf(context.Context, string) (pnode.Surplus, error) { return f.s, nil }
 
+// CapitalOf is the same circuit read as c, v and s (#600): £720, £180, £180.
+func (f fixedSurplus) CapitalOf(context.Context, string) (pnode.Capital, error) {
+	return pnode.Capital{C: 72_000 * 24, V: 18_000 * 24, S: 18_000 * 24}, nil
+}
+
 // Commercial profit and ground rent are shares of the same realised s as
 // interest (Vol. III Ch. 17, Ch. 37): together they cannot exceed it (#596,
 // R-2c527e).

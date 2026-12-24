@@ -71,6 +71,9 @@ type OpeningCommodityCapital struct {
 	VariablePence Pence `json:"variable_pence"`
 	SurplusPence  Pence `json:"surplus_pence"`
 	PoundsTotal   int64 `json:"pounds_total"`
+	// LivingLabourMinutes is the labour performed in the P that produced
+	// this C′. SurplusPence is derived from it and VariablePence.
+	LivingLabourMinutes int64 `json:"living_labour_minutes"`
 }
 
 // Total returns the full value of C′ = (c + v) + s.
@@ -94,6 +97,9 @@ type CommodityAugmented struct {
 	CapitalisedPence   Pence              `json:"capitalised_pence"`
 	PoundsTotal        int64              `json:"pounds_total"`
 	ClosedAt           time.Time          `json:"closed_at"`
+	// LivingLabourMinutes is the labour performed in the P that produced
+	// C′/C″.
+	LivingLabourMinutes int64 `json:"living_labour_minutes"`
 }
 
 // Total returns the full value of the closing C′.
@@ -252,7 +258,10 @@ type CommodityCircuit struct {
 // labour-value magnitudes, so each component is non-negative and the sum is
 // representable. A C′ carries surplus-value; only a first investment, whose
 // opening extreme is C rather than C′, may open with s == 0 (#580, R-5a3543,
-// R-b407ed).
+// R-b407ed). The s must be what the living labour of the preceding P yields
+// over v (ErrSurplusNotFromLabour; #599, R-6311b8): C′ is the product of P,
+// and Form III beginning with it does not make its s a free magnitude. Only a
+// first investment with neither s nor labour has no preceding P to answer to.
 func (c CommodityCircuit) Validate() error {
 	o := c.Initial
 	if o.ConstantPence < 0 || o.VariablePence < 0 || o.SurplusPence < 0 {
@@ -268,7 +277,10 @@ func (c CommodityCircuit) Validate() error {
 	if c.Mode != ReproductionSimple && c.Mode != ReproductionExtended && c.Mode != ReproductionMixed {
 		return errors.New("circulation: mode must be simple, extended, or mixed")
 	}
-	return nil
+	if c.IsFirstInvestment && o.SurplusPence == 0 && o.LivingLabourMinutes == 0 {
+		return nil
+	}
+	return checkSurplusFromLabour(o.LivingLabourMinutes, o.VariablePence, o.SurplusPence)
 }
 
 // EnsureMaterialAdequacy returns ErrInsufficientMaterialBase unless the linked
@@ -425,7 +437,9 @@ func (c CommodityCircuit) EnsureRealised() error {
 // enlargement is caused by it: "If a part of the surplus-value enters into the
 // capital circuit, C″, an enlarged C′, appears at the close" (Vol. II Ch. 3,
 // L-Cp1). The terminal capital-value therefore traces to the opening one,
-// c″ + v″ == c + v + CapitalisedPence (#580, R-a1d1c7).
+// c″ + v″ == c + v + CapitalisedPence (#580, R-a1d1c7). Its surplus-value
+// traces to the P that produced it: s″ is what that P's living labour yields
+// over v″ (ErrSurplusNotFromLabour; #599, R-0ed288).
 func (c CommodityCircuit) ValidateTerminal(aug CommodityAugmented) error {
 	if aug.ConstantPence < 0 || aug.VariablePence < 0 || aug.SurplusPence < 0 {
 		return ErrTerminalModeMismatch
@@ -460,7 +474,7 @@ func (c CommodityCircuit) ValidateTerminal(aug CommodityAugmented) error {
 	if aug.ConstantPence+aug.VariablePence != c.Initial.ValueOriginalPence()+aug.CapitalisedPence {
 		return ErrTerminalCapitalUntraced
 	}
-	return nil
+	return checkSurplusFromLabour(aug.LivingLabourMinutes, aug.VariablePence, aug.SurplusPence)
 }
 
 // Close checks that C′ has been wholly realised, that the terminal C′

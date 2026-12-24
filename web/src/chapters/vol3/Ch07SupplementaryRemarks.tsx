@@ -51,11 +51,16 @@ export function Ch07SupplementaryRemarks() {
   const [origCapital, setOrigCapital] = useState(100);
   const [origProfit, setOrigProfit] = useState(20);
   const [factor, setFactor] = useState(200);
+  // v before and after, for an organic change; 0 and 0 leave v unchanged.
+  const [origVariable, setOrigVariable] = useState(0);
+  const [newVariable, setNewVariable] = useState(0);
 
   const oldRate = magnitudeRateBp(origProfit, origCapital);
+  const statesVariable = kind === "organic_change" && origVariable > 0 && newVariable > 0;
+  const newProfit = statesVariable ? Math.round((origProfit * newVariable) / origVariable) : origProfit;
   const newRate =
     kind === "organic_change"
-      ? magnitudeRateBp(origProfit, Math.floor((origCapital * factor) / 100))
+      ? magnitudeRateBp(newProfit, Math.floor((origCapital * factor) / 100))
       : oldRate;
   const rateUnchanged = newRate === oldRate;
 
@@ -101,6 +106,7 @@ export function Ch07SupplementaryRemarks() {
         original_capital: origCapital,
         original_profit: origProfit,
         factor,
+        ...(statesVariable ? { original_variable: origVariable, new_variable: newVariable } : {}),
       });
       await refresh();
     } catch (e) {
@@ -194,6 +200,20 @@ export function Ch07SupplementaryRemarks() {
             <input type="range" min={25} max={400} step={5} value={factor}
               onChange={(e) => setFactor(Number(e.target.value))} />
           </label>
+          {kind === "organic_change" && (
+            <>
+              <label>
+                v before (0 = v unchanged)
+                <input type="number" min={0} value={origVariable}
+                  onChange={(e) => setOrigVariable(Number(e.target.value))} />
+              </label>
+              <label>
+                v after
+                <input type="number" min={0} value={newVariable}
+                  onChange={(e) => setNewVariable(Number(e.target.value))} />
+              </label>
+            </>
+          )}
         </div>
         <div className="v3-ch07-readout">
           <div className="v3-ch07-stat">
