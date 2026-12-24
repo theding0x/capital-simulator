@@ -16,6 +16,7 @@ import (
 	"github.com/theding0x/capital-simulator/pkg/httpx"
 	applog "github.com/theding0x/capital-simulator/pkg/log"
 	pmysql "github.com/theding0x/capital-simulator/pkg/mysql"
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/commodityvalue"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/engine"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/labourpower"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/observatory"
@@ -144,6 +145,7 @@ func main() {
 		CommodityCircuits:     st,
 		MoneyCircuits:         st,
 		LabourPowerPurchases:  labourpower.New(agentURL),
+		CommodityValues:       commodityvalue.New(getenv("COMMODITY_SERVICE_URL", "http://commodity-service:8081")),
 		Spoilage:              spoilage.New(getenv("MARKET_SERVICE_URL", "http://market-service:8083")),
 		IndustrialCapitals:    st,
 		AbodeStates:           st,

@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/theding0x/capital-simulator/pkg/value"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/commodityvalue"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/labourpower"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
 )
@@ -24,11 +26,16 @@ type labourLegResponse struct {
 	LabourPowerHours      int64  `json:"labour_power_hours"`
 	LabourPowerPurchaseID string `json:"labour_power_purchase_id,omitempty"`
 	VariableMinutes       int64  `json:"variable_minutes,omitempty"`
+	Exchange              string `json:"exchange,omitempty"`
+	SellerValueMinutes    int64  `json:"seller_value_minutes,omitempty"`
 }
 
 type meansLegResponse struct {
-	Amount             int64 `json:"amount"`
-	MeansCapacityHours int64 `json:"means_capacity_hours"`
+	Amount             int64   `json:"amount"`
+	MeansCapacityHours int64   `json:"means_capacity_hours"`
+	CommodityID        string  `json:"means_commodity_id,omitempty"`
+	Quantity           float64 `json:"means_quantity,omitempty"`
+	ConstantMinutes    int64   `json:"constant_minutes,omitempty"`
 }
 
 type purchasePhaseResponse struct {
@@ -98,9 +105,15 @@ func toMoneyCircuitResponse(mc circulation.MoneyCircuit) moneyCircuitResponse {
 				LabourPowerHours:      p.LabourLeg.LabourPowerHours,
 				LabourPowerPurchaseID: p.LabourLeg.LabourPowerPurchaseID,
 				VariableMinutes:       int64(p.LabourLeg.VariableMinutes),
+				Exchange:              p.LabourLeg.Exchange,
+				SellerValueMinutes:    int64(p.LabourLeg.SellerValueMinutes),
 			},
-			MeansLeg: meansLegResponse{Amount: int64(p.MeansLeg.Amount), MeansCapacityHours: p.MeansLeg.MeansCapacityHours},
-			Total:    int64(p.Total()),
+			MeansLeg: meansLegResponse{
+				Amount: int64(p.MeansLeg.Amount), MeansCapacityHours: p.MeansLeg.MeansCapacityHours,
+				CommodityID: p.MeansLeg.CommodityID, Quantity: p.MeansLeg.Quantity,
+				ConstantMinutes: int64(p.MeansLeg.ConstantMinutes),
+			},
+			Total: int64(p.Total()),
 		}
 	}
 	if mc.Productive != nil {
@@ -209,11 +222,13 @@ func (h *Handler) ListMoneyCircuits(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RecordMoneyPurchase(w http.ResponseWriter, r *http.Request) {
 	id := circulation.MoneyCircuitID(r.PathValue("id"))
 	var req struct {
-		LabourAmount          int64  `json:"labour_amount"`
-		LabourPowerHours      int64  `json:"labour_power_hours"`
-		MeansAmount           int64  `json:"means_amount"`
-		MeansCapacityHours    int64  `json:"means_capacity_hours"`
-		LabourPowerPurchaseID string `json:"labour_power_purchase_id,omitempty"`
+		LabourAmount          int64   `json:"labour_amount"`
+		LabourPowerHours      int64   `json:"labour_power_hours"`
+		MeansAmount           int64   `json:"means_amount"`
+		MeansCapacityHours    int64   `json:"means_capacity_hours"`
+		LabourPowerPurchaseID string  `json:"labour_power_purchase_id,omitempty"`
+		MeansCommodityID      string  `json:"means_commodity_id,omitempty"`
+		MeansQuantity         float64 `json:"means_quantity,omitempty"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -234,13 +249,28 @@ func (h *Handler) RecordMoneyPurchase(w http.ResponseWriter, r *http.Request) {
 		}
 		labourLeg = leg
 	}
-	if labourLeg.Amount <= 0 || req.MeansAmount <= 0 {
+	meansLeg := circulation.MeansLeg{Amount: circulation.Pence(req.MeansAmount), MeansCapacityHours: req.MeansCapacityHours}
+	// The means leg sourced from commodity-service: M—MP buys a quantity of a
+	// commodity, and c is its value (#597, R-0a8cac).
+	if req.MeansCommodityID != "" || req.MeansQuantity != 0 {
+		sourced, status, err := h.meansLegFromCommodity(r, req.MeansCommodityID, req.MeansQuantity, req.MeansCapacityHours)
+		if err != nil {
+			writeError(w, status, err.Error())
+			return
+		}
+		if req.MeansAmount != 0 && circulation.Pence(req.MeansAmount) != sourced.Amount {
+			writeError(w, http.StatusBadRequest, "means_amount must be empty or the value of the quantity bought")
+			return
+		}
+		meansLeg = sourced
+	}
+	if labourLeg.Amount <= 0 || meansLeg.Amount <= 0 {
 		writeError(w, http.StatusBadRequest, "labour_amount and means_amount must be positive")
 		return
 	}
 	p := circulation.PurchasePhase{
 		LabourLeg: labourLeg,
-		MeansLeg:  circulation.MeansLeg{Amount: circulation.Pence(req.MeansAmount), MeansCapacityHours: req.MeansCapacityHours},
+		MeansLeg:  meansLeg,
 	}
 	mc, err := h.MoneyCircuits.RecordPurchase(r.Context(), id, p)
 	if err != nil {
@@ -433,10 +463,44 @@ func (h *Handler) labourLegFromPurchase(r *http.Request, purchaseID string, hour
 	if err != nil {
 		return circulation.LabourLeg{}, http.StatusBadRequest, err
 	}
+	if _, err := circulation.MoneyFormOf(int64(v)); err != nil {
+		return circulation.LabourLeg{}, http.StatusBadRequest, err
+	}
 	leg := circulation.LabourLegFromPurchase(purchaseID, v, hours)
+	leg.Exchange, leg.SellerValueMinutes = pur.Exchange, pur.SellerValueMinutes
 	if leg.Amount <= 0 {
 		// A zero wage, or a wage bill under half a penny, advances no v.
 		return circulation.LabourLeg{}, http.StatusBadRequest, labourpower.ErrInvalidPurchase
 	}
 	return leg, 0, nil
+}
+
+// CommodityValueSource reads commodity-service's value of a quantity of a
+// commodity (commodityvalue.Client in production, a fake in tests).
+type CommodityValueSource interface {
+	ValueOf(ctx context.Context, id string, qty float64) (value.ConstantCapital, error)
+}
+
+// meansLegFromCommodity builds the means leg from the value of the quantity
+// bought, with the HTTP status for each failure.
+func (h *Handler) meansLegFromCommodity(r *http.Request, commodityID string, qty float64, hours int64) (circulation.MeansLeg, int, error) {
+	if h.CommodityValues == nil {
+		return circulation.MeansLeg{}, http.StatusServiceUnavailable, errors.New("means_commodity_id needs commodity-service, which is not configured")
+	}
+	c, err := h.CommodityValues.ValueOf(r.Context(), commodityID, qty)
+	switch {
+	case errors.Is(err, commodityvalue.ErrUnknownCommodity), errors.Is(err, commodityvalue.ErrInvalidRequest):
+		return circulation.MeansLeg{}, http.StatusBadRequest, err
+	case err != nil:
+		h.Logger.Error("value means of production", "err", err)
+		return circulation.MeansLeg{}, http.StatusBadGateway, errors.New("could not value the means of production in commodity-service")
+	}
+	amount, err := circulation.MoneyFormOf(int64(c))
+	if err != nil {
+		return circulation.MeansLeg{}, http.StatusBadRequest, err
+	}
+	return circulation.MeansLeg{
+		Amount: amount, MeansCapacityHours: hours,
+		CommodityID: commodityID, Quantity: qty, ConstantMinutes: c,
+	}, 0, nil
 }

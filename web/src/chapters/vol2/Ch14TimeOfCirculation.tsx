@@ -19,7 +19,7 @@ import "./Ch14TimeOfCirculation.css";
 //
 // Seed fixtures (00008, corrected by 00018):
 //   1850: 120-day selling phase, all transit; 120-day buying phase (money's return), all transit
-//   1870: 30-day selling phase, illustrative telegraph split (not Marx's figures)
+//   1870: 30-day selling phase on its own turnover, illustrative (00034)
 //   DistanceLagRelations / SpeedImprovements: illustrative, not from the text;
 //   00025 closes the rates the seeded improvements replaced (#526, R-f03bc3)
 
@@ -150,7 +150,7 @@ function PenaltyCalculator() {
   return (
     <div className="ch14-calc">
       <div className="ch14-calc-input">
-        <label>Circulation time as % of annual period: {ctPct}%</label>
+        <label>Circulation time as % of the whole turnover: {ctPct}%</label>
         <input type="range" min={0} max={80} value={ctPct}
           onChange={(e) => setCtPct(Number(e.target.value))} />
         <div style={{ fontSize: "0.72rem", color: "#475569" }}>
@@ -162,7 +162,7 @@ function PenaltyCalculator() {
         <div className="ch14-penalty-bp">{penalty.toLocaleString()}</div>
         <div className="ch14-penalty-label">basis-point penalty vs zero-CT ideal</div>
         <div style={{ fontSize: "0.7rem", color: "#64748b", marginTop: "0.5rem" }}>
-          Full annual-rate calculation deferred to Ch. 16
+          Annual rate = production time / turnover time, against the zero-circulation ideal
         </div>
       </div>
     </div>

@@ -2392,6 +2392,8 @@ func (m *MySQL) GetMoneyCircuit(ctx context.Context, id circulation.MoneyCircuit
 		       labour_amount, labour_power_hours,
 		       labour_power_purchase_id, labour_variable_minutes,
 		       means_amount, means_capacity_hours,
+		       labour_exchange, labour_seller_value_minutes,
+		       means_commodity_id, means_quantity, means_value_minutes,
 		       productive_constant, productive_variable, productive_entered_at,
 		       commodity_id, value_original, value_surplus,
 		       realised_pence, sold_at,
@@ -2414,6 +2416,8 @@ func (m *MySQL) ListMoneyCircuits(ctx context.Context, agentID string, moment ci
 		       labour_amount, labour_power_hours,
 		       labour_power_purchase_id, labour_variable_minutes,
 		       means_amount, means_capacity_hours,
+		       labour_exchange, labour_seller_value_minutes,
+		       means_commodity_id, means_quantity, means_value_minutes,
 		       productive_constant, productive_variable, productive_entered_at,
 		       commodity_id, value_original, value_surplus,
 		       realised_pence, sold_at,
@@ -2459,6 +2463,8 @@ func (m *MySQL) RecordPurchase(ctx context.Context, id circulation.MoneyCircuitI
 		SET labour_amount=?, labour_power_hours=?,
 		    labour_power_purchase_id=?, labour_variable_minutes=?,
 		    means_amount=?, means_capacity_hours=?,
+		    labour_exchange=?, labour_seller_value_minutes=?,
+		    means_commodity_id=?, means_quantity=?, means_value_minutes=?,
 		    moment=?
 		WHERE id=? AND moment=? AND advance_amount=?`
 	var purchaseID sql.NullString
@@ -2469,6 +2475,8 @@ func (m *MySQL) RecordPurchase(ctx context.Context, id circulation.MoneyCircuitI
 		int64(p.LabourLeg.Amount), p.LabourLeg.LabourPowerHours,
 		purchaseID, int64(p.LabourLeg.VariableMinutes),
 		int64(p.MeansLeg.Amount), p.MeansLeg.MeansCapacityHours,
+		p.LabourLeg.Exchange, int64(p.LabourLeg.SellerValueMinutes),
+		p.MeansLeg.CommodityID, p.MeansLeg.Quantity, int64(p.MeansLeg.ConstantMinutes),
 		string(circulation.MomentMC),
 		string(id), string(circulation.MomentM), int64(p.Total()))
 	if isDuplicateKey(err) {
@@ -2633,6 +2641,11 @@ func scanMoneyCircuit(scan func(...any) error) (circulation.MoneyCircuit, error)
 		labourVariableMin   sql.NullInt64
 		meansAmount         sql.NullInt64
 		meansCapacityHours  sql.NullInt64
+		labourExchange      string
+		sellerValueMin      int64
+		meansCommodityID    string
+		meansQuantity       float64
+		meansValueMin       int64
 		productiveConstant  sql.NullInt64
 		productiveVariable  sql.NullInt64
 		productiveEnteredAt sql.NullTime
@@ -2648,6 +2661,8 @@ func scanMoneyCircuit(scan func(...any) error) (circulation.MoneyCircuit, error)
 		&labourAmount, &labourPowerHours,
 		&labourPurchaseID, &labourVariableMin,
 		&meansAmount, &meansCapacityHours,
+		&labourExchange, &sellerValueMin,
+		&meansCommodityID, &meansQuantity, &meansValueMin,
 		&productiveConstant, &productiveVariable, &productiveEnteredAt,
 		&commodityID, &valueOriginal, &valueSurplus,
 		&realisedPence, &soldAt,
@@ -2672,10 +2687,15 @@ func scanMoneyCircuit(scan func(...any) error) (circulation.MoneyCircuit, error)
 				LabourPowerHours:      labourPowerHours.Int64,
 				LabourPowerPurchaseID: labourPurchaseID.String,
 				VariableMinutes:       value.VariableCapital(labourVariableMin.Int64),
+				Exchange:              labourExchange,
+				SellerValueMinutes:    value.LabourMinutes(sellerValueMin),
 			},
 			MeansLeg: circulation.MeansLeg{
 				Amount:             circulation.Pence(meansAmount.Int64),
 				MeansCapacityHours: meansCapacityHours.Int64,
+				CommodityID:        meansCommodityID,
+				Quantity:           meansQuantity,
+				ConstantMinutes:    value.ConstantCapital(meansValueMin),
 			},
 		}
 	}

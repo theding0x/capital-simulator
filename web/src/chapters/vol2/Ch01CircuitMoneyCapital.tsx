@@ -292,6 +292,21 @@ export function Ch01CircuitMoneyCapital() {
                     <dd className="sub">{fmt(selected.purchase.labour_leg.amount)}</dd>
                     <dt className="sub">— Means of production (Mp)</dt>
                     <dd className="sub">{fmt(selected.purchase.means_leg.amount)}</dd>
+                    {selected.purchase.means_leg.means_commodity_id && (
+                      <>
+                        <dt className="sub">— c valued from</dt>
+                        <dd className="sub">
+                          {selected.purchase.means_leg.means_quantity} ×{" "}
+                          {selected.purchase.means_leg.means_commodity_id}
+                        </dd>
+                      </>
+                    )}
+                    {selected.purchase.labour_leg.exchange && (
+                      <>
+                        <dt className="sub">— Labour-power bought</dt>
+                        <dd className="sub">{selected.purchase.labour_leg.exchange.replace("_", " ")}</dd>
+                      </>
+                    )}
                   </>
                 )}
                 {selected.productive && (

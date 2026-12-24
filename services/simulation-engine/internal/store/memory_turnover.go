@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	tv "github.com/theding0x/capital-simulator/services/simulation-engine/internal/turnover"
 )
 
@@ -76,7 +77,7 @@ func (m *Memory) RecordCycle(_ context.Context, id tv.TurnoverID, c tv.TurnoverC
 	return c, nil
 }
 
-func (m *Memory) RecomputeNumber(_ context.Context, id tv.TurnoverID) (tv.TurnoverNumber, error) {
+func (m *Memory) RecomputeNumber(_ context.Context, id tv.TurnoverID, year pkgturnover.Year) (tv.TurnoverNumber, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.turnovers[id]; !ok {
@@ -87,7 +88,10 @@ func (m *Memory) RecomputeNumber(_ context.Context, id tv.TurnoverID) (tv.Turnov
 		return tv.TurnoverNumber{}, tv.ErrNoCompletedCycles
 	}
 	avg := tv.AverageTurnoverTime(cycles)
-	tn := tv.ComputeTurnoverNumber(id, avg)
+	tn, err := tv.ComputeTurnoverNumber(id, year, avg)
+	if err != nil {
+		return tv.TurnoverNumber{}, err
+	}
 	m.turnoverNumbers[id] = tn
 	t := m.turnovers[id]
 	t.TurnoverTimeMinutes = avg

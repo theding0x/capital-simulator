@@ -74,8 +74,30 @@ func (m *Memory) Create(_ context.Context, a agent.Agent) (agent.Agent, error) {
 	now := m.now()
 	a.CreatedAt = now
 	a.UpdatedAt = now
-	m.agents[a.ID] = a
+	stored := a
+	if a.Class == agent.CapitalistClass {
+		mc, err := agent.MoneyCapitalOf(a.MoneyBalance)
+		if err != nil {
+			return agent.Agent{}, err
+		}
+		id := agent.AgentID(a.ID)
+		m.labourCapitalists[id] = agent.Capitalist{
+			LabourAgent:  agent.LabourAgent{ID: id, Kind: agent.AgentKindCapitalist, CreatedAt: now, UpdatedAt: now},
+			MoneyCapital: mc,
+		}
+		stored.MoneyBalance = 0
+	}
+	m.agents[a.ID] = stored
 	return a, nil
+}
+
+// withMoney fills in a capitalist agent's balance from the Capitalist record
+// that holds it. Callers hold m.mu.
+func (m *Memory) withMoney(a agent.Agent) agent.Agent {
+	if a.Class == agent.CapitalistClass {
+		a.MoneyBalance = m.labourCapitalists[agent.AgentID(a.ID)].PenceHeld()
+	}
+	return a
 }
 
 func (m *Memory) Get(_ context.Context, id agent.ID) (agent.Agent, error) {
@@ -85,7 +107,7 @@ func (m *Memory) Get(_ context.Context, id agent.ID) (agent.Agent, error) {
 	if !ok {
 		return agent.Agent{}, ErrNotFound
 	}
-	return a, nil
+	return m.withMoney(a), nil
 }
 
 func (m *Memory) List(_ context.Context) ([]agent.Agent, error) {
@@ -93,7 +115,7 @@ func (m *Memory) List(_ context.Context) ([]agent.Agent, error) {
 	defer m.mu.RUnlock()
 	out := make([]agent.Agent, 0, len(m.agents))
 	for _, a := range m.agents {
-		out = append(out, a)
+		out = append(out, m.withMoney(a))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
@@ -107,7 +129,7 @@ func (m *Memory) ListByClass(_ context.Context, class agent.Class) ([]agent.Agen
 	var out []agent.Agent
 	for _, a := range m.agents {
 		if a.Class == class {
-			out = append(out, a)
+			out = append(out, m.withMoney(a))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -123,12 +145,27 @@ func (m *Memory) Update(_ context.Context, id agent.ID, u Update) (agent.Agent, 
 	if !ok {
 		return agent.Agent{}, ErrNotFound
 	}
-	next := u.Apply(cur)
+	next := u.Apply(m.withMoney(cur))
 	if err := next.Validate(); err != nil {
 		return agent.Agent{}, err
 	}
 	next.UpdatedAt = m.now()
-	m.agents[id] = next
+	stored := next
+	if next.Class == agent.CapitalistClass {
+		// Only an explicit new balance rewrites the money: a rename must not
+		// round away a fraction of a penny.
+		if u.MoneyBalance != nil {
+			mc, err := agent.MoneyCapitalOf(*u.MoneyBalance)
+			if err != nil {
+				return agent.Agent{}, err
+			}
+			c := m.labourCapitalists[agent.AgentID(id)]
+			c.MoneyCapital, c.UpdatedAt = mc, next.UpdatedAt
+			m.labourCapitalists[c.ID] = c
+		}
+		stored.MoneyBalance = 0
+	}
+	m.agents[id] = stored
 	return next, nil
 }
 
@@ -137,6 +174,9 @@ func (m *Memory) Delete(_ context.Context, id agent.ID) error {
 	defer m.mu.Unlock()
 	if _, ok := m.agents[id]; !ok {
 		return ErrNotFound
+	}
+	if m.agents[id].Class == agent.CapitalistClass {
+		delete(m.labourCapitalists, agent.AgentID(id))
 	}
 	delete(m.agents, id)
 	return nil
@@ -155,15 +195,25 @@ func (m *Memory) CreateCircuit(_ context.Context, c agent.CapitalCircuit) (agent
 	if !ok {
 		return agent.CapitalCircuit{}, ErrNotFound
 	}
-	if c.MAdvanced > a.MoneyBalance {
+	if c.MAdvanced > m.withMoney(a).MoneyBalance {
 		return agent.CapitalCircuit{}, agent.ErrInsufficientFunds
 	}
 	if c.ID.IsZero() {
 		c.ID = agent.NewID()
 	}
 	c.CreatedAt = m.now()
+	if a.Class == agent.CapitalistClass {
+		id := agent.AgentID(a.ID)
+		moved, err := m.labourCapitalists[id].MoveMoney(c.SurplusValue)
+		if err != nil {
+			return agent.CapitalCircuit{}, err
+		}
+		moved.UpdatedAt = m.now()
+		m.labourCapitalists[id] = moved
+	} else {
+		a.MoneyBalance += c.SurplusValue
+	}
 	m.circuits[c.ID] = c
-	a.MoneyBalance += c.SurplusValue
 	a.UpdatedAt = m.now()
 	m.agents[a.ID] = a
 	return c, nil
@@ -208,6 +258,9 @@ func (m *Memory) CreateCircuitLeg(_ context.Context, l agent.CircuitLeg) (agent.
 	defer m.mu.Unlock()
 	if l.ID.IsZero() {
 		l.ID = agent.NewID()
+	}
+	if existing, ok := m.circuitLegs[l.ID]; ok {
+		return existing, nil
 	}
 	l.CreatedAt = m.now()
 	m.circuitLegs[l.ID] = l

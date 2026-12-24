@@ -38,6 +38,11 @@ type Purchase struct {
 	BuyerID      string              `json:"buyer_id"`
 	WageMinutes  value.LabourMinutes `json:"wage_minutes"`
 	ContractDays int64               `json:"contract_days"`
+	// SellerValueMinutes is the seller's value of labour-power per day, and
+	// Exchange agent-service's reading of the wage against it (at_value,
+	// below_value, above_value, value_unknown).
+	SellerValueMinutes value.LabourMinutes `json:"seller_value_minutes"`
+	Exchange           string              `json:"exchange"`
 }
 
 // VariableCapital is the v the purchase advanced: the daily wage over the

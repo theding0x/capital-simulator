@@ -8,11 +8,13 @@ import (
 
 // profitRateRequest is the body for POST /v1/profit/rate. All magnitudes are
 // LabourMinutes: the constant capital c, the variable capital v, and the
-// surplus-value s of one capital decomposition.
+// surplus-value s of one capital decomposition. MoneyCircuitID takes all
+// three from a money circuit instead (#597, R-dee7fc); then none may be stated.
 type profitRateRequest struct {
-	Constant     int64 `json:"constant"`
-	Variable     int64 `json:"variable"`
-	SurplusValue int64 `json:"surplus_value"`
+	Constant       int64  `json:"constant"`
+	Variable       int64  `json:"variable"`
+	SurplusValue   int64  `json:"surplus_value"`
+	MoneyCircuitID string `json:"money_circuit_id,omitempty"`
 }
 
 // CreateProfitRate handles POST /v1/profit/rate — from a decomposition
@@ -23,6 +25,17 @@ func (h *Handler) CreateProfitRate(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.MoneyCircuitID != "" {
+		if req.Constant != 0 || req.Variable != 0 || req.SurplusValue != 0 {
+			writeError(w, http.StatusUnprocessableEntity, "give money_circuit_id or constant, variable and surplus_value, not both")
+			return
+		}
+		c, ok := h.circuitCapital(w, r, req.MoneyCircuitID)
+		if !ok {
+			return
+		}
+		req.Constant, req.Variable, req.SurplusValue = int64(c.C), int64(c.V), int64(c.S)
 	}
 	if req.Constant < 0 || req.Variable < 0 || req.SurplusValue < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "constant, variable and surplus_value must be non-negative")

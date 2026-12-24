@@ -312,28 +312,20 @@ const (
 // labour-power is used up now as before for ten hours in a mere function of
 // circulation. It cannot be used for anything else."]
 type CirculationAgent struct {
-	ID                     CirculationAgentID   `json:"id"`
-	IndustrialCapitalID    IndustrialCapitalID  `json:"industrial_capital_id"`
-	AgentID                AgentID              `json:"agent_id,omitempty"`
-	Role                   CirculationAgentRole `json:"role"`
-	WageRatePence          Pence                `json:"wage_rate_pence"`
+	ID                  CirculationAgentID   `json:"id"`
+	IndustrialCapitalID IndustrialCapitalID  `json:"industrial_capital_id"`
+	AgentID             AgentID              `json:"agent_id,omitempty"`
+	Role                CirculationAgentRole `json:"role"`
+	// WageRatePence is the whole wage the capitalist pays for the day. It is
+	// the value of the necessary labour, and it buys necessary and surplus
+	// minutes alike; no further fraction is taken off it (#597, R-352f16).
+	WageRatePence Pence `json:"wage_rate_pence"`
 	// LabourMinutesNecessary is the portion of the working day for which the
 	// agent receives their wage equivalent. It creates no value.
 	LabourMinutesNecessary int64 `json:"labour_minutes_necessary"`
 	// LabourMinutesSurplus is the unpaid portion of the working day. It reduces
 	// the capitalist's faux-frais burden but creates no new social value.
 	LabourMinutesSurplus int64 `json:"labour_minutes_surplus"`
-}
-
-// WageEffectivePence returns the actual wage cost to the employing capitalist
-// after the surplus portion of the agent's labour compresses the per-minute
-// effective wage.
-func (a CirculationAgent) WageEffectivePence() Pence {
-	total := a.LabourMinutesNecessary + a.LabourMinutesSurplus
-	if total == 0 {
-		return 0
-	}
-	return Pence(int64(a.WageRatePence) * a.LabourMinutesNecessary / total)
 }
 
 // ValueContribution is always zero: neither necessary nor surplus labour of a
@@ -581,6 +573,20 @@ type TransportLeg struct {
 	MeansOfTransportPence Pence `json:"means_of_transport_pence"`
 	// SurplusPence is the surplus-value appropriated by the transport-capitalist.
 	SurplusPence Pence `json:"surplus_pence"`
+	// OriginValuePence is the value of the carried quantity where it was
+	// produced, from commodity-service; 0 when the commodity is unknown there.
+	OriginValuePence Pence `json:"origin_value_pence"`
+}
+
+// DeliveredValuePence is the value of the carried product at its destination:
+// the value it had at the place of origin plus the value transport adds, which
+// enters this quantity of the product and not every product of its kind (§III;
+// #597, R-0016fd). It is 0 while the origin value is unknown.
+func (tl TransportLeg) DeliveredValuePence() Pence {
+	if tl.OriginValuePence <= 0 {
+		return 0
+	}
+	return tl.OriginValuePence + tl.AddedValue()
 }
 
 // AddedValue returns the total value added to the commodity by this transport

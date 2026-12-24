@@ -32,6 +32,11 @@ function PieceWageInsight() {
 // baseline is 6 farthings at 24 pieces (144f implied daily wage).
 const SPINNING_MILL_AGENT_ID = "5eed000000000000001900ff";
 
+// The exact price per piece: the day-wage over the normal output (#597).
+const exactPrice = (p: PiecePricePoint) => p.daily_wage_farthings / p.normal_output;
+const priceText = (p: PiecePricePoint) =>
+  `${Number.isInteger(exactPrice(p)) ? exactPrice(p) : exactPrice(p).toFixed(2)}f`;
+
 function PiecePriceSeries({ points }: { points: PiecePricePoint[] }) {
   if (points.length === 0) {
     return (
@@ -44,7 +49,7 @@ function PiecePriceSeries({ points }: { points: PiecePricePoint[] }) {
   const W = 320;
   const H = 140;
   const pad = 24;
-  const maxPrice = Math.max(...points.map((p) => p.price_farthings), 1);
+  const maxPrice = Math.max(...points.map(exactPrice), 1);
   const x = (i: number) =>
     points.length === 1 ? W / 2 : pad + (i / (points.length - 1)) * (W - 2 * pad);
   const y = (price: number) => pad + (1 - price / maxPrice) * (H - 2 * pad);
@@ -59,17 +64,17 @@ function PiecePriceSeries({ points }: { points: PiecePricePoint[] }) {
         <polyline
           className="v1-ch21-series-line"
           fill="none"
-          points={points.map((p, i) => `${x(i)},${y(p.price_farthings)}`).join(" ")}
+          points={points.map((p, i) => `${x(i)},${y(exactPrice(p))}`).join(" ")}
         />
         {points.map((p, i) => (
           <circle
             key={p.id}
             cx={x(i)}
-            cy={y(p.price_farthings)}
+            cy={y(exactPrice(p))}
             r={3.5}
             className="v1-ch21-series-dot"
           >
-            <title>{`${p.productivity_factor}× productivity → ${p.price_farthings}f per piece`}</title>
+            <title>{`${p.productivity_factor}× productivity → ${priceText(p)} per piece`}</title>
           </circle>
         ))}
       </svg>
@@ -86,9 +91,9 @@ function PiecePriceSeries({ points }: { points: PiecePricePoint[] }) {
           {points.map((p) => (
             <tr key={p.id}>
               <td>{p.productivity_factor}×</td>
-              <td>{p.price_farthings}f</td>
+              <td>{priceText(p)}</td>
               <td>{p.normal_output}</td>
-              <td>{p.price_farthings * p.normal_output}f</td>
+              <td>{p.daily_wage_farthings}f</td>
             </tr>
           ))}
         </tbody>
@@ -135,14 +140,7 @@ function DynamicPiecePrice() {
   }
 
   const latest = points.length > 0 ? points[points.length - 1] : null;
-  // The factor-1.0 baseline anchors the daily wage. The per-piece price is
-  // floor(dailyWage / output) in whole farthings, so the realised wage only
-  // equals the baseline exactly when the factor divides it evenly.
-  const baselineDailyWage =
-    points.length > 0 ? points[0].price_farthings * points[0].normal_output : 0;
-  const latestDailyWage = latest
-    ? latest.price_farthings * latest.normal_output
-    : 0;
+  const dailyWage = latest ? latest.daily_wage_farthings : 0;
 
   return (
     <section className="ch21-section v1-ch21-dynamic">
@@ -153,20 +151,16 @@ function DynamicPiecePrice() {
         socially-normal output grows, the price per piece falls in inverse
         proportion. The simulation-engine tick scheduler drives this from the
         Ch. 15 factory productivity factor — here you can apply a rise by hand.
-        At 2× productivity the seed Spinning Mill price halves, 6f → 3f. (Prices
-        are whole farthings, so factors that don’t divide the {baselineDailyWage}
-        f daily wage evenly round down.)
+        At 2× productivity the seed Spinning Mill price halves, 6f → 3f. Where the
+        day-wage does not divide evenly by the output, the price is the fraction
+        itself: the change is “purely nominal”, so no wage is rounded away.
       </p>
       <PiecePriceSeries points={points} />
       {latest && (
         <p className="v1-ch21-series-current">
-          Current: <strong>{latest.price_farthings}f</strong> per piece at{" "}
+          Current: <strong>{priceText(latest)}</strong> per piece at{" "}
           {latest.productivity_factor}× productivity — {latest.normal_output}{" "}
-          pieces/day, implied daily wage{" "}
-          <strong>{latestDailyWage}f</strong>
-          {latestDailyWage === baselineDailyWage
-            ? " (the baseline, held exactly)."
-            : ` (baseline ${baselineDailyWage}f; rounded down in whole farthings).`}
+          pieces/day, daily wage <strong>{dailyWage}f</strong>, held exactly.
         </p>
       )}
       <form onSubmit={handleReprice} className="ch21-form v1-ch21-dynamic-form">

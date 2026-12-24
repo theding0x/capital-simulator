@@ -2563,6 +2563,7 @@ export const financeApi = {
     productive_capital: number;
     commercial_capital: number;
     surplus_value: number;
+    money_circuit_id?: string;
   }) =>
     http<import("./types").CommercialProfitResponse>("/v1/merchant/commercial-profit", {
       method: "POST",

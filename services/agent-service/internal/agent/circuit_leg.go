@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 )
@@ -105,7 +107,17 @@ func (s ExchangeSettlement) Legs() (giver, receiver CircuitLeg) {
 		ValueMinutes:   s.RealisedValue,
 		ExchangeID:     s.ExchangeID,
 	}
+	giver.ID = s.legID(giver)
+	receiver.ID = s.legID(receiver)
 	return giver, receiver
+}
+
+// legID names a leg by the exchange, the owner and the side of the exchange,
+// so that a settlement sent again records nothing twice and one that failed
+// half-way is completed by sending it again (#597, R-b4b7cf).
+func (s ExchangeSettlement) legID(l CircuitLeg) ID {
+	sum := sha256.Sum256([]byte(s.ExchangeID + "\x00" + string(l.AgentID) + "\x00" + string(l.Kind)))
+	return ID(hex.EncodeToString(sum[:12]))
 }
 
 // Validate checks that both derived legs are structurally sound.

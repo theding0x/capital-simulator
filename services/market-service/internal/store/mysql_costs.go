@@ -410,13 +410,13 @@ func (m *MySQL) CreateTransportLeg(ctx context.Context, leg costs.TransportLeg) 
 	}
 	const q = `INSERT INTO transport_legs
 		(id, commodity_id, quantity, origin_id, destination_id, distance_meters, weight_grams,
-		 volume_cubic_millimeters, labour_cost_pence, means_of_transport_pence, surplus_pence)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+		 volume_cubic_millimeters, labour_cost_pence, means_of_transport_pence, surplus_pence, origin_value_pence)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(leg.ID), string(leg.CommodityID), leg.Quantity,
 		leg.OriginID, leg.DestinationID,
 		leg.DistanceMeters, leg.WeightGrams, leg.VolumeCubicMillimeters,
-		int64(leg.LabourCostPence), int64(leg.MeansOfTransportPence), int64(leg.SurplusPence))
+		int64(leg.LabourCostPence), int64(leg.MeansOfTransportPence), int64(leg.SurplusPence), int64(leg.OriginValuePence))
 	if err != nil {
 		return costs.TransportLeg{}, err
 	}
@@ -425,13 +425,14 @@ func (m *MySQL) CreateTransportLeg(ctx context.Context, leg costs.TransportLeg) 
 
 func (m *MySQL) ListTransportLegs(ctx context.Context, commodityID costs.CommodityID) ([]costs.TransportLeg, error) {
 	q := `SELECT id, commodity_id, quantity, origin_id, destination_id, distance_meters, weight_grams,
-		volume_cubic_millimeters, labour_cost_pence, means_of_transport_pence, surplus_pence
+		volume_cubic_millimeters, labour_cost_pence, means_of_transport_pence, surplus_pence, origin_value_pence
 		FROM transport_legs WHERE 1=1`
 	args := []any{}
 	if commodityID != "" {
 		q += " AND commodity_id = ?"
 		args = append(args, string(commodityID))
 	}
+	q += " ORDER BY id"
 	rows, err := m.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -441,8 +442,8 @@ func (m *MySQL) ListTransportLegs(ctx context.Context, commodityID costs.Commodi
 	for rows.Next() {
 		var leg costs.TransportLeg
 		var id, cid, origin, dest string
-		var qty, dist, weight, vol, labour, means, surplus int64
-		if err := rows.Scan(&id, &cid, &qty, &origin, &dest, &dist, &weight, &vol, &labour, &means, &surplus); err != nil {
+		var qty, dist, weight, vol, labour, means, surplus, originValue int64
+		if err := rows.Scan(&id, &cid, &qty, &origin, &dest, &dist, &weight, &vol, &labour, &means, &surplus, &originValue); err != nil {
 			return nil, err
 		}
 		leg.ID = costs.TransportLegID(id)
@@ -456,6 +457,7 @@ func (m *MySQL) ListTransportLegs(ctx context.Context, commodityID costs.Commodi
 		leg.LabourCostPence = costs.Pence(labour)
 		leg.MeansOfTransportPence = costs.Pence(means)
 		leg.SurplusPence = costs.Pence(surplus)
+		leg.OriginValuePence = costs.Pence(originValue)
 		out = append(out, leg)
 	}
 	return out, rows.Err()

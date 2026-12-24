@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/httpx"
@@ -48,6 +49,28 @@ func main() {
 	h.Valuer = valuation.New(getenv("COMMODITY_SERVICE_URL", "http://commodity-service:8081"))
 	h.Circuits = circuits.New(getenv("SIMULATION_ENGINE_URL", "http://simulation-engine:8084"))
 	httpapi.Register(srv, h)
+	// The retry is waited for, so no pass outlives the database.
+	var retry sync.WaitGroup
+	retryCtx, stopRetry := context.WithCancel(ctx)
+	defer func() {
+		stopRetry()
+		retry.Wait()
+	}()
+	retry.Add(1)
+	go func() {
+		defer retry.Done()
+		// Send again the settlements agent-service did not take (#597).
+		tick := time.NewTicker(30 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-retryCtx.Done():
+				return
+			case <-tick.C:
+				h.SettlePending(retryCtx)
+			}
+		}
+	}()
 	srv.MarkReady(true)
 
 	if err := srv.Run(ctx); err != nil {

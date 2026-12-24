@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/merchant"
 )
 
@@ -14,6 +15,7 @@ type commercialProfitRequest struct {
 	ProductiveCapital merchant.Pence `json:"productive_capital"`
 	CommercialCapital merchant.Pence `json:"commercial_capital"`
 	SurplusValue      merchant.Pence `json:"surplus_value"`
+	MoneyCircuitID    string         `json:"money_circuit_id"`
 }
 
 // CreateCommercialProfit handles POST /v1/merchant/commercial-profit. Returns
@@ -37,6 +39,12 @@ func (h *Handler) CreateCommercialProfit(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	cp.MoneyCircuitID = req.MoneyCircuitID
+	if err := h.checkClaimAgainstSurplus(r.Context(), cp.MoneyCircuitID, decpence.Pence(cp.MerchantShare())); err != nil {
+		writeProvenanceError(w, err)
 		return
 	}
 

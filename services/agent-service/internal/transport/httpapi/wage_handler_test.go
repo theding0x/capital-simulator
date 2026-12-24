@@ -50,8 +50,8 @@ func TestCreateWageForm(t *testing.T) {
 	if resp.HourlyWage != (agent.HourlyPriceOfLabour{Numerator: 36, Denominator: 12}) {
 		t.Errorf("hourly_wage = %+v, want 36/12", resp.HourlyWage)
 	}
-	if resp.Appearance.PaidHours != 12 || resp.Appearance.UnpaidHours != 0 {
-		t.Errorf("appearance = {%d,%d}, want {12,0}", resp.Appearance.PaidHours, resp.Appearance.UnpaidHours)
+	if resp.Appearance.PaidMinutes != 720 || resp.Appearance.UnpaidMinutes != 0 {
+		t.Errorf("appearance = {%d,%d}, want {720,0}", resp.Appearance.PaidMinutes, resp.Appearance.UnpaidMinutes)
 	}
 	if resp.Decomposition.PaidMinutes != 360 || resp.Decomposition.UnpaidMinutes != 360 {
 		t.Errorf("decomposition = {%d,%d}, want {360,360}",
@@ -70,7 +70,7 @@ func TestGetWageForm(t *testing.T) {
 		AgentID: "xyz789",
 		Wage:    agent.Wage{DailyPence: 24, WorkingDayMinutes: 720},
 		LabourPowerValue: agent.WageLabourValue{
-			DailyPence:       24,
+			DailyPence:       36,
 			NecessaryMinutes: 360,
 		},
 	}
@@ -135,7 +135,7 @@ func TestCreateWageForm_NecessaryMinutesMismatch(t *testing.T) {
 		"agent_id":            "worker-ch6",
 		"daily_pence":         36,
 		"working_day_minutes": 720,
-		"lpv_daily_pence":     36,
+		"lpv_daily_pence":     48,
 		"necessary_minutes":   480, // contradicts worker's 360
 	}
 	b, _ := json.Marshal(body)

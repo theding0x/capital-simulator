@@ -45,6 +45,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("POST /v1/commodity-supplies/{id}/storage-cost", h.AddStorageCost)
 	s.HandleFunc("POST /v1/transport-tariffs", h.SetTransportTariff)
 	s.HandleFunc("POST /v1/transport-legs", h.CreateTransportLeg)
+	s.HandleFunc("GET /v1/transport-legs", h.ListTransportLegs)
 
 	// Vol. II Ch. 14 — Circulation-time refinements (sub-spans, distance-lag, speed improvements)
 	s.HandleFunc("POST /v1/turnover-time/{id}/selling-phase/{phaseId}/detail", h.UpgradeSellingPhase)

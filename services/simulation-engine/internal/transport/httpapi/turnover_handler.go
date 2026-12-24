@@ -4,8 +4,10 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
 	tv "github.com/theding0x/capital-simulator/services/simulation-engine/internal/turnover"
 )
@@ -112,8 +114,26 @@ func (h *Handler) RecordCycle(w http.ResponseWriter, r *http.Request) {
 // RecomputeNumber handles POST /v1/turnovers/{id}/recompute-number.
 func (h *Handler) RecomputeNumber(w http.ResponseWriter, r *http.Request) {
 	id := tv.TurnoverID(r.PathValue("id"))
-	tn, err := h.Turnovers.RecomputeNumber(r.Context(), id)
+	// The year n is reckoned against: ?year_minutes=504000 for the year of
+	// 50 weeks, the calendar year of Ch. 7 when not named.
+	year := pkgturnover.CalendarYear
+	if q := r.URL.Query().Get("year_minutes"); q != "" {
+		minutes, err := strconv.ParseInt(q, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "year_minutes must be an integer")
+			return
+		}
+		if year, err = pkgturnover.ParseYear(minutes); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	tn, err := h.Turnovers.RecomputeNumber(r.Context(), id, year)
 	if err != nil {
+		if errors.Is(err, pkgturnover.ErrNonPositiveTurnoverTime) {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return

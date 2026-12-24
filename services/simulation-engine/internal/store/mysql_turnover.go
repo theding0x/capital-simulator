@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	tv "github.com/theding0x/capital-simulator/services/simulation-engine/internal/turnover"
 )
 
@@ -117,7 +118,7 @@ func (s *MySQL) RecordCycle(ctx context.Context, id tv.TurnoverID, c tv.Turnover
 	return c, nil
 }
 
-func (s *MySQL) RecomputeNumber(ctx context.Context, id tv.TurnoverID) (tv.TurnoverNumber, error) {
+func (s *MySQL) RecomputeNumber(ctx context.Context, id tv.TurnoverID, year pkgturnover.Year) (tv.TurnoverNumber, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT AVG(production_minutes + circulation_minutes) FROM turnover_cycles WHERE turnover_id=?`, string(id))
 	var avgF sql.NullFloat64
@@ -128,11 +129,15 @@ func (s *MySQL) RecomputeNumber(ctx context.Context, id tv.TurnoverID) (tv.Turno
 		return tv.TurnoverNumber{}, tv.ErrNoCompletedCycles
 	}
 	avg := int64(avgF.Float64)
-	tn := tv.ComputeTurnoverNumber(id, avg)
-	_, err := s.db.ExecContext(ctx,
+	tn, err := tv.ComputeTurnoverNumber(id, year, avg)
+	if err != nil {
+		return tv.TurnoverNumber{}, err
+	}
+	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO turnover_numbers (id, turnover_id, year_reference_minutes, turnover_time_minutes, basis_points)
 		 VALUES (?,?,?,?,?)
 		 ON DUPLICATE KEY UPDATE
+		   year_reference_minutes=VALUES(year_reference_minutes),
 		   turnover_time_minutes=VALUES(turnover_time_minutes),
 		   basis_points=VALUES(basis_points)`,
 		string(tn.ID), string(id), tn.YearReferenceMinutes, tn.TurnoverTimeMinutes, tn.BasisPoints)

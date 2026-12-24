@@ -249,7 +249,7 @@ export interface Agent {
   id: string;
   name: string;
   class: "capitalist" | "worker" | "miser" | "owner";
-  money_balance: number; // Pence (pennies); divide by 100 for £
+  money_balance: number; // decimal pence; divide by 100 for £. A capitalist's is read from their labour-capitalist record
   labour_minutes: number;
   hoarding: boolean;
   created_at: string;
@@ -1184,8 +1184,8 @@ export interface Wage {
 }
 
 export interface WageAppearance {
-  paid_hours: number;
-  unpaid_hours: number;
+  paid_minutes: number;
+  unpaid_minutes: number;
 }
 
 export interface LabourDecomposition {
@@ -1335,6 +1335,9 @@ export interface PiecePricePoint {
   productivity_factor: number;
   price_farthings: number;
   normal_output: number;
+  // The day-wage held constant; the price per piece is exactly
+  // daily_wage_farthings / normal_output (#597).
+  daily_wage_farthings: number;
   occurred_at: string;
 }
 
@@ -2222,11 +2225,18 @@ export interface LabourLeg {
   // labour-power: its id and the v it advanced, in labour-minutes (#526).
   labour_power_purchase_id?: string;
   variable_minutes?: number;
+  // How the purchase stood to the value of labour-power (#597).
+  exchange?: "at_value" | "below_value" | "above_value" | "value_unknown";
+  seller_value_minutes?: number;
 }
 
 export interface MeansLeg {
   amount: number;             // Pence
   means_capacity_hours: number;
+  // Set when c was sourced from commodity-service (#597).
+  means_commodity_id?: string;
+  means_quantity?: number;
+  constant_minutes?: number;
 }
 
 export interface PurchasePhase {
@@ -2602,6 +2612,10 @@ export interface TransportLeg {
   labour_cost_pence: number;
   means_of_transport_pence: number;
   surplus_pence: number;
+  // Value at the place of origin, and there plus the value added; 0 when
+  // unknown (#597).
+  origin_value_pence: number;
+  delivered_value_pence: number;
 }
 
 export interface AggregateCirculationCostsResult {
@@ -4187,6 +4201,7 @@ export interface MerchantCircuitResponse {
 
 // CommercialProfitResponse mirrors merchant.CommercialProfit.
 export interface CommercialProfitResponse {
+  money_circuit_id?: string; // bounds the claim to that circuit's realised surplus
   id: string;
   productive_capital: number; // pence; >0
   commercial_capital: number; // pence; >0
@@ -5012,6 +5027,7 @@ export interface CreateLandParcelInput {
 }
 // GroundRent mirrors rent.GroundRent. form: 1=Differential, 2=Absolute, 3=Monopoly.
 export interface GroundRent {
+  money_circuit_id?: string; // bounds the claim to that circuit's realised surplus
   id: string;
   parcel_id: string;
   capitalist_id: string;
@@ -5022,6 +5038,7 @@ export interface GroundRent {
   created_at: string;
 }
 export interface CreateGroundRentInput {
+  money_circuit_id?: string; // bounds the claim to that circuit's realised surplus
   parcel_id: string;
   capitalist_id: string;
   land_owner_id: string;

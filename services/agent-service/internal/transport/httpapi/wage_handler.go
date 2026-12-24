@@ -29,7 +29,7 @@ func buildWageFormResponse(wf agent.WageForm) wageFormResponse {
 		WageForm:      wf,
 		HourlyWage:    agent.HourlyWage(wf.Wage),
 		Appearance:    agent.Appearance(wf.Wage),
-		Decomposition: agent.Decompose(wf.Wage, wf.LabourPowerValue),
+		Decomposition: agent.Decompose(wf.Wage),
 	}
 }
 

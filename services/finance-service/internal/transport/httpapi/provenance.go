@@ -19,10 +19,10 @@ var (
 	// rate. The stored record is the authority; the two cannot both stand.
 	ErrRateSourceConflict = errors.New("httpapi: explicit rate conflicts with the rate of the stored record named by its id")
 
-	// ErrClaimExceedsSurplus: interest and the money-dealer's profit, together
+	// ErrClaimExceedsSurplus: a claim, together
 	// with those already recorded, would exceed the surplus-value realised at
-	// M′. Both are deductions from one realised s, not additions to it
-	// (Vol. III Ch. 21, Ch. 19).
+	// M′. All are deductions from one realised s, not additions to it
+	// (Vol. III Ch. 17, Ch. 19, Ch. 21, Ch. 37).
 	ErrClaimExceedsSurplus = errors.New("httpapi: claim exceeds the surplus-value produced in the money circuit's P-node")
 
 	// ErrSurplusUnrealised: the circuit's commodity-capital has not completed
@@ -83,8 +83,8 @@ func (h *Handler) rateOfInterestBP(ctx context.Context, id string, explicit int6
 	return agreeWithRecord(roi.RateBP, explicit)
 }
 
-// checkClaimAgainstSurplus verifies that claim (interest, or the money-dealer's
-// profit) fits within the surplus-value realised in the named circuit, taken
+// checkClaimAgainstSurplus verifies that claim (interest, the money-dealer's
+// profit, the merchant's share or ground rent) fits within the surplus-value realised in the named circuit, taken
 // together with the claims already recorded against it. An empty circuit id
 // means no bound was requested.
 //
@@ -125,7 +125,7 @@ func (h *Handler) checkClaimAgainstSurplus(ctx context.Context, circuitID string
 	if err != nil {
 		return err
 	}
-	if existing+claim > s.Pence {
+	if claim > s.Pence-existing {
 		return fmt.Errorf("%w: claim %d pence on top of %d already recorded exceeds the surplus realised %d pence (%d labour-minutes)",
 			ErrClaimExceedsSurplus, claim, existing, s.Pence, s.Minutes)
 	}
