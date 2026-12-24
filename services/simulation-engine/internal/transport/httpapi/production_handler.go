@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/production"
 )
 
@@ -118,6 +119,7 @@ func (h *Handler) ShortenWorkingDay(w http.ResponseWriter, r *http.Request) {
 // rateResponse is the GET /v1/production/rate-of-surplus-value response.
 type rateResponse struct {
 	Rate            float64 `json:"rate"`
+	RateBasisPoints int64   `json:"rate_basis_points"`
 	SurplusLabour   int64   `json:"surplus_labour"`
 	NecessaryLabour int64   `json:"necessary_labour"`
 }
@@ -140,7 +142,9 @@ func (h *Handler) GetProductionRate(w http.ResponseWriter, r *http.Request) {
 		production.SurplusLabour(surplus),
 		production.NecessaryLabour(necessary),
 	)
+	bp, _ := surplusrate.BasisPoints(surplus, necessary)
 	writeJSON(w, http.StatusOK, rateResponse{
+		RateBasisPoints: bp,
 		Rate:            rate,
 		SurplusLabour:   surplus,
 		NecessaryLabour: necessary,

@@ -23,6 +23,9 @@ type createWorkingPeriodRequest struct {
 	// PrematureDeliveryDiscountBasisPoints admits a period below its natural
 	// floor at a discount on its realised price (Vol. II Ch. 12 spec).
 	PrematureDeliveryDiscountBasisPoints int64 `json:"premature_delivery_discount_basis_points"`
+	// ProductionDaysCount is the longer production span of Ch. 13; omit it
+	// when the working-days are the whole span.
+	ProductionDaysCount int64 `json:"production_days_count"`
 }
 
 type createInterruptionRequest struct {
@@ -69,6 +72,7 @@ func (h *Handler) CreateWorkingPeriod(w http.ResponseWriter, r *http.Request) {
 		IndustrialCapitalID:     req.IndustrialCapitalID,
 		CommodityID:             req.CommodityID,
 		WorkingDayCount:         req.WorkingDayCount,
+		ProductionDaysCount:     req.ProductionDaysCount,
 		Mode:                    wp.WorkingPeriodMode(req.Mode),
 		WorkingDayLengthMinutes: req.WorkingDayLengthMinutes,
 

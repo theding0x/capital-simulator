@@ -4,7 +4,6 @@ package production
 
 import (
 	"errors"
-	"math"
 
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 	"github.com/theding0x/capital-simulator/pkg/value"
@@ -46,7 +45,10 @@ type WorkingDay struct {
 // NecessaryLabour + SurplusLabour == Total. It is the one definition of that
 // check; the surplus package and the HTTP layers use this type too.
 func (wd WorkingDay) Partitioned() bool {
-	return LabourMinutes(wd.NecessaryLabour)+LabourMinutes(wd.SurplusLabour) == wd.Total
+	return value.DayPartition{
+		Necessary: LabourMinutes(wd.NecessaryLabour),
+		Surplus:   LabourMinutes(wd.SurplusLabour),
+	}.Partitions(wd.Total)
 }
 
 // Sentinel errors for ShortenNecessaryLabour (the L-P1 partition guards).
@@ -77,7 +79,7 @@ func ShortenNecessaryLabour(wd WorkingDay, newLPV LabourPowerValue) (WorkingDay,
 		return WorkingDay{}, ErrNotShortening
 	}
 	nl := NecessaryLabour(newLPV)
-	sl := SurplusLabour(wd.Total - LabourMinutes(nl))
+	sl := SurplusLabour(value.SplitDay(wd.Total, LabourMinutes(nl)).Surplus)
 	return WorkingDay{Total: wd.Total, NecessaryLabour: nl, SurplusLabour: sl}, nil
 }
 
@@ -100,8 +102,5 @@ func ExtraSurplusValue(iv IndividualValue, sv SocialValue, qty Quantity) LabourM
 // ApplyProductivityToSNLT implements the inverse law: value ∝ 1/productivity.
 // Returns snlt unchanged for non-positive factor [§1].
 func ApplyProductivityToSNLT(snlt LabourMinutes, pf ProductivityFactor) LabourMinutes {
-	if pf <= 0 {
-		return snlt
-	}
-	return LabourMinutes(math.Round(float64(snlt) / float64(pf)))
+	return value.AtProductivity(snlt, float64(pf))
 }

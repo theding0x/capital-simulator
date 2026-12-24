@@ -25,7 +25,7 @@ const prematureBasisPoints int64 = 10000
 
 // ErrPrematureDiscountInvalid is returned when a premature-delivery discount is
 // outside [0, 10000) or is stated for a period that is not below a natural floor.
-var ErrPrematureDiscountInvalid = errors.New("working_period: premature_delivery_discount_basis_points must be in [0, 10000) and only set when working_day_count is below the natural minimum")
+var ErrPrematureDiscountInvalid = errors.New("working_period: premature_delivery_discount_basis_points must be in [0, 10000) and only set when the production span is below the natural minimum")
 
 // PrematureDeliveryError reports a working period below its commodity's natural
 // floor that states no discount. It wraps ErrPrematureDelivery.
@@ -36,7 +36,7 @@ type PrematureDeliveryError struct {
 }
 
 func (e *PrematureDeliveryError) Error() string {
-	return fmt.Sprintf("working_period: working_day_count %d is below the natural minimum of %d days for %q; premature delivery is admitted only with premature_delivery_discount_basis_points",
+	return fmt.Sprintf("working_period: production span of %d days is below the natural minimum of %d days for %q; premature delivery is admitted only with premature_delivery_discount_basis_points",
 		e.WorkingDayCount, e.MinWorkingDays, e.CommodityID)
 }
 
@@ -54,18 +54,18 @@ func (e *PrematureDeliveryError) ShortfallDays() int64 {
 // discount is admitted; a discount on a period at or above the floor (or with
 // no floor) returns ErrPrematureDiscountInvalid.
 func CheckNaturalFloor(w WorkingPeriod, minWorkingDays int64) error {
-	premature := minWorkingDays > 0 && w.WorkingDayCount < minWorkingDays
+	premature := minWorkingDays > 0 && w.SpanDays() < minWorkingDays
 	if !premature {
 		if w.PrematureDeliveryDiscountBasisPoints != 0 {
-			return fmt.Errorf("%w: working_day_count %d is not below the natural minimum %d",
-				ErrPrematureDiscountInvalid, w.WorkingDayCount, minWorkingDays)
+			return fmt.Errorf("%w: production span of %d days is not below the natural minimum %d",
+				ErrPrematureDiscountInvalid, w.SpanDays(), minWorkingDays)
 		}
 		return nil
 	}
 	if w.PrematureDeliveryDiscountBasisPoints == 0 {
 		return &PrematureDeliveryError{
 			CommodityID:     w.CommodityID,
-			WorkingDayCount: w.WorkingDayCount,
+			WorkingDayCount: w.SpanDays(),
 			MinWorkingDays:  minWorkingDays,
 		}
 	}

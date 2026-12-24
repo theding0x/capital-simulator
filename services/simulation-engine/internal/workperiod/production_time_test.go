@@ -270,15 +270,15 @@ func TestNaturalSubject_MissingFields(t *testing.T) {
 // --- NaturalProcessIndustry tests ----------------------------------------
 
 // TestNaturalProcessIndustry_Agriculture verifies Marx's agriculture benchmark:
-// 280 production-days, 10 labour-days → 357 basis points.
+// 280 production-days, 30 labour-days → 1071 basis points.
 func TestNaturalProcessIndustry_Agriculture(t *testing.T) {
 	t.Parallel()
 	i := workperiod.NaturalProcessIndustry{
 		ID:                         workperiod.NewNaturalProcessIndustryID(),
 		IndustryName:               "Agriculture (corn)",
 		TypicalProductionDaysCount: 280,
-		TypicalLabourDaysCount:     10,
-		RatioBasisPoints:           357, // 10000 * 10 / 280 = 357
+		TypicalLabourDaysCount:     30,
+		RatioBasisPoints:           1071, // 10000 * 30 / 280 = 1071
 		CreatedAt:                  time.Now(),
 	}
 	if err := i.Validate(); err != nil {

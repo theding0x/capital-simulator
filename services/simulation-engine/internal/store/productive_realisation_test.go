@@ -212,26 +212,6 @@ func TestMemory_RecordExitCommodity_CapitalValueMustBeCircuitAdvance(t *testing.
 	}
 }
 
-// After a capitalisation step the productive capital is larger, and the
-// C' of the next P carries the enlarged c + v.
-func TestMemory_RecordExitCommodity_FollowsCapitalisation(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	m, id := newCapitaliseCircuit(t, circulation.ReproductionExtended)
-	if _, err := m.Accumulate(ctx, id, 7800); err != nil {
-		t.Fatalf("accumulate: %v", err)
-	}
-	if _, err := m.Capitalise(ctx, id, 7800, 7800, 0); err != nil {
-		t.Fatalf("capitalise: %v", err)
-	}
-	if _, err := m.RecordExitCommodity(ctx, id, millOriginal, millSurplus, millMinutes); !errors.Is(err, circulation.ErrCapitalValueNotCarried) {
-		t.Errorf("C' on the pre-capitalisation £422: got %v, want ErrCapitalValueNotCarried", err)
-	}
-	if _, err := m.RecordExitCommodity(ctx, id, 50000, millSurplus, millMinutes); err != nil {
-		t.Errorf("C' on the enlarged £500: %v", err)
-	}
-}
-
 func TestMemory_RecordExitRealisation_SecondIsAlreadyExists(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -1,6 +1,10 @@
 package commodity
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/theding0x/capital-simulator/pkg/value"
+)
 
 // MaxWorkingDayMinutes is the 24 hours of a natural day, the physical bound on
 // any working-day (Ch. 10).
@@ -51,7 +55,7 @@ func ReviseWorkingDay(necessary NecessaryLabour, newDay LabourMinutes) (RevisedW
 	if newDay < LabourMinutes(necessary) {
 		return RevisedWorkingDay{}, ErrWorkingDayBelowNecessary
 	}
-	surplus := SurplusLabour(newDay - LabourMinutes(necessary))
+	surplus := SurplusLabour(value.SplitDay(newDay, LabourMinutes(necessary)).Surplus)
 	rate, err := ComputeRate(SurplusValue(surplus), LabourMinutes(necessary))
 	if err != nil {
 		return RevisedWorkingDay{}, err

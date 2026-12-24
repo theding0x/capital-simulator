@@ -456,6 +456,10 @@ export function Ch02CircuitProductiveCapital() {
             {/* Reserve fund */}
             <div className="pc-card">
               <h3>Reserve fund — {fmt(selected.reserve_fund.balance)}</h3>
+              <p>
+                Revenue, hoard and reserve are all parts of the surplus-value of C′: record C′ first,
+                and together they cannot exceed it.
+              </p>
               <form className="pc-form" onSubmit={handleDeposit}>
                 <div className="pc-form-row">
                   <label>

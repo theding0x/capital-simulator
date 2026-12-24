@@ -291,18 +291,22 @@ function PriceAdjustedRate() {
   const priceBP = Math.round(pricePct * 100);
   const nBP = Math.round(n * 10000);
   const valueAdded = v + s;
-  const adjustedSurplus = s + Math.trunc((valueAdded * priceBP) / 10000);
-  const basePerCircuit = v > 0 ? Math.trunc((10000 * s) / v) : 0;
-  const adjPerCircuit = v > 0 ? Math.trunc((10000 * adjustedSurplus) / v) : 0;
-  const baseAnnual = Math.trunc((nBP * basePerCircuit) / 10000);
-  const adjAnnual = Math.trunc((nBP * adjPerCircuit) / 10000);
+  // Rounded half-up on magnitudes, as the server does.
+  const transfer = Math.sign(priceBP) * Math.round((valueAdded * Math.abs(priceBP)) / 10000);
+  const realised = Math.max(s + transfer, 0);
+  const capitalLost = Math.max(-(s + transfer), 0);
+  const basePerCircuit = v > 0 ? Math.round((10000 * s) / v) : 0;
+  const adjPerCircuit = v > 0 ? Math.round((10000 * realised) / v) : 0;
+  const baseAnnual = Math.round((nBP * basePerCircuit) / 10000);
+  const adjAnnual = Math.round((nBP * adjPerCircuit) / 10000);
 
   return (
     <div className="ch16-price-adjusted">
       <p>
-        A Ch. 15 price revolution on output re-prices the value added (v + s);
-        because the advance is fixed, the swing accrues to surplus against the
-        original advance, lifting or cutting the annual rate of surplus-value.
+        A Ch. 15 price revolution on output re-prices the value added (v + s).
+        The surplus-value is made in production and does not change; the price
+        moves money in circulation, which lifts or cuts what is realised over
+        the fixed advance. A fall greater than s eats into capital.
       </p>
       <div className="ch16-adj-inputs">
         <label>
@@ -327,8 +331,9 @@ function PriceAdjustedRate() {
         </label>
       </div>
       <div className="ch16-adj-result">
-        <span>Base annual rate: <strong>{bpToPercent(baseAnnual)}</strong></span>
-        <span>Price-adjusted annual rate: <strong>{bpToPercent(adjAnnual)}</strong></span>
+        <span>Annual rate of surplus-value: <strong>{bpToPercent(baseAnnual)}</strong></span>
+        <span>Realised annual gain on v: <strong>{bpToPercent(adjAnnual)}</strong></span>
+        {capitalLost > 0 && <span>Capital-value lost per turnover: <strong>{capitalLost}d</strong></span>}
       </div>
     </div>
   );

@@ -58,3 +58,26 @@ func TestComputeAdjustedAnnualRate_ZeroVariable(t *testing.T) {
 			got.BasePerCircuitBasisPoints, got.AdjustedAnnualBasisPoints)
 	}
 }
+
+// #598, R-51da0a: a price fall in circulation cannot make surplus-value
+// negative. What it takes beyond the surplus is lost capital-value.
+func TestComputeAdjustedAnnualRate_FallBeyondSurplus(t *testing.T) {
+	t.Parallel()
+	got := val.ComputeAdjustedAnnualRate(1000, 1000, 10000, -6000)
+	if got.AdjustedSurplusPence != 0 || got.AdjustedAnnualBasisPoints != 0 {
+		t.Errorf("adjusted surplus = %d at %d bp, want 0", got.AdjustedSurplusPence, got.AdjustedAnnualBasisPoints)
+	}
+	if got.PriceTransferPence != -1200 || got.CapitalLostPence != 200 {
+		t.Errorf("transfer, lost = %d, %d; want -1200, 200", got.PriceTransferPence, got.CapitalLostPence)
+	}
+}
+
+// Every rate and the re-pricing round half-up, never truncate.
+func TestComputeAdjustedAnnualRate_RoundsHalfUp(t *testing.T) {
+	t.Parallel()
+	got := val.ComputeAdjustedAnnualRate(3, 2, 10000, 1000) // 5d × 10% = 0.5d
+	if got.PriceTransferPence != 1 || got.BasePerCircuitBasisPoints != 6667 || got.AdjustedPerCircuitBasisPoints != 10000 {
+		t.Errorf("got transfer %d, base %d, adjusted %d; want 1, 6667, 10000",
+			got.PriceTransferPence, got.BasePerCircuitBasisPoints, got.AdjustedPerCircuitBasisPoints)
+	}
+}

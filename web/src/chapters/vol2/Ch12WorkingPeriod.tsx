@@ -121,7 +121,7 @@ function PrematureDeliverySection({
               {p.commodity_id} ({p.industrial_capital_id})
             </span>
             <span className="ch12-constraint-days">
-              {p.working_day_count} of {floorOf(p.commodity_id) ?? "?"} days
+              {p.production_days_count || p.working_day_count} of {floorOf(p.commodity_id) ?? "?"} days
             </span>
             <span className="ch12-constraint-reason">
               price discounted{" "}
