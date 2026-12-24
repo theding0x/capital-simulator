@@ -209,6 +209,9 @@ func (m *Memory) CreateCircuitLeg(_ context.Context, l agent.CircuitLeg) (agent.
 	if l.ID.IsZero() {
 		l.ID = agent.NewID()
 	}
+	if existing, ok := m.circuitLegs[l.ID]; ok {
+		return existing, nil
+	}
 	l.CreatedAt = m.now()
 	m.circuitLegs[l.ID] = l
 	return l, nil

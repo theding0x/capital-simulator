@@ -1,9 +1,11 @@
 package turnover_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/turnover"
 )
 
@@ -63,7 +65,10 @@ func TestComputeTurnoverNumber_FormulaIdentity(t *testing.T) {
 	t.Parallel()
 	cases := []int64{10080, 129600, 777600, 2102400}
 	for _, tt := range cases {
-		tn := turnover.ComputeTurnoverNumber("id-test", tt)
+		tn, err := turnover.ComputeTurnoverNumber("id-test", pkgturnover.CalendarYear, tt)
+		if err != nil {
+			t.Fatal(err)
+		}
 		want := (10_000*turnover.YearReferenceMinutes + tt/2) / tt
 		if tn.BasisPoints != want {
 			t.Errorf("t=%d: BasisPoints=%d, want %d", tt, tn.BasisPoints, want)
@@ -83,7 +88,10 @@ func TestComputeTurnoverNumber_FormulaIdentity(t *testing.T) {
 func TestComputeTurnoverNumber_SpinningMill_Weekly(t *testing.T) {
 	t.Parallel()
 	const weekMinutes int64 = 7 * 24 * 60 // 10080
-	tn := turnover.ComputeTurnoverNumber("spinning-mill", weekMinutes)
+	tn, err := turnover.ComputeTurnoverNumber("spinning-mill", pkgturnover.CalendarYear, weekMinutes)
+	if err != nil {
+		t.Fatal(err)
+	}
 	const want int64 = 521_429
 	if tn.BasisPoints != want {
 		t.Errorf("SpinningMill BasisPoints = %d, want %d (≈52.14 turnovers/yr)", tn.BasisPoints, want)
@@ -100,7 +108,10 @@ func TestComputeTurnoverNumber_SpinningMill_Weekly(t *testing.T) {
 func TestComputeTurnoverNumber_LocomotiveMaker_18Months(t *testing.T) {
 	t.Parallel()
 	const t18months int64 = 18 * 30 * 24 * 60 // 777600
-	tn := turnover.ComputeTurnoverNumber("locomotive-maker", t18months)
+	tn, err := turnover.ComputeTurnoverNumber("locomotive-maker", pkgturnover.CalendarYear, t18months)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := int64(10_000 * 525_600 / 777_600) // 6759
 	if tn.BasisPoints != want {
 		t.Errorf("LocomotiveMaker BasisPoints = %d, want %d (≈2/3)", tn.BasisPoints, want)
@@ -116,19 +127,31 @@ func TestComputeTurnoverNumber_LocomotiveMaker_18Months(t *testing.T) {
 func TestComputeTurnoverNumber_WineMaturer_4Years(t *testing.T) {
 	t.Parallel()
 	const t4years int64 = 4 * 525_600 // 2102400
-	tn := turnover.ComputeTurnoverNumber("wine-maturer", t4years)
+	tn, err := turnover.ComputeTurnoverNumber("wine-maturer", pkgturnover.CalendarYear, t4years)
+	if err != nil {
+		t.Fatal(err)
+	}
 	const want int64 = 2_500 // 10000 / 4
 	if tn.BasisPoints != want {
 		t.Errorf("WineMaturer BasisPoints = %d, want %d (= 1/4 × 10000)", tn.BasisPoints, want)
 	}
 }
 
-// Zero turnover-time must not panic; BasisPoints is 0.
+// A turnover time of nothing has no number of turnovers: it is reported, not
+// answered with n = 0 (#597, R-ced63b).
 func TestComputeTurnoverNumber_ZeroTime(t *testing.T) {
 	t.Parallel()
-	tn := turnover.ComputeTurnoverNumber("zero", 0)
-	if tn.BasisPoints != 0 {
-		t.Errorf("BasisPoints for zero time = %d, want 0", tn.BasisPoints)
+	if _, err := turnover.ComputeTurnoverNumber("zero", pkgturnover.CalendarYear, 0); !errors.Is(err, pkgturnover.ErrNonPositiveTurnoverTime) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Vol. III Ch. 4 reckons with a year of 50 weeks: 5 weeks give n = 10.
+func TestComputeTurnoverNumber_YearOfFiftyWeeks(t *testing.T) {
+	t.Parallel()
+	tn, err := turnover.ComputeTurnoverNumber("a", pkgturnover.MarxYear, 5*pkgturnover.MinutesPerWeek)
+	if err != nil || tn.BasisPoints != 100_000 {
+		t.Errorf("n = %d bp, err %v; want 100000", tn.BasisPoints, err)
 	}
 }
 

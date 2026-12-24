@@ -107,13 +107,13 @@ export function Ch19WageForm() {
               <dl>
                 <dt>Hourly wage</dt>
                 <dd>{result.hourly_wage.numerator}/{result.hourly_wage.denominator}d/hr (≈{(result.hourly_wage.denominator ? result.hourly_wage.numerator / result.hourly_wage.denominator : 0).toFixed(2)}d)</dd>
-                <dt>Paid hours</dt>
-                <dd>{result.appearance.paid_hours} h</dd>
-                <dt>Unpaid hours visible</dt>
-                <dd>{result.appearance.unpaid_hours} h</dd>
+                <dt>Paid labour, as it appears</dt>
+                <dd>{result.appearance.paid_minutes} min</dd>
+                <dt>Unpaid labour visible</dt>
+                <dd>{result.appearance.unpaid_minutes} min</dd>
               </dl>
               <p className="ch19-note">
-                The wage form makes all {result.appearance.paid_hours} hours
+                The wage form makes all {result.appearance.paid_minutes} minutes
                 appear paid — surplus labour is invisible.
               </p>
             </div>

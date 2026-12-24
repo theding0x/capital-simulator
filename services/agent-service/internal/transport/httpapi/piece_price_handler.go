@@ -40,13 +40,9 @@ func (h *Handler) RepricePieceWage(w http.ResponseWriter, r *http.Request) {
 		writeAppError(w, err)
 		return
 	}
-	repriced := agent.RepricePieceWage(baseline, req.ProductivityFactor)
-	current, appended, err := h.PiecePricePoints.AppendPiecePricePoint(r.Context(), agent.PiecePricePoint{
-		AgentID:            agentID,
-		ProductivityFactor: req.ProductivityFactor,
-		PriceFarthings:     repriced.PriceFarthings,
-		NormalOutput:       repriced.NormalOutput,
-	})
+	point := agent.RepricePoint(baseline, req.ProductivityFactor)
+	point.AgentID = agentID
+	current, appended, err := h.PiecePricePoints.AppendPiecePricePoint(r.Context(), point)
 	if err != nil {
 		writeAppError(w, err)
 		return

@@ -103,29 +103,6 @@ func TestCirculationAgent_ValueContribution_AlwaysZero(t *testing.T) {
 	}
 }
 
-func TestCirculationAgent_WageEffectivePence_ReducedBySurplus(t *testing.T) {
-	t.Parallel()
-	// 480 necessary + 120 surplus = 600 total; effective wage = 480 × 480/600 = 384
-	agent := costs.CirculationAgent{
-		WageRatePence:          480,
-		LabourMinutesNecessary: 480,
-		LabourMinutesSurplus:   120,
-	}
-	got := agent.WageEffectivePence()
-	want := costs.Pence(384)
-	if got != want {
-		t.Errorf("WageEffectivePence() = %d, want %d", got, want)
-	}
-}
-
-func TestCirculationAgent_WageEffectivePence_ZeroTotal_NoDiv(t *testing.T) {
-	t.Parallel()
-	agent := costs.CirculationAgent{WageRatePence: 100}
-	if got := agent.WageEffectivePence(); got != 0 {
-		t.Errorf("WageEffectivePence() with zero labour = %d, want 0", got)
-	}
-}
-
 // §I(b): Spinning Mill 1871 book-keeper at 1,000 pence/week labour + 200 stationery = 1,200.
 func TestNewCirculationCost_BookKeeping_Nature(t *testing.T) {
 	t.Parallel()

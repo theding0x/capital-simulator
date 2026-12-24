@@ -11,6 +11,7 @@ import (
 	"errors"
 	"time"
 
+	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
 	comp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/composition"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/engine"
@@ -272,7 +273,7 @@ type TurnoverStore interface {
 	GetTurnover(ctx context.Context, id tv.TurnoverID) (tv.Turnover, error)
 	ListTurnovers(ctx context.Context, industrialCapitalID string, lens tv.CircuitLens) ([]tv.Turnover, error)
 	RecordCycle(ctx context.Context, id tv.TurnoverID, c tv.TurnoverCycle) (tv.TurnoverCycle, error)
-	RecomputeNumber(ctx context.Context, id tv.TurnoverID) (tv.TurnoverNumber, error)
+	RecomputeNumber(ctx context.Context, id tv.TurnoverID, year pkgturnover.Year) (tv.TurnoverNumber, error)
 	GetNumber(ctx context.Context, id tv.TurnoverID) (tv.TurnoverNumber, error)
 }
 

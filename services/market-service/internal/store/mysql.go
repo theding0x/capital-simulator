@@ -225,6 +225,43 @@ func (m *MySQL) GetExchange(ctx context.Context, id market.ExchangeID) (market.E
 	return scanExchange(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
+// MarkExchangeSettled records that both circuit legs of the exchange are closed.
+func (m *MySQL) MarkExchangeSettled(ctx context.Context, id market.ExchangeID) error {
+	_, err := m.db.ExecContext(ctx, `UPDATE exchanges SET settled_at = ? WHERE id = ? AND settled_at IS NULL`,
+		m.now().UTC(), string(id))
+	return err
+}
+
+// RecordSettlementFailure counts a failed send, which puts the exchange behind
+// those tried fewer times.
+func (m *MySQL) RecordSettlementFailure(ctx context.Context, id market.ExchangeID) error {
+	_, err := m.db.ExecContext(ctx, `UPDATE exchanges SET settle_attempts = settle_attempts + 1 WHERE id = ?`, string(id))
+	return err
+}
+
+// ListUnsettledExchanges returns up to limit exchanges whose circuit legs are
+// not yet closed, the least tried first and then the oldest.
+func (m *MySQL) ListUnsettledExchanges(ctx context.Context, limit int) ([]market.Exchange, error) {
+	const q = `SELECT id, giver_id, receiver_id, giver_commodity_id, giver_qty,
+		receiver_commodity_id, receiver_qty, realised_value, created_at
+		FROM exchanges WHERE settled_at IS NULL AND settle_attempts < ?
+		ORDER BY settle_attempts ASC, created_at ASC LIMIT ?`
+	rows, err := m.db.QueryContext(ctx, q, MaxSettlementAttempts, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []market.Exchange{}
+	for rows.Next() {
+		e, err := scanExchangeRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func (m *MySQL) ListExchanges(ctx context.Context) ([]market.Exchange, error) {
 	const q = `SELECT id, giver_id, receiver_id, giver_commodity_id, giver_qty,
 		receiver_commodity_id, receiver_qty, realised_value, created_at

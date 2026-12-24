@@ -7,8 +7,11 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/costs"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/valuation"
 )
 
 // --- request/response types -------------------------------------------------
@@ -356,6 +359,10 @@ func (h *Handler) CreateTransportLeg(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if req.Quantity <= 0 {
+		writeError(w, http.StatusBadRequest, "quantity must be positive")
+		return
+	}
 	leg := costs.TransportLeg{
 		CommodityID:            req.CommodityID,
 		Quantity:               req.Quantity,
@@ -389,11 +396,45 @@ func (h *Handler) CreateTransportLeg(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// The value of the carried quantity where it was produced, so that the
+	// value transport adds can be seen to enter it. A commodity that
+	// commodity-service does not know has no derivable value.
+	if h.Valuer != nil {
+		v, err := h.Valuer.ValueOf(r.Context(), market.CommodityID(req.CommodityID), float64(req.Quantity))
+		switch {
+		case err == nil:
+			leg.OriginValuePence = costs.Pence(money.FromLabourMinutes(int64(v)))
+		case !errors.Is(err, valuation.ErrUnknownCommodity):
+			h.Logger.Warn("commodity valuation failed", "commodity_id", req.CommodityID, "err", err)
+			writeError(w, http.StatusBadGateway, "commodity valuation failed")
+			return
+		}
+	}
 	created, err := h.Store.CreateTransportLeg(r.Context(), leg)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	w.Header().Set("Location", "/v1/transport-legs/"+string(created.ID))
-	writeJSON(w, http.StatusCreated, created)
+	writeJSON(w, http.StatusCreated, transportLegResponse{TransportLeg: created, DeliveredValuePence: created.DeliveredValuePence()})
+}
+
+type transportLegResponse struct {
+	costs.TransportLeg
+	DeliveredValuePence costs.Pence `json:"delivered_value_pence"`
+}
+
+// ListTransportLegs handles GET /v1/transport-legs, optionally filtered by
+// commodity_id.
+func (h *Handler) ListTransportLegs(w http.ResponseWriter, r *http.Request) {
+	legs, err := h.Store.ListTransportLegs(r.Context(), costs.CommodityID(r.URL.Query().Get("commodity_id")))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	items := make([]transportLegResponse, len(legs))
+	for i, l := range legs {
+		items[i] = transportLegResponse{TransportLeg: l, DeliveredValuePence: l.DeliveredValuePence()}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

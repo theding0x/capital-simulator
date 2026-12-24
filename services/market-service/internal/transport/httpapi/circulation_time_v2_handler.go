@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
-	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 )
 
 // --- request types ----------------------------------------------------------
@@ -343,8 +342,9 @@ func (h *Handler) ListCirculationSpeedImprovements(w http.ResponseWriter, r *htt
 }
 
 // GetAnnualSurplusPenalty handles GET /v1/turnover-time/{id}/annual-surplus-penalty.
-// Query param: ?period=<label> (e.g. "1871").
-// Returns a stub; full calculation is deferred to Vol. II Ch. 16.
+// Query param: ?period=<label> (e.g. "1871"). The penalty is derived from the
+// turnover's own production and circulation times (#597, R-2d306e); a turnover
+// with no time of production has none to derive (422).
 func (h *Handler) GetAnnualSurplusPenalty(w http.ResponseWriter, r *http.Request) {
 	turnoverID := r.PathValue("id")
 	period := r.URL.Query().Get("period")
@@ -352,27 +352,16 @@ func (h *Handler) GetAnnualSurplusPenalty(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "period query parameter is required")
 		return
 	}
-	// Look up the TurnoverTime to get the IndustrialCapitalID.
 	tt, err := h.Store.GetTurnoverTime(r.Context(), circulation.TurnoverTimeID(turnoverID))
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
-	asp, err := h.Store.GetAnnualSurplusPenalty(r.Context(), tt.IndustrialCapitalID, period)
+	asp, err := circulation.DeriveAnnualSurplusPenalty(tt.IndustrialCapitalID, period,
+		tt.Production.TotalNanos(), tt.Circulation.TotalNanos())
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			// Return a zero-penalty stub if no record exists yet.
-			asp = circulation.AnnualSurplusPenalty{
-				IndustrialCapitalID:         tt.IndustrialCapitalID,
-				Period:                      period,
-				IdealAnnualRateBasisPoints:  10000,
-				ActualAnnualRateBasisPoints: 10000,
-				PenaltyBasisPoints:          0,
-			}
-		} else {
-			writeStoreError(w, err)
-			return
-		}
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	writeJSON(w, http.StatusOK, asp)
 }

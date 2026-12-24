@@ -272,11 +272,48 @@ func (h *Handler) CreateExchange(w http.ResponseWriter, r *http.Request) {
 	// Best-effort cross-service settlement: close the counterparty's circuit leg
 	// in agent-service (#216). A failure here must not fail the recorded exchange.
 	if h.Notifier != nil {
-		if err := h.Notifier.NotifyExchange(r.Context(), created); err != nil {
-			h.Logger.Warn("failed to notify agent-service of exchange", "exchange_id", created.ID, "err", err)
-		}
+		h.Settle(r.Context(), created)
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// Settle sends an exchange to agent-service to close both owners' circuit legs
+// and records the outcome. A failure leaves the exchange unsettled for the
+// next SettlePending; it never fails the exchange itself.
+func (h *Handler) Settle(ctx context.Context, e market.Exchange) {
+	if err := h.Notifier.NotifyExchange(ctx, e); err != nil {
+		h.Logger.Warn("failed to notify agent-service of exchange; will retry", "exchange_id", e.ID, "err", err)
+		if err := h.Store.RecordSettlementFailure(ctx, e.ID); err != nil {
+			h.Logger.Warn("record settlement failure", "exchange_id", e.ID, "err", err)
+		}
+		return
+	}
+	if err := h.Store.MarkExchangeSettled(ctx, e.ID); err != nil {
+		h.Logger.Warn("mark exchange settled", "exchange_id", e.ID, "err", err)
+	}
+}
+
+// settlementBatch bounds one retry pass.
+const settlementBatch = 50
+
+// SettlePending sends again every exchange whose circuit legs are not closed
+// (#597, R-b4b7cf). agent-service names each leg by the exchange, so sending
+// one twice records it once.
+func (h *Handler) SettlePending(ctx context.Context) {
+	if h.Notifier == nil {
+		return
+	}
+	pending, err := h.Store.ListUnsettledExchanges(ctx, settlementBatch)
+	if err != nil {
+		h.Logger.Warn("list unsettled exchanges", "err", err)
+		return
+	}
+	for _, e := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		h.Settle(ctx, e)
+	}
 }
 
 // valueOf derives the value of qty units of commodity id, writing the error

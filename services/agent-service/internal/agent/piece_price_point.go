@@ -35,7 +35,11 @@ type PiecePricePoint struct {
 	ProductivityFactor float64           `json:"productivity_factor"`
 	PriceFarthings     Farthings         `json:"price_farthings"`
 	NormalOutput       int64             `json:"normal_output"`
-	OccurredAt         time.Time         `json:"occurred_at"`
+	// DailyWageFarthings is the day-wage the repricing holds constant. The
+	// price per piece is exactly DailyWageFarthings / NormalOutput;
+	// PriceFarthings is only its whole farthings (#597, R-e98b6d).
+	DailyWageFarthings Farthings `json:"daily_wage_farthings"`
+	OccurredAt         time.Time `json:"occurred_at"`
 }
 
 // RepricePieceWage applies a productivity rise to a piece-wage and returns the
@@ -62,4 +66,20 @@ func RepricePieceWage(baseline PieceWage, productivityFactor float64) PieceWage 
 	out.NormalOutput = newOutput
 	out.PriceFarthings = dailyWage / Farthings(newOutput)
 	return out
+}
+
+// RepricePoint is the point of the price series that a productivity factor
+// yields. The change Ch. 21 describes is purely nominal ("so far purely
+// nominal"), so the point carries the unchanged day-wage: when it does not
+// divide by the new output, the whole-farthing price alone would read as a
+// cut in wages that did not happen.
+func RepricePoint(baseline PieceWage, productivityFactor float64) PiecePricePoint {
+	repriced := RepricePieceWage(baseline, productivityFactor)
+	return PiecePricePoint{
+		AgentID:            baseline.AgentID,
+		ProductivityFactor: productivityFactor,
+		PriceFarthings:     repriced.PriceFarthings,
+		NormalOutput:       repriced.NormalOutput,
+		DailyWageFarthings: baseline.PriceFarthings * Farthings(baseline.NormalOutput),
+	}
 }

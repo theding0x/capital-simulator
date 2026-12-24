@@ -15,8 +15,8 @@ func TestMigration00079_TurnoverNumberHalfUp(t *testing.T) {
 	for _, tc := range []struct {
 		minutes, bp int64
 	}{{10_080, 521_429}, {777_600, 6_759}, {2_102_400, 2_500}} {
-		if got := turnover.ComputeTurnoverNumber("seed", tc.minutes).BasisPoints; got != tc.bp {
-			t.Errorf("t=%d: ComputeTurnoverNumber = %d, seeded %d", tc.minutes, got, tc.bp)
+		if tn, err := turnover.ComputeTurnoverNumber("seed", pkgturnover.CalendarYear, tc.minutes); err != nil || tn.BasisPoints != tc.bp {
+			t.Errorf("t=%d: ComputeTurnoverNumber = %d (%v), seeded %d", tc.minutes, tn.BasisPoints, err, tc.bp)
 		}
 		if got, _ := pkgturnover.NumberBP(pkgturnover.CalendarYear, tc.minutes); got != tc.bp {
 			t.Errorf("t=%d: NumberBP = %d, seeded %d", tc.minutes, got, tc.bp)

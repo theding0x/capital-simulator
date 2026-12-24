@@ -67,7 +67,7 @@ func TestDecompose(t *testing.T) {
 
 	t.Run("paid minutes equal necessary labour", func(t *testing.T) {
 		t.Parallel()
-		d := agent.Decompose(w, lpv)
+		d := agent.Decompose(w)
 		if d.PaidMinutes != lpv.NecessaryMinutes {
 			t.Fatalf("PaidMinutes = %d, want %d", d.PaidMinutes, lpv.NecessaryMinutes)
 		}
@@ -75,7 +75,7 @@ func TestDecompose(t *testing.T) {
 
 	t.Run("decomposition covers full working day", func(t *testing.T) {
 		t.Parallel()
-		d := agent.Decompose(w, lpv)
+		d := agent.Decompose(w)
 		total := w.WorkingDayMinutes
 		if d.PaidMinutes+d.UnpaidMinutes != total {
 			t.Fatalf("PaidMinutes(%d) + UnpaidMinutes(%d) = %d, want %d",
@@ -85,18 +85,17 @@ func TestDecompose(t *testing.T) {
 
 	t.Run("standard fixture 6h paid 6h unpaid", func(t *testing.T) {
 		t.Parallel()
-		d := agent.Decompose(w, lpv)
+		d := agent.Decompose(w)
 		if d.PaidMinutes != 360 || d.UnpaidMinutes != 360 {
 			t.Fatalf("Decompose = {%d, %d}, want {360, 360}", d.PaidMinutes, d.UnpaidMinutes)
 		}
 	})
 
-	t.Run("wage rises lpv unchanged decomposition unchanged", func(t *testing.T) {
+	t.Run("wage above value raises the paid part", func(t *testing.T) {
 		t.Parallel()
-		wRise := agent.Wage{DailyPence: 48, WorkingDayMinutes: 720}
-		d := agent.Decompose(wRise, lpv)
-		if d.PaidMinutes != 360 {
-			t.Fatalf("PaidMinutes = %d, want 360", d.PaidMinutes)
+		d := agent.Decompose(agent.Wage{DailyPence: 48, WorkingDayMinutes: 720})
+		if d.PaidMinutes != 480 {
+			t.Fatalf("PaidMinutes = %d, want 480", d.PaidMinutes)
 		}
 	})
 }
@@ -109,8 +108,8 @@ func TestAppearance(t *testing.T) {
 	t.Run("all hours appear paid zero unpaid", func(t *testing.T) {
 		t.Parallel()
 		a := agent.Appearance(w)
-		if a.PaidHours != 12 || a.UnpaidHours != 0 {
-			t.Fatalf("Appearance = {%d, %d}, want {12, 0}", a.PaidHours, a.UnpaidHours)
+		if a.PaidMinutes != 720 || a.UnpaidMinutes != 0 {
+			t.Fatalf("Appearance = {%d, %d}, want {720, 0}", a.PaidMinutes, a.UnpaidMinutes)
 		}
 	})
 }

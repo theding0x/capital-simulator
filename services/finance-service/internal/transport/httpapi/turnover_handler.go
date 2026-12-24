@@ -3,8 +3,10 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/profit"
 )
@@ -30,6 +32,10 @@ type turnoverRequest struct {
 	NBasisPoints        *int64 `json:"n_basis_points,omitempty"`
 	TurnoverTimeMinutes *int64 `json:"turnover_time_minutes,omitempty"`
 	YearMinutes         *int64 `json:"year_minutes,omitempty"`
+	// MoneyCircuitID takes C = c + v, v and s' = s/v from a money circuit
+	// (#597, R-dee7fc); then none of them may be stated. n is still the
+	// caller's: a circuit records one circuit, not the turnovers of a year.
+	MoneyCircuitID string `json:"money_circuit_id,omitempty"`
 }
 
 // resolveN returns n in tenths from whichever source the request gives,
@@ -89,6 +95,22 @@ func (h *Handler) CreateTurnoverAnalysis(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
+	}
+	if req.MoneyCircuitID != "" {
+		if req.C != 0 || req.V != 0 || req.SRate != 0 {
+			writeError(w, http.StatusUnprocessableEntity, "give money_circuit_id or c, v and s_rate, not both")
+			return
+		}
+		cp, ok := h.circuitCapital(w, r, req.MoneyCircuitID)
+		if !ok {
+			return
+		}
+		if cp.V <= 0 || int64(cp.S) > math.MaxInt64/10_000 || int64(cp.C) > math.MaxInt64-int64(cp.V) {
+			writeError(w, http.StatusUnprocessableEntity, "the circuit's capital cannot be analysed")
+			return
+		}
+		req.C, req.V = int64(cp.C+cp.V), int64(cp.V)
+		req.SRate = surplusrate.RoundHalfUpDiv(10_000*int64(cp.S), int64(cp.V))
 	}
 	if req.C < 0 || req.V < 0 || req.SRate < 0 || n < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "c, v, s_rate and n_tenths must be non-negative")

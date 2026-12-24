@@ -17,6 +17,8 @@ type Memory struct {
 	owners              map[market.OwnerID]market.Owner
 	offers              map[market.OfferID]market.Offer
 	exchanges           map[market.ExchangeID]market.Exchange
+	settledExchanges    map[market.ExchangeID]bool
+	settleAttempts      map[market.ExchangeID]int
 	universalEquivalent *market.UniversalEquivalent
 	moneyCommodity      *market.MoneyCommodity
 	prices              map[market.CommodityID]market.Price
@@ -74,6 +76,8 @@ func NewMemory() *Memory {
 		owners:              make(map[market.OwnerID]market.Owner),
 		offers:              make(map[market.OfferID]market.Offer),
 		exchanges:           make(map[market.ExchangeID]market.Exchange),
+		settledExchanges:    make(map[market.ExchangeID]bool),
+		settleAttempts:      make(map[market.ExchangeID]int),
 		prices:              make(map[market.CommodityID]market.Price),
 		turnoverTimes:       make(map[circulation.TurnoverTimeID]circulation.TurnoverTime),
 		sellingPhases:       make(map[circulation.SellingPhaseID]circulation.SellingPhase),
@@ -208,6 +212,48 @@ func (m *Memory) CreateExchange(_ context.Context, e market.Exchange) (market.Ex
 	e.CreatedAt = m.now()
 	m.exchanges[e.ID] = e
 	return e, nil
+}
+
+func (m *Memory) MarkExchangeSettled(_ context.Context, id market.ExchangeID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.exchanges[id]; !ok {
+		return ErrNotFound
+	}
+	m.settledExchanges[id] = true
+	return nil
+}
+
+func (m *Memory) RecordSettlementFailure(_ context.Context, id market.ExchangeID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.exchanges[id]; !ok {
+		return ErrNotFound
+	}
+	m.settleAttempts[id]++
+	return nil
+}
+
+func (m *Memory) ListUnsettledExchanges(_ context.Context, limit int) ([]market.Exchange, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []market.Exchange{}
+	for id, e := range m.exchanges {
+		if !m.settledExchanges[id] && m.settleAttempts[id] < MaxSettlementAttempts {
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := m.settleAttempts[out[i].ID], m.settleAttempts[out[j].ID]
+		if a != b {
+			return a < b
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
 
 func (m *Memory) GetExchange(_ context.Context, id market.ExchangeID) (market.Exchange, error) {
@@ -871,6 +917,7 @@ func (m *Memory) ListTransportLegs(_ context.Context, commodityID costs.Commodit
 		}
 		out = append(out, leg)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
 
