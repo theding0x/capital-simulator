@@ -4,15 +4,18 @@
 // the price of production FALLS. The compensation law: doubled grain-rent can
 // offset the lower price so total money-rent is preserved.
 //
-// Unit scheme: CapitalBP in pence; OutputQuarters in 1/100 qtr; for THIS chapter
-// SuccessiveInvestment.SurplusProfitBP carries grain-rent in 1/100-qtr units (not
-// pence); NewPriceOfProductionBP is pence per WHOLE quarter (30s→360, 45s→540).
+// Units: all money (price, rent, capital) is in hundredths of a pound, the scale
+// of Ch. 39–41 and of package decpence: £3 = 60s = 300, 30s = 150. Grain is in
+// hundredths of a quarter. For THIS chapter SuccessiveInvestment.SurplusProfitBP
+// carries grain-rent, not money.
 // TotalMoneyRentalBP = roundHalfUp(TotalGrainRentQtrs × NewPriceOfProductionBP, 100).
 //
-// Table IV (variant 1, 540p): grain 250 → roundHalfUp(250×540,100)=1350 (£13.50).
-// Table IVd (variant 3, 360p): grain 500 → roundHalfUp(500×360,100)=1800 (£18).
-// Compensation: IVd money-rent (1800) equals the original Table I rental despite
-// the halved price — doubled grain-rent compensates exactly.
+// The price falls from 300 (Table I: 6 qrs grain-rent, £18) to 150:
+// Table IV:  grain-rent  6 qrs →  600 × 150 / 100 =  900 (£9).
+// Table IVc: grain-rent 12 qrs → 1200 × 150 / 100 = 1800 (£18).
+// Table IVd: grain-rent 12 qrs → 1200 × 150 / 100 = 1800 (£18).
+// Compensation: in IVc and IVd the price is halved and the grain-rent doubled, so
+// the money-rent is that of Table I.
 //
 // Reuses SoilGrade, SuccessiveInvestment, roundHalfUp from this package.
 package rent
@@ -27,6 +30,10 @@ import (
 
 // ErrInvalidExclusion is returned when NewRegulatingGrade <= ExcludedGrade.
 var ErrInvalidExclusion = errors.New("rent: new_regulating_grade must be > excluded_grade")
+
+// ErrPriceNotFallen is returned when the new price of production is not below the
+// old one, or the old one is not given.
+var ErrPriceNotFallen = errors.New("rent: new_price_of_production_bp must be below old_price_of_production_bp")
 
 // FallingPriceVariant enumerates the three DR II falling-price sub-cases.
 type FallingPriceVariant int
@@ -55,21 +62,28 @@ func NewSoilExclusionEventID() SoilExclusionEventID {
 }
 
 // SoilExclusionEvent records a soil grade driven from cultivation; the
-// NewRegulatingGrade becomes the new worst-cultivated soil at NewPriceOfProductionBP
-// (pence per whole quarter).
+// NewRegulatingGrade becomes the new worst-cultivated soil, and the price of
+// production falls from OldPriceOfProductionBP to NewPriceOfProductionBP
+// (hundredths of a pound per quarter). The old price is 0 on events recorded
+// before it was kept.
 type SoilExclusionEvent struct {
 	ID                     SoilExclusionEventID `json:"id"`
 	ExcludedGrade          SoilGrade            `json:"excluded_grade"`
 	NewRegulatingGrade     SoilGrade            `json:"new_regulating_grade"`
+	OldPriceOfProductionBP int64                `json:"old_price_of_production_bp"`
 	NewPriceOfProductionBP int64                `json:"new_price_of_production_bp"`
 	CreatedAt              time.Time            `json:"created_at"`
 }
 
-// Validate enforces the Ch. 42 invariant: the new regulating grade must be
-// strictly superior (higher number) to the excluded grade.
+// Validate enforces the Ch. 42 invariants: the new regulating grade must be
+// strictly superior (higher number) to the excluded grade, and the price of
+// production must have fallen.
 func (e SoilExclusionEvent) Validate() error {
 	if e.NewRegulatingGrade <= e.ExcludedGrade {
 		return ErrInvalidExclusion
+	}
+	if e.NewPriceOfProductionBP >= e.OldPriceOfProductionBP {
+		return ErrPriceNotFallen
 	}
 	return nil
 }
@@ -112,7 +126,7 @@ func NewNormalCapitalPerAcreID() NormalCapitalPerAcreID {
 }
 
 // NormalCapitalPerAcre records the minimum capital required per acre in a
-// historical period (Marx: pre-1848 England £8/acre = 800p; post-1848 £12 = 1200p).
+// historical period (Marx: pre-1848 England £8/acre = 800; post-1848 £12 = 1200).
 type NormalCapitalPerAcre struct {
 	ID               NormalCapitalPerAcreID `json:"id"`
 	PeriodLabel      string                 `json:"period_label"`

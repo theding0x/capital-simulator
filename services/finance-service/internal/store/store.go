@@ -714,6 +714,8 @@ type Store interface {
 	// agricultural organic composition vs social average; IsBelowAverage derived server-side),
 	// assigning an ID and created-at timestamp when absent. Returns ErrAlreadyExists on ID collision.
 	CreateAgriculturalComposition(ctx context.Context, ac rent.AgriculturalComposition) (rent.AgriculturalComposition, error)
+	// GetAgriculturalComposition returns the composition with the given ID, or ErrNotFound.
+	GetAgriculturalComposition(ctx context.Context, id rent.AgriculturalCompositionID) (rent.AgriculturalComposition, error)
 	// ListAgriculturalCompositions returns all stored agricultural-composition records, newest first
 	// (created_at DESC, id ASC). Never returns nil — an empty store returns an empty slice.
 	ListAgriculturalCompositions(ctx context.Context) ([]rent.AgriculturalComposition, error)
@@ -722,12 +724,14 @@ type Store interface {
 	// value minus price of production; gap derived server-side),
 	// assigning an ID and created-at timestamp when absent. Returns ErrAlreadyExists on ID collision.
 	CreateValuePriceGap(ctx context.Context, g rent.ValuePriceGap) (rent.ValuePriceGap, error)
+	// GetValuePriceGap returns the value–price gap with the given ID, or ErrNotFound.
+	GetValuePriceGap(ctx context.Context, id rent.ValuePriceGapID) (rent.ValuePriceGap, error)
 	// ListValuePriceGaps returns all stored value–price-gap records, newest first
 	// (created_at DESC, id ASC). Never returns nil — an empty store returns an empty slice.
 	ListValuePriceGaps(ctx context.Context) ([]rent.ValuePriceGap, error)
 
 	// CreateAbsoluteRent persists an absolute-rent record (Vol. III Ch. 45 —
-	// AbsoluteRentLabourMinutes=max(0,surplus−average); requires landed-property monopoly),
+	// the excess of surplus-value over average profit, or a part of it; requires landed-property monopoly),
 	// assigning an ID and created-at timestamp when absent. Returns ErrAlreadyExists on ID collision.
 	CreateAbsoluteRent(ctx context.Context, ar rent.AbsoluteRent) (rent.AbsoluteRent, error)
 	// GetAbsoluteRent returns the absolute-rent record with the given ID, or ErrNotFound.
@@ -737,7 +741,7 @@ type Store interface {
 	ListAbsoluteRents(ctx context.Context) ([]rent.AbsoluteRent, error)
 
 	// CreateAbsoluteRentLimit persists an absolute-rent-limit record (Vol. III Ch. 45 —
-	// upper bound = value–price gap; IsAtLimit=actual>=max),
+	// upper bound = value–price gap; actual<=max; IsAtLimit=actual==max),
 	// assigning an ID and created-at timestamp when absent. Returns ErrAlreadyExists on ID collision.
 	CreateAbsoluteRentLimit(ctx context.Context, l rent.AbsoluteRentLimit) (rent.AbsoluteRentLimit, error)
 	// ListAbsoluteRentLimits returns all stored absolute-rent-limit records, newest first

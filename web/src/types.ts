@@ -5176,6 +5176,8 @@ export interface SoilExclusionEvent {
   id: string;
   excluded_grade: number;
   new_regulating_grade: number;
+  /** 0 on events recorded before the old price was kept. */
+  old_price_of_production_bp: number;
   new_price_of_production_bp: number;
   created_at: string;
 }
@@ -5198,6 +5200,7 @@ export interface NormalCapitalPerAcre {
 export interface CreateSoilExclusionEventInput {
   excluded_grade: number;
   new_regulating_grade: number;
+  old_price_of_production_bp: number;
   new_price_of_production_bp: number;
 }
 export interface CreateFallingPriceDR2OutcomeInput {
@@ -5224,7 +5227,8 @@ export interface RisingPriceDR2Outcome {
   total_capital_shillings: number;
   total_rent_shillings: number;
   total_output_bushels: number;
-  price_per_bushel_shillings: number;
+  /** Old pence, 12 to the shilling: 7½s = 90. */
+  price_per_bushel_pence: number;
   created_at: string;
 }
 export interface CreateRisingPriceDR2OutcomeInput {
@@ -5232,7 +5236,8 @@ export interface CreateRisingPriceDR2OutcomeInput {
   total_capital_shillings: number;
   total_rent_shillings: number;
   total_output_bushels: number;
-  price_per_bushel_shillings: number;
+  /** Old pence, 12 to the shilling: 7½s = 90. */
+  price_per_bushel_pence: number;
 }
 export interface RentSequence {
   id: string;
@@ -5346,6 +5351,8 @@ export interface AbsoluteRent {
   id: string;
   parcel_id: string;
   value_price_gap_id: string;
+  /** Empty on records from before the composition was kept. */
+  agricultural_composition_id: string;
   surplus_value_labour_minutes: number;
   average_profit_labour_minutes: number;
   absolute_rent_labour_minutes: number;
@@ -5354,8 +5361,11 @@ export interface AbsoluteRent {
 export interface CreateAbsoluteRentInput {
   parcel_id: string;
   value_price_gap_id: string;
+  agricultural_composition_id: string;
   surplus_value_labour_minutes: number;
   average_profit_labour_minutes: number;
+  /** The part of the excess taken as rent; omitted, the whole of it. */
+  absolute_rent_labour_minutes?: number;
 }
 export interface AbsoluteRentLimit {
   id: string;
@@ -5398,8 +5408,9 @@ export interface RevenueStream { id: string; source: RevenueSourceKind; apparent
 export interface TrinityFormula { id: string; capital_stream_id: string; land_stream_id: string; labour_stream_id: string; total_surplus_value_bp: number; total_apparent_revenue_bp: number; created_at: string; }
 export interface RevenueFetishForm { id: string; source: RevenueSourceKind; surface_formula: string; real_relation: string; mystification_kind: string; created_at: string; }
 export interface TrinityStreamInput { apparent_revenue_bp: number; actual_source_bp: number; is_fetishised: boolean; }
-export interface CreateTrinityFormulaInput { capital_stream: TrinityStreamInput; land_stream: TrinityStreamInput; labour_stream: TrinityStreamInput; }
-export interface TrinityFormulaResponse { formula: TrinityFormula; streams: RevenueStream[]; fetish_overshoot_bp: number; }
+/** total_surplus_value_bp is the surplus-value that profit after rent and ground-rent divide. */
+export interface CreateTrinityFormulaInput { total_surplus_value_bp: number; capital_stream: TrinityStreamInput; land_stream: TrinityStreamInput; labour_stream: TrinityStreamInput; }
+export interface TrinityFormulaResponse { formula: TrinityFormula; streams: RevenueStream[]; }
 
 // Vol. III Ch. 49 — Concerning the Analysis of the Process of Production
 export interface AnnualValueComposition { id: string; constant_capital_labour_minutes: number; variable_capital_labour_minutes: number; surplus_value_labour_minutes: number; total_value_labour_minutes: number; new_value_labour_minutes: number; created_at: string; }

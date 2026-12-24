@@ -8,11 +8,11 @@ import (
 
 // createRisingPriceDR2OutcomeRequest is the body for POST /v1/rent/rising-price-outcomes.
 type createRisingPriceDR2OutcomeRequest struct {
-	Variant                 int   `json:"variant"`
-	TotalCapitalShillings   int64 `json:"total_capital_shillings"`
-	TotalRentShillings      int64 `json:"total_rent_shillings"`
-	TotalOutputBushels      int64 `json:"total_output_bushels"`
-	PricePerBushelShillings int64 `json:"price_per_bushel_shillings"`
+	Variant               int   `json:"variant"`
+	TotalCapitalShillings int64 `json:"total_capital_shillings"`
+	TotalRentShillings    int64 `json:"total_rent_shillings"`
+	TotalOutputBushels    int64 `json:"total_output_bushels"`
+	PricePerBushelPence   int64 `json:"price_per_bushel_pence"`
 }
 
 // CreateRisingPriceDR2Outcome handles POST /v1/rent/rising-price-outcomes.
@@ -36,8 +36,8 @@ func (h *Handler) CreateRisingPriceDR2Outcome(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusUnprocessableEntity, "total_output_bushels must be > 0")
 		return
 	}
-	if req.PricePerBushelShillings <= 0 {
-		writeError(w, http.StatusUnprocessableEntity, "price_per_bushel_shillings must be > 0")
+	if req.PricePerBushelPence <= 0 {
+		writeError(w, http.StatusUnprocessableEntity, "price_per_bushel_pence must be > 0")
 		return
 	}
 	if req.TotalRentShillings < 0 {
@@ -45,11 +45,11 @@ func (h *Handler) CreateRisingPriceDR2Outcome(w http.ResponseWriter, r *http.Req
 		return
 	}
 	o := rent.RisingPriceDR2Outcome{
-		Variant:                 variant,
-		TotalCapitalShillings:   req.TotalCapitalShillings,
-		TotalRentShillings:      req.TotalRentShillings,
-		TotalOutputBushels:      req.TotalOutputBushels,
-		PricePerBushelShillings: req.PricePerBushelShillings,
+		Variant:               variant,
+		TotalCapitalShillings: req.TotalCapitalShillings,
+		TotalRentShillings:    req.TotalRentShillings,
+		TotalOutputBushels:    req.TotalOutputBushels,
+		PricePerBushelPence:   req.PricePerBushelPence,
 	}
 	saved, err := h.Store.CreateRisingPriceDR2Outcome(r.Context(), o)
 	if err != nil {

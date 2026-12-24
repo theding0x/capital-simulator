@@ -10,6 +10,7 @@ import (
 type createSoilExclusionEventRequest struct {
 	ExcludedGrade          int   `json:"excluded_grade"`
 	NewRegulatingGrade     int   `json:"new_regulating_grade"`
+	OldPriceOfProductionBP int64 `json:"old_price_of_production_bp"`
 	NewPriceOfProductionBP int64 `json:"new_price_of_production_bp"`
 }
 
@@ -38,6 +39,7 @@ func (h *Handler) CreateSoilExclusionEvent(w http.ResponseWriter, r *http.Reques
 	event := rent.SoilExclusionEvent{
 		ExcludedGrade:          excluded,
 		NewRegulatingGrade:     newReg,
+		OldPriceOfProductionBP: req.OldPriceOfProductionBP,
 		NewPriceOfProductionBP: req.NewPriceOfProductionBP,
 	}
 	if err := event.Validate(); err != nil {
@@ -137,6 +139,11 @@ func (h *Handler) CreateFallingPriceDR2Outcome(w http.ResponseWriter, r *http.Re
 	excl, err := h.Store.GetSoilExclusionEvent(r.Context(), rent.SoilExclusionEventID(req.ExclusionEventID))
 	if err != nil {
 		writeStoreError(w, err)
+		return
+	}
+	// An event from before the old price was kept cannot show that the price fell.
+	if err := excl.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "exclusion event: "+err.Error())
 		return
 	}
 	out := rent.ComputeFallingPriceDR2(variant, excl, invs)

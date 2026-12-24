@@ -5,18 +5,17 @@ import (
 	"testing"
 )
 
-// trinityFixture builds the Ch. 48 seed trinity. The capitalist farms rented
-// land: capital's *apparent* revenue is the average profit 20 (interest 5 +
-// profit of enterprise 15), but of that 20 the ground-rent 3 is paid out to the
-// landlord, so capital's *actual* surplus share is 17 (profit of enterprise 12 +
-// interest 5). Land's actual share is the rent 3. Profit + rent = 17 + 3 = 20 =
-// the single surplus-value s — partitioned, not double-counted. Wages 80
-// (= variable capital v) recover v and represent no surplus-value. Apparent
-// revenue 20 + 3 + 80 = 103 overshoots newly-created value v + s = 100 by exactly
-// the rent 3 — that overshoot is the fetish, not extra wealth.
+// trinitySurplus is the surplus-value s behind trinityFixture.
+const trinitySurplus = int64(20)
+
+// trinityFixture builds the Ch. 48 seed trinity. Capital's revenue is the profit
+// left after the deduction of rent, 17 (profit of enterprise 12 + interest 5);
+// land's is the ground-rent 3. Profit + rent = 17 + 3 = 20 = the one
+// surplus-value s. Wages 80 (= variable capital v) represent no surplus-value.
+// Revenues 17 + 3 + 80 = 100 = v + s.
 func trinityFixture() []RevenueStream {
 	return []RevenueStream{
-		{Source: RevenueSourceCapital, ApparentRevenueBP: 20, ActualSourceBP: 17, IsFetishised: true},
+		{Source: RevenueSourceCapital, ApparentRevenueBP: 17, ActualSourceBP: 17, IsFetishised: true},
 		{Source: RevenueSourceLand, ApparentRevenueBP: 3, ActualSourceBP: 3, IsFetishised: true},
 		{Source: RevenueSourceLabour, ApparentRevenueBP: 80, ActualSourceBP: 0, IsFetishised: true},
 	}
@@ -40,7 +39,7 @@ func TestRevenueSourceKindIsValid(t *testing.T) {
 func TestSumApparentRevenueBP(t *testing.T) {
 	t.Parallel()
 	got := SumApparentRevenueBP(trinityFixture())
-	if want := int64(103); got != want {
+	if want := int64(100); got != want {
 		t.Errorf("SumApparentRevenueBP = %d, want %d", got, want)
 	}
 	if got := SumApparentRevenueBP(nil); got != 0 {
@@ -81,17 +80,9 @@ func TestTrinityInvariants(t *testing.T) {
 	if tf.TotalSurplusValueBP != SumActualSourceBP(streams) {
 		t.Errorf("TotalSurplusValueBP = %d, want %d", tf.TotalSurplusValueBP, SumActualSourceBP(streams))
 	}
-	// Invariant 3: the apparent revenues *do* exceed newly-created value (v + s),
-	// and the overshoot equals exactly the ground-rent — the trinity's fetish
-	// (rent appears as income with no value behind it). The old assertion
-	// (apparent <= s + v) only held because s was double-counted as 23; with the
-	// correct s = 20 it would FAIL, masking the very mystification the chapter
-	// exists to demolish. We surface the gap, not assert it away.
-	if got, want := FetishOvershootBP(streams), RentBP(streams); got != want {
-		t.Errorf("fetish overshoot = %d, want it to equal ground-rent %d", got, want)
-	}
-	if got := FetishOvershootBP(streams); got != 3 {
-		t.Errorf("fetish overshoot = %d, want 3 (the doubly-counted ground-rent)", got)
+	// Invariant 3: the three revenues are together the newly-created value v + s.
+	if got, want := tf.TotalApparentRevenueBP, NewValueBP(streams); got != want {
+		t.Errorf("apparent revenue = %d, want v + s = %d", got, want)
 	}
 	// Invariant 4: wages recover only variable capital — no surplus-value.
 	for _, s := range streams {
@@ -135,23 +126,34 @@ func TestNewValueAndConservation(t *testing.T) {
 	if got := NewValueBP(streams); got != 100 {
 		t.Errorf("NewValueBP = %d, want 100 (v 80 + s 20)", got)
 	}
-	if err := CheckConservation(streams); err != nil {
+	if err := CheckConservation(streams, trinitySurplus); err != nil {
 		t.Errorf("CheckConservation(faithful trinity) = %v, want nil", err)
 	}
 }
 
-// TestCheckConservation_DoubleCountRejected pins the #377 regression: the old
-// fixture set capital actual = 20, double-counting the rent so s = 23 and the
-// apparent overshoot collapsed to 0. That trinity must now be rejected.
+// TestCheckConservation_DoubleCountRejected: with s = 20 and rent 3, profit is 17.
+// A capital stream of 20 counts the rent twice, whether its actual source is
+// given as 17 (the reading before #403) or as 20 (the #377 defect).
 func TestCheckConservation_DoubleCountRejected(t *testing.T) {
 	t.Parallel()
-	bad := []RevenueStream{
-		{Source: RevenueSourceCapital, ApparentRevenueBP: 20, ActualSourceBP: 20, IsFetishised: true},
-		{Source: RevenueSourceLand, ApparentRevenueBP: 3, ActualSourceBP: 3, IsFetishised: true},
-		{Source: RevenueSourceLabour, ApparentRevenueBP: 80, ActualSourceBP: 0, IsFetishised: true},
+	trinity := func(apparent, actual, labourActual int64) []RevenueStream {
+		return []RevenueStream{
+			{Source: RevenueSourceCapital, ApparentRevenueBP: apparent, ActualSourceBP: actual},
+			{Source: RevenueSourceLand, ApparentRevenueBP: 3, ActualSourceBP: 3},
+			{Source: RevenueSourceLabour, ApparentRevenueBP: 80, ActualSourceBP: labourActual},
+		}
 	}
-	if err := CheckConservation(bad); !errors.Is(err, ErrSurplusNotConserved) {
-		t.Errorf("CheckConservation(double-count) = %v, want ErrSurplusNotConserved", err)
+	cases := map[string][]RevenueStream{
+		"20 apparent, 17 actual":         trinity(20, 17, 0),
+		"20 apparent, 20 actual":         trinity(20, 20, 0),
+		"part of s unaccounted for":      trinity(12, 12, 0),
+		"wages credited with surplus":    trinity(14, 14, 3),
+		"offsetting apparent and actual": {{Source: RevenueSourceCapital, ApparentRevenueBP: 20, ActualSourceBP: 17}, {Source: RevenueSourceLand, ApparentRevenueBP: 0, ActualSourceBP: 3}, {Source: RevenueSourceLabour, ApparentRevenueBP: 80}},
+	}
+	for name, bad := range cases {
+		if err := CheckConservation(bad, trinitySurplus); !errors.Is(err, ErrSurplusNotConserved) {
+			t.Errorf("%s: CheckConservation = %v, want ErrSurplusNotConserved", name, err)
+		}
 	}
 }
 

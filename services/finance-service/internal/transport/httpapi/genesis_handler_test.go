@@ -349,11 +349,12 @@ func TestListSmallPeasantProductions_NeverNull(t *testing.T) {
 }
 
 // TestCreateRentHistoricalForm_Stage4RequiresThreeClasses: capitalist rent needs
-// three distinct classes (Ch. 47); landowner==capitalist is rejected.
+// three distinct classes (Ch. 47); landowner==capitalist is rejected, and so is a
+// rent given as a deduction from profit.
 func TestCreateRentHistoricalForm_Stage4RequiresThreeClasses(t *testing.T) {
 	t.Parallel()
 	ts, _ := newGenesisTestServer(t)
-	base := `"stage":4,"name":"capitalist-rent","coercion_kind":"economic","surplus_form":"profit_deduction","example_region":"England","example_period":"18th century onward"`
+	base := `"stage":4,"name":"capitalist-rent","coercion_kind":"economic","surplus_form":"surplus_profit","example_region":"England","example_period":"18th century onward"`
 	cases := []struct {
 		name string
 		body string
@@ -361,6 +362,7 @@ func TestCreateRentHistoricalForm_Stage4RequiresThreeClasses(t *testing.T) {
 	}{
 		{"no classes", `{` + base + `}`, http.StatusUnprocessableEntity},
 		{"landowner is capitalist", `{` + base + `,"classes":{"landowner_id":"a","capitalist_id":"a","labourer_id":"c"}}`, http.StatusUnprocessableEntity},
+		{"deduction from profit", `{` + strings.Replace(base, "surplus_profit", "profit_deduction", 1) + `,"classes":{"landowner_id":"a","capitalist_id":"b","labourer_id":"c"}}`, http.StatusUnprocessableEntity},
 		{"three classes", `{` + base + `,"classes":{"landowner_id":"a","capitalist_id":"b","labourer_id":"c"}}`, http.StatusCreated},
 	}
 	for _, tc := range cases {

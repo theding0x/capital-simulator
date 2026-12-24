@@ -3278,6 +3278,18 @@ func (m *Memory) CreateAgriculturalComposition(_ context.Context, ac rent.Agricu
 	return ac, nil
 }
 
+// GetAgriculturalComposition returns the record with id, or ErrNotFound (Vol. III Ch. 45).
+func (m *Memory) GetAgriculturalComposition(_ context.Context, id rent.AgriculturalCompositionID) (rent.AgriculturalComposition, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	v, ok := m.agriculturalCompositions[id]
+	if !ok {
+		return rent.AgriculturalComposition{}, ErrNotFound
+	}
+	return v, nil
+}
+
 // ListAgriculturalCompositions returns all stored records, newest first. Never returns nil.
 func (m *Memory) ListAgriculturalCompositions(_ context.Context) ([]rent.AgriculturalComposition, error) {
 	m.mu.RLock()
@@ -3312,6 +3324,18 @@ func (m *Memory) CreateValuePriceGap(_ context.Context, g rent.ValuePriceGap) (r
 	}
 	m.valuePriceGaps[g.ID] = g
 	return g, nil
+}
+
+// GetValuePriceGap returns the record with id, or ErrNotFound (Vol. III Ch. 45).
+func (m *Memory) GetValuePriceGap(_ context.Context, id rent.ValuePriceGapID) (rent.ValuePriceGap, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	v, ok := m.valuePriceGaps[id]
+	if !ok {
+		return rent.ValuePriceGap{}, ErrNotFound
+	}
+	return v, nil
 }
 
 // ListValuePriceGaps returns all stored records, newest first. Never returns nil.

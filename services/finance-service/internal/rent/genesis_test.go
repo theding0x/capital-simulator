@@ -177,7 +177,7 @@ func TestRentHistoricalForm_CapitalistStageRequiresSeparation(t *testing.T) {
 	t.Parallel()
 	sep := &ThreeClassSeparation{LandownerID: "landlord", CapitalistID: "farmer", LabourerID: "labourer"}
 	same := &ThreeClassSeparation{LandownerID: "x", CapitalistID: "x", LabourerID: "labourer"}
-	cap4 := RentHistoricalForm{Stage: RentFormCapitalist}
+	cap4 := RentHistoricalForm{Stage: RentFormCapitalist, SurplusForm: SurplusFormSurplusProfit}
 	if err := cap4.ValidateWithClasses(sep); err != nil {
 		t.Errorf("separated stage 4: %v", err)
 	}

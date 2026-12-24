@@ -160,8 +160,9 @@ export function Ch47Genesis() {
         <p>
           Fully developed <strong>capitalist ground-rent</strong> requires the three-class
           separation: landowner, agricultural capitalist (who rents the land), and wage-labourer
-          (who works it). The rent is now a deduction from surplus-value rather than surplus-labour
-          or surplus-product.
+          (who works it). Rent is no longer the normal form of surplus-labour. It is only the
+          excess of the surplus-value over the average profit, a surplus-profit, which the farmer
+          turns over to the landlord. It is not a deduction from the average profit.
         </p>
         <p>
           The <strong>small peasant proprietor</strong> represents a transitional figure in whom all
@@ -183,7 +184,7 @@ export function Ch47Genesis() {
           Record a historical form of ground-rent. Stage&nbsp;1 = labour-rent (extra-economic
           coercion; surplus-labour performed directly); Stage&nbsp;2 = product-rent (share of
           harvest); Stage&nbsp;3 = money-rent (money sum; dissolves personal bond); Stage&nbsp;4 =
-          capitalist ground-rent (deduction from surplus-value; three-class separation complete).
+          capitalist ground-rent (surplus form <code>surplus_profit</code>, an excess over the average profit; three-class separation complete).
         </p>
         <div className="v3-ch47-form">
           <label>
@@ -207,7 +208,7 @@ export function Ch47Genesis() {
           </label>
           <label>
             Surplus form
-            <input value={fSurplus} onChange={(e) => setFSurplus(e.target.value)} placeholder="e.g. surplus-labour / surplus-product / surplus-value" />
+            <input value={fSurplus} onChange={(e) => setFSurplus(e.target.value)} placeholder={fStage === 4 ? "surplus_profit" : "e.g. direct_labour / product / money"} />
           </label>
           <label>
             Example region

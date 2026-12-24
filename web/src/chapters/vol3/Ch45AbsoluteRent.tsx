@@ -36,6 +36,8 @@ export function Ch45AbsoluteRent() {
   // Absolute rent form
   const [arParcelId, setArParcelId] = useState("5eed000000000000003700");
   const [arGapId, setArGapId] = useState("5eed000000000000004501");
+  const [arCompositionId, setArCompositionId] = useState("5eed000000000000004500");
+  const [arTaken, setArTaken] = useState("");
   const [arSurplus, setArSurplus] = useState(40);
   const [arAvgProfit, setArAvgProfit] = useState(20);
   const [arError, setArError] = useState<string | null>(null);
@@ -107,8 +109,10 @@ export function Ch45AbsoluteRent() {
       const result = await financeApi.createAbsoluteRent({
         parcel_id: arParcelId,
         value_price_gap_id: arGapId,
+        agricultural_composition_id: arCompositionId,
         surplus_value_labour_minutes: arSurplus,
         average_profit_labour_minutes: arAvgProfit,
+        ...(arTaken.trim() === "" ? {} : { absolute_rent_labour_minutes: Number(arTaken) }),
       });
       setLastAr(result);
       await refreshLists();
@@ -146,7 +150,9 @@ export function Ch45AbsoluteRent() {
         </p>
         <p>
           The <strong>magnitude</strong> of absolute rent is bounded by the value–price-of-production
-          gap: <code>AR = max(0, S&nbsp;&minus;&nbsp;average&nbsp;profit)</code>. If the organic
+          gap: <code>AR &le; S&nbsp;&minus;&nbsp;average&nbsp;profit</code>. Rent takes this
+          excess &ldquo;or a part of it&rdquo;, depending on supply and demand and on the area of
+          land newly cultivated. If the organic
           composition of agriculture were to rise to the social average, the gap would close and
           absolute rent would vanish — only differential rent would remain. The two forms of
           ground-rent (DR + AR) coexist: DR explains surplus-profit above the average; AR explains
@@ -329,11 +335,13 @@ export function Ch45AbsoluteRent() {
       <section className="v3-ch45-section" aria-label="Absolute rents">
         <h4>3. Absolute rents</h4>
         <p className="v3-ch45-subintro">
-          Compute the absolute rent for a parcel given the surplus-value and average profit
-          (both in basis points). The server computes{" "}
-          <code>absolute_rent_labour_minutes = max(0, surplus_value_labour_minutes&nbsp;&minus;&nbsp;average_profit_labour_minutes)</code>.
-          Seed fixture: parcel <code>4502</code>, S&nbsp;=&nbsp;40&nbsp;bp,
-          average&nbsp;profit&nbsp;=&nbsp;20&nbsp;bp, absolute&nbsp;rent&nbsp;=&nbsp;20&nbsp;bp.
+          Compute the absolute rent for a parcel from the composition of its capital, its
+          surplus-value and the average profit (in labour-minutes). The whole excess is{" "}
+          <code>max(0, surplus-value&nbsp;&minus;&nbsp;average&nbsp;profit)</code>, and zero when
+          the composition is at or above the social average. State a smaller rent to record that
+          only a part of the excess is taken. The server rejects a rent above the referenced
+          value-price gap. Seed fixture: S&nbsp;=&nbsp;40, average&nbsp;profit&nbsp;=&nbsp;20,
+          absolute&nbsp;rent&nbsp;=&nbsp;20.
         </p>
         <div className="v3-ch45-form">
           <label>
@@ -353,7 +361,15 @@ export function Ch45AbsoluteRent() {
             />
           </label>
           <label>
-            Surplus value (bp)
+            Agricultural composition ID
+            <input
+              value={arCompositionId}
+              onChange={(e) => setArCompositionId(e.target.value)}
+              placeholder="5eed000000000000004500"
+            />
+          </label>
+          <label>
+            Surplus value (labour-minutes)
             <input
               type="number"
               min={0}
@@ -362,7 +378,7 @@ export function Ch45AbsoluteRent() {
             />
           </label>
           <label>
-            Average profit (bp)
+            Average profit (labour-minutes)
             <input
               type="number"
               min={0}
@@ -370,9 +386,18 @@ export function Ch45AbsoluteRent() {
               onChange={(e) => setArAvgProfit(Math.max(0, Number(e.target.value)))}
             />
             <span className="v3-ch45-hint">
-              absolute rent = max(0,&nbsp;{arSurplus}&nbsp;&minus;&nbsp;{arAvgProfit})&nbsp;=&nbsp;
-              {Math.max(0, arSurplus - arAvgProfit)}&nbsp;bp
+              whole excess, below the social average = max(0,&nbsp;{arSurplus}&nbsp;&minus;&nbsp;{arAvgProfit})&nbsp;=&nbsp;
+              {Math.max(0, arSurplus - arAvgProfit)}&nbsp;min
             </span>
+          </label>
+          <label>
+            Rent taken (labour-minutes, empty = the whole excess)
+            <input
+              type="number"
+              min={0}
+              value={arTaken}
+              onChange={(e) => setArTaken(e.target.value)}
+            />
           </label>
         </div>
         <button className="v3-ch45-btn" onClick={handleCreateAbsoluteRent}>
@@ -397,9 +422,9 @@ export function Ch45AbsoluteRent() {
                 <tr>
                   <th>ID</th>
                   <th>Parcel</th>
-                  <th>Surplus value (bp)</th>
-                  <th>Avg profit (bp)</th>
-                  <th>Absolute rent (bp)</th>
+                  <th>Surplus value (min)</th>
+                  <th>Avg profit (min)</th>
+                  <th>Absolute rent (min)</th>
                 </tr>
               </thead>
               <tbody>
@@ -423,8 +448,8 @@ export function Ch45AbsoluteRent() {
         <h4>4. Rent limits</h4>
         <p className="v3-ch45-subintro">
           The value–price-of-production gap sets an upper bound on absolute rent. Record the
-          maximum rent (= the gap) and the actual rent charged. The server flags{" "}
-          <code>is_at_limit</code> when <code>actual_rent_bp &ge; max_rent_bp</code>.
+          maximum rent (= the gap) and the actual rent charged. The server rejects an actual rent
+          above the maximum, and flags <code>is_at_limit</code> when the two are equal.
           If agriculture's composition rose to the social average the gap would close and
           the maximum would fall to zero — absolute rent would vanish. Seed fixture:
           max&nbsp;=&nbsp;20&nbsp;bp, actual&nbsp;=&nbsp;20&nbsp;bp, at limit.
@@ -448,7 +473,7 @@ export function Ch45AbsoluteRent() {
               onChange={(e) => setRlActual(Math.max(0, Number(e.target.value)))}
             />
             <span className="v3-ch45-hint">
-              at limit: {rlActual >= rlMax ? "yes" : "no"}
+              {rlActual > rlMax ? "above the limit: rejected" : `at limit: ${rlActual === rlMax ? "yes" : "no"}`}
             </span>
           </label>
         </div>

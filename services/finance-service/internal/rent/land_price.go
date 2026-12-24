@@ -8,8 +8,20 @@ package rent
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
+)
+
+// Ch. 46 sentinel errors for mining rent.
+var (
+	// ErrMarginalMineRent is returned for a positive differential rent on the
+	// poorest mine (ore grade 1).
+	ErrMarginalMineRent = errors.New("rent: the poorest mine (ore_grade 1) yields no differential rent; an absolute rent is recorded under absolute-rents")
+
+	// ErrMiningRentWithoutSurplusProfit is returned for a positive differential
+	// rent on a mine that yields no surplus-profit.
+	ErrMiningRentWithoutSurplusProfit = errors.New("rent: mining rent is surplus-profit turned into rent, and this mine has none; an absolute rent is recorded under absolute-rents")
 )
 
 // LandPriceScenarioKind enumerates the conditions under which the price of land rises.
@@ -63,7 +75,8 @@ func NewMiningRentID() MiningRentID {
 }
 
 // MiningRent is differential rent from a mine's quality/richness gradient.
-// The worst (marginal) mine yields zero rent — the same law as worst soil.
+// The worst (marginal) mine yields zero rent — the same law as worst soil. An
+// absolute rent (Ch. 45), which a poorest mine may also pay, is an AbsoluteRent.
 type MiningRent struct {
 	ID                      MiningRentID `json:"id"`
 	ParcelID                string       `json:"parcel_id"`
@@ -71,6 +84,22 @@ type MiningRent struct {
 	AnnualRentLabourMinutes int64        `json:"annual_rent_labour_minutes"`
 	SurplusProfitBP         int64        `json:"surplus_profit_bp"`
 	CreatedAt               time.Time    `json:"created_at"`
+}
+
+// Validate checks that the rent is surplus-profit turned into rent: none on ore
+// grade 1, and none without a surplus-profit. The two magnitudes are not
+// compared, since the rent is in labour-minutes and the surplus-profit in bp.
+func (r MiningRent) Validate() error {
+	if r.AnnualRentLabourMinutes <= 0 {
+		return nil
+	}
+	if r.OreGrade <= 1 {
+		return ErrMarginalMineRent
+	}
+	if r.SurplusProfitBP <= 0 {
+		return ErrMiningRentWithoutSurplusProfit
+	}
+	return nil
 }
 
 // MonopolyPriceRentID identifies a monopoly-price-rent record.

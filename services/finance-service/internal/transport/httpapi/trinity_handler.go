@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"fmt"
+	"errors"
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/revenue"
@@ -16,20 +16,22 @@ type trinityStreamRequest struct {
 
 // createTrinityFormulaRequest is the body for POST /v1/revenue/trinity-formulas.
 // The three slots fix the source of each stream (capital/land/labour).
+// TotalSurplusValueBP is the surplus-value produced, which the capital and land
+// streams divide. It is required: 20 + 3 may be a surplus-value of 23 or one of
+// 20 with the rent counted twice, and the streams alone cannot tell which.
 type createTrinityFormulaRequest struct {
+	TotalSurplusValueBP *int64 `json:"total_surplus_value_bp"`
+
 	CapitalStream trinityStreamRequest `json:"capital_stream"`
 	LandStream    trinityStreamRequest `json:"land_stream"`
 	LabourStream  trinityStreamRequest `json:"labour_stream"`
 }
 
 // trinityFormulaResponse bundles the saved formula with its three streams so the
-// caller sees the partition of surplus-value the formula records. FetishOvershootBP
-// surfaces the gap by which apparent revenues exceed the value actually created
-// (v + s) — the ground-rent counted twice, i.e. the fetish made visible.
+// caller sees the partition of surplus-value the formula records.
 type trinityFormulaResponse struct {
-	Formula           revenue.TrinityFormula  `json:"formula"`
-	Streams           []revenue.RevenueStream `json:"streams"`
-	FetishOvershootBP int64                   `json:"fetish_overshoot_bp"`
+	Formula revenue.TrinityFormula  `json:"formula"`
+	Streams []revenue.RevenueStream `json:"streams"`
 }
 
 // CreateTrinityFormula handles POST /v1/revenue/trinity-formulas. It creates the
@@ -39,6 +41,10 @@ func (h *Handler) CreateTrinityFormula(w http.ResponseWriter, r *http.Request) {
 	var req createTrinityFormulaRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.TotalSurplusValueBP == nil || *req.TotalSurplusValueBP < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "total_surplus_value_bp (the surplus-value the streams divide) is required and must be >= 0")
 		return
 	}
 	if req.CapitalStream.ApparentRevenueBP < 0 || req.CapitalStream.ActualSourceBP < 0 {
@@ -59,20 +65,19 @@ func (h *Handler) CreateTrinityFormula(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Conservation: profit + rent must partition a single surplus-value, so the
-	// apparent-revenue overshoot above newly-created value (v + s) equals exactly
-	// the ground-rent — the trinity's one fetish, surfaced as fetish_overshoot_bp
-	// in the response rather than asserted away. Validate before persisting so a
-	// malformed trinity leaves no orphan streams.
+	// Conservation: profit after rent and ground-rent divide the one surplus-value.
+	// Validate before persisting so a malformed trinity leaves no orphan streams.
 	reqStreams := []revenue.RevenueStream{
 		{Source: revenue.RevenueSourceCapital, ApparentRevenueBP: req.CapitalStream.ApparentRevenueBP, ActualSourceBP: req.CapitalStream.ActualSourceBP},
 		{Source: revenue.RevenueSourceLand, ApparentRevenueBP: req.LandStream.ApparentRevenueBP, ActualSourceBP: req.LandStream.ActualSourceBP},
 		{Source: revenue.RevenueSourceLabour, ApparentRevenueBP: req.LabourStream.ApparentRevenueBP, ActualSourceBP: req.LabourStream.ActualSourceBP},
 	}
-	if err := revenue.CheckConservation(reqStreams); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
-			"%s: apparent overshoot %d bp != ground-rent %d bp",
-			err.Error(), revenue.FetishOvershootBP(reqStreams), revenue.RentBP(reqStreams)))
+	if err := revenue.CheckConservation(reqStreams, *req.TotalSurplusValueBP); err != nil {
+		if errors.Is(err, revenue.ErrSurplusNotConserved) {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
@@ -113,9 +118,8 @@ func (h *Handler) CreateTrinityFormula(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/v1/revenue/trinity-formulas/"+string(saved.ID))
 	writeJSON(w, http.StatusCreated, trinityFormulaResponse{
-		Formula:           saved,
-		Streams:           streams,
-		FetishOvershootBP: revenue.FetishOvershootBP(streams),
+		Formula: saved,
+		Streams: streams,
 	})
 }
 

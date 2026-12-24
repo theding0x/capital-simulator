@@ -1,11 +1,11 @@
 // Package httpapi — handler tests for Vol. III Ch. 42 DR II Falling Price
-// endpoints. Fixtures drawn from Marx Vol. III Ch. 42: Soil D excluded,
-// new regulating grade 2, new price of production 540bp; two tranches
-// each 250bp capital, 400qtrs output, 125bp surplus-profit →
-// TotalGrainRentQtrs=250, TotalMoneyRentalBP=1350.
+// endpoints. Fixtures drawn from Marx Vol. III Ch. 42, Table IVd: soil A excluded,
+// B regulates, the price falls from 60s to 30s a quarter; grain-rent 12 qrs,
+// money-rent £18.
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +42,7 @@ func TestCreateSoilExclusionEvent_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2FallingTestServer(t)
 
-	body := `{"excluded_grade":1,"new_regulating_grade":2,"new_price_of_production_bp":540}`
+	body := `{"excluded_grade":1,"new_regulating_grade":2,"old_price_of_production_bp":300,"new_price_of_production_bp":150}`
 	res, err := http.Post(ts.URL+"/v1/rent/exclusion-events", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -73,7 +73,7 @@ func TestCreateSoilExclusionEvent_RegulatingLEExcluded_Returns422(t *testing.T) 
 	ts, _ := newDR2FallingTestServer(t)
 
 	// new_regulating_grade (1) <= excluded_grade (2): invalid
-	body := `{"excluded_grade":2,"new_regulating_grade":1,"new_price_of_production_bp":540}`
+	body := `{"excluded_grade":2,"new_regulating_grade":1,"old_price_of_production_bp":300,"new_price_of_production_bp":150}`
 	res, err := http.Post(ts.URL+"/v1/rent/exclusion-events", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -85,11 +85,48 @@ func TestCreateSoilExclusionEvent_RegulatingLEExcluded_Returns422(t *testing.T) 
 	}
 }
 
+// TestCreateSoilExclusionEvent_PriceNotFallen_Returns422: the chapter is the case
+// of a falling price; without the old price the fall cannot be shown.
+func TestCreateSoilExclusionEvent_PriceNotFallen_Returns422(t *testing.T) {
+	t.Parallel()
+	ts, st := newDR2FallingTestServer(t)
+	for name, prices := range map[string]string{
+		"risen":        `"old_price_of_production_bp":300,"new_price_of_production_bp":540`,
+		"no old price": `"new_price_of_production_bp":150`,
+	} {
+		res, err := http.Post(ts.URL+"/v1/rent/exclusion-events", "application/json",
+			strings.NewReader(`{"excluded_grade":1,"new_regulating_grade":2,`+prices+`}`))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status = %d, want 422", name, res.StatusCode)
+		}
+	}
+
+	// A row from before the old price was kept stays readable, but no new outcome
+	// is computed from it.
+	old, err := st.CreateSoilExclusionEvent(context.Background(), rent.SoilExclusionEvent{ExcludedGrade: 1, NewRegulatingGrade: 2, NewPriceOfProductionBP: 540})
+	if err != nil {
+		t.Fatalf("store old event: %v", err)
+	}
+	res, err := http.Post(ts.URL+"/v1/rent/dr2-falling-outcomes", "application/json",
+		strings.NewReader(`{"variant":1,"exclusion_event_id":"`+string(old.ID)+`","investments":[{"parcel_id":"PC","tranche_number":1,"capital_bp":500,"output_quarters":600,"surplus_profit_bp":200}]}`))
+	if err != nil {
+		t.Fatalf("post outcome: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("outcome on old event: status = %d, want 422", res.StatusCode)
+	}
+}
+
 func TestCreateSoilExclusionEvent_InvalidGrade_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2FallingTestServer(t)
 
-	body := `{"excluded_grade":9,"new_regulating_grade":2,"new_price_of_production_bp":540}`
+	body := `{"excluded_grade":9,"new_regulating_grade":2,"old_price_of_production_bp":300,"new_price_of_production_bp":150}`
 	res, err := http.Post(ts.URL+"/v1/rent/exclusion-events", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -105,7 +142,7 @@ func TestCreateSoilExclusionEvent_ZeroPrice_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2FallingTestServer(t)
 
-	body := `{"excluded_grade":1,"new_regulating_grade":2,"new_price_of_production_bp":0}`
+	body := `{"excluded_grade":1,"new_regulating_grade":2,"old_price_of_production_bp":300,"new_price_of_production_bp":0}`
 	res, err := http.Post(ts.URL+"/v1/rent/exclusion-events", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -161,15 +198,14 @@ func TestListSoilExclusionEvents_NeverNull(t *testing.T) {
 // ── POST /v1/rent/dr2-falling-outcomes — happy path ──────────────────────────
 
 // TestCreateFallingPriceDR2Outcome_HappyPath uses Marx Ch. 42 values:
-// Soil D excluded (grade 1 → grade 2), new price 540bp.
-// Two tranches 250bp capital, 400qtrs output, 125bp surplus-profit each.
-// TotalGrainRentQtrs = 125+125 = 250; TotalMoneyRentalBP = 250×540/100 = 1350.
+// Table IVd, £5 on B, £5 on C, £12½ on D. Grain-rent 0 + 2 + 10 = 12 qrs;
+// money-rent 1200 × 150 / 100 = 1800 (£18).
 func TestCreateFallingPriceDR2Outcome_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2FallingTestServer(t)
 
 	// First create an exclusion event to obtain a real ID.
-	evBody := `{"excluded_grade":1,"new_regulating_grade":2,"new_price_of_production_bp":540}`
+	evBody := `{"excluded_grade":1,"new_regulating_grade":2,"old_price_of_production_bp":300,"new_price_of_production_bp":150}`
 	evRes, err := http.Post(ts.URL+"/v1/rent/exclusion-events", "application/json",
 		strings.NewReader(evBody))
 	if err != nil {
@@ -188,8 +224,9 @@ func TestCreateFallingPriceDR2Outcome_HappyPath(t *testing.T) {
 		`"variant":1,` +
 		`"exclusion_event_id":"` + string(ev.ID) + `",` +
 		`"investments":[` +
-		`{"parcel_id":"PD","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":125},` +
-		`{"parcel_id":"PD","tranche_number":2,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":125}` +
+		`{"parcel_id":"PB","tranche_number":1,"capital_bp":500,"output_quarters":400,"surplus_profit_bp":0},` +
+		`{"parcel_id":"PC","tranche_number":1,"capital_bp":500,"output_quarters":600,"surplus_profit_bp":200},` +
+		`{"parcel_id":"PD","tranche_number":1,"capital_bp":1250,"output_quarters":2000,"surplus_profit_bp":1000}` +
 		`]}`
 	outRes, err := http.Post(ts.URL+"/v1/rent/dr2-falling-outcomes", "application/json",
 		strings.NewReader(outBody))
@@ -209,11 +246,11 @@ func TestCreateFallingPriceDR2Outcome_HappyPath(t *testing.T) {
 	if saved.ID == "" {
 		t.Error("response id must be non-empty")
 	}
-	if saved.TotalGrainRentQtrs != 250 {
-		t.Errorf("total_grain_rent_qtrs = %d, want 250", saved.TotalGrainRentQtrs)
+	if saved.TotalGrainRentQtrs != 1200 {
+		t.Errorf("total_grain_rent_qtrs = %d, want 1200", saved.TotalGrainRentQtrs)
 	}
-	if saved.TotalMoneyRentalBP != 1350 {
-		t.Errorf("total_money_rental_bp = %d, want 1350", saved.TotalMoneyRentalBP)
+	if saved.TotalMoneyRentalBP != 1800 {
+		t.Errorf("total_money_rental_bp = %d, want 1800", saved.TotalMoneyRentalBP)
 	}
 }
 

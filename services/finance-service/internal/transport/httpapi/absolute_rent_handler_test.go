@@ -10,7 +10,9 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -145,13 +147,80 @@ func TestCreateValuePriceGap_EmptyProductID_Returns422(t *testing.T) {
 
 // ── POST /v1/rent/absolute-rents ─────────────────────────────────────────────
 
+// seedCh45 stores the chapter's gap (140 − 120 = 20, "VG1"), its agricultural
+// capital 60:40 ("AC1") and one at the social average 80:20 ("AC2").
+func seedCh45(t *testing.T, st *store.Memory) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := st.CreateValuePriceGap(ctx, rent.ValuePriceGap{ID: "VG1", ProductID: "corn", ValueLabourMinutes: 140, PriceOfProductionLabourMinutes: 120, GapLabourMinutes: 20}); err != nil {
+		t.Fatalf("seed gap: %v", err)
+	}
+	for id, ratio := range map[rent.AgriculturalCompositionID]int64{"AC1": 15000, "AC2": 40000} {
+		if _, err := st.CreateAgriculturalComposition(ctx, rent.AgriculturalComposition{ID: id, CompositionRatioBP: ratio, SocialAverageRatioBP: 40000, IsBelowAverage: ratio < 40000}); err != nil {
+			t.Fatalf("seed composition: %v", err)
+		}
+	}
+}
+
+// TestCreateAbsoluteRent_Bounds: the referenced records are loaded, and the rent
+// is held to the excess of value over price of production or a part of it.
+func TestCreateAbsoluteRent_Bounds(t *testing.T) {
+	t.Parallel()
+	ts, st := newAbsoluteRentTestServer(t)
+	seedCh45(t, st)
+	for _, tc := range []struct {
+		name, gap, composition string
+		surplus                int
+		extra                  string
+		want                   int
+		wantRent               int64
+	}{
+		{"part of the excess", "VG1", "AC1", 40, `,"absolute_rent_labour_minutes":12`, http.StatusCreated, 12},
+		{"social-average composition", "VG1", "AC2", 40, ``, http.StatusCreated, 0},
+		{"social-average composition with rent", "VG1", "AC2", 40, `,"absolute_rent_labour_minutes":5`, http.StatusUnprocessableEntity, 0},
+		{"above the gap", "VG1", "AC1", 50, ``, http.StatusUnprocessableEntity, 0},
+		{"negative rent", "VG1", "AC1", 40, `,"absolute_rent_labour_minutes":-1`, http.StatusUnprocessableEntity, 0},
+		{"no composition given", "VG1", "", 40, ``, http.StatusUnprocessableEntity, 0},
+		{"unknown gap", "nope", "AC1", 40, ``, http.StatusNotFound, 0},
+		{"unknown composition", "VG1", "nope", 40, ``, http.StatusNotFound, 0},
+	} {
+		body := fmt.Sprintf(`{"parcel_id":"P1","value_price_gap_id":%q,"agricultural_composition_id":%q,"surplus_value_labour_minutes":%d,"average_profit_labour_minutes":20%s}`,
+			tc.gap, tc.composition, tc.surplus, tc.extra)
+		res, err := http.Post(ts.URL+"/v1/rent/absolute-rents", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var saved rent.AbsoluteRent
+		_ = json.NewDecoder(res.Body).Decode(&saved)
+		res.Body.Close()
+		if res.StatusCode != tc.want || saved.AbsoluteRentLabourMinutes != tc.wantRent {
+			t.Errorf("%s: status %d rent %d, want %d and %d", tc.name, res.StatusCode, saved.AbsoluteRentLabourMinutes, tc.want, tc.wantRent)
+		}
+	}
+}
+
+// TestCreateAbsoluteRentLimit_AboveMax_Returns422: actual 21 against max 20.
+func TestCreateAbsoluteRentLimit_AboveMax_Returns422(t *testing.T) {
+	t.Parallel()
+	ts, _ := newAbsoluteRentTestServer(t)
+	res, err := http.Post(ts.URL+"/v1/rent/rent-limits", "application/json", strings.NewReader(`{"max_rent_bp":20,"actual_rent_bp":21}`))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", res.StatusCode)
+	}
+}
+
 // TestCreateAbsoluteRent_HappyPath: surplus_value=40, average_profit=20
 // → absolute_rent_labour_minutes=20. Captures the returned ID for subsequent GET tests.
 func TestCreateAbsoluteRent_HappyPath(t *testing.T) {
 	t.Parallel()
-	ts, _ := newAbsoluteRentTestServer(t)
+	ts, st := newAbsoluteRentTestServer(t)
+	seedCh45(t, st)
 
-	body := `{"parcel_id":"P1","value_price_gap_id":"VG1","surplus_value_labour_minutes":40,"average_profit_labour_minutes":20}`
+	body := `{"parcel_id":"P1","value_price_gap_id":"VG1","agricultural_composition_id":"AC1","surplus_value_labour_minutes":40,"average_profit_labour_minutes":20}`
 	res, err := http.Post(ts.URL+"/v1/rent/absolute-rents", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -178,10 +247,11 @@ func TestCreateAbsoluteRent_HappyPath(t *testing.T) {
 // TestGetAbsoluteRent_RoundTrip creates a record then GETs it by the returned ID.
 func TestGetAbsoluteRent_RoundTrip(t *testing.T) {
 	t.Parallel()
-	ts, _ := newAbsoluteRentTestServer(t)
+	ts, st := newAbsoluteRentTestServer(t)
+	seedCh45(t, st)
 
 	// create
-	body := `{"parcel_id":"P1","value_price_gap_id":"VG1","surplus_value_labour_minutes":40,"average_profit_labour_minutes":20}`
+	body := `{"parcel_id":"P1","value_price_gap_id":"VG1","agricultural_composition_id":"AC1","surplus_value_labour_minutes":40,"average_profit_labour_minutes":20}`
 	createRes, err := http.Post(ts.URL+"/v1/rent/absolute-rents", "application/json",
 		strings.NewReader(body))
 	if err != nil {

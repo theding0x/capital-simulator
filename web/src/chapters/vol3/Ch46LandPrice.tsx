@@ -165,7 +165,8 @@ export function Ch46LandPrice() {
           <strong>Rent in mining</strong> follows the same logic as agricultural differential rent:
           productivity differences between mines set the rent. The <em>worst</em> working mine
           (ore grade&nbsp;1) yields <em>zero</em> rent — it sets the regulating price; all better
-          mines yield a positive differential rent.
+          mines yield a positive differential rent. This is differential rent only; an absolute
+          rent (Ch.&nbsp;45) is recorded in that chapter.
         </p>
         <p>
           <strong>Monopoly-price rent</strong> is the purest form: the sale price is fixed by
@@ -275,7 +276,8 @@ export function Ch46LandPrice() {
         <p className="v3-ch46-subintro">
           Mining rent follows differential rent: the worst working mine (ore grade&nbsp;1) sets
           the regulating price and yields <strong>zero rent</strong>. Higher-grade mines yield
-          positive surplus profit, which the landowner captures as rent. Seed fixture: Scottish
+          positive surplus profit, which the landowner captures as rent; without a surplus profit
+          the server accepts no rent. Seed fixture: Scottish
           coal worst mine, grade&nbsp;1, rent&nbsp;=&nbsp;0, surplus&nbsp;profit&nbsp;=&nbsp;0.
         </p>
         <div className="v3-ch46-form">

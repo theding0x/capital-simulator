@@ -8,8 +8,25 @@ package rent
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
+)
+
+// Ch. 45 sentinel errors.
+var (
+	// ErrAbsoluteRentAboveGap is returned when an absolute rent exceeds the
+	// excess of value over price of production that it is taken from.
+	ErrAbsoluteRentAboveGap = errors.New("rent: absolute rent exceeds the excess of value over price of production (beyond it only a monopoly price could pay it)")
+
+	// ErrAbsoluteRentAboveExcess is returned when an absolute rent exceeds the
+	// surplus-value above the average profit, which is zero for a capital at or
+	// above the social-average composition.
+	ErrAbsoluteRentAboveExcess = errors.New("rent: absolute rent exceeds the surplus-value above the average profit (none at or above the social-average composition)")
+
+	// ErrAbsoluteRentAboveLimit is returned when a limit record's actual rent is
+	// above its maximum.
+	ErrAbsoluteRentAboveLimit = errors.New("rent: actual_rent_bp must not exceed max_rent_bp")
 )
 
 type AgriculturalCompositionID string
@@ -64,11 +81,14 @@ func NewAbsoluteRentID() AbsoluteRentID {
 }
 
 // AbsoluteRent records the absolute rent on a parcel, in LabourMinutes.
-// AbsoluteRentLabourMinutes = max(0, S−P).
+// AbsoluteRentLabourMinutes is the excess of surplus-value over the average
+// profit, "or a part of it", and never more than the referenced value–price gap.
+// AgriculturalCompositionID is empty on records from before it was kept.
 type AbsoluteRent struct {
 	ID                         AbsoluteRentID `json:"id"`
 	ParcelID                   string         `json:"parcel_id"`
 	ValuePriceGapID            string         `json:"value_price_gap_id"`
+	AgriculturalCompositionID  string         `json:"agricultural_composition_id"`
 	SurplusValueLabourMinutes  int64          `json:"surplus_value_labour_minutes"`
 	AverageProfitLabourMinutes int64          `json:"average_profit_labour_minutes"`
 	AbsoluteRentLabourMinutes  int64          `json:"absolute_rent_labour_minutes"`
@@ -85,7 +105,8 @@ func NewAbsoluteRentLimitID() AbsoluteRentLimitID {
 	return AbsoluteRentLimitID(hex.EncodeToString(b[:]))
 }
 
-// AbsoluteRentLimit bounds absolute rent by the value–price gap. IsAtLimit=actual>=max.
+// AbsoluteRentLimit bounds absolute rent by the value–price gap: actual <= max,
+// and IsAtLimit = (actual == max).
 type AbsoluteRentLimit struct {
 	ID           AbsoluteRentLimitID `json:"id"`
 	MaxRentBP    int64               `json:"max_rent_bp"`
@@ -94,13 +115,50 @@ type AbsoluteRentLimit struct {
 	CreatedAt    time.Time           `json:"created_at"`
 }
 
-// ComputeAbsoluteRentLabourMinutes returns max(0, surplusValue − averageProfit),
-// all in LabourMinutes.
-func ComputeAbsoluteRentLabourMinutes(surplusValueLabourMinutes, averageProfitLabourMinutes int64) int64 {
-	if surplusValueLabourMinutes > averageProfitLabourMinutes {
-		return surplusValueLabourMinutes - averageProfitLabourMinutes
+// NewAbsoluteRentLimit builds a limit record, or returns
+// ErrAbsoluteRentAboveLimit when the actual rent is above the maximum.
+func NewAbsoluteRentLimit(maxRentBP, actualRentBP int64) (AbsoluteRentLimit, error) {
+	if actualRentBP > maxRentBP {
+		return AbsoluteRentLimit{}, ErrAbsoluteRentAboveLimit
 	}
-	return 0
+	return AbsoluteRentLimit{MaxRentBP: maxRentBP, ActualRentBP: actualRentBP, IsAtLimit: actualRentBP == maxRentBP}, nil
+}
+
+// ComputeAbsoluteRent returns the largest absolute rent a capital of the given
+// composition can yield, in LabourMinutes: max(0, surplusValue − averageProfit)
+// below the social-average composition, and zero at or above it, where "absolute
+// rent ... would disappear".
+func ComputeAbsoluteRent(composition AgriculturalComposition, surplusValueLabourMinutes, averageProfitLabourMinutes int64) int64 {
+	if !ComputeIsBelowAverage(composition.CompositionRatioBP, composition.SocialAverageRatioBP) {
+		return 0
+	}
+	return max(0, surplusValueLabourMinutes-averageProfitLabourMinutes)
+}
+
+// NewAbsoluteRent builds the absolute rent on a parcel. taken is the part of the
+// excess that landed property takes; nil means the whole of it. Returns
+// ErrAbsoluteRentAboveGap or ErrAbsoluteRentAboveExcess when the rent is above
+// either bound.
+func NewAbsoluteRent(parcelID string, composition AgriculturalComposition, gap ValuePriceGap, surplusValueLabourMinutes, averageProfitLabourMinutes int64, taken *int64) (AbsoluteRent, error) {
+	excess := ComputeAbsoluteRent(composition, surplusValueLabourMinutes, averageProfitLabourMinutes)
+	absoluteRent := excess
+	if taken != nil {
+		absoluteRent = *taken
+	}
+	if absoluteRent > max(0, gap.GapLabourMinutes) {
+		return AbsoluteRent{}, ErrAbsoluteRentAboveGap
+	}
+	if absoluteRent > excess {
+		return AbsoluteRent{}, ErrAbsoluteRentAboveExcess
+	}
+	return AbsoluteRent{
+		ParcelID:                   parcelID,
+		ValuePriceGapID:            string(gap.ID),
+		AgriculturalCompositionID:  string(composition.ID),
+		SurplusValueLabourMinutes:  surplusValueLabourMinutes,
+		AverageProfitLabourMinutes: averageProfitLabourMinutes,
+		AbsoluteRentLabourMinutes:  absoluteRent,
+	}, nil
 }
 
 // ComputeCompositionRatioBP returns C/V × 10000 (round-half-up); 0 when V==0.

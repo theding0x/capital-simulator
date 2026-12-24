@@ -32,7 +32,17 @@ var (
 	// ErrClassesNotSeparated is returned when the landowner, capitalist and
 	// labourer of a capitalist-rent record are not three distinct, named parties.
 	ErrClassesNotSeparated = errors.New("rent: capitalist ground-rent requires landowner, capitalist and labourer to be three distinct classes")
+
+	// ErrCapitalistRentSurplusForm is returned when a stage-4 record gives any
+	// surplus form but surplus_profit.
+	ErrCapitalistRentSurplusForm = errors.New("rent: capitalist ground-rent is an excess over the average profit: surplus_form must be surplus_profit")
 )
+
+// SurplusFormSurplusProfit is the surplus form of capitalist ground-rent: the
+// excess of the surplus-labour over the part the capitalist keeps as average
+// profit (Ch. 47). It is not a deduction from that profit; a payment that cuts
+// into it "does not constitute rent" (section I).
+const SurplusFormSurplusProfit = "surplus_profit"
 
 // RentFormStage enumerates the historically ordered stages of rent.
 type RentFormStage int
@@ -111,7 +121,8 @@ func (f RentHistoricalForm) Validate() error {
 }
 
 // ValidateWithClasses validates the form and, for the capitalist stage (4),
-// requires a valid ThreeClassSeparation; earlier stages ignore sep.
+// requires a valid ThreeClassSeparation and the surplus form surplus_profit;
+// earlier stages ignore sep.
 func (f RentHistoricalForm) ValidateWithClasses(sep *ThreeClassSeparation) error {
 	if err := f.Validate(); err != nil {
 		return err
@@ -122,7 +133,13 @@ func (f RentHistoricalForm) ValidateWithClasses(sep *ThreeClassSeparation) error
 	if sep == nil {
 		return ErrClassesNotSeparated
 	}
-	return ValidateCapitalistRentSeparation(*sep)
+	if err := ValidateCapitalistRentSeparation(*sep); err != nil {
+		return err
+	}
+	if f.SurplusForm != SurplusFormSurplusProfit {
+		return ErrCapitalistRentSurplusForm
+	}
+	return nil
 }
 
 // HistoricalRentTransitionID identifies a historical-rent-transition record.
