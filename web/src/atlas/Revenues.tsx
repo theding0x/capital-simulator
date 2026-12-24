@@ -55,9 +55,7 @@ export function Revenues({ distribution: d, aggregate }: { distribution: Distrib
 
       <Picture revenues={revenues} created={created} appears={appears} />
 
-      <div aria-live="polite">
-        {appears ? <AsItAppears /> : <AsItIs surplus={aggregate.surplus_pence} />}
-      </div>
+      {appears ? <AsItAppears /> : <AsItIs surplus={aggregate.surplus_pence} />}
       <Exception distribution={d} surplus={aggregate.surplus_pence} />
 
       <h4 className="pc-h">Constant capital stands apart</h4>

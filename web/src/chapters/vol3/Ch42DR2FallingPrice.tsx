@@ -263,7 +263,11 @@ export function Ch42DR2FallingPrice() {
                         ? (ev.old_price_of_production_bp / 100).toFixed(2)
                         : "not recorded"}
                     </td>
-                    <td>{(ev.new_price_of_production_bp / 100).toFixed(2)}</td>
+                    <td>
+                      {ev.old_price_of_production_bp > 0
+                        ? (ev.new_price_of_production_bp / 100).toFixed(2)
+                        : "unit not recorded"}
+                    </td>
                   </tr>
                 ))}
               </tbody>

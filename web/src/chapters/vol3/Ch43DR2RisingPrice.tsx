@@ -328,9 +328,9 @@ export function Ch43DR2RisingPrice() {
         <h4>3. Rising-price DR&nbsp;II outcomes</h4>
         <p className="v3-ch43-subintro">
           Record the aggregate outcome for each of Engels&apos;s five eventualities. Capital and
-          rent are in shillings (s); output in bushels (bu). The seed fixture uses eventuality&nbsp;A
-          (variant&nbsp;1) at the canonical Table&nbsp;XI values: 250s capital, 120s total rent,
-          70&nbsp;bu output, price 6s/bu.
+          rent are in shillings (s); output in bushels (bu). The seed fixture is Table&nbsp;XXII,
+          eventuality&nbsp;B with constant productivity: 600s capital, 450s total rent, 156&nbsp;bu output,
+          and a price risen from 6s to 7&frac12;s a bushel.
         </p>
         <div className="v3-ch43-form">
           <label>

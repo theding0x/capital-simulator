@@ -1,5 +1,5 @@
 import type { CirculationSnapshot, FieldCapital, MoneyYear } from "../types";
-import { formatBP, formatPence } from "./animation";
+import { formatBP, formatPence, formatPenceShort } from "./animation";
 import { YearPlot } from "./YearPlot";
 
 const LAYERS: { key: "purchase_pence" | "wear_pence" | "awaiting_pence" | "hoard_pence"; tone: string; label: string }[] = [
@@ -11,7 +11,16 @@ const LAYERS: { key: "purchase_pence" | "wear_pence" | "awaiting_pence" | "hoard
 const held = (y: MoneyYear) => LAYERS.reduce((t, l) => t + y[l.key], 0);
 
 /** Vol II · Ch. 2, 8, 15, 17: the money that capitals must hold, and who spends the surplus-value. */
-export function MoneyTied({ circulation: c, capitals }: { circulation: CirculationSnapshot; capitals: FieldCapital[] }) {
+export function MoneyTied({
+  circulation: c,
+  capitals,
+  interest,
+}: {
+  circulation: CirculationSnapshot;
+  capitals: FieldCapital[];
+  /** The year's interest; without any, there is none to be lower. */
+  interest: number;
+}) {
   const years = c.money_series;
   if (years.length === 0 || capitals.length === 0) return null;
 
@@ -48,7 +57,7 @@ export function MoneyTied({ circulation: c, capitals }: { circulation: Circulati
         to={years[0].period + slots - 0.5}
         max={top}
         periods={years.map((y) => y.period)}
-        format={formatPence}
+        format={formatPenceShort}
         height={200}
         marks={crises.map((y) => ({ period: y.period, value: 0 }))}
         readout={(i) => (
@@ -85,9 +94,8 @@ export function MoneyTied({ circulation: c, capitals }: { circulation: Circulati
         plant had already given back waits for a year. Now {formatPence(reserve)} waits to replace plant, and{" "}
         {formatPence(now.hoard_pence)} lies in hoards. On this page banks lend the hoards and the year&rsquo;s
         accumulation, but not the wear fund.{" "}
-        {reserve > 2 * (now.hoard_pence + accumulated)
-          ? "If they lent it too, interest would as a rule be much lower."
-          : "If they lent it too, interest would as a rule be lower."}
+        {interest >= 50 &&
+          `If they lent it too, interest would as a rule be ${reserve > 2 * (now.hoard_pence + accumulated) ? "much " : ""}lower.`}
       </p>
 
       <h4 className="pc-h">Set free</h4>
@@ -131,7 +139,7 @@ export function MoneyTied({ circulation: c, capitals }: { circulation: Circulati
         The run shows neither.
       </p>
       <p className="gr-links">
-        Work the examples: <a href="#/chapters/v2-ch15">Ch. 15, the time of turnover and the capital advanced</a>
+        Work the examples: <a href="#/chapters/v2-ch15">Ch. 15, the effects of a change of prices</a>
         <a href="#/chapters/v2-ch17">Ch. 17, the circulation of surplus-value</a>
       </p>
     </section>

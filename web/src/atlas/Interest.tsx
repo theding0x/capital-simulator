@@ -1,5 +1,5 @@
 import type { AggregateVitals, CreditYear, DistributionSnapshot } from "../types";
-import { formatBP, formatPence, formatPenceOrDash, formatPPM, lineWithGaps, seriesArea } from "./animation";
+import { formatBP, formatPence, formatPenceShort, formatPenceOrDash, formatPPM, lineWithGaps, seriesArea } from "./animation";
 import { Reading } from "./GeneralRate";
 import { YearPlot } from "./YearPlot";
 
@@ -205,7 +205,7 @@ export function PaperAndCapital({ distribution: d, aggregate }: { distribution: 
           label="The price of a share and of a government stock"
           {...overYears(series)}
           max={top}
-          format={formatPence}
+          format={formatPenceShort}
           marks={series.flatMap((y) => (y.crisis ? [{ period: y.period, value: y.share_price_pence ?? 0 }] : []))}
           readout={(i) => (
             <>

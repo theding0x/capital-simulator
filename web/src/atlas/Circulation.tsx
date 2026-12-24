@@ -37,11 +37,12 @@ function DeptBar({ d }: DeptBarProps) {
 interface CirculationProps {
   circulation: CirculationSnapshot;
   capitals: FieldCapital[];
+  interest: number;
   reduced: boolean;
 }
 
 /** Vol II · time and turnover, then the two-department reproduction scheme. */
-export function Circulation({ circulation, capitals, reduced }: CirculationProps) {
+export function Circulation({ circulation, capitals, interest, reduced }: CirculationProps) {
   const c = circulation;
   const dI = c.departments.I;
   const dII = c.departments.II;
@@ -49,7 +50,7 @@ export function Circulation({ circulation, capitals, reduced }: CirculationProps
     <div className="strat-inner">
       <Turnover capitals={capitals} />
       <PlantCycle circulation={c} />
-      <MoneyTied circulation={c} capitals={capitals} />
+      <MoneyTied circulation={c} capitals={capitals} interest={interest} />
 
       <section className="rep-card">
         <div className="rep-head">

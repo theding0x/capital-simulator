@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { AggregateVitals, DistributionSnapshot, RentInvestment, RentSnapshot } from "../types";
 import { api } from "../api";
-import { formatBP, formatPence, formatPenceOrDash, formatPPM, lineWithGaps, seriesArea } from "./animation";
+import { formatBP, formatPence, formatPenceOrDash, formatPenceShort, formatPPM, lineWithGaps, seriesArea } from "./animation";
 import { Lever } from "./Levers";
 import { YearPlot } from "./YearPlot";
 
@@ -43,8 +43,10 @@ export function GroundRent({ distribution: d, aggregate }: { distribution: Distr
       </p>
       {rent.reduced && (
         <p className="gr-note gt-reduced">
-          As the levers stand, the rents reckoned exceed all surplus-value. They are cut down to it and take the whole,
-          and the average profit is nil. What a farmer pays out of his normal profit or his workers&rsquo; wages is, for
+          {rent.total_rent_pence > 0
+            ? "The rents reckoned exceed all surplus-value of the year. They are cut down to it and take the whole, and the average profit is nil."
+            : "The year yields no surplus-value, so there is nothing from which rent could be paid."}{" "}
+          What a farmer pays out of his normal profit or his workers&rsquo; wages is, for
           Marx, no longer rent in the strict sense (Ch. 45).
         </p>
       )}
@@ -98,8 +100,15 @@ function Terrain({ rent }: { rent: RentSnapshot }) {
     setKeyed(false);
     setChosen(id((placed.find((p) => x < p.left + p.width) ?? placed[last]).step));
   };
+  const leave = () => {
+    setKeyed(false);
+    setChosen(null);
+  };
   const key = (e: KeyboardEvent) => {
-    if (e.key === "Escape") setChosen(null);
+    if (e.key === "Escape") {
+      e.preventDefault(); // or it would also close the capital's card on the surface
+      leave();
+    }
     const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: last }[e.key];
     if (to === undefined) return;
     e.preventDefault();
@@ -148,7 +157,7 @@ function Terrain({ rent }: { rent: RentSnapshot }) {
           onPointerDown={point}
           onPointerLeave={(e) => e.pointerType === "mouse" && setChosen(null)}
           onKeyDown={key}
-          onBlur={() => setChosen(null)}
+          onBlur={leave}
         >
           {placed.map(({ step, left, width }) => (
             <div
@@ -180,7 +189,7 @@ function Terrain({ rent }: { rent: RentSnapshot }) {
         </span>
       </div>
 
-      <div className="gr-scroll">
+      <div className="gr-scroll" tabIndex={0} role="region" aria-label="The soils, their capital and their rents">
         <table className="gr-table gt-table">
           <thead>
             <tr>
@@ -228,7 +237,7 @@ function Terrain({ rent }: { rent: RentSnapshot }) {
         Capital is reckoned at the opening prices of plant, so that yields can be compared.
         {idle.length > 0 &&
           ` Poorer soil lies idle because further capital on better soil still yields more.`}
-        {sum(worst.rows, (i) => i.differential_rent_pence) > 0 &&
+        {sum(worst.rows, (i) => i.differential_rent_pence) >= 50 &&
           ` Soil ${worst.soil.id} is the worst in cultivation, and it too yields differential rent, because ${
             regulator.soil === worst.soil.id
               ? "a later and poorer investment on the same soil"
@@ -346,7 +355,12 @@ function OverTheRun({ rent, averagePPM }: { rent: RentSnapshot; averagePPM: numb
   const grain = series.map((s) => s.grain_price_ppm);
   const land = series.map((s) => s.land_price_pence);
   const topShare = Math.min(highest(share), 10000);
-  const topGrain = highest(grain);
+  // Grain moves by a few parts in a hundred, so its scale begins near its lowest price.
+  const spread = Math.max(Math.max(...grain) - Math.min(...grain), 20_000);
+  const lowGrain = Math.max(Math.min(...grain) - spread * 0.15, 0);
+  const topGrain = Math.max(...grain) + spread * 0.15;
+  const grainY = (v: number) => 100 - ((v - lowGrain) / (topGrain - lowGrain)) * 100;
+  const opening = grainY(1_000_000);
   const topLand = highest(land.map((v) => v ?? 0));
   const crises = series.some((s) => s.crisis);
   return (
@@ -379,6 +393,7 @@ function OverTheRun({ rent, averagePPM }: { rent: RentSnapshot; averagePPM: numb
       <YearPlot
         label="The price of grain, against 100 at the opening"
         {...years}
+        min={lowGrain}
         max={topGrain}
         format={index}
         height={80}
@@ -388,10 +403,12 @@ function OverTheRun({ rent, averagePPM }: { rent: RentSnapshot; averagePPM: numb
             <span>
               <i className="yp-key gt-grain" /> price of grain {index(grain[i])}, against 100 at the opening
             </span>
+            <span>the scale does not begin at zero</span>
           </>
         )}
       >
-        <path className="yp-line gt-grain" d={lineWithGaps(grain, x, y(topGrain))} />
+        {opening > 0 && opening < 100 && <line className="yp-line without" x1="0" x2="100" y1={opening} y2={opening} />}
+        <path className="yp-line gt-grain" d={lineWithGaps(grain, x, grainY)} />
       </YearPlot>
       {land.every((v) => v === null) ? (
         <p className="chart-empty">Without an average rate of interest above nothing, land has no price.</p>
@@ -400,7 +417,7 @@ function OverTheRun({ rent, averagePPM }: { rent: RentSnapshot; averagePPM: numb
           label="The price of the land"
           {...years}
           max={topLand}
-          format={formatPence}
+          format={formatPenceShort}
           height={120}
           readout={(i) => (
             <>
@@ -415,9 +432,10 @@ function OverTheRun({ rent, averagePPM }: { rent: RentSnapshot; averagePPM: numb
         </YearPlot>
       )}
       <p className="gr-note">
-        {rent.land_price_pence !== null &&
-          `The price of land is the year’s rent capitalised at the average rate of interest, now ${formatPPM(averagePPM)}. `}
-        It rises with the rent, and also when interest falls: it <em>&ldquo;has a tendency to rise, even independently of
+        {rent.land_price_pence !== null
+          ? `The price of land is the year’s rent capitalised at the average rate of interest, now ${formatPPM(averagePPM)}. It`
+          : "The price of land"}{" "}
+        rises with the rent, and also when interest falls: it <em>&ldquo;has a tendency to rise, even independently of
         the movement of ground-rent&rdquo;</em> (Ch. 37). Rent in turn{" "}
         <em>&ldquo;may also increase without a rise in price of the agricultural product&rdquo;</em> (Ch. 46)
         {now.rent_pence > first.rent_pence && now.grain_price_ppm < first.grain_price_ppm

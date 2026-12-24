@@ -131,7 +131,7 @@ A copy of the present model with farming added, default levers, 200 years:
 |---|---|---|---|---|---|---|---|
 | 0 | 11.5% | 10.2% | 11.9% | £489 | £286 | 100 | £19,100 |
 | 10 | 11.1% | 9.8% | 11.9% | £674 | £396 | 99 | £25,900 |
-| 30 | 9.8% | 8.4% | 13.8% | £1,397 | £691 | 99 | £71,200 |
+| 30 | 9.8% | 8.4% | 13.8% | £1,397 | £690 | 99 | £71,200 |
 | 60 | 7.8% | 6.7% | 15.0% | £3,167 | £1,456 | 96 | £169,100 |
 | 100 | 6.0% | 4.9% | 19.3% | £8,818 | £2,997 | 95 | £548,100 |
 
@@ -259,7 +259,9 @@ The new cards link to these panels, so their errors come first:
   colliery's rent (Ch. 46) are not simulated.
 - **The wear fund is not lent.** The new exhibit shows that it is several times larger than the hoards. If banks lent it too, interest would be
   much lower. I leave step 4 as approved and say it on the card.
-- **After year 100** rent goes on rising, to 31% of surplus-value at year 200.
+- **After year 100** rent goes on rising, to 31% of surplus-value at year 200 and 67% at year 600. By about year 1,000 it takes the
+  whole, and accumulation ends. Further crises fall between years 672 and 974. This follows from the assumed 7% fall in yields
+  with every doubling of capital. It is not a law that Marx states: he treats constant, falling and rising yields alike.
 - **With extreme levers** the rents reckoned can exceed all surplus-value, for example with a wage of £60 at the opening. Rent then takes all of it
   and the average profit is zero. Marx would no longer call such payments rent, but a deduction from profit or wages.
 

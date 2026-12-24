@@ -161,7 +161,21 @@ func readRent(a assessment, plantPrice, landedPowerBP int64) RentReading {
 		left := a.S - withheld - rho(r.CostPence+withheld)
 		return mulDiv(left, capital, a.Advanced-mulDiv(capital, beta, 10000)+rho(mulDiv(capital, 10000-beta, 10000)))
 	}
-	if !lowerComposition(farm.ConstantPence, farm.VariablePence, a.C, a.V) {
+	// within cuts both rents down to the surplus-value, which is all that rent can be. Marx
+	// would call the rest "a deduction from profit" or wages, and no rent (Ch. 45, 47).
+	within := func(differential, absolute int64) (int64, int64, bool) {
+		if differential+absolute <= a.S {
+			return differential, absolute, false
+		}
+		parts := shareOut(a.S, []int64{differential, absolute})
+		return parts[0], parts[1], true
+	}
+	var withheld int64 // the absolute rent at full power, before any cut
+	if lowerComposition(farm.ConstantPence, farm.VariablePence, a.C, a.V) {
+		left := averageProfit(10000)
+		withheld = max(surplus-left, 0)
+		_, r.AbsoluteLimitPence, _ = within(rho(r.CostPence+left+withheld), withheld)
+	} else {
 		landedPowerBP = 0
 	}
 	r.AverageProfitPence = averageProfit(landedPowerBP)
@@ -169,18 +183,12 @@ func readRent(a assessment, plantPrice, landedPowerBP int64) RentReading {
 		landedPowerBP = 0
 		r.AverageProfitPence = averageProfit(0)
 	}
-	if lowerComposition(farm.ConstantPence, farm.VariablePence, a.C, a.V) {
-		r.AbsoluteLimitPence = max(surplus-averageProfit(10000), 0)
-	}
 	if landedPowerBP > 0 {
-		r.AbsolutePence = mulDiv(max(surplus-r.AverageProfitPence, 0), landedPowerBP, 10000)
+		r.AbsolutePence = min(mulDiv(max(surplus-r.AverageProfitPence, 0), landedPowerBP, 10000), withheld)
 	}
-	r.DifferentialPence = rho(r.CostPence + r.AverageProfitPence + r.AbsolutePence)
-	if r.TotalPence() > a.S {
-		// Rent can be no more than the whole surplus-value. Marx would call the rest
-		// "a deduction from profit" or wages, and no rent (Ch. 45, 47).
-		parts := shareOut(a.S, []int64{r.DifferentialPence, r.AbsolutePence})
-		r.DifferentialPence, r.AbsolutePence, r.AverageProfitPence, r.Reduced = parts[0], parts[1], 0, true
+	r.DifferentialPence, r.AbsolutePence, r.Reduced = within(rho(r.CostPence+r.AverageProfitPence+r.AbsolutePence), r.AbsolutePence)
+	if r.Reduced {
+		r.AverageProfitPence = 0
 	}
 	for i, part := range shareOut(r.DifferentialPence, excess) {
 		r.Investments[i].DifferentialPence = part

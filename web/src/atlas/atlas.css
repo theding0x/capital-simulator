@@ -218,7 +218,7 @@
 .lever-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .lever-label { font-size: 0.78rem; color: var(--ink); }
 .lever-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--gold-bright); font-size: 0.9rem; }
-.lever-sub { font-size: 0.7rem; color: var(--ink-dim); font-style: italic; }
+.lever-sub { font-size: 0.7rem; color: var(--ink-muted); font-style: italic; }
 .lever input[type="range"] {
   -webkit-appearance: none; appearance: none; width: 100%; height: 3px; border-radius: 2px;
   background: var(--border); cursor: pointer; outline: none;
@@ -313,7 +313,7 @@
 }
 .strat-eyebrow {
   font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.18em;
-  text-transform: uppercase; color: var(--ink-dim);
+  text-transform: uppercase; color: var(--ink-muted);
 }
 .strat-h {
   font-family: var(--font-display); font-weight: 700; font-size: 1.4rem;
@@ -738,7 +738,6 @@
 .centre-label > .centre-pbar { color: var(--ink); text-shadow: 0 0 14px rgba(5,5,7,0.95); }
 .centre-label > .centre-lbl { color: var(--ink); text-shadow: 0 0 6px rgba(5,5,7,1), 0 0 12px rgba(5,5,7,0.9); }
 .sf-return { text-transform: none; letter-spacing: normal; padding: 11px 16px; font: 0.86rem var(--font-sans); color: var(--ink); background: var(--surface-raised); border: 1px solid var(--gold); border-radius: var(--radius); cursor: pointer; }
-.sf-back > .strat-eyebrow { color: var(--ink-muted); }
 .sf-return:hover { background: var(--surface-hover); }
 
 .cc { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; pointer-events: auto; padding: 14px 18px 16px; background: rgba(15,16,20,0.96); border: 1px solid var(--border); border-radius: var(--radius-lg); }
@@ -761,6 +760,9 @@
 .zone-surface.stacked .has-card > .cc { margin-top: auto; }
 .zone-surface.stacked .sf-controls { background: rgba(7,8,10,0.75); border-radius: var(--radius); }
 @media (max-width: 480px) {
+  /* the card is a sheet at the foot, and the orbit moves up into the room of the text */
+  .zone-surface.stacked .has-card > .cc { max-height: 34vh; }
+  .zone-surface.stacked .has-card .surface-sub, .zone-surface.stacked .has-card .surface-gloss { display: none; }
   .zone-surface .surface-caption { left: 20px; width: calc(100% - 40px); }
   .sf-controls { gap: 8px; width: 100%; }
   .sf-list { flex: 1 1 100%; min-height: 40px; }

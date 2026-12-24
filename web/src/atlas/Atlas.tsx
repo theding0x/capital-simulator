@@ -343,6 +343,7 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
               <Circulation
                 circulation={snapshot.circulation}
                 capitals={snapshot.capitals}
+                interest={snapshot.distribution.trinity.interest_pence}
                 reduced={reduced}
               />
             )}

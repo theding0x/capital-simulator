@@ -90,7 +90,7 @@ function AsItIs({
         <Row label="Price at which it sells" pence={price} />
         <Row label="Surplus-value produced" pence={c.surplus_pence} swatch="s" />
       </dl>
-      <h3>What the capital receives</h3>
+      <h3>{titles.rent > 0 ? "What the capital and the landowner receive" : "What the capital receives"}</h3>
       <dl>
         <Row label={loss ? "Loss of enterprise" : "Profit of enterprise"} pence={titles.enterprise} swatch="e" />
         <Row label="Interest" pence={titles.interest} swatch="i" />
@@ -98,14 +98,17 @@ function AsItIs({
         <Row label="Total" pence={titles.total} sum />
       </dl>
       <p>
-        {difference >= 50 &&
+        {titles.rent > 0 && aboveValue(difference)}
+        {titles.rent === 0 && difference >= 50 &&
           `It receives ${formatPence(difference)} more than its own workers produced. This is surplus-value of other trades, drawn to it through a price above value.`}
-        {difference <= -50 &&
+        {titles.rent === 0 && difference <= -50 &&
           `Its workers produced ${formatPence(-difference)} more than it receives. The difference goes to other trades, through a price below value.`}
-        {Math.abs(difference) < 50 && "It receives as much surplus-value as its own workers produced."}
+        {titles.rent === 0 && Math.abs(difference) < 50 && "It receives as much surplus-value as its own workers produced."}
       </p>
       <p>
-        {titles.interest === 0
+        {titles.interest === 0 && Math.abs(c.profit_pence) < 50
+          ? "No profit is left to this capital this year."
+          : titles.interest === 0
           ? "No interest is paid this year, so the whole profit is profit of enterprise."
           : loss
             ? "The interest due on its capital is more than its profit. The enterprise makes a loss, which the broken rim of its ring marks."
@@ -122,4 +125,13 @@ function AsItIs({
       )}
     </>
   );
+}
+
+/** Of a capital that pays rent, whose price holds more than the capital itself receives. */
+function aboveValue(difference: number): string {
+  if (difference >= 50)
+    return `Its product sells for ${formatPence(difference)} more than its value. The excess is surplus-value of other trades. Of the total, the landowner draws the rent and the capital keeps the rest.`;
+  if (difference <= -50)
+    return `Its product sells for ${formatPence(-difference)} less than its value, and this surplus-value goes to other trades. Of the total, the landowner draws the rent and the capital keeps the rest.`;
+  return "Its product sells at its value. Of the total, the landowner draws the rent and the capital keeps the rest.";
 }

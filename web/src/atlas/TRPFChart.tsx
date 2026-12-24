@@ -1,5 +1,5 @@
 import type { CrisisRecord, DistSeriesPoint } from "../types";
-import { formatBP, formatPence, seriesArea, seriesLine } from "./animation";
+import { formatBP, formatPence, formatPenceShort, seriesArea, seriesLine } from "./animation";
 import { YearPlot } from "./YearPlot";
 
 const SHOWN = 12; // crises in the table
@@ -60,7 +60,7 @@ export function TRPFChart({ series, crises }: { series: DistSeriesPoint[]; crise
         to={to}
         max={topMass}
         periods={periods}
-        format={formatPence}
+        format={formatPenceShort}
         height={80}
         readout={(i) => (
           <>

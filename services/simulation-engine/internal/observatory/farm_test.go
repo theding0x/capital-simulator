@@ -119,6 +119,27 @@ func TestLayOut(t *testing.T) {
 	}
 }
 
+// The limit is what full power takes, also when rent takes the whole surplus-value, and
+// no lesser power exceeds it.
+func TestRent_LimitIsReached(t *testing.T) {
+	t.Parallel()
+	for _, wage := range []int64{2000, 4500, 5500} {
+		e := seedEconomy()
+		e.abode.BaseWagePence = wage
+		for year := 0; year <= 100; year++ {
+			var a assessment
+			for _, power := range []int64{5000, 9999, 10000} {
+				e.landedPowerBP = power
+				a = e.assess()
+				if r := a.Rent; r.AbsolutePence > r.AbsoluteLimitPence || power == 10000 && r.AbsolutePence != r.AbsoluteLimitPence {
+					t.Fatalf("wage %d, year %d, power %d: %d of %d", wage, year, power, r.AbsolutePence, r.AbsoluteLimitPence)
+				}
+			}
+			e = e.advance(a)
+		}
+	}
+}
+
 // The opening table of the design.
 func TestRent_Opening(t *testing.T) {
 	t.Parallel()

@@ -20,7 +20,7 @@ const NODES: FetishNode[] = [
     title: "Commodity fetishism",
     form: "C — C",
     quote:
-      "A definite social relation between men assumes, in their eyes, the fantastic form of a relation between things.",
+      "There it is a definite social relation between men, that assumes, in their eyes, the fantastic form of a relation between things.",
     citation: "Capital I · Ch. 1 §4",
   },
   {
@@ -29,7 +29,7 @@ const NODES: FetishNode[] = [
     title: "The capital fetish",
     form: "M — M′",
     quote:
-      "Money breeding money — M…M′ — the production process vanished entirely. The most externalised, most fetish-like form of capital.",
+      "The relations of capital assume their most externalised and most fetish-like form in interest-bearing capital.",
     citation: "Capital III · Ch. 24",
   },
   {
@@ -38,7 +38,7 @@ const NODES: FetishNode[] = [
     title: "The trinity formula",
     form: "the trinity",
     quote:
-      "Capital→interest, Land→rent, Labour→wages: the ideological synthesis — an enchanted, perverted, topsy-turvy world — each term an impossible combination.",
+      "It is an enchanted, perverted, topsy-turvy world, in which Monsieur le Capital and Madame la Terre do their ghost-walking as social characters and at the same time directly as mere things.",
     citation: "Capital III · Ch. 48",
   },
   {
@@ -47,7 +47,7 @@ const NODES: FetishNode[] = [
     title: "Illusions of competition",
     form: "competition",
     quote:
-      "The cost-price fetish: c+v appears as the commodity's real value, and profit a mere addition made in exchange.",
+      "this splitting appears in a perverted form on the surface of capitalist production, and consequently in the minds of those captivated by the latter.",
     citation: "Capital III · Ch. 50",
   },
 ];

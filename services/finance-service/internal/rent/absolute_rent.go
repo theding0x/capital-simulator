@@ -138,7 +138,8 @@ func ComputeAbsoluteRent(composition AgriculturalComposition, surplusValueLabour
 // NewAbsoluteRent builds the absolute rent on a parcel. taken is the part of the
 // excess that landed property takes; nil means the whole of it. Returns
 // ErrAbsoluteRentAboveGap or ErrAbsoluteRentAboveExcess when the rent is above
-// either bound.
+// either bound. The two bounds are equal for one and the same product; the caller's
+// figures are not checked against each other, and the lower one holds.
 func NewAbsoluteRent(parcelID string, composition AgriculturalComposition, gap ValuePriceGap, surplusValueLabourMinutes, averageProfitLabourMinutes int64, taken *int64) (AbsoluteRent, error) {
 	excess := ComputeAbsoluteRent(composition, surplusValueLabourMinutes, averageProfitLabourMinutes)
 	absoluteRent := excess
