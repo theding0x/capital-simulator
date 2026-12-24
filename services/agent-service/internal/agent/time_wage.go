@@ -51,6 +51,9 @@ type WorkingDayMinutes struct {
 	Minutes LabourMinutes `json:"minutes"`
 }
 
+// MaxSessionMinutes is a week of minutes, the longest period a session covers.
+const MaxSessionMinutes = 7 * 24 * 60
+
 // OvertimeHours is the number of hours worked beyond the normal working day.
 type OvertimeHours struct {
 	Hours int64 `json:"hours"`
@@ -71,6 +74,13 @@ const (
 	WagePeriodWeekly WagePeriod = "weekly"
 )
 
+// ExactPence is a money amount held as a reduced fraction of pence, so that
+// Marx's 3s. 7 1/5d. survives beside the whole pence actually paid.
+type ExactPence struct {
+	Numerator   int64 `json:"numerator"`
+	Denominator int64 `json:"denominator"`
+}
+
 // NominalWage is the total money received for a working session (normal pay plus
 // overtime). It is the magnitude that appears to the worker as their wage.
 type NominalWage struct {
@@ -85,18 +95,26 @@ type WorkingSession struct {
 	WageFormID            WageFormID            `json:"wage_form_id,omitempty"`
 	DailyLabourPowerValue DailyLabourPowerValue `json:"daily_labour_power_value"`
 	WorkingDayMinutes     WorkingDayMinutes     `json:"working_day_minutes"`
-	OvertimeHours         OvertimeHours         `json:"overtime_hours"`
-	OvertimeRatePence     OvertimeRatePence     `json:"overtime_rate_pence"`
-	WagePeriod            WagePeriod            `json:"wage_period"`
-	CreatedAt             time.Time             `json:"created_at"`
+	// MinutesEmployed is the time actually worked at the normal hour's price.
+	// WorkingDayMinutes is the normal day that fixes that price; employment may
+	// run short of it or beyond it. Zero means no employment.
+	MinutesEmployed   LabourMinutes     `json:"minutes_employed"`
+	OvertimeHours     OvertimeHours     `json:"overtime_hours"`
+	OvertimeRatePence OvertimeRatePence `json:"overtime_rate_pence"`
+	WagePeriod        WagePeriod        `json:"wage_period"`
+	CreatedAt         time.Time         `json:"created_at"`
 }
 
-// MaxDailyPence bounds a daily value so that ComputeHourlyPrice's numerator
-// (pence × at most 60) cannot overflow int64.
-const MaxDailyPence = math.MaxInt64 / 60
+// MaxDailyPence bounds a daily value (and an overtime rate) so that pence ×
+// MaxSessionMinutes cannot overflow int64 in any wage calculation.
+const MaxDailyPence = math.MaxInt64 / MaxSessionMinutes
 
 // ErrDailyPenceTooLarge is returned when a daily value exceeds MaxDailyPence.
 var ErrDailyPenceTooLarge = errors.New("time_wage: daily_labour_power_value.pence is too large")
+
+// ErrOvertimeOutsideNormalDay is returned when overtime is claimed by a session
+// whose ordinary-rate time is not exactly the normal day.
+var ErrOvertimeOutsideNormalDay = errors.New("time_wage: overtime requires minutes_employed to equal the normal working day")
 
 // ErrTimeWageInvalidPeriod is returned when wage_period is neither "daily" nor "weekly".
 var ErrTimeWageInvalidPeriod = errors.New("time_wage: wage_period must be 'daily' or 'weekly'")
@@ -111,17 +129,34 @@ func (s WorkingSession) Validate() error {
 	if s.DailyLabourPowerValue.Pence > MaxDailyPence {
 		return ErrDailyPenceTooLarge
 	}
-	if s.WorkingDayMinutes.Minutes <= 0 {
-		return errors.New("time_wage: working_day_minutes.minutes must be positive")
-	}
-	if s.OvertimeHours.Hours < 0 {
-		return errors.New("time_wage: overtime_hours.hours cannot be negative")
-	}
-	if s.OvertimeRatePence.Pence < 0 {
-		return errors.New("time_wage: overtime_rate_pence.pence cannot be negative")
+	if err := s.ValidateHours(); err != nil {
+		return err
 	}
 	if s.WagePeriod != WagePeriodDaily && s.WagePeriod != WagePeriodWeekly {
 		return ErrTimeWageInvalidPeriod
+	}
+	return nil
+}
+
+// ValidateHours checks the normal day, the time employed and the overtime.
+func (s WorkingSession) ValidateHours() error {
+	if s.WorkingDayMinutes.Minutes <= 0 {
+		return errors.New("time_wage: working_day_minutes.minutes must be positive")
+	}
+	if s.WorkingDayMinutes.Minutes > MaxSessionMinutes {
+		return errors.New("time_wage: working_day_minutes.minutes exceeds a week")
+	}
+	if s.MinutesEmployed < 0 || s.MinutesEmployed > MaxSessionMinutes {
+		return errors.New("time_wage: minutes_employed must be between 0 and a week")
+	}
+	if s.OvertimeHours.Hours < 0 || s.OvertimeHours.Hours > MaxSessionMinutes/60 {
+		return errors.New("time_wage: overtime_hours.hours must be between 0 and a week")
+	}
+	if s.OvertimeRatePence.Pence < 0 || s.OvertimeRatePence.Pence > MaxDailyPence {
+		return errors.New("time_wage: overtime_rate_pence.pence is out of range")
+	}
+	if s.OvertimeHours.Hours > 0 && s.MinutesEmployed != s.WorkingDayMinutes.Minutes {
+		return ErrOvertimeOutsideNormalDay
 	}
 	return nil
 }
@@ -153,17 +188,29 @@ func gcd(a, b int64) int64 {
 	return a
 }
 
-// ComputeSessionWage returns the total nominal money paid for the session:
-// (daily value of labour-power for the normal day) + (overtime hours × overtime rate).
-//
-// The normal day is paid at the daily value of labour-power in full, whatever its
-// length: "Daily or weekly wages remain, despite all this, unchanged" (Ch. 20). The
-// hourly price is only the rational fraction DailyLabourPowerValue / hours (see
-// ComputeHourlyPrice); multiplying it back by the hours returns the daily value
-// exactly, so the wage never passes through a rounded hourly rate. Flooring
-// that rate first (36/10 → 3d.) would pay a 10-hour day at 3s. only 30d. (#523).
+// ComputeOrdinaryPay returns the pay for the time employed at the normal hour's
+// price, as an exact fraction: daily value × minutes employed ÷ normal minutes.
+// The price of the hour is fixed by the normal day; what is paid follows the
+// hours worked (Ch. 20). A non-positive normal day has no price and pays zero.
+func ComputeOrdinaryPay(s WorkingSession) ExactPence {
+	normal := int64(s.WorkingDayMinutes.Minutes)
+	if normal <= 0 {
+		return ExactPence{Denominator: 1}
+	}
+	num := s.DailyLabourPowerValue.Pence * int64(s.MinutesEmployed)
+	g := gcd(num, normal)
+	return ExactPence{Numerator: num / g, Denominator: normal / g}
+}
+
+// ComputeSessionWage returns the total nominal money paid for the session: the
+// ordinary pay, rounded half-up to a whole penny once, plus overtime hours at
+// the overtime rate. The hourly rate itself is never rounded: flooring 3 3/5d.
+// to 3d. first would pay a 10-hour day at 3s. only 30d. (#523).
 func ComputeSessionWage(s WorkingSession) NominalWage {
-	normalPay := s.DailyLabourPowerValue.Pence
-	overtimePay := s.OvertimeHours.Hours * s.OvertimeRatePence.Pence
-	return NominalWage{Pence: normalPay + overtimePay}
+	exact := ComputeOrdinaryPay(s)
+	pence := exact.Numerator / exact.Denominator
+	if r := exact.Numerator % exact.Denominator; r >= exact.Denominator-r {
+		pence++
+	}
+	return NominalWage{Pence: pence + s.OvertimeHours.Hours*s.OvertimeRatePence.Pence}
 }

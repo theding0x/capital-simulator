@@ -1223,6 +1223,7 @@ export interface NominalWage {
 export interface NominalWageComputeInput {
   daily_labour_power_value: number;
   working_day_minutes: number;
+  minutes_employed?: number;
   overtime_hours?: number;
   overtime_rate_pence?: number;
   reserve_army_magnitude?: number;
@@ -1231,6 +1232,7 @@ export interface NominalWageComputeInput {
 
 export interface NominalWageComputeResult {
   nominal_wage: NominalWage;
+  ordinary_pay_exact: { numerator: number; denominator: number };
   reserve_army_pressure_bp?: number;
   compressed_wage_pence?: number;
 }
@@ -1241,11 +1243,13 @@ export interface WorkingSession {
   wage_form_id?: string;
   daily_labour_power_value: { pence: number };
   working_day_minutes: { minutes: number };
+  minutes_employed: number;
   overtime_hours: { hours: number };
   overtime_rate_pence: { pence: number };
   wage_period: "daily" | "weekly";
   created_at: string;
   hourly_price: HourlyPriceOfLabour;
+  ordinary_pay_exact: { numerator: number; denominator: number };
   nominal_wage: NominalWage;
 }
 
@@ -1254,6 +1258,7 @@ export interface CreateWorkingSessionInput {
   wage_form_id?: string;
   daily_labour_power_value?: number;
   working_day_minutes: number;
+  minutes_employed?: number;
   overtime_hours: number;
   overtime_rate_pence: number;
   wage_period: "daily" | "weekly";

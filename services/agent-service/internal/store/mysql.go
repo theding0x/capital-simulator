@@ -1239,12 +1239,13 @@ func (m *MySQL) CreateWorkingSession(ctx context.Context, s agent.WorkingSession
 	}
 	const q = `INSERT INTO time_wage_sessions
 		(id, agent_id, wage_form_id, daily_labour_power_value, working_day_minutes,
-		 overtime_hours, overtime_rate_pence, wage_period, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 minutes_employed, overtime_hours, overtime_rate_pence, wage_period, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(s.ID), string(s.AgentID), wfID,
 		s.DailyLabourPowerValue.Pence,
 		int64(s.WorkingDayMinutes.Minutes),
+		int64(s.MinutesEmployed),
 		s.OvertimeHours.Hours,
 		s.OvertimeRatePence.Pence,
 		string(s.WagePeriod),
@@ -1258,14 +1259,14 @@ func (m *MySQL) CreateWorkingSession(ctx context.Context, s agent.WorkingSession
 
 func (m *MySQL) GetWorkingSession(ctx context.Context, id agent.WorkingSessionID) (agent.WorkingSession, error) {
 	const q = `SELECT id, agent_id, wage_form_id, daily_labour_power_value, working_day_minutes,
-		overtime_hours, overtime_rate_pence, wage_period, created_at
+		COALESCE(minutes_employed, working_day_minutes), overtime_hours, overtime_rate_pence, wage_period, created_at
 		FROM time_wage_sessions WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	var s agent.WorkingSession
 	var sid, aid, period string
 	var wfID sql.NullString
-	var dlpv, wdm, oth, orp int64
-	err := row.Scan(&sid, &aid, &wfID, &dlpv, &wdm, &oth, &orp, &period, &s.CreatedAt)
+	var dlpv, wdm, emp, oth, orp int64
+	err := row.Scan(&sid, &aid, &wfID, &dlpv, &wdm, &emp, &oth, &orp, &period, &s.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.WorkingSession{}, ErrNotFound
 	}
@@ -1279,6 +1280,7 @@ func (m *MySQL) GetWorkingSession(ctx context.Context, id agent.WorkingSessionID
 	}
 	s.DailyLabourPowerValue = agent.DailyLabourPowerValue{Pence: dlpv}
 	s.WorkingDayMinutes = agent.WorkingDayMinutes{Minutes: agent.LabourMinutes(wdm)}
+	s.MinutesEmployed = agent.LabourMinutes(emp)
 	s.OvertimeHours = agent.OvertimeHours{Hours: oth}
 	s.OvertimeRatePence = agent.OvertimeRatePence{Pence: orp}
 	s.WagePeriod = agent.WagePeriod(period)
@@ -1287,7 +1289,7 @@ func (m *MySQL) GetWorkingSession(ctx context.Context, id agent.WorkingSessionID
 
 func (m *MySQL) ListWorkingSessions(ctx context.Context, agentID agent.AgentID) ([]agent.WorkingSession, error) {
 	const q = `SELECT id, agent_id, wage_form_id, daily_labour_power_value, working_day_minutes,
-		overtime_hours, overtime_rate_pence, wage_period, created_at
+		COALESCE(minutes_employed, working_day_minutes), overtime_hours, overtime_rate_pence, wage_period, created_at
 		FROM time_wage_sessions WHERE agent_id = ? ORDER BY created_at`
 	rows, err := m.db.QueryContext(ctx, q, string(agentID))
 	if err != nil {
@@ -1299,8 +1301,8 @@ func (m *MySQL) ListWorkingSessions(ctx context.Context, agentID agent.AgentID) 
 		var s agent.WorkingSession
 		var sid, aid, period string
 		var wfID sql.NullString
-		var dlpv, wdm, oth, orp int64
-		if err := rows.Scan(&sid, &aid, &wfID, &dlpv, &wdm, &oth, &orp, &period, &s.CreatedAt); err != nil {
+		var dlpv, wdm, emp, oth, orp int64
+		if err := rows.Scan(&sid, &aid, &wfID, &dlpv, &wdm, &emp, &oth, &orp, &period, &s.CreatedAt); err != nil {
 			return nil, err
 		}
 		s.ID = agent.WorkingSessionID(sid)
@@ -1310,6 +1312,7 @@ func (m *MySQL) ListWorkingSessions(ctx context.Context, agentID agent.AgentID) 
 		}
 		s.DailyLabourPowerValue = agent.DailyLabourPowerValue{Pence: dlpv}
 		s.WorkingDayMinutes = agent.WorkingDayMinutes{Minutes: agent.LabourMinutes(wdm)}
+		s.MinutesEmployed = agent.LabourMinutes(emp)
 		s.OvertimeHours = agent.OvertimeHours{Hours: oth}
 		s.OvertimeRatePence = agent.OvertimeRatePence{Pence: orp}
 		s.WagePeriod = agent.WagePeriod(period)

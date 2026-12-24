@@ -221,6 +221,7 @@ func TestGetWorkingSession_OK(t *testing.T) {
 		AgentID:               "worker-xyz",
 		DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 		WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+		MinutesEmployed:       720,
 		OvertimeHours:         agent.OvertimeHours{Hours: 0},
 		OvertimeRatePence:     agent.OvertimeRatePence{Pence: 0},
 		WagePeriod:            agent.WagePeriodDaily,
@@ -278,6 +279,7 @@ func TestListWorkingSessions(t *testing.T) {
 			AgentID:               agent.AgentID(agentID),
 			DailyLabourPowerValue: agent.DailyLabourPowerValue{Pence: 36},
 			WorkingDayMinutes:     agent.WorkingDayMinutes{Minutes: 720},
+			MinutesEmployed:       720,
 			WagePeriod:            agent.WagePeriodDaily,
 		}
 		if _, err := mem.CreateWorkingSession(t.Context(), s); err != nil {
@@ -493,4 +495,81 @@ func TestComputeNominalWage_BadRequest(t *testing.T) {
 			t.Fatalf("status = %d, want 400", rr.Code)
 		}
 	})
+}
+
+// #594: the wage is the hour's price times the hours employed. Omitting
+// minutes_employed means the normal day; an explicit 0 means no employment.
+func TestTimeWage_MinutesEmployed(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		extra      map[string]any
+		pence      int64
+		num, denom int64
+	}{
+		"omitted":   {nil, 36, 36, 1},
+		"10h→12h":   {map[string]any{"working_day_minutes": 600, "minutes_employed": 720}, 43, 216, 5},
+		"6h of 12h": {map[string]any{"minutes_employed": 360}, 18, 18, 1},
+		"no work":   {map[string]any{"minutes_employed": 0}, 0, 0, 1},
+	} {
+		body := map[string]any{
+			"agent_id": "w1", "daily_labour_power_value": 36,
+			"working_day_minutes": 720, "wage_period": "daily",
+		}
+		for k, v := range tc.extra {
+			body[k] = v
+		}
+		h := httpapi.New(store.NewMemory(), nil)
+		for path, handle := range map[string]http.HandlerFunc{
+			"/v1/time-wages/sessions":     h.CreateWorkingSession,
+			"/v1/time-wages/nominal-wage": h.ComputeNominalWage,
+		} {
+			if path == "/v1/time-wages/nominal-wage" {
+				delete(body, "agent_id")
+				delete(body, "wage_period")
+			} else {
+				body["agent_id"], body["wage_period"] = "w1", "daily"
+			}
+			b, _ := json.Marshal(body)
+			rr := httptest.NewRecorder()
+			handle(rr, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b)))
+			var resp struct {
+				NominalWage struct {
+					Pence int64 `json:"pence"`
+				} `json:"nominal_wage"`
+				Exact struct {
+					Numerator   int64 `json:"numerator"`
+					Denominator int64 `json:"denominator"`
+				} `json:"ordinary_pay_exact"`
+			}
+			if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+				t.Fatalf("%s %s: decode: %v", name, path, err)
+			}
+			if resp.NominalWage.Pence != tc.pence || resp.Exact.Numerator != tc.num || resp.Exact.Denominator != tc.denom {
+				t.Errorf("%s %s: status %d, wage %d (%d/%d), want %d (%d/%d)", name, path, rr.Code,
+					resp.NominalWage.Pence, resp.Exact.Numerator, resp.Exact.Denominator, tc.pence, tc.num, tc.denom)
+			}
+		}
+	}
+}
+
+func TestTimeWage_RejectsBadMinutesEmployed(t *testing.T) {
+	t.Parallel()
+	h := httpapi.New(store.NewMemory(), nil)
+	for name, body := range map[string]string{
+		"negative":             `{"daily_labour_power_value":36,"working_day_minutes":720,"minutes_employed":-1}`,
+		"short day + overtime": `{"daily_labour_power_value":36,"working_day_minutes":720,"minutes_employed":480,"overtime_hours":1,"overtime_rate_pence":4}`,
+	} {
+		rr := httptest.NewRecorder()
+		h.ComputeNominalWage(rr, httptest.NewRequest(http.MethodPost, "/v1/time-wages/nominal-wage", bytes.NewBufferString(body)))
+		if rr.Code != http.StatusBadRequest {
+			t.Errorf("%s: nominal-wage status = %d, want 400", name, rr.Code)
+		}
+		session := `{"agent_id":"w1","wage_period":"daily",` + body[1:]
+		rr = httptest.NewRecorder()
+		h.CreateWorkingSession(rr, httptest.NewRequest(http.MethodPost, "/v1/time-wages/sessions", bytes.NewBufferString(session)))
+		if rr.Code != http.StatusBadRequest {
+			t.Errorf("%s: sessions status = %d, want 400", name, rr.Code)
+		}
+	}
 }

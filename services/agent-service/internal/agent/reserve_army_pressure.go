@@ -86,7 +86,9 @@ func (p ReserveArmyPressure) compress(nominal int64) int64 {
 		return nominal
 	}
 	retained := 10000 - p.PressureBP()
-	return roundHalfUpDiv(nominal*retained, 10000)
+	// Whole ten-thousands and the remainder are scaled apart, so that a large
+	// wage cannot overflow int64 in nominal × retained.
+	return nominal/10000*retained + roundHalfUpDiv(nominal%10000*retained, 10000)
 }
 
 // roundHalfUpDiv divides num by den (den > 0, num >= 0), rounding halves up.

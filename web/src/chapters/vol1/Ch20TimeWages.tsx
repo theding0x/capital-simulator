@@ -23,7 +23,7 @@ function TimeWageInsight({
       </h2>
       <p className="v1-ch20-insight-prose">
         The daily price of labour-power is set first; the hourly price is a
-        derivative — the day's pay divided by hours worked. Hold the daily wage
+        derivative — the day's pay divided by the hours of the normal day. Hold the daily wage
         constant and stretch the working day from 8h to 12h to 16h: the hourly
         price drops by a third, then by half. The capitalist appears to pay the
         same wage; the worker's labour is in fact purchased at a progressively
@@ -71,12 +71,22 @@ function PriceOscillationCoda() {
   );
 }
 
+// The whole pence paid for the ordinary hours: the total less overtime.
+function ordinaryPay(s: WorkingSession): number {
+  return (
+    s.nominal_wage.pence -
+    s.overtime_hours.hours * s.overtime_rate_pence.pence
+  );
+}
+
 export function Ch20TimeWages() {
   const { modern } = useCurrency();
   const fmt = usePounds(PENCE_PER_POUND.PRE_DECIMAL);
   const [agentID, setAgentID] = useState("");
   const [dailyPence, setDailyPence] = useState(36);
   const [workingDayHours, setWorkingDayHours] = useState(12);
+  // The raw input text; null follows the normal day until the reader edits it.
+  const [hoursEmployed, setHoursEmployed] = useState<string | null>(null);
   const [overtimeHours, setOvertimeHours] = useState(0);
   const [overtimeRate, setOvertimeRate] = useState(0);
   const [wagePeriod, setWagePeriod] = useState<"daily" | "weekly">("daily");
@@ -91,6 +101,7 @@ export function Ch20TimeWages() {
         agent_id: agentID,
         daily_labour_power_value: dailyPence,
         working_day_minutes: workingDayHours * 60,
+        minutes_employed: Number(hoursEmployed ?? workingDayHours) * 60,
         overtime_hours: overtimeHours,
         overtime_rate_pence: overtimeRate,
         wage_period: wagePeriod,
@@ -155,6 +166,17 @@ export function Ch20TimeWages() {
               max={24}
               value={workingDayHours}
               onChange={(e) => setWorkingDayHours(Number(e.target.value))}
+              required
+            />
+          </label>
+          <label>
+            Hours employed at the normal price
+            <input
+              type="number"
+              min={0}
+              max={24}
+              value={hoursEmployed ?? workingDayHours}
+              onChange={(e) => setHoursEmployed(e.target.value)}
               required
             />
           </label>
@@ -237,11 +259,19 @@ export function Ch20TimeWages() {
               <h3>Nominal Wage</h3>
               <p className="ch20-card-subtitle">Total money received</p>
               <dl>
-                <dt>Normal pay</dt>
+                <dt>Pay for {result.minutes_employed / 60}h employed</dt>
                 <dd>
                   {modern
-                    ? fmt(result.daily_labour_power_value.pence)
-                    : `${result.daily_labour_power_value.pence}p`}
+                    ? fmt(ordinaryPay(result))
+                    : `${ordinaryPay(result)}p`}
+                  {!modern && result.ordinary_pay_exact.denominator > 1 && (
+                    <>
+                      {" "}
+                      (exactly {result.ordinary_pay_exact.numerator}/
+                      {result.ordinary_pay_exact.denominator}d, paid to the
+                      nearest penny)
+                    </>
+                  )}
                 </dd>
                 {result.overtime_hours.hours > 0 && (
                   <>
