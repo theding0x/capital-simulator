@@ -88,6 +88,31 @@ func (c *Client) CommodityCapitalValue(ctx context.Context, id circulation.Commo
 	return money.Rescale(*v, simulationPencePerPound), nil
 }
 
+// SurplusValueOf returns the s of the commodity circuit's opening C′, derived
+// by simulation-engine from living labour, in canonical pence.
+func (c *Client) SurplusValueOf(ctx context.Context, id circulation.CommodityCircuitID) (circulation.Pence, error) {
+	body, err := c.get(ctx, "/v1/commodity-circuits/", string(id), ErrUnknownCommodityCircuit)
+	if err != nil {
+		return 0, err
+	}
+	var out struct {
+		Initial struct {
+			SurplusPence *int64 `json:"surplus_pence"`
+		} `json:"initial"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return 0, fmt.Errorf("circuits: decode simulation-engine response: %w", err)
+	}
+	s := out.Initial.SurplusPence
+	if s == nil {
+		return 0, errors.New("circuits: simulation-engine response has no initial.surplus_pence")
+	}
+	if *s < 0 || *s > math.MaxInt64/money.PencePerPound {
+		return 0, fmt.Errorf("circuits: simulation-engine returned an unrepresentable s %d", *s)
+	}
+	return money.Rescale(*s, simulationPencePerPound), nil
+}
+
 // CommodityCircuitOf returns the commodity circuit that the industrial
 // capital id names: the circuit in which this capital's C′ appears. It is
 // empty when the capital names none.

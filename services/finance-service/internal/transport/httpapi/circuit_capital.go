@@ -4,6 +4,9 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/pkg/value"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/pnode"
 )
 
@@ -26,4 +29,10 @@ func (h *Handler) circuitCapital(w http.ResponseWriter, r *http.Request, moneyCi
 		writeError(w, http.StatusBadGateway, "could not read the money circuit from simulation-engine")
 	}
 	return pnode.Capital{}, false
+}
+
+// circuitPence expresses a circuit's labour-time in decimal pence, rounding
+// down so that no surplus-value is overstated.
+func circuitPence(m value.LabourMinutes) decpence.Pence {
+	return decpence.Pence(int64(m) / (money.LabourMinutesPerPound / decpence.PerPound))
 }

@@ -1180,6 +1180,7 @@ All price/cost magnitudes in this chapter are integer **centi-units** (×100). A
 
 **Opens Part IV.** `finance-service` gains a new bounded context `internal/merchant/` with `commercial_capital.go`. Commercial capital (merchant's capital) is money-capital and commodity-capital separated off from the industrial circuit and made independent — M—C—M′ — its exclusive function being the realisation of surplus-value already produced. The central invariant: `SurplusValueProduced == 0` in all four functions.
 
+- **Amended by #600.** Only `FunctionRealisation` can now be recorded: storage, transport and distribution return `ErrIncidentalFunction` (422). Where the notes below speak of four functions, they describe the chapter as first built.
 - **Domain types.** `CommercialCapitalFunction` (named int type; four consts: `FunctionRealisation=0`, `FunctionStorage=1`, `FunctionTransport=2`, `FunctionDistribution=3`). `CommercialCapitalID` + `NewCommercialCapitalID()` (96-bit crypto/rand hex). `CommercialCapital` (persisted entity) via `NewCommercialCapital(moneyAdvanced, description, fn)` — returns `ErrNonPositiveMoney` if moneyAdvanced ≤ 0; sets `SurplusValueProduced=0`. `MerchantCircuit` (value object, M—C—M′) via `NewMerchantCircuit` — `Profit()` = M′−M; `Validate()` returns `ErrNonPositiveMoney` or `ErrNoProfit`. `CommodityCapitalForm` (value object, c+v+s decomposition, SourceCapital == "industrial") via `NewCommodityCapitalForm` — `TotalValue()` = c+v+s; `Validate()` returns `ErrNonIndustrialSource` or `ErrNegativeMagnitude`. `LinenMerchantExample` (seed fixture) via `LinenMerchant()` — £3,000 / 30,000 yards / 10p per yard. Sentinel errors: `ErrNonPositiveMoney`, `ErrNoProfit`, `ErrNonIndustrialSource`, `ErrNegativeMagnitude`.
 - **Store.** `Store` interface gains three methods (`CreateCommercialCapital`, `GetCommercialCapital`, `ListCommercialCapitals`). `memory.go` adds `commercialCapitals map`. `mysql.go` adds three methods + `scanCommercialCapital` (all-scalar scan). Migrations `00031_v3_ch16_commercial_capital.sql` (table `commercial_capitals`) and `00032_v3_ch16_seed.sql` (three seed records `5eed000000000000001601`–`5eed000000000000001603`: linen merchant £3,000/realisation, industrial handoff £600/realisation, storage variant £1,500/storage). Down deletes only those seed IDs.
 - **HTTP endpoints (3).** `POST /v1/merchant/commercial-capital` (400 bad JSON; 422 ErrNonPositiveMoney; 201+Location), `GET /v1/merchant/commercial-capital` (list, `items` never null), `GET /v1/merchant/commercial-capital/{id}` (404 missing). Proxied through api-gateway under `/v1/merchant/`.
@@ -1666,3 +1667,14 @@ separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.m
 - **Price revolutions (Ch. 15/16).** The adjusted figures are realised gain, never negative; the price movement is reported as `price_transfer_pence`, any excess fall as `capital_lost_pence`.
 - **Organic change (Vol. III Ch. 7).** `original_variable`/`new_variable` let the rate rise with a relatively rising v.
 - Illustrative, not Marx's: the Ch. 13 labour-day splits, the Ch. 7 magnitude rows 0705/0707, and the Ch. 49 split of s.
+
+### Node C′—M′ warnings, second reflection pass (#600)
+
+The common contradiction was a magnitude that the law says is determined elsewhere, but that the caller could assert.
+
+- **Merchant's profit comes out of s.** `commercial-profit` and `price-formation` take s from a `money_circuit_id`; turnover takes the rate from a `general_rate_id`; the general rate and social aggregate accept `commercial_capital`, p̄′ = ΣS / (ΣC + B) (finance migration `00165`).
+- **Commercial capital in its pure form.** Storage, transport and distribution are refused (seed `00166`); they belong to Vol. II Ch. 6.
+- **Prices.** `POST /v1/prices` derives both values from commodity-service and accepts only the crystallised money-commodity.
+- **The fork at M′** capitalises at most s; the above-value remainder is `price_transfer_pence`.
+- **Circulation deductions** can read s from the capital's own circuit (`surplus_source=circuit`), converted to 240 pence per pound.
+- **Without a circuit id** the finance figures remain the caller's, so that Marx's examples stand alone.

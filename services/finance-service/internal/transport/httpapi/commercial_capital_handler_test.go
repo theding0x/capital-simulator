@@ -151,8 +151,8 @@ func TestCreateThenGetCommercialCapital(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	// Create: Marx §2 storage example — £3,000 advanced to store linen stock.
-	body := `{"money_advanced":300000,"commodity_description":"linen warehouse stock","function":1}`
+	// Ch. 16's linen merchant: £3,000 advanced to buy and sell.
+	body := `{"money_advanced":300000,"commodity_description":"linen merchant","function":0}`
 	createRes, err := http.Post(ts.URL+"/v1/merchant/commercial-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -187,7 +187,7 @@ func TestCreateThenGetCommercialCapital(t *testing.T) {
 	if fetched.SurplusValueProduced != 0 {
 		t.Errorf("fetched.SurplusValueProduced = %d, want 0", fetched.SurplusValueProduced)
 	}
-	if fetched.Function != merchant.FunctionStorage {
-		t.Errorf("fetched.Function = %d, want FunctionStorage (1)", fetched.Function)
+	if fetched.Function != merchant.FunctionRealisation {
+		t.Errorf("fetched.Function = %d, want FunctionRealisation (0)", fetched.Function)
 	}
 }

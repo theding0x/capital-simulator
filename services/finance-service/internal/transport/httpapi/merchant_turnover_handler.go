@@ -13,6 +13,8 @@ type merchantTurnoverRequest struct {
 	GeneralRateBP    int64          `json:"general_rate_bp"`
 	TurnoverCount    int64          `json:"turnover_count"`
 	UnitsPerTurnover int64          `json:"units_per_turnover"`
+	// GeneralRateID takes the rate from a stored general rate of profit.
+	GeneralRateID string `json:"general_rate_id"`
 }
 
 // CreateMerchantTurnover handles POST /v1/merchant/turnover. Returns 400 on
@@ -23,6 +25,13 @@ func (h *Handler) CreateMerchantTurnover(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	rate, err := h.sourceGeneralRate(r.Context(), req.GeneralRateID, req.GeneralRateBP)
+	if err != nil {
+		writeProvenanceError(w, err)
+		return
+	}
+	req.GeneralRateBP = rate
 
 	mt, err := merchant.NewMerchantTurnover(
 		req.MoneyAdvanced,
@@ -81,6 +90,8 @@ type turnoverEffectRequest struct {
 	GeneralRateBP    int64          `json:"general_rate_bp"`
 	UnitsPerTurnover int64          `json:"units_per_turnover"`
 	TurnoverCounts   []int64        `json:"turnover_counts"`
+	// GeneralRateID takes the rate from a stored general rate of profit.
+	GeneralRateID string `json:"general_rate_id"`
 }
 
 // ComputeTurnoverEffect handles POST /v1/merchant/turnover-effect. This is a
@@ -92,6 +103,13 @@ func (h *Handler) ComputeTurnoverEffect(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	rate, err := h.sourceGeneralRate(r.Context(), req.GeneralRateID, req.GeneralRateBP)
+	if err != nil {
+		writeProvenanceError(w, err)
+		return
+	}
+	req.GeneralRateBP = rate
 
 	analysis, err := merchant.NewTurnoverEffectAnalysis(
 		req.MoneyAdvanced,

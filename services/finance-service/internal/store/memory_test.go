@@ -1830,12 +1830,12 @@ func TestMemory_ListCommercialCapitals_NewestFirst(t *testing.T) {
 	m := NewMemory()
 	ctx := context.Background()
 
-	// §1 realisation, §2 storage — second should appear first in the list.
+	// Two realisation advances — the second should appear first in the list.
 	first, err := merchant.NewCommercialCapital(300000, "linen (realisation)", merchant.FunctionRealisation)
 	if err != nil {
 		t.Fatalf("new first: %v", err)
 	}
-	second, err := merchant.NewCommercialCapital(300000, "linen (storage)", merchant.FunctionStorage)
+	second, err := merchant.NewCommercialCapital(300000, "coats (realisation)", merchant.FunctionRealisation)
 	if err != nil {
 		t.Fatalf("new second: %v", err)
 	}

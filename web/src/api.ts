@@ -1635,10 +1635,12 @@ export const circulationCostsApi = {
       body: JSON.stringify({ industrial_capital_id, kind, pence, commodity_supply_id }),
     }),
 
-  aggregate: (industrial_capital_id: string, period?: string, surplus_value_pence?: number) => {
+  // surplus: s in pence (240 per £), or "circuit" to read it from the capital's C′.
+  aggregate: (industrial_capital_id: string, period?: string, surplus?: number | "circuit") => {
     const params = new URLSearchParams({ industrial_capital_id });
     if (period) params.set("period", period);
-    if (surplus_value_pence !== undefined) params.set("surplus_value_pence", String(surplus_value_pence));
+    if (surplus === "circuit") params.set("surplus_source", "circuit");
+    else if (surplus !== undefined) params.set("surplus_value_pence", String(surplus));
     return http<import("./types").AggregateCirculationCostsResult>(`/v1/circulation-costs/aggregate?${params}`);
   },
 
@@ -2386,7 +2388,7 @@ export const financeApi = {
     http<import("./types").ProductionSphereResponse>("/v1/avgprofit/spheres", { method: "POST", body: JSON.stringify(input) }),
 
   // Vol. III Ch. 9 — Formation of a General Rate of Profit
-  computeGeneralProfitRate: (input: { spheres: { name: string; c: number; v: number; s_rate: number }[] }) =>
+  computeGeneralProfitRate: (input: { spheres: { name: string; c: number; v: number; s_rate: number }[]; commercial_capital?: number }) =>
     http<import("./types").GeneralProfitRateResponse>("/v1/avgprofit/general-rate", {
       method: "POST",
       body: JSON.stringify(input),
@@ -2402,7 +2404,7 @@ export const financeApi = {
     http<{ items: import("./types").PriceOfProductionResponse[] }>("/v1/avgprofit/price-of-production").then((r) => r.items),
   getPriceOfProduction: (id: string) =>
     http<import("./types").PriceOfProductionResponse>(`/v1/avgprofit/price-of-production/${id}`),
-  computeSocialAggregate: (input: { spheres: { name: string; c: number; v: number; s_rate: number; used_up_c?: number }[] }) =>
+  computeSocialAggregate: (input: { spheres: { name: string; c: number; v: number; s_rate: number; used_up_c?: number }[]; commercial_capital?: number }) =>
     http<import("./types").GeneralRateAggregate>("/v1/avgprofit/social-aggregate", {
       method: "POST",
       body: JSON.stringify(input),
@@ -2560,9 +2562,9 @@ export const financeApi = {
 
   // Vol. III Ch. 17 — Commercial Profit
   createCommercialProfit: (body: {
-    productive_capital: number;
+    productive_capital?: number; // with money_circuit_id, omitted = its c + v
     commercial_capital: number;
-    surplus_value: number;
+    surplus_value?: number; // with money_circuit_id, omitted = its s
     money_circuit_id?: string;
   }) =>
     http<import("./types").CommercialProfitResponse>("/v1/merchant/commercial-profit", {
@@ -2576,11 +2578,12 @@ export const financeApi = {
   getCommercialProfit: (id: string) =>
     http<import("./types").CommercialProfitResponse>(`/v1/merchant/commercial-profit/${id}`),
   computeCommercialPriceFormation: (body: {
-    constant_capital: number;
-    variable_capital: number;
-    surplus_value: number;
+    constant_capital?: number; // c, v and s: state all three, or money_circuit_id
+    variable_capital?: number;
+    surplus_value?: number;
     merchant_capital: number;
     circulation_costs?: number; // decimal pence; omitted = 0
+    money_circuit_id?: string;
   }) =>
     http<import("./types").CommercialPriceFormationResponse>("/v1/merchant/price-formation", {
       method: "POST",
@@ -2590,7 +2593,8 @@ export const financeApi = {
   // Vol. III Ch. 18 — Merchant Turnover
   createMerchantTurnover: (body: {
     money_advanced: number;
-    general_rate_bp: number;
+    general_rate_bp?: number;
+    general_rate_id?: string; // takes the rate from a stored general rate
     turnover_count: number;
     units_per_turnover: number;
   }) =>
@@ -2606,7 +2610,8 @@ export const financeApi = {
     http<import("./types").MerchantTurnoverResponse>(`/v1/merchant/turnover/${id}`),
   computeTurnoverEffect: (body: {
     money_advanced: number;
-    general_rate_bp: number;
+    general_rate_bp?: number;
+    general_rate_id?: string; // takes the rate from a stored general rate
     units_per_turnover: number;
     turnover_counts: number[];
   }) =>

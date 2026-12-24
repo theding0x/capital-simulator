@@ -12,40 +12,14 @@ function num(n: number): string {
   return n.toLocaleString("en-GB");
 }
 
-interface FunctionMeta {
-  value: CommercialCapitalFunction;
-  label: string;
-  description: string;
-}
-
-// The four functions of commercial capital — §1–§4. None produces surplus-value.
-const FUNCTIONS: FunctionMeta[] = [
-  {
-    value: 0,
-    label: "Realisation",
-    description:
-      "§1: The merchant converts C′ into M′ for the industrial capitalist, realising surplus-value already produced. M—C—M′.",
-  },
-  {
-    value: 1,
-    label: "Storage",
-    description:
-      "§2: The merchant holds stock, bearing warehousing costs while awaiting a favourable price. No surplus-value produced.",
-  },
-  {
-    value: 2,
-    label: "Transport",
-    description:
-      "§3: The merchant moves commodities from production to consumption. Use-value is added for the buyer; no surplus-value for the merchant.",
-  },
-  {
-    value: 3,
-    label: "Distribution",
-    description:
-      "§4: Breaking bulk, re-packaging and allied activities. Again, no surplus-value is generated.",
-  },
+// Ch. 16's "incidental functions", which market-service models under Vol. II Ch. 6.
+const STRIPPED_FUNCTIONS = [
+  { label: "Storage", description: "Forming and keeping a supply of commodities." },
+  { label: "Transport", description: "Carriage, which adds value to the commodity carried." },
+  { label: "Distribution", description: "Making commodities available in a distributable form." },
 ];
 
+// Records made before the pure form was enforced may still carry 1–3.
 const FUNCTION_LABELS: Record<CommercialCapitalFunction, string> = {
   0: "Realisation",
   1: "Storage",
@@ -72,7 +46,6 @@ export function Ch16CommercialCapital() {
   const [commodityDescription, setCommodityDescription] = useState(
     "Linen merchant: £3,000 advanced, 30,000 yards at 10p/yard",
   );
-  const [fn, setFn] = useState<CommercialCapitalFunction>(0);
   const [createError, setCreateError] = useState<string | null>(null);
 
   // MerchantCircuit profit calculator (client-side; value object not persisted).
@@ -99,7 +72,7 @@ export function Ch16CommercialCapital() {
       await financeApi.createCommercialCapital({
         money_advanced: moneyAdvanced,
         commodity_description: commodityDescription,
-        function: fn,
+        function: 0,
       });
       await refreshItems();
     } catch (e) {
@@ -152,21 +125,19 @@ export function Ch16CommercialCapital() {
         </div>
       </section>
 
-      {/* Four functions taxonomy */}
-      <section className="v3-ch16-section" aria-label="Four functions of commercial capital">
-        <h4>The four functions of commercial capital (§1–§4)</h4>
+      {/* The pure form */}
+      <section className="v3-ch16-section" aria-label="The pure form of commercial capital">
+        <h4>The pure form: buying and selling</h4>
         <p className="v3-ch16-subintro">
-          All four produce <strong>zero</strong> surplus-value. The merchant's
-          profit is always a redistribution of industrial surplus-value.
+          Realisation (C′→M′) is the merchant's own function and produces{" "}
+          <strong>zero</strong> surplus-value. Marx strips off the processes that merely
+          continue production within circulation:
         </p>
         <ul className="v3-ch16-functions">
-          {FUNCTIONS.map((f) => (
-            <li key={f.value} className="v3-ch16-function">
-              <span className="v3-ch16-function-label">
-                §{f.value + 1} {f.label}
-                <span className="v3-ch16-function-zero"> · s=0</span>
-              </span>
-              <span className="v3-ch16-function-desc">{f.description}</span>
+          {STRIPPED_FUNCTIONS.map((f) => (
+            <li key={f.label} className="v3-ch16-function">
+              <span className="v3-ch16-function-label">{f.label}</span>
+              <span className="v3-ch16-function-desc">{f.description} See Vol. II Ch. 6.</span>
             </li>
           ))}
         </ul>
@@ -243,19 +214,6 @@ export function Ch16CommercialCapital() {
               onChange={(e) => setCommodityDescription(e.target.value)}
               className="v3-ch16-text-input"
             />
-          </label>
-          <label>
-            Function
-            <select
-              value={fn}
-              onChange={(e) => setFn(Number(e.target.value) as CommercialCapitalFunction)}
-            >
-              {FUNCTIONS.map((f) => (
-                <option key={f.value} value={f.value}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
           </label>
           <button type="button" className="v3-ch16-btn" onClick={handleCreate}>
             Record

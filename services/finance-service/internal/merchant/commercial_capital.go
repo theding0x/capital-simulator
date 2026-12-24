@@ -4,25 +4,19 @@
 // Commercial capital (merchant's capital) is a form of the metamorphosis of
 // commodity-capital and money-capital — M—C—M′ — that is separated off from
 // the industrial circuit and becomes an independent mode of capital. Its
-// specific function is the realisation of surplus-value (converting C′ into
-// M′); it does not produce surplus-value of its own. The four functions
-// distinguished here correspond to Marx's §1–§4 in the chapter:
+// specific function is buying and selling: the realisation of the value of C′.
+// It produces no value and no surplus-value.
 //
-//	§1 Realisation — the merchant buys C′ from the industrial capitalist below
-//	                 its value and sells it at its value (Ch. 17: "he sells the
-//	                 commodities at 1,062 + 18 = 1,080, i.e., at their price of
-//	                 production … precisely because he has bought them from the
-//	                 industrial capitalist below their value"). Ch. 16 states
-//	                 only that £3,000 becomes £3,300; how is deferred to Ch. 17,
-//	                 and MerchantCircuit enforces Ch. 17's answer.
-//	§2 Storage     — the merchant holds stock until market conditions improve.
-//	§3 Transport   — value is added by carriage, but only use-value to the buyer;
-//	                 no new surplus-value from the merchant's standpoint.
-//	§4 Distribution — breaking bulk, packaging, etc. — again no new s.
+// Storage, transport and distribution are not among its functions. Ch. 16
+// calls them "production processes continuing within the process of
+// circulation", "sometimes confused with the distinct functions of
+// merchant's or commercial capital", and obtains the pure form of commercial
+// capital "after stripping it of all these incidental functions". Vol. II Ch. 6
+// models them, and the value transport adds, in market-service.
 //
-// The central invariant across all four functions is that
-// SurplusValueProduced == 0: commercial capital is parasitic on the
-// surplus-value produced in the industrial circuit.
+// Ch. 16 states only that £3,000 becomes £3,300; how is deferred to Ch. 17,
+// whose answer MerchantCircuit enforces: the merchant buys below value and
+// sells at value ("he sells the commodities at 1,062 + 18 = 1,080").
 package merchant
 
 import (
@@ -66,25 +60,24 @@ var (
 	ErrValueMismatch = errors.New("merchant: commodity_value must equal c+v+s")
 )
 
-// CommercialCapitalFunction enumerates the four functions of commercial capital
-// distinguished in Vol. III Ch. 16. None produces surplus-value.
+// CommercialCapitalFunction names a function a merchant may be found
+// performing. Only FunctionRealisation belongs to commercial capital; the
+// others are retained so that records made before #600 can still be read.
 type CommercialCapitalFunction int
 
 const (
-	// FunctionRealisation — §1: the merchant converts C′ into M′ for the
+	// FunctionRealisation: the merchant converts C′ into M′ for the
 	// industrial capitalist, realising the surplus-value already produced.
 	FunctionRealisation CommercialCapitalFunction = 0
-	// FunctionStorage — §2: the merchant holds stock of commodities, bearing
-	// the costs of warehousing while awaiting a favourable price.
-	FunctionStorage CommercialCapitalFunction = 1
-	// FunctionTransport — §3: the merchant moves commodities from the site of
-	// production to the site of consumption. Transport adds use-value to the
-	// buyer but creates no surplus-value for the merchant.
-	FunctionTransport CommercialCapitalFunction = 2
-	// FunctionDistribution — §4: breaking bulk, re-packaging and allied
-	// activities. Again, no surplus-value is generated.
+	// FunctionStorage, FunctionTransport and FunctionDistribution are the
+	// incidental functions Ch. 16 strips off. NewCommercialCapital refuses them.
+	FunctionStorage      CommercialCapitalFunction = 1
+	FunctionTransport    CommercialCapitalFunction = 2
 	FunctionDistribution CommercialCapitalFunction = 3
 )
+
+// ErrIncidentalFunction is returned for a function other than realisation.
+var ErrIncidentalFunction = errors.New("merchant: commercial capital's function is buying and selling; storage, transport and distribution are productive processes continued in circulation (Vol. II Ch. 6)")
 
 // CommercialCapitalID identifies a persisted commercial-capital record.
 // 96-bit hex from crypto/rand, like every other domain ID in the simulator.
@@ -110,18 +103,22 @@ type CommercialCapital struct {
 	ID                   CommercialCapitalID       `json:"id"`
 	MoneyAdvanced        Pence                     `json:"money_advanced"`         // decimal pence; >0
 	CommodityDescription string                    `json:"commodity_description"`  // textual description of the commodity handled
-	Function             CommercialCapitalFunction `json:"function"`               // realisation/storage/transport/distribution
+	Function             CommercialCapitalFunction `json:"function"`               // realisation
 	SurplusValueProduced Pence                     `json:"surplus_value_produced"` // decimal pence; always 0 — invariant of commercial capital
 	CreatedAt            time.Time                 `json:"created_at"`
 }
 
 // NewCommercialCapital constructs a CommercialCapital from the money advanced, a
 // commodity description, and the merchant's function. It returns ErrNonPositiveMoney
-// if moneyAdvanced ≤ 0. SurplusValueProduced is always 0. No ID or timestamp is
+// if moneyAdvanced ≤ 0 and ErrIncidentalFunction for any function but
+// realisation. SurplusValueProduced is always 0. No ID or timestamp is
 // assigned — the store does that on persistence.
 func NewCommercialCapital(moneyAdvanced Pence, commodityDescription string, fn CommercialCapitalFunction) (CommercialCapital, error) {
 	if moneyAdvanced <= 0 {
 		return CommercialCapital{}, ErrNonPositiveMoney
+	}
+	if fn != FunctionRealisation {
+		return CommercialCapital{}, ErrIncidentalFunction
 	}
 	return CommercialCapital{
 		MoneyAdvanced:        moneyAdvanced,
