@@ -5,16 +5,17 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // clearingHouseSettlementRequest is the body for POST /v1/credit/clearing-house-settlements.
 // net_balance (the balance settled in money, equal to money_used) is computed
 // server-side and must not be supplied by the caller.
 type clearingHouseSettlementRequest struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	TotalClaims int64  `json:"total_claims"`
-	MoneyUsed   int64  `json:"money_used"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	TotalClaims decpence.Pence `json:"total_claims"`
+	MoneyUsed   decpence.Pence `json:"money_used"`
 }
 
 // CreateClearingHouseSettlement handles POST /v1/credit/clearing-house-settlements.

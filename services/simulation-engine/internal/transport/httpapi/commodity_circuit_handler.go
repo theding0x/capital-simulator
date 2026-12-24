@@ -441,6 +441,42 @@ func (h *Handler) CloseCommodityCircuit(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, toCommodityCircuitResponse(closed))
 }
 
+// BranchCommodityMoney handles POST /v1/commodity-circuits/{id}/money-branching.
+// It forks the realised M′ into reproduction fund, revenue and capitalised
+// surplus (Vol. II Ch. 3). Computed on demand, not persisted. 409 while C′ is
+// not wholly sold; 400 when the revenue asked for contradicts the surplus
+// realised or the reproduction mode.
+func (h *Handler) BranchCommodityMoney(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RevenuePence int64 `json:"revenue_pence"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cc, err := h.CommodityCircuits.GetCommodityCircuit(r.Context(), circulation.CommodityCircuitID(r.PathValue("id")))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "commodity circuit not found")
+			return
+		}
+		h.writeServerError(w, err)
+		return
+	}
+	b, err := cc.BranchMoney(circulation.Pence(req.RevenuePence))
+	switch {
+	case errors.Is(err, circulation.ErrCommodityCapitalUnrealised):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, circulation.ErrBranchingNegative), errors.Is(err, circulation.ErrBranchingCapitalUnreplaced),
+		errors.Is(err, circulation.ErrBranchingExceedsSurplus), errors.Is(err, circulation.ErrBranchingModeMismatch):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		h.writeServerError(w, err)
+	default:
+		writeJSON(w, http.StatusOK, b)
+	}
+}
+
 // GetCommodityCircuitAggregate handles GET /v1/commodity-circuits/aggregate.
 // Returns totals across all circuits for the social-capital lens.
 func (h *Handler) GetCommodityCircuitAggregate(w http.ResponseWriter, r *http.Request) {

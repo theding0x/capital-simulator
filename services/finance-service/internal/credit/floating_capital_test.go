@@ -3,6 +3,8 @@ package credit
 import (
 	"math"
 	"testing"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // ── Fixtures from Capital Vol. III Ch. 31 ────────────────────────────────────
@@ -91,8 +93,8 @@ func TestNewLoanCapitalVelocity_20x5(t *testing.T) {
 	if v.LoanCapitalCreated != 10000 {
 		t.Errorf("LoanCapitalCreated: got %d, want 10000", v.LoanCapitalCreated)
 	}
-	if v.LoanCapitalCreated != v.MoneyAmount*v.TimesLent {
-		t.Errorf("invariant LoanCapitalCreated == MoneyAmount × TimesLent violated: %d != %d", v.LoanCapitalCreated, v.MoneyAmount*v.TimesLent)
+	if v.LoanCapitalCreated != v.MoneyAmount*decpence.Pence(v.TimesLent) {
+		t.Errorf("invariant LoanCapitalCreated == MoneyAmount × TimesLent violated: %d != %d", v.LoanCapitalCreated, v.MoneyAmount*decpence.Pence(v.TimesLent))
 	}
 }
 

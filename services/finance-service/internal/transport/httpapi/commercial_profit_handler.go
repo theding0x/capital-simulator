@@ -11,9 +11,9 @@ import (
 // The caller supplies productive_capital and commercial_capital (pence, both > 0)
 // and surplus_value (pence, >= 0).
 type commercialProfitRequest struct {
-	ProductiveCapital int64 `json:"productive_capital"`
-	CommercialCapital int64 `json:"commercial_capital"`
-	SurplusValue      int64 `json:"surplus_value"`
+	ProductiveCapital merchant.Pence `json:"productive_capital"`
+	CommercialCapital merchant.Pence `json:"commercial_capital"`
+	SurplusValue      merchant.Pence `json:"surplus_value"`
 }
 
 // CreateCommercialProfit handles POST /v1/merchant/commercial-profit. Returns

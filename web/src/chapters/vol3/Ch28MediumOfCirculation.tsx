@@ -16,11 +16,15 @@ function coinShareBP(obs: CurrencyObservation): number {
   return Math.floor((obs.coin_function_amount * 10000) / obs.total_currency_outstanding);
 }
 
+// Mirror of ClassifyCurrency in the Go domain: Ch. 28 fixes no threshold.
 function classifyCurrency(obs: CurrencyObservation): string {
-  const bp = coinShareBP(obs);
-  if (bp >= 7500) return "Coin function dominant (revenue expenditure / retail)";
-  if (bp >= 2500) return "Mixed: both revenue expenditure and capital transfer";
-  return "Capital-transfer function dominant (productive-capital movement)";
+  if (obs.coin_function_amount > obs.capital_transfer_amount) {
+    return "revenue expenditure predominates: demand between consumers and dealers";
+  }
+  if (obs.capital_transfer_amount > obs.coin_function_amount) {
+    return "capital transfer predominates: demand between capitalists";
+  }
+  return "neither revenue expenditure nor capital transfer predominates";
 }
 
 export function Ch28MediumOfCirculation() {

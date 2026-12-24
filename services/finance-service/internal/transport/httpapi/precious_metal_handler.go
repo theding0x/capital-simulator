@@ -5,13 +5,14 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // createGoldReserveRequest is the body for POST /v1/credit/gold-reserves.
 type createGoldReserveRequest struct {
-	Name        string `json:"name"`
-	Amount      int64  `json:"amount"`
-	Description string `json:"description"`
+	Name        string         `json:"name"`
+	Amount      decpence.Pence `json:"amount"`
+	Description string         `json:"description"`
 }
 
 // createRateOfExchangeRequest is the body for POST /v1/credit/rates-of-exchange.

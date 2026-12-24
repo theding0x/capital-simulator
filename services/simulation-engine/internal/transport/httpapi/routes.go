@@ -30,6 +30,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("POST /v1/commodity-circuits/{id}/partial-sales", h.RecordCommodityPartialSale)
 	s.HandleFunc("POST /v1/commodity-circuits/{id}/mp-source", h.LinkCommodityMPSource)
 	s.HandleFunc("POST /v1/commodity-circuits/{id}/close", h.CloseCommodityCircuit)
+	s.HandleFunc("POST /v1/commodity-circuits/{id}/money-branching", h.BranchCommodityMoney)
 
 	// Vol. II Ch. 7 — The Turnover Time and the Number of Turnovers
 	s.HandleFunc("POST /v1/turnovers", h.CreateTurnover)

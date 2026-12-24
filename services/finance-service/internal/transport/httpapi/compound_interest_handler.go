@@ -5,20 +5,26 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // compoundInterestRequest is the body for POST /v1/credit/compound-interest.
 type compoundInterestRequest struct {
-	Principal   int64             `json:"principal"`
+	Principal   decpence.Pence    `json:"principal"`
 	RateBP      int64             `json:"rate_bp"`
 	PeriodYears int64             `json:"period_years"`
 	FetishForm  credit.FetishForm `json:"fetish_form"`
 	// ProfitRateBP, when positive, asks that the rate be presupposed by that
 	// rate of profit (Ch. 24 note 1): rate_bp < profit_rate_bp. Not persisted.
 	ProfitRateBP int64 `json:"profit_rate_bp,omitempty"`
-	// WorkdayMinutes, when positive, caps the last period's interest claim by
-	// the surplus-labour a working day can yield. Not persisted.
-	WorkdayMinutes int64 `json:"workday_minutes,omitempty"`
+	// WorkdayMinutes, when non-zero, caps the last period's interest claim by
+	// the surplus-labour of the period: (workday_minutes − necessary_minutes)
+	// × labourers × working_days (zero labourers or days read as 1). Not
+	// persisted.
+	WorkdayMinutes   int64 `json:"workday_minutes,omitempty"`
+	NecessaryMinutes int64 `json:"necessary_minutes,omitempty"`
+	Labourers        int64 `json:"labourers,omitempty"`
+	WorkingDays      int64 `json:"working_days,omitempty"`
 }
 
 // CreateCompoundInterestSchedule handles POST /v1/credit/compound-interest.
@@ -91,8 +97,14 @@ func checkCompoundBounds(sched credit.CompoundInterestSchedule, req compoundInte
 			return err
 		}
 	}
-	if req.WorkdayMinutes > 0 {
-		return credit.AccumulationLimit{WorkdayMinutes: req.WorkdayMinutes}.CheckClaim(sched)
+	limit := credit.AccumulationLimit{
+		WorkdayMinutes:   req.WorkdayMinutes,
+		NecessaryMinutes: req.NecessaryMinutes,
+		Labourers:        req.Labourers,
+		WorkingDays:      req.WorkingDays,
+	}
+	if limit != (credit.AccumulationLimit{}) {
+		return limit.CheckClaim(sched)
 	}
 	return nil
 }

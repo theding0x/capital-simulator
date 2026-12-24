@@ -26,6 +26,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 34 sentinel errors.
@@ -128,10 +130,10 @@ type NoteIssueConstraint struct {
 	ID             NoteIssueConstraintID `json:"id"`
 	Name           string                `json:"name"`
 	Regime         BankActRegime         `json:"regime"`
-	MaxNotes       int64                 `json:"max_notes"`
-	GoldBacking    int64                 `json:"gold_backing"`
-	UnbackedLimit  int64                 `json:"unbacked_limit"`
-	NotesBeyondMax int64                 `json:"notes_beyond_max"`
+	MaxNotes       decpence.Pence        `json:"max_notes"`        // decimal pence
+	GoldBacking    decpence.Pence        `json:"gold_backing"`     // decimal pence
+	UnbackedLimit  decpence.Pence        `json:"unbacked_limit"`   // decimal pence
+	NotesBeyondMax decpence.Pence        `json:"notes_beyond_max"` // decimal pence
 	Description    string                `json:"description"`
 	CreatedAt      time.Time             `json:"created_at"`
 }
@@ -150,7 +152,7 @@ type NoteIssueConstraint struct {
 // (unbackedLimit=1 447 500 000, notesBeyondMax=48 883 000 decimal pence). The
 // £14m of the founding Act is the fiduciary limit, not a gold stock; the gold
 // backing of the fixtures is illustrative.
-func NewNoteIssueConstraint(name string, regime BankActRegime, goldBacking, unbackedLimit, notesBeyondMax int64, description string) (NoteIssueConstraint, error) {
+func NewNoteIssueConstraint(name string, regime BankActRegime, goldBacking, unbackedLimit, notesBeyondMax decpence.Pence, description string) (NoteIssueConstraint, error) {
 	if !regime.IsValid() {
 		return NoteIssueConstraint{}, ErrInvalidBankActRegime
 	}
@@ -198,7 +200,7 @@ func (id CurrencyPrincipleAnalysisID) IsZero() bool { return id == "" }
 // Invariant: GoldDrainCorrelatesWithPrices is always false (forced by constructor).
 type CurrencyPrincipleAnalysis struct {
 	ID                            CurrencyPrincipleAnalysisID `json:"id"`
-	GoldReserveChange             int64                       `json:"gold_reserve_change"`
+	GoldReserveChange             decpence.Pence              `json:"gold_reserve_change"` // decimal pence
 	CommodityPriceChange          int64                       `json:"commodity_price_change"`
 	InterestRateChange            int64                       `json:"interest_rate_change"`
 	GoldDrainCorrelatesWithPrices bool                        `json:"gold_drain_correlates_with_prices"`
@@ -210,7 +212,7 @@ type CurrencyPrincipleAnalysis struct {
 // refutes the Currency Principle's claim.
 //
 //	goldDrainCorrelatesWithPrices == true → ErrGoldDrainMustNotCorrelate
-func NewCurrencyPrincipleAnalysis(goldReserveChange, commodityPriceChange, interestRateChange int64, goldDrainCorrelatesWithPrices bool, description string) (CurrencyPrincipleAnalysis, error) {
+func NewCurrencyPrincipleAnalysis(goldReserveChange decpence.Pence, commodityPriceChange, interestRateChange int64, goldDrainCorrelatesWithPrices bool, description string) (CurrencyPrincipleAnalysis, error) {
 	if goldDrainCorrelatesWithPrices {
 		return CurrencyPrincipleAnalysis{}, ErrGoldDrainMustNotCorrelate
 	}
@@ -223,6 +225,15 @@ func NewCurrencyPrincipleAnalysis(goldReserveChange, commodityPriceChange, inter
 	}, nil
 }
 
+// InterestRunsCounterToGold reports whether the record shows the positive law
+// Ch. 34 draws from Hubbard: "a decrease in the quantity of gold raises only
+// the interest rate, whereas an increase in the quantity of gold lowers the
+// interest rate". A record with no movement in either shows nothing.
+func (a CurrencyPrincipleAnalysis) InterestRunsCounterToGold() bool {
+	return (a.GoldReserveChange < 0 && a.InterestRateChange > 0) ||
+		(a.GoldReserveChange > 0 && a.InterestRateChange < 0)
+}
+
 // ── GoldDrain ────────────────────────────────────────────────────────────────
 
 // GoldDrain is a value type (not persisted independently) recording a movement
@@ -231,15 +242,15 @@ func NewCurrencyPrincipleAnalysis(goldReserveChange, commodityPriceChange, inter
 //
 // Invariant: Amount >= 0.
 type GoldDrain struct {
-	Amount      int64  `json:"amount"`
-	IsExport    bool   `json:"is_export"`
-	Description string `json:"description"`
+	Amount      decpence.Pence `json:"amount"` // decimal pence
+	IsExport    bool           `json:"is_export"`
+	Description string         `json:"description"`
 }
 
 // NewGoldDrain builds and validates a GoldDrain.
 //
 //	amount < 0 → ErrNegativeGoldDrain
-func NewGoldDrain(amount int64, isExport bool, description string) (GoldDrain, error) {
+func NewGoldDrain(amount decpence.Pence, isExport bool, description string) (GoldDrain, error) {
 	if amount < 0 {
 		return GoldDrain{}, ErrNegativeGoldDrain
 	}

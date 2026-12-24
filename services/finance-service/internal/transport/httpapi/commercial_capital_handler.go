@@ -11,9 +11,9 @@ import (
 // The caller supplies the money advanced (pence), a commodity description, and
 // the merchant's function (0=realisation, 1=storage, 2=transport, 3=distribution).
 type commercialCapitalRequest struct {
-	MoneyAdvanced        int64  `json:"money_advanced"`
-	CommodityDescription string `json:"commodity_description"`
-	Function             int    `json:"function"`
+	MoneyAdvanced        merchant.Pence `json:"money_advanced"`
+	CommodityDescription string         `json:"commodity_description"`
+	Function             int            `json:"function"`
 }
 
 // CreateCommercialCapital handles POST /v1/merchant/commercial-capital. Returns

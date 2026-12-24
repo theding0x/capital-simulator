@@ -9,10 +9,10 @@ import (
 
 // merchantTurnoverRequest is the body for POST /v1/merchant/turnover.
 type merchantTurnoverRequest struct {
-	MoneyAdvanced    int64 `json:"money_advanced"`
-	GeneralRateBP    int64 `json:"general_rate_bp"`
-	TurnoverCount    int64 `json:"turnover_count"`
-	UnitsPerTurnover int64 `json:"units_per_turnover"`
+	MoneyAdvanced    merchant.Pence `json:"money_advanced"`
+	GeneralRateBP    int64          `json:"general_rate_bp"`
+	TurnoverCount    int64          `json:"turnover_count"`
+	UnitsPerTurnover int64          `json:"units_per_turnover"`
 }
 
 // CreateMerchantTurnover handles POST /v1/merchant/turnover. Returns 400 on
@@ -77,10 +77,10 @@ func (h *Handler) GetMerchantTurnover(w http.ResponseWriter, r *http.Request) {
 
 // turnoverEffectRequest is the body for POST /v1/merchant/turnover-effect.
 type turnoverEffectRequest struct {
-	MoneyAdvanced    int64   `json:"money_advanced"`
-	GeneralRateBP    int64   `json:"general_rate_bp"`
-	UnitsPerTurnover int64   `json:"units_per_turnover"`
-	TurnoverCounts   []int64 `json:"turnover_counts"`
+	MoneyAdvanced    merchant.Pence `json:"money_advanced"`
+	GeneralRateBP    int64          `json:"general_rate_bp"`
+	UnitsPerTurnover int64          `json:"units_per_turnover"`
+	TurnoverCounts   []int64        `json:"turnover_counts"`
 }
 
 // ComputeTurnoverEffect handles POST /v1/merchant/turnover-effect. This is a

@@ -41,6 +41,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 28 sentinel errors.
@@ -88,8 +90,8 @@ func (f CurrencyFunction) IsValid() bool {
 // ReserveFund is the cash reserve held against convertibility demands
 // (e.g. the Banking Department's reserve at the Bank of England 1844).
 type ReserveFund struct {
-	Amount      int64  `json:"amount"`      // pence; >= 0
-	Description string `json:"description"` // e.g. "Banking Department reserve"
+	Amount      decpence.Pence `json:"amount"`      // decimal pence; >= 0
+	Description string         `json:"description"` // e.g. "Banking Department reserve"
 }
 
 // TookeFullartonAnalysis documents the three categories Tooke/Fullarton
@@ -145,9 +147,9 @@ func (id CurrencyObservationID) IsZero() bool { return id == "" }
 type CurrencyObservation struct {
 	ID                       CurrencyObservationID `json:"id"`
 	Name                     string                `json:"name"`
-	TotalCurrencyOutstanding int64                 `json:"total_currency_outstanding"` // pence; > 0
-	CoinFunctionAmount       int64                 `json:"coin_function_amount"`       // pence; revenue expenditure
-	CapitalTransferAmount    int64                 `json:"capital_transfer_amount"`    // pence; productive-capital transfers
+	TotalCurrencyOutstanding decpence.Pence        `json:"total_currency_outstanding"` // decimal pence; > 0
+	CoinFunctionAmount       decpence.Pence        `json:"coin_function_amount"`       // decimal pence; revenue expenditure
+	CapitalTransferAmount    decpence.Pence        `json:"capital_transfer_amount"`    // decimal pence; productive-capital transfers
 	ReserveFund              ReserveFund           `json:"reserve_fund"`
 	Description              string                `json:"description"`
 	CreatedAt                time.Time             `json:"created_at"`
@@ -161,9 +163,9 @@ type CurrencyObservation struct {
 //	reserveFund.Amount < 0                 → ErrNegativeReserve
 func NewCurrencyObservation(
 	name string,
-	total int64,
-	coinAmount int64,
-	capitalTransferAmount int64,
+	total decpence.Pence,
+	coinAmount decpence.Pence,
+	capitalTransferAmount decpence.Pence,
 	reserveFund ReserveFund,
 	description string,
 ) (CurrencyObservation, error) {
@@ -196,21 +198,36 @@ func (obs CurrencyObservation) CoinShareBP() int64 {
 	if obs.TotalCurrencyOutstanding == 0 {
 		return 0
 	}
-	return (obs.CoinFunctionAmount * 10000) / obs.TotalCurrencyOutstanding
+	return int64((obs.CoinFunctionAmount * 10000) / obs.TotalCurrencyOutstanding)
 }
 
-// ClassifyCurrency returns a brief description of the coin-vs-capital split
-// for the given observation, mirroring Marx's distinction.
+// ClassifyCurrency says which of the two kinds of demand is the larger in the
+// observation: currency spent as revenue, or currency transferring capital.
+// Both are equally currency; the chapter fixes no threshold between them.
 func ClassifyCurrency(obs CurrencyObservation) string {
-	coinBP := obs.CoinShareBP()
 	switch {
-	case coinBP >= 7000:
-		return "predominantly coin function: currency serves mainly revenue expenditure (retail/consumer)"
-	case coinBP >= 2500:
-		return "mixed function: currency serves both revenue expenditure and capital transfer"
+	case obs.CoinFunctionAmount > obs.CapitalTransferAmount:
+		return "revenue expenditure predominates: demand between consumers and dealers"
+	case obs.CapitalTransferAmount > obs.CoinFunctionAmount:
+		return "capital transfer predominates: demand between capitalists"
 	default:
-		return "predominantly capital-transfer function: currency moves productive capital between capitalists"
+		return "neither revenue expenditure nor capital transfer predominates"
 	}
+}
+
+// PredominantCurrencyDemand is Ch. 28's law of the cycle: "the demand for
+// currency between consumers and dealers predominates in periods of
+// prosperity, and the demand for currency between capitalists predominates in
+// periods of depression" (read here as crisis and the stagnation after it).
+// ok is false for the phases the passage does not rule on.
+func PredominantCurrencyDemand(phase IndustrialCyclePhase) (f CurrencyFunction, ok bool) {
+	switch phase {
+	case PhaseProsperity:
+		return FunctionCoin, true
+	case PhaseCrisis, PhaseInactivity:
+		return FunctionCapitalTransfer, true
+	}
+	return 0, false
 }
 
 // NewTookeFullartonAnalysis returns the standard analysis of what Tooke and

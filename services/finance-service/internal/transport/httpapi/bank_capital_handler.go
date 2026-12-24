@@ -13,16 +13,16 @@ import (
 
 // bankCapitalComponentRequest mirrors credit.BankCapitalComponent in a request body.
 type bankCapitalComponentRequest struct {
-	Amount      int64  `json:"amount"`
-	Kind        int    `json:"kind"`
-	Description string `json:"description"`
+	Amount      decpence.Pence `json:"amount"`
+	Kind        int            `json:"kind"`
+	Description string         `json:"description"`
 }
 
 // bankCapitalRequest is the body for POST /v1/credit/bank-capital.
 type bankCapitalRequest struct {
 	Name             string                        `json:"name"`
-	CashAmount       int64                         `json:"cash_amount"`
-	SecuritiesAmount int64                         `json:"securities_amount"`
+	CashAmount       decpence.Pence                `json:"cash_amount"`
+	SecuritiesAmount decpence.Pence                `json:"securities_amount"`
 	Components       []bankCapitalComponentRequest `json:"components"`
 	Description      string                        `json:"description"`
 }

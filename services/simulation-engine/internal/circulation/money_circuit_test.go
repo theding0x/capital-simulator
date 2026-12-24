@@ -11,7 +11,11 @@ import (
 
 // TestPurchasePhaseValidate_SpinningMill1871 checks the proportional law from §I.
 // "weekly wage of its 50 labourers amounts to £50, £372 must be spent for means
-// of production" — 3,000 total labour-hours with 3,000 capacity-hours in MP.
+// of production". The hours here are 5,120, not Marx's 3,000: §I speaks of
+// 3,000 hours, 1,500 of them surplus, while §II gives s = £78 on v = £50 and
+// £128 of new value. Half and half would make s = v, so the two cannot both
+// hold; the model keeps the money magnitudes and derives the hours from £128 at
+// the MELT (#596, R-961bc5).
 func TestPurchasePhaseValidate_SpinningMill1871(t *testing.T) {
 	t.Parallel()
 	p := circulation.PurchasePhase{

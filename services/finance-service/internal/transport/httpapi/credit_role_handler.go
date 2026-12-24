@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/store"
 )
 
@@ -12,14 +13,14 @@ import (
 
 // stockCompanyRequest is the body for POST /v1/credit/stock-companies.
 type stockCompanyRequest struct {
-	Name            string `json:"name"`
-	FixedCapital    int64  `json:"fixed_capital"`
-	FloatingCapital int64  `json:"floating_capital"`
-	TotalCapital    int64  `json:"total_capital"`
-	ManagerName     string `json:"manager_name"`
-	ManagerTitle    string `json:"manager_title"`
-	ManagerWage     int64  `json:"manager_wage_minutes"`
-	Description     string `json:"description"`
+	Name            string         `json:"name"`
+	FixedCapital    decpence.Pence `json:"fixed_capital"`
+	FloatingCapital decpence.Pence `json:"floating_capital"`
+	TotalCapital    decpence.Pence `json:"total_capital"`
+	ManagerName     string         `json:"manager_name"`
+	ManagerTitle    string         `json:"manager_title"`
+	ManagerWage     int64          `json:"manager_wage_minutes"`
+	Description     string         `json:"description"`
 }
 
 // CreateStockCompany handles POST /v1/credit/stock-companies.
@@ -94,11 +95,11 @@ func (h *Handler) GetStockCompany(w http.ResponseWriter, r *http.Request) {
 
 // cooperativeFactoryRequest is the body for POST /v1/credit/cooperative-factories.
 type cooperativeFactoryRequest struct {
-	Name            string `json:"name"`
-	WorkerOwned     bool   `json:"worker_owned"`
-	WorkerCount     int64  `json:"worker_count"`
-	CapitalAdvanced int64  `json:"capital_advanced"`
-	Description     string `json:"description"`
+	Name            string         `json:"name"`
+	WorkerOwned     bool           `json:"worker_owned"`
+	WorkerCount     int64          `json:"worker_count"`
+	CapitalAdvanced decpence.Pence `json:"capital_advanced"`
+	Description     string         `json:"description"`
 }
 
 // CreateCooperativeFactory handles POST /v1/credit/cooperative-factories.

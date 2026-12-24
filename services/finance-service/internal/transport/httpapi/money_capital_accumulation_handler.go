@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // moneyCapitalAccumulationRequest is the body for POST /v1/credit/money-capital-accumulation.
@@ -13,9 +14,9 @@ type moneyCapitalAccumulationRequest struct {
 	Phase            credit.IndustrialCyclePhase `json:"phase"`
 	InterestRateBP   int64                       `json:"interest_rate_bp"`
 	Period           string                      `json:"period"`
-	LoanableAmount   int64                       `json:"loanable_amount"`
+	LoanableAmount   decpence.Pence              `json:"loanable_amount"`
 	LoanableAbundant bool                        `json:"loanable_abundant"`
-	IdleAmount       int64                       `json:"idle_amount"`
+	IdleAmount       decpence.Pence              `json:"idle_amount"`
 	IdleDescription  string                      `json:"idle_description"`
 	MoneyGrowthBP    int64                       `json:"money_growth_bp"`
 	RealGrowthBP     int64                       `json:"real_growth_bp"`

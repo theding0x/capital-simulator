@@ -24,6 +24,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 35 sentinel errors.
@@ -96,22 +98,22 @@ func (id GoldReserveID) IsZero() bool { return id == "" }
 
 // GoldReserve is a persisted entity recording the gold stock at the Bank of
 // England at a specific historical moment (Vol. III Ch. 35). Amount is in
-// pence (integer). ID and CreatedAt are assigned by the store.
+// decimal pence. ID and CreatedAt are assigned by the store.
 //
 // Invariant: Amount >= 0.
 type GoldReserve struct {
-	ID          GoldReserveID `json:"id"`
-	Name        string        `json:"name"`
-	Amount      int64         `json:"amount"`
-	Description string        `json:"description"`
-	CreatedAt   time.Time     `json:"created_at"`
+	ID          GoldReserveID  `json:"id"`
+	Name        string         `json:"name"`
+	Amount      decpence.Pence `json:"amount"` // decimal pence
+	Description string         `json:"description"`
+	CreatedAt   time.Time      `json:"created_at"`
 }
 
 // NewGoldReserve constructs a GoldReserve. ID and CreatedAt are left zero —
 // the store assigns them.
 //
 //	amount < 0 → ErrNegativeGoldReserveAmount
-func NewGoldReserve(name string, amount int64, description string) (GoldReserve, error) {
+func NewGoldReserve(name string, amount decpence.Pence, description string) (GoldReserve, error) {
 	if amount < 0 {
 		return GoldReserve{}, ErrNegativeGoldReserveAmount
 	}
@@ -185,14 +187,14 @@ func NewBalanceOfPaymentsID() BalanceOfPaymentsID {
 // (surplus); negative is adverse (deficit).
 type BalanceOfPayments struct {
 	ID          BalanceOfPaymentsID `json:"id"`
-	NetBalance  int64               `json:"net_balance"`
+	NetBalance  decpence.Pence      `json:"net_balance"` // decimal pence
 	Favourable  bool                `json:"favourable"`
 	Description string              `json:"description"`
 }
 
 // NewBalanceOfPayments constructs a BalanceOfPayments. ID is set; Favourable
 // is derived as netBalance > 0.
-func NewBalanceOfPayments(netBalance int64, description string) BalanceOfPayments {
+func NewBalanceOfPayments(netBalance decpence.Pence, description string) BalanceOfPayments {
 	return BalanceOfPayments{
 		ID:          NewBalanceOfPaymentsID(),
 		NetBalance:  netBalance,
@@ -218,7 +220,7 @@ func NewGoldFlowID() GoldFlowID {
 // ── GoldFlow ──────────────────────────────────────────────────────────────────
 
 // GoldFlow is a value type recording a directional movement of gold — inward
-// (FlowInward) or outward (FlowOutward) — with the amount in pence.
+// (FlowInward) or outward (FlowOutward) — with the amount in decimal pence.
 //
 // Invariants:
 //
@@ -227,7 +229,7 @@ func NewGoldFlowID() GoldFlowID {
 type GoldFlow struct {
 	ID          GoldFlowID        `json:"id"`
 	Direction   GoldFlowDirection `json:"direction"`
-	Amount      int64             `json:"amount"`
+	Amount      decpence.Pence    `json:"amount"` // decimal pence
 	Description string            `json:"description"`
 }
 
@@ -235,7 +237,7 @@ type GoldFlow struct {
 //
 //	!direction.IsValid() → ErrInvalidGoldFlowDirection
 //	amount < 0          → ErrNegativeGoldFlowAmount
-func NewGoldFlow(direction GoldFlowDirection, amount int64, description string) (GoldFlow, error) {
+func NewGoldFlow(direction GoldFlowDirection, amount decpence.Pence, description string) (GoldFlow, error) {
 	if !direction.IsValid() {
 		return GoldFlow{}, ErrInvalidGoldFlowDirection
 	}

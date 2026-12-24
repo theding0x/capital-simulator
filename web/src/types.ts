@@ -2166,6 +2166,16 @@ export interface CommodityRealisation {
   equivalent_exchange: boolean;
 }
 
+// Vol. II Ch. 3: the fork of the realised M′, computed on demand by
+// POST /v1/commodity-circuits/{id}/money-branching.
+export interface MoneyBranching {
+  commodity_circuit_id: string;
+  realised_pence: number;
+  reproduction_fund_pence: number;
+  revenue_pence: number;
+  capitalised_pence: number;
+}
+
 export interface CreateCommodityCircuitInput {
   agent_id?: string;
   constant_pence: number;
@@ -4398,6 +4408,7 @@ export interface ProfitDivision {
   ownership_form: CapitalOwnershipForm;              // 1=OwnerOperator, 2=Separated
   wages_of_superintendence: WagesOfSuperintendence;
   mystification_index: MystificationIndex;         // bp [0,10000]
+  rate_of_interest_id?: string;        // stored rate that supplied interest_bp
   created_at: string;
 }
 
@@ -4643,7 +4654,8 @@ export interface RealCapitalAccumulation {
   phase: IndustrialCyclePhase; // 1..5
   accumulation_correspondence: AccumulationCorrespondence;
   credit_limit: {
-    reserve_capital: number; // pence; >= 0
+    reserve_capital: number; // decimal pence; >= 0; the drawers' own reserve
+    returns: { expected_days: number; actual_days: number }; // the second limit: the returns
     description: string;
   };
   commercial_credit_contracts: boolean;
@@ -4655,6 +4667,8 @@ export interface RealCapitalAccumulation {
 // CreateRealCapitalAccumulationInput is the flat request body for
 // POST /v1/credit/real-capital-accumulation.
 export interface CreateRealCapitalAccumulationInput {
+  expected_return_days?: number;
+  actual_return_days?: number;
   name: string;
   phase: number;
   money_capital_growth_bp: number;

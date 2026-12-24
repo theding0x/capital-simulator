@@ -132,7 +132,7 @@ func TestNewCommercialCapital_AllFunctions(t *testing.T) {
 func TestNewCommercialCapital_NonPositiveMoney(t *testing.T) {
 	t.Parallel()
 
-	for _, bad := range []int64{0, -1, -300000} {
+	for _, bad := range []Pence{0, -1, -300000} {
 		bad := bad
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
@@ -382,10 +382,10 @@ func TestLinenMerchant_Fixture(t *testing.T) {
 	t.Parallel()
 
 	lm := LinenMerchant()
-	if lm.MoneyAdvanced != lm.YardsBought*lm.PricePerYardPence {
+	if lm.MoneyAdvanced != Pence(lm.YardsBought)*lm.PricePerYardPence {
 		t.Errorf("MoneyAdvanced %d != YardsBought %d × PricePerYardPence %d = %d",
 			lm.MoneyAdvanced, lm.YardsBought, lm.PricePerYardPence,
-			lm.YardsBought*lm.PricePerYardPence)
+			Pence(lm.YardsBought)*lm.PricePerYardPence)
 	}
 	if lm.MoneyAdvanced != 300000 {
 		t.Errorf("MoneyAdvanced = %d, want 300000 (£3,000)", lm.MoneyAdvanced)
