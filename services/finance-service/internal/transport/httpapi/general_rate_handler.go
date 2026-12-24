@@ -12,6 +12,9 @@ import (
 // each sphere is computed server-side by ComputeProductionSphere.
 type generalRateRequest struct {
 	Spheres []sphereInput `json:"spheres"`
+	// CommercialCapital is merchant's capital, which shares in ΣS without
+	// producing any (Ch. 17). Omitted means none.
+	CommercialCapital int64 `json:"commercial_capital"`
 }
 
 // sphereInput carries the user-supplied fields for one production sphere.
@@ -38,6 +41,9 @@ const (
 func (req generalRateRequest) outlays() ([]avgprofit.SphereOutlay, error) {
 	if len(req.Spheres) > maxSpheres {
 		return nil, fmt.Errorf("at most %d spheres are allowed", maxSpheres)
+	}
+	if req.CommercialCapital < 0 || req.CommercialCapital > maxSphereCapital {
+		return nil, fmt.Errorf("commercial_capital must be between 0 and %d", maxSphereCapital)
 	}
 	out := make([]avgprofit.SphereOutlay, 0, len(req.Spheres))
 	for i, inp := range req.Spheres {
@@ -90,7 +96,7 @@ func (h *Handler) CreateGeneralProfitRate(w http.ResponseWriter, r *http.Request
 		spheres[i] = o.Sphere
 	}
 
-	g := avgprofit.ComputeGeneralProfitRate(spheres)
+	g := avgprofit.ComputeGeneralProfitRateWithCommercial(spheres, avgprofit.TotalCapital(req.CommercialCapital))
 	saved, err := h.Store.CreateGeneralProfitRate(r.Context(), g)
 	if err != nil {
 		writeStoreError(w, err)
@@ -126,6 +132,6 @@ func (h *Handler) ComputeSocialAggregate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	agg := avgprofit.ComputeOutlayAggregate(outlays)
+	agg := avgprofit.ComputeOutlayAggregateWithCommercial(outlays, avgprofit.TotalCapital(req.CommercialCapital))
 	writeJSON(w, http.StatusOK, agg)
 }

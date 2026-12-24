@@ -454,7 +454,12 @@ func (h *Handler) GetMoneyCommodity(w http.ResponseWriter, r *http.Request) {
 
 // --- Price handlers ---------------------------------------------------------
 
-// ComputePrice handles POST /v1/prices — compute and store a price.
+// ComputePrice handles POST /v1/prices — compute and store a price. A price is
+// the value of the commodity expressed in the money-commodity (Ch. 3 §1): the
+// money-commodity must be the one that has crystallised (409), and both values
+// are derived from commodity-service (503 without it, 422 for a commodity it
+// does not know). commodity_snlt and money_snlt may be omitted; a stated one
+// that disagrees with the derived value is refused (422).
 func (h *Handler) ComputePrice(w http.ResponseWriter, r *http.Request) {
 	var req computePriceRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -468,9 +473,17 @@ func (h *Handler) ComputePrice(w http.ResponseWriter, r *http.Request) {
 	if req.UnitQty == 0 {
 		req.UnitQty = 1
 	}
-	amount, err := market.ComputePrice(req.CommoditySNLT, req.MoneySNLT, req.UnitQty)
+	if req.UnitQty < 0 {
+		writeError(w, http.StatusBadRequest, "unit_qty must be positive")
+		return
+	}
+	value, moneyValue, ok := h.priceValues(w, r, req)
+	if !ok {
+		return
+	}
+	amount, err := market.ComputePrice(value, moneyValue, 1)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	p, err := h.Store.SetPrice(r.Context(), market.Price{
@@ -539,4 +552,54 @@ func writeStoreError(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
+}
+
+// priceValues returns the value of unit_qty of the commodity and of one unit of
+// the money-commodity, writing the error response itself when it cannot.
+func (h *Handler) priceValues(w http.ResponseWriter, r *http.Request, req computePriceRequest) (value, moneyValue int64, ok bool) {
+	mc, err := h.Store.GetMoneyCommodity(r.Context())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusConflict, "no commodity has crystallised as money; there is nothing to express a price in")
+		return 0, 0, false
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return 0, 0, false
+	case mc.CommodityID != req.MoneyCommodityID:
+		writeError(w, http.StatusConflict, "money_commodity_id is not the money-commodity")
+		return 0, 0, false
+	}
+	if h.Valuer == nil {
+		writeError(w, http.StatusServiceUnavailable, "commodity valuation is unavailable; a price cannot be checked against value")
+		return 0, 0, false
+	}
+	derive := func(id market.CommodityID, qty int64) (int64, bool) {
+		v, err := h.Valuer.ValueOf(r.Context(), id, float64(qty))
+		switch {
+		case errors.Is(err, valuation.ErrUnknownCommodity):
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return 0, false
+		case err != nil:
+			h.Logger.Warn("commodity valuation failed", "commodity_id", id, "err", err)
+			writeError(w, http.StatusBadGateway, "commodity valuation failed")
+			return 0, false
+		}
+		return int64(v), true
+	}
+	if value, ok = derive(req.CommodityID, req.UnitQty); !ok {
+		return 0, 0, false
+	}
+	if moneyValue, ok = derive(req.MoneyCommodityID, 1); !ok {
+		return 0, 0, false
+	}
+	// Division, not multiplication: a caller's figure cannot overflow it.
+	if s := req.CommoditySNLT; s != 0 && (value/req.UnitQty != s || value%req.UnitQty != 0) {
+		writeError(w, http.StatusUnprocessableEntity, "commodity_snlt disagrees with the commodity's value")
+		return 0, 0, false
+	}
+	if req.MoneySNLT != 0 && req.MoneySNLT != moneyValue {
+		writeError(w, http.StatusUnprocessableEntity, "money_snlt disagrees with the money-commodity's value")
+		return 0, 0, false
+	}
+	return value, moneyValue, true
 }

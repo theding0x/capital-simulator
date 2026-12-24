@@ -562,8 +562,6 @@ function MoneyPanel({
   const [priceInput, setPriceInput] = useState<ComputePriceInput>({
     commodity_id: "",
     money_commodity_id: "",
-    commodity_snlt: 0,
-    money_snlt: 0,
     unit_qty: 1,
   });
   const [priceBusy, setPriceBusy] = useState(false);
@@ -673,8 +671,9 @@ function MoneyPanel({
       <div>
         <h3 style={{ marginBottom: "0.5rem" }}>Compute price</h3>
         <p className="description small">
-          Price = commodity SNLT &times; qty &divide; money SNLT &mdash; halving money SNLT doubles
-          the price. (Petty, fn. 12)
+          Price = the commodity's value &divide; the value of one unit of money, both taken from
+          their SNLT &mdash; halving money SNLT doubles the price. (Petty, fn. 12) Only the
+          commodity that has crystallised as money can express a price.
         </p>
         <form className="form-grid" onSubmit={computePrice}>
           <label>
@@ -693,18 +692,6 @@ function MoneyPanel({
             </select>
           </label>
           <label>
-            <span>Commodity SNLT (min/unit)</span>
-            <input
-              type="number"
-              min={0}
-              value={priceInput.commodity_snlt}
-              onChange={(e) =>
-                setPriceInput({ ...priceInput, commodity_snlt: Number(e.target.value) })
-              }
-              required
-            />
-          </label>
-          <label>
             <span>Money commodity</span>
             <select
               value={priceInput.money_commodity_id}
@@ -720,18 +707,6 @@ function MoneyPanel({
                 </option>
               ))}
             </select>
-          </label>
-          <label>
-            <span>Money SNLT (min/unit)</span>
-            <input
-              type="number"
-              min={1}
-              value={priceInput.money_snlt}
-              onChange={(e) =>
-                setPriceInput({ ...priceInput, money_snlt: Number(e.target.value) })
-              }
-              required
-            />
           </label>
           <label>
             <span>Unit qty</span>

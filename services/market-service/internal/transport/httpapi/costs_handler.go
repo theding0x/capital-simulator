@@ -2,12 +2,15 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/circuits"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/costs"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
@@ -148,6 +151,9 @@ func (h *Handler) ListCirculationCosts(w http.ResponseWriter, r *http.Request) {
 }
 
 // AggregateCirculationCosts handles GET /v1/circulation-costs/aggregate.
+// The deductions come out of surplus-value: surplus_value_pence states it in
+// this service's pence (240 per £), and surplus_source=circuit reads instead
+// the s of the capital's own commodity circuit in simulation-engine.
 func (h *Handler) AggregateCirculationCosts(w http.ResponseWriter, r *http.Request) {
 	icID := costs.IndustrialCapitalID(r.URL.Query().Get("industrial_capital_id"))
 	if icID == "" {
@@ -156,7 +162,23 @@ func (h *Handler) AggregateCirculationCosts(w http.ResponseWriter, r *http.Reque
 	}
 	period := r.URL.Query().Get("period")
 	var surplus *costs.Pence
-	if raw := r.URL.Query().Get("surplus_value_pence"); raw != "" {
+	source := r.URL.Query().Get("surplus_source")
+	raw := r.URL.Query().Get("surplus_value_pence")
+	switch {
+	case source != "" && source != "circuit":
+		writeError(w, http.StatusBadRequest, "surplus_source must be \"circuit\"")
+		return
+	case source != "" && raw != "":
+		writeError(w, http.StatusBadRequest, "give surplus_source or surplus_value_pence, not both")
+		return
+	case source != "":
+		p, ok := h.circuitSurplus(w, r, icID)
+		if !ok {
+			return
+		}
+		surplus = &p
+	}
+	if raw != "" {
 		v, perr := strconv.ParseInt(raw, 10, 64)
 		if perr != nil || v < 0 {
 			writeError(w, http.StatusBadRequest, "surplus_value_pence must be a non-negative integer")
@@ -437,4 +459,41 @@ func (h *Handler) ListTransportLegs(w http.ResponseWriter, r *http.Request) {
 		items[i] = transportLegResponse{TransportLeg: l, DeliveredValuePence: l.DeliveredValuePence()}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// circuitSurplus reads the s of the commodity circuit that the capital names,
+// writing the error response itself when it cannot.
+func (h *Handler) circuitSurplus(w http.ResponseWriter, r *http.Request, icID costs.IndustrialCapitalID) (costs.Pence, bool) {
+	reader, ok := h.Circuits.(surplusResolver)
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "surplus_source=circuit needs simulation-engine, which is not configured")
+		return 0, false
+	}
+	fail := func(err error) (costs.Pence, bool) {
+		if errors.Is(err, circuits.ErrUnknownCommodityCircuit) || errors.Is(err, circuits.ErrUnknownIndustrialCapital) {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return 0, false
+		}
+		h.Logger.Warn("read circuit surplus", "industrial_capital_id", icID, "err", err)
+		writeError(w, http.StatusBadGateway, "could not read the circuit from simulation-engine")
+		return 0, false
+	}
+	circuit, err := h.Circuits.CommodityCircuitOf(r.Context(), circulation.IndustrialCapitalID(icID))
+	if err != nil {
+		return fail(err)
+	}
+	if circuit == "" {
+		writeError(w, http.StatusUnprocessableEntity, "the capital names no commodity circuit")
+		return 0, false
+	}
+	s, err := reader.SurplusValueOf(r.Context(), circuit)
+	if err != nil {
+		return fail(err)
+	}
+	return costs.Pence(s), true
+}
+
+// surplusResolver is the part of a CircuitResolver that reads the s of C′.
+type surplusResolver interface {
+	SurplusValueOf(ctx context.Context, id circulation.CommodityCircuitID) (circulation.Pence, error)
 }

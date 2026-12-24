@@ -1668,3 +1668,14 @@ separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.m
 - Illustrative, not Marx's: the Ch. 13 labour-day splits, the Ch. 7 magnitude rows 0705/0707, and the Ch. 49 split of s.
 
 - **A capitalist's money is held once.** For an Agent of class `capitalist`, the labour-capitalist record with the same id holds the money (labour-minutes, 24 to the decimal penny); `Agent.money_balance` is read from it, rounded down, and `agents.money_balance` is zero (migration `00048`). Writing `money_balance` sets the record; a Ch. 4 circuit moves it. Other classes keep `agents.money_balance`.
+
+### Node C′—M′ warnings, second reflection pass (#600)
+
+The common contradiction was a magnitude that the law says is determined elsewhere, but that the caller could assert.
+
+- **Merchant's profit comes out of s.** `commercial-profit` and `price-formation` take s from a `money_circuit_id`; turnover takes the rate from a `general_rate_id`; the general rate and social aggregate accept `commercial_capital`, p̄′ = ΣS / (ΣC + B) (finance migration `00165`).
+- **Commercial capital in its pure form.** Storage, transport and distribution are refused (seed `00166`); they belong to Vol. II Ch. 6.
+- **Prices.** `POST /v1/prices` derives both values from commodity-service and accepts only the crystallised money-commodity.
+- **The fork at M′** capitalises at most s; the above-value remainder is `price_transfer_pence`.
+- **Circulation deductions** can read s from the capital's own circuit (`surplus_source=circuit`), converted to 240 pence per pound.
+- **Without a circuit id** the finance figures remain the caller's, so that Marx's examples stand alone.

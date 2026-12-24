@@ -153,3 +153,33 @@ func TestVol2Ch03_MoneyBranching_Validate(t *testing.T) {
 		t.Errorf("negative: got %v, want ErrBranchingNegative", err)
 	}
 }
+
+// Only s can be capitalised (L-CM2): what M′ fetches above c + v + s is a
+// transfer from the buyer, set apart from the capitalised surplus-value, and
+// both Ch. 3 gates agree on the magnitude (#600, R-9226d0).
+func TestVol2Ch03_BranchMoney_CapitalisesNoMoreThanS(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name                           string
+		mode                           ReproductionMode
+		revenue, capitalised, transfer Pence
+	}{
+		{"extended", ReproductionExtended, 0, 7800, 500},
+		{"mixed, little revenue", ReproductionMixed, 200, 7800, 300},
+		{"mixed, more revenue", ReproductionMixed, 3000, 5300, 0},
+		{"simple", ReproductionSimple, 8300, 0, 0},
+	} {
+		cc := spinningMill1871Circuit(tt.mode)
+		sellAt(t, &cc, 7440, 37200)
+		sellAt(t, &cc, 1000, 5000)
+		sellAt(t, &cc, 1560, 8300) // £5 above value
+		b, err := cc.BranchMoney(tt.revenue)
+		if err != nil {
+			t.Fatalf("%s: BranchMoney = %v", tt.name, err)
+		}
+		if b.CapitalisedPence != tt.capitalised || b.PriceTransferPence != tt.transfer {
+			t.Errorf("%s: capitalised=%d transfer=%d, want %d/%d",
+				tt.name, b.CapitalisedPence, b.PriceTransferPence, tt.capitalised, tt.transfer)
+		}
+	}
+}

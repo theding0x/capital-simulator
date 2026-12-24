@@ -52,6 +52,22 @@ var (
 	ErrCommercialCapitalExceedsTotal = errors.New("merchant: commercial capital exceeds total")
 )
 
+// MaxMerchantMagnitude bounds each capital and surplus-value the Ch. 17
+// constructors take, so that no product they form leaves int64. It is twice
+// MaxPriceFormationPence: the price formation adds circulation costs to the
+// merchant's capital.
+const MaxMerchantMagnitude = 2 * MaxPriceFormationPence
+
+// checkMagnitudes returns ErrMagnitudeTooLarge past MaxMerchantMagnitude.
+func checkMagnitudes(ms ...Pence) error {
+	for _, m := range ms {
+		if m > MaxMerchantMagnitude {
+			return ErrMagnitudeTooLarge
+		}
+	}
+	return nil
+}
+
 // roundHalfUp computes (numer + denom/2) / denom — the canonical round-half-up
 // idiom used throughout the simulator for basis-point quantities. The body is
 // capitalise.RoundHalfUp, the single definition (R-c27726).
@@ -127,6 +143,9 @@ func (c CommercialProfit) MerchantShare() Pence {
 //	unadjusted = round_half_up(18000*10000, 90000)  = 2000 bp (20%)
 //	adjusted   = round_half_up(18000*10000, 100000) = 1800 bp (18%)
 func NewCommercialProfit(productiveCapital, commercialCapital, surplusValue Pence) (CommercialProfit, error) {
+	if err := checkMagnitudes(productiveCapital, commercialCapital, surplusValue); err != nil {
+		return CommercialProfit{}, err
+	}
 	if productiveCapital <= 0 || commercialCapital <= 0 {
 		return CommercialProfit{}, ErrNonPositiveCapital
 	}
@@ -172,6 +191,9 @@ func (a AdjustedGeneralRate) Validate() error {
 
 // NewAdjustedGeneralRate builds and validates an AdjustedGeneralRate.
 func NewAdjustedGeneralRate(productiveCapital, commercialCapital, surplusValue Pence) (AdjustedGeneralRate, error) {
+	if err := checkMagnitudes(productiveCapital, commercialCapital, surplusValue); err != nil {
+		return AdjustedGeneralRate{}, err
+	}
 	if productiveCapital <= 0 || commercialCapital <= 0 {
 		return AdjustedGeneralRate{}, ErrNonPositiveCapital
 	}
@@ -209,6 +231,9 @@ type SurplusValueDeduction struct {
 //	MerchantShare              = round_half_up(total * commercial, productive + commercial)
 //	ProductiveCapitalistShare  = total - MerchantShare
 func NewSurplusValueDeduction(totalSurplusValue, productiveCapital, commercialCapital Pence) (SurplusValueDeduction, error) {
+	if err := checkMagnitudes(totalSurplusValue, productiveCapital, commercialCapital); err != nil {
+		return SurplusValueDeduction{}, err
+	}
 	if productiveCapital <= 0 || commercialCapital <= 0 {
 		return SurplusValueDeduction{}, ErrNonPositiveCapital
 	}
@@ -320,8 +345,9 @@ var ErrNonPositiveMerchantCapital = errors.New("merchant: industrial capital c+v
 // int64.
 const MaxPriceFormationPence Pence = 1_000_000_000
 
-// ErrMagnitudeTooLarge is returned when an input exceeds MaxPriceFormationPence.
-var ErrMagnitudeTooLarge = errors.New("merchant: magnitude exceeds 1,000,000,000 decimal pence")
+// ErrMagnitudeTooLarge is returned when an input exceeds MaxPriceFormationPence
+// (price formation) or MaxMerchantMagnitude (the other Ch. 17 constructors).
+var ErrMagnitudeTooLarge = errors.New("merchant: magnitude too large")
 
 // CommercialPriceFormation is the price mechanism by which the merchant's
 // profit is drawn out of s (Vol. III Ch. 17). Industrial capital C = c+v

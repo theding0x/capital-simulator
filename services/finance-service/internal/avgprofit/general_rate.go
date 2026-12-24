@@ -76,7 +76,10 @@ type GeneralProfitRate struct {
 	SumSurplusValues       SurplusValue        `json:"sum_surplus_values"`
 	SumTotalCapitals       TotalCapital        `json:"sum_total_capitals"`
 	AverageVariablePercent int64               `json:"average_variable_percent"` // ΣV·100/ΣC
-	CreatedAt              time.Time           `json:"created_at"`
+	// CommercialCapital is merchant's capital B, which shares in ΣS and
+	// produces none of it: p̄′ = ΣS / (ΣC + B) (Ch. 17).
+	CommercialCapital TotalCapital `json:"commercial_capital"`
+	CreatedAt         time.Time    `json:"created_at"`
 }
 
 // Validate returns an error if any sphere in the set is invalid.
@@ -88,6 +91,29 @@ func (g GeneralProfitRate) Validate() error {
 		}
 	}
 	return nil
+}
+
+// ComputeGeneralProfitRateWithCommercial is ComputeGeneralProfitRate with
+// merchant's capital B in the equalisation. ΣS stays what industry produced, so
+// the rate falls and the merchant's profit is a deduction from it (Ch. 17:
+// 180/900 = 20% becomes 180/1,000 = 18%). B must be non-negative.
+// SumTotalCapitals and AverageVariablePercent describe the productive spheres.
+func ComputeGeneralProfitRateWithCommercial(spheres []ProductionSphere, commercial TotalCapital) GeneralProfitRate {
+	g := ComputeGeneralProfitRate(spheres)
+	g.CommercialCapital = commercial
+	g.Rate = generalProfitRate(g.SumSurplusValues, g.SumTotalCapitals+commercial)
+	return g
+}
+
+// MerchantCapitalRequired is the merchant's capital needed to buy
+// annualPurchases over turnovers turnovers a year, rounded up; 0 when there is
+// no turnover. A faster turnover needs less capital for the same purchases and
+// so raises the general rate (Ch. 18).
+func MerchantCapitalRequired(annualPurchases, turnovers int64) TotalCapital {
+	if annualPurchases <= 0 || turnovers <= 0 {
+		return 0
+	}
+	return TotalCapital((annualPurchases-1)/turnovers + 1)
 }
 
 // ComputeGeneralProfitRate sums SurplusValue and TotalCapital over all
@@ -148,6 +174,11 @@ type GeneralRateAggregate struct {
 	SumAverageProfits       Profit              `json:"sum_average_profits"`
 	ValueConserved          bool                `json:"value_conserved"`
 	ProfitConserved         bool                `json:"profit_conserved"`
+	// CommercialCapital is merchant's capital B and MerchantProfit its share
+	// of ΣS. The industrial prices of production fall short of value by
+	// exactly that share: the merchant adds it in selling (Ch. 17).
+	CommercialCapital TotalCapital `json:"commercial_capital"`
+	MerchantProfit    Profit       `json:"merchant_profit"`
 }
 
 // ErrUsedUpExceedsConstant marks a sphere said to consume more constant capital
@@ -232,14 +263,22 @@ func ComputeSocialCapitalAggregate(spheres []ProductionSphere) GeneralRateAggreg
 // of ΣS. The share is taken from ΣS itself and not from the rounded rate: on
 // 200, 300, 1,000 and 4,000 the profits make 720 and the prices 6,220.
 func ComputeOutlayAggregate(outlays []SphereOutlay) GeneralRateAggregate {
+	return ComputeOutlayAggregateWithCommercial(outlays, 0)
+}
+
+// ComputeOutlayAggregateWithCommercial is ComputeOutlayAggregate with
+// merchant's capital B sharing in ΣS beside the spheres. Conservation then
+// reads Σprice + merchant profit = Σvalue and Σprofit + merchant profit = ΣS.
+func ComputeOutlayAggregateWithCommercial(outlays []SphereOutlay, commercial TotalCapital) GeneralRateAggregate {
 	spheres := make([]ProductionSphere, len(outlays))
 	capitals := make([]TotalCapital, len(outlays))
 	for i, o := range outlays {
 		spheres[i], capitals[i] = o.Sphere, o.Sphere.C
 	}
-	g := ComputeGeneralProfitRate(spheres)
+	g := ComputeGeneralProfitRateWithCommercial(spheres, commercial)
 	rate := g.Rate
-	profits := allotProfits(g.SumSurplusValues, capitals)
+	profits := allotProfits(g.SumSurplusValues, append(capitals, commercial))
+	merchantProfit := profits[len(outlays)]
 
 	pops := make([]PriceOfProduction, 0, len(spheres))
 	var totalValues CommodityValue
@@ -266,7 +305,9 @@ func ComputeOutlayAggregate(outlays []SphereOutlay) GeneralRateAggregate {
 		TotalValues:             totalValues,
 		TotalPricesOfProduction: totalPrices,
 		SumAverageProfits:       sumAvgProfits,
-		ValueConserved:          totalValues == CommodityValue(totalPrices),
-		ProfitConserved:         sumAvgProfits == Profit(g.SumSurplusValues),
+		ValueConserved:          totalValues == CommodityValue(int64(totalPrices)+int64(merchantProfit)),
+		ProfitConserved:         sumAvgProfits+merchantProfit == Profit(g.SumSurplusValues),
+		CommercialCapital:       commercial,
+		MerchantProfit:          merchantProfit,
 	}
 }

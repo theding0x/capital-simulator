@@ -869,13 +869,13 @@ func (m *MySQL) CreateGeneralProfitRate(ctx context.Context, g avgprofit.General
 	}
 
 	const q = `INSERT INTO general_profit_rates
-		(id, rate, sum_surplus_values, sum_total_capitals, average_variable_percent, spheres_json, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
+		(id, rate, sum_surplus_values, sum_total_capitals, average_variable_percent, spheres_json, created_at, commercial_capital)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err = m.db.ExecContext(ctx, q,
 		string(g.ID),
 		int64(g.Rate), int64(g.SumSurplusValues), int64(g.SumTotalCapitals),
 		g.AverageVariablePercent, string(spheresJSON),
-		g.CreatedAt,
+		g.CreatedAt, int64(g.CommercialCapital),
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -888,7 +888,7 @@ func (m *MySQL) CreateGeneralProfitRate(ctx context.Context, g avgprofit.General
 
 // GetGeneralProfitRate returns the general rate with id, or ErrNotFound.
 func (m *MySQL) GetGeneralProfitRate(ctx context.Context, id avgprofit.GeneralProfitRateID) (avgprofit.GeneralProfitRate, error) {
-	const q = `SELECT id, rate, sum_surplus_values, sum_total_capitals, average_variable_percent, spheres_json, created_at
+	const q = `SELECT id, rate, sum_surplus_values, sum_total_capitals, average_variable_percent, spheres_json, created_at, commercial_capital
 		FROM general_profit_rates WHERE id = ?`
 	return scanGeneralProfitRate(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -952,9 +952,10 @@ func scanGeneralProfitRate(s rowScanner) (avgprofit.GeneralProfitRate, error) {
 	var (
 		id, spheresJSON             string
 		rate, sumS, sumC, avgVarPct int64
+		commercial                  int64
 		createdAt                   time.Time
 	)
-	err := s.Scan(&id, &rate, &sumS, &sumC, &avgVarPct, &spheresJSON, &createdAt)
+	err := s.Scan(&id, &rate, &sumS, &sumC, &avgVarPct, &spheresJSON, &createdAt, &commercial)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return avgprofit.GeneralProfitRate{}, ErrNotFound
@@ -970,6 +971,7 @@ func scanGeneralProfitRate(s rowScanner) (avgprofit.GeneralProfitRate, error) {
 	}
 	return avgprofit.GeneralProfitRate{
 		ID:                     avgprofit.GeneralProfitRateID(id),
+		CommercialCapital:      avgprofit.TotalCapital(commercial),
 		Spheres:                spheres,
 		Rate:                   avgprofit.SphereProfitRate(rate),
 		SumSurplusValues:       avgprofit.SurplusValue(sumS),

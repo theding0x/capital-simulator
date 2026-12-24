@@ -137,8 +137,8 @@ export interface CreateExchangeInput {
 export interface ComputePriceInput {
   commodity_id: string;
   money_commodity_id: string;
-  commodity_snlt: number;
-  money_snlt: number;
+  commodity_snlt?: number; // omitted: derived by the server; a stated one must agree
+  money_snlt?: number; // as above
   unit_qty: number;
 }
 
@@ -2189,7 +2189,8 @@ export interface MoneyBranching {
   realised_pence: number;
   reproduction_fund_pence: number;
   revenue_pence: number;
-  capitalised_pence: number;
+  capitalised_pence: number; // never above s
+  price_transfer_pence: number; // fetched above c + v + s and not spent as revenue
 }
 
 export interface CreateCommodityCircuitInput {
@@ -3857,6 +3858,7 @@ export interface GeneralProfitRateResponse {
   sum_surplus_values: number;
   sum_total_capitals: number;
   average_variable_percent: number;
+  commercial_capital: number; // merchant's capital B: rate = ΣS / (ΣC + B)
   created_at: string;
 }
 
@@ -3895,6 +3897,8 @@ export interface GeneralRateAggregate {
   sum_average_profits: number;
   value_conserved: boolean;
   profit_conserved: boolean;
+  commercial_capital: number;
+  merchant_profit: number; // merchant capital's share of ΣS
 }
 
 // MarketValueCase mirrors avgprofit.MarketValueCase: Marx's three

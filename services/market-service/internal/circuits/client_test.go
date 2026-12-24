@@ -111,3 +111,17 @@ func TestClient_CommodityCircuitOf(t *testing.T) {
 		t.Fatalf("ghost: err = %v, want ErrUnknownIndustrialCapital", err)
 	}
 }
+
+// The surplus-value of C′ crosses the boundary at the same scale as W(C′):
+// £78 is 7,800 pence at 100 to the pound and 18,720 at 240 (#600, R-1e2fdc).
+func TestSurplusValueOf(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"initial": map[string]any{"surplus_pence": 7800}})
+	}))
+	t.Cleanup(srv.Close)
+	got, err := circuits.New(srv.URL).SurplusValueOf(t.Context(), "mill")
+	if err != nil || got != 18720 {
+		t.Fatalf("SurplusValueOf = %d, %v", got, err)
+	}
+}
