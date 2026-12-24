@@ -1680,3 +1680,8 @@ The common contradiction was a magnitude that the law says is determined elsewhe
 - **The fork at M′** capitalises at most s; the above-value remainder is `price_transfer_pence`.
 - **Circulation deductions** can read s from the capital's own circuit (`surplus_source=circuit`), converted to 240 pence per pound.
 - **Without a circuit id** the finance figures remain the caller's, so that Marx's examples stand alone.
+
+### Node P warnings, follow-up (#598)
+
+- **One type family for the day.** `pkg/value` declares `NecessaryLabour` and `SurplusLabour` beside `DayPartition`; agent, commodity and simulation-engine alias them (the Ch. 18 rate request keeps its `{"minutes": n}` wrappers). Each endpoint keeps the JSON shape its chapter specifies.
+- **Working period of an advance (Chs. 12/16).** An advance that names a `working_period_id` keeps the link (`working_period_advances`), and reads return `working_period_advance`. The seeded Spinning Mill and Locomotive Works advances are linked.

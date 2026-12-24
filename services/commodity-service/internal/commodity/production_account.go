@@ -36,10 +36,10 @@ type ValueProduct LabourMinutes
 
 // NecessaryLabour is the portion of the working day that reproduces the value
 // of labour-power (variable capital) [§1].
-type NecessaryLabour LabourMinutes
+type NecessaryLabour = value.NecessaryLabour
 
 // SurplusLabour is the portion of the working day that produces surplus-value [§1].
-type SurplusLabour LabourMinutes
+type SurplusLabour = value.SurplusLabour
 
 // ErrDivisionByZero is returned when computing a rate against zero variable capital.
 var ErrDivisionByZero = errors.New("commodity: variable capital cannot be zero")

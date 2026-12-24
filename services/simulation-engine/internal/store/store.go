@@ -372,6 +372,11 @@ type PriceRevolutionStore interface {
 type AnnualSurplusRateStore interface {
 	// CreateAdvance persists a new VariableCapitalAdvance after validation.
 	CreateAdvance(ctx context.Context, a val.VariableCapitalAdvance) (val.VariableCapitalAdvance, error)
+	// CreateLinkedAdvance persists an advance and the working period it is
+	// bounded by, together or not at all (Chs. 12/16).
+	CreateLinkedAdvance(ctx context.Context, a val.VariableCapitalAdvance, link val.WorkingPeriodAdvance) (val.VariableCapitalAdvance, error)
+	// GetWorkingPeriodAdvance returns an advance's link, or ErrNotFound.
+	GetWorkingPeriodAdvance(ctx context.Context, advanceID val.VariableCapitalAdvanceID) (val.WorkingPeriodAdvance, error)
 	// GetAdvance returns a VariableCapitalAdvance by ID.
 	GetAdvance(ctx context.Context, id val.VariableCapitalAdvanceID) (val.VariableCapitalAdvance, error)
 	// ListAdvances returns all advances for an industrial capital.
