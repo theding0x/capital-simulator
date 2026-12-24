@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/theding0x/capital-simulator/services/commodity-service/internal/commodity"
+	"github.com/theding0x/capital-simulator/services/commodity-service/internal/labourpower"
 	"github.com/theding0x/capital-simulator/services/commodity-service/internal/store"
 )
 
@@ -19,6 +21,13 @@ type Handler struct {
 	Store                  store.Store
 	ProductionAccountStore store.ProductionAccountStore
 	Logger                 *slog.Logger
+	// Purchases reads v from a purchase of labour-power (#597, R-0a8cac).
+	Purchases PurchaseReader
+}
+
+// PurchaseReader reads a purchase of labour-power from agent-service.
+type PurchaseReader interface {
+	GetPurchase(ctx context.Context, id string) (labourpower.Purchase, error)
 }
 
 // New constructs a Handler.
@@ -32,10 +41,10 @@ func New(s store.Store, pas store.ProductionAccountStore, logger *slog.Logger) *
 // --- request/response types -------------------------------------------------
 
 type createRequest struct {
-	Name           string                  `json:"name"`
-	UseValue       commodity.UseValue      `json:"use_value"`
+	Name           string                   `json:"name"`
+	UseValue       commodity.UseValue       `json:"use_value"`
 	ConcreteLabour commodity.ConcreteLabour `json:"concrete_labour"`
-	SNLTPerUnit    commodity.LabourMinutes `json:"snlt_per_unit"`
+	SNLTPerUnit    commodity.LabourMinutes  `json:"snlt_per_unit"`
 }
 
 func (r createRequest) toCommodity() commodity.Commodity {
@@ -72,10 +81,10 @@ type valueRequest struct {
 }
 
 type valueResponse struct {
-	Commodity commodity.Commodity     `json:"commodity"`
-	Quantity  commodity.Quantity      `json:"quantity"`
-	Value     commodity.LabourMinutes `json:"value"`
-	ValueHours float64                `json:"value_hours"`
+	Commodity  commodity.Commodity     `json:"commodity"`
+	Quantity   commodity.Quantity      `json:"quantity"`
+	Value      commodity.LabourMinutes `json:"value"`
+	ValueHours float64                 `json:"value_hours"`
 }
 
 type exchangeRequest struct {

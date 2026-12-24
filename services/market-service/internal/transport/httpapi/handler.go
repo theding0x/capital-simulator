@@ -9,10 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"time"
 
+	"github.com/theding0x/capital-simulator/pkg/money"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/circulation"
+	"github.com/theding0x/capital-simulator/services/market-service/internal/costs"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/market"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/store"
 	"github.com/theding0x/capital-simulator/services/market-service/internal/valuation"
@@ -94,6 +97,9 @@ type createExchangeRequest struct {
 	// RealisedValue is optional; when omitted it is the common value of both
 	// sides. When supplied it must equal that common value.
 	RealisedValue market.RealisedValue `json:"realised_value"`
+	// GiverTransportLegID sells the consignment a transport leg carried: the
+	// whole of it, once.
+	GiverTransportLegID string `json:"giver_transport_leg_id"`
 }
 
 type setUniversalEquivalentRequest struct {
@@ -222,6 +228,7 @@ func (h *Handler) CreateExchange(w http.ResponseWriter, r *http.Request) {
 		ReceiverCommodityID: req.ReceiverCommodityID,
 		ReceiverQty:         req.ReceiverQty,
 		RealisedValue:       req.RealisedValue,
+		GiverTransportLegID: req.GiverTransportLegID,
 	}
 	if e.GiverCommodityID.IsZero() || e.ReceiverCommodityID.IsZero() {
 		writeError(w, http.StatusBadRequest, "giver_commodity_id and receiver_commodity_id are required")
@@ -245,6 +252,18 @@ func (h *Handler) CreateExchange(w http.ResponseWriter, r *http.Request) {
 	receiverValue, ok := h.valueOf(w, r, e.ReceiverCommodityID, e.ReceiverQty)
 	if !ok {
 		return
+	}
+	if e.GiverTransportLegID != "" {
+		added, legID, ok := h.carriageValue(w, r, e)
+		if !ok {
+			return
+		}
+		if added > math.MaxInt64-giverValue {
+			writeError(w, http.StatusUnprocessableEntity, "the delivered value is too large")
+			return
+		}
+		giverValue += added
+		e.GiverTransportLegID = legID
 	}
 	if (req.GiverValue != 0 && req.GiverValue != giverValue) ||
 		(req.ReceiverValue != 0 && req.ReceiverValue != receiverValue) {
@@ -275,6 +294,28 @@ func (h *Handler) CreateExchange(w http.ResponseWriter, r *http.Request) {
 		h.Settle(r.Context(), created)
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+// carriageValue is the value the named transport leg added to the goods the
+// giver sells (Vol. II Ch. 6 §III), in labour-time. The leg must have carried
+// this commodity in this quantity; otherwise it writes the error itself.
+func (h *Handler) carriageValue(w http.ResponseWriter, r *http.Request, e market.Exchange) (market.RealisedValue, string, bool) {
+	leg, err := h.Store.GetTransportLeg(r.Context(), costs.TransportLegID(e.GiverTransportLegID))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusUnprocessableEntity, "no transport leg "+e.GiverTransportLegID)
+	case err != nil:
+		writeStoreError(w, err)
+	case string(leg.CommodityID) != string(e.GiverCommodityID) || float64(leg.Quantity) != e.GiverQty:
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+			"transport leg %s carried %d of %s, not %g of %s",
+			leg.ID, leg.Quantity, leg.CommodityID, e.GiverQty, e.GiverCommodityID))
+	case leg.AddedValue() < 0 || int64(leg.AddedValue()) > math.MaxInt64/money.LabourMinutesPerPence:
+		writeError(w, http.StatusUnprocessableEntity, "the carriage value is too large")
+	default:
+		return market.RealisedValue(money.Pence(leg.AddedValue()).ToLabourMinutes()), string(leg.ID), true
+	}
+	return 0, "", false
 }
 
 // Settle sends an exchange to agent-service to close both owners' circuit legs

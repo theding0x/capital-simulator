@@ -63,6 +63,7 @@ services:
       SERVICE_ADDR: ":8081"
       MYSQL_DSN: "root:capital@tcp(mysql:3306)/commodity?parseTime=true&loc=UTC"
       REDIS_ADDR: redis:6379
+      AGENT_SERVICE_URL: http://agent-service:8082
     ports:
       - "8081:8081"
     depends_on:

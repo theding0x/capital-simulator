@@ -209,6 +209,14 @@ func (m *Memory) CreateExchange(_ context.Context, e market.Exchange) (market.Ex
 	if e.ID.IsZero() {
 		e.ID = market.NewExchangeID()
 	}
+	// One consignment is sold once.
+	if e.GiverTransportLegID != "" {
+		for _, other := range m.exchanges {
+			if other.GiverTransportLegID == e.GiverTransportLegID {
+				return market.Exchange{}, ErrAlreadyExists
+			}
+		}
+	}
 	e.CreatedAt = m.now()
 	m.exchanges[e.ID] = e
 	return e, nil
@@ -1100,4 +1108,16 @@ func (m *Memory) GetAnnualSurplusPenalty(_ context.Context, icID circulation.Ind
 		return circulation.AnnualSurplusPenalty{}, ErrNotFound
 	}
 	return asp, nil
+}
+
+// GetTransportLeg returns one leg by id.
+func (m *Memory) GetTransportLeg(_ context.Context, id costs.TransportLegID) (costs.TransportLeg, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, leg := range m.transportLegs {
+		if leg.ID == id {
+			return leg, nil
+		}
+	}
+	return costs.TransportLeg{}, ErrNotFound
 }

@@ -2283,6 +2283,7 @@ export const financeApi = {
   createTurnoverAnalysis: (input: {
     c: number; v: number; s_rate: number; n_tenths?: number;
     n_basis_points?: number; turnover_time_minutes?: number; year_minutes?: 504000 | 525600;
+    money_circuit_id?: string; turnover_id?: string;
   }) =>
     http<import("./types").TurnoverAnalysisResponse>("/v1/profit/turnover-analysis", {
       method: "POST",

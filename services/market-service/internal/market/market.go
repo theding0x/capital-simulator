@@ -214,7 +214,10 @@ type Exchange struct {
 	ReceiverCommodityID CommodityID   `json:"receiver_commodity_id"`
 	ReceiverQty         float64       `json:"receiver_qty"`
 	RealisedValue       RealisedValue `json:"realised_value"`
-	CreatedAt           time.Time     `json:"created_at"`
+	// GiverTransportLegID names the carriage the giver's goods went through.
+	// Their value then includes what the carriage added (Vol. II Ch. 6 §III).
+	GiverTransportLegID string    `json:"giver_transport_leg_id,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 // Validate checks the exchange is structurally sound. It enforces that giver

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/services/commodity-service/internal/commodity"
+	"github.com/theding0x/capital-simulator/services/commodity-service/internal/labourpower"
+	"github.com/theding0x/capital-simulator/services/commodity-service/internal/store"
 )
 
 // ── Ch. 8: Constant & Variable Capital ──────────────────────────────────────
@@ -15,11 +17,17 @@ type constantCapitalInput struct {
 	OriginalValue   commodity.LabourMinutes `json:"original_value"`
 	Kind            commodity.ConstantKind  `json:"kind"`
 	ServiceLifeDays int64                   `json:"service_life_days"`
+	// CommodityID and Quantity value the means of production from the
+	// commodity consumed, in place of OriginalValue (#597, R-0a8cac).
+	CommodityID commodity.ID       `json:"commodity_id,omitempty"`
+	Quantity    commodity.Quantity `json:"quantity,omitempty"`
 }
 
 type variableCapitalInput struct {
 	WageValue  commodity.LabourMinutes `json:"wage_value"`
 	WorkingDay commodity.LabourMinutes `json:"working_day"`
+	// LabourPowerPurchaseID reads WageValue, a day's wage, from agent-service.
+	LabourPowerPurchaseID string `json:"labour_power_purchase_id,omitempty"`
 }
 
 type decomposeRequest struct {
@@ -46,6 +54,30 @@ func (h *Handler) DecomposeCapital(w http.ResponseWriter, r *http.Request) {
 	}
 	constants := make([]commodity.MeansOfProduction, len(req.Constants))
 	for i, c := range req.Constants {
+		if c.CommodityID != "" {
+			if c.OriginalValue != 0 || !(c.Quantity > 0) {
+				writeError(w, http.StatusBadRequest, "give commodity_id with a positive quantity, or original_value, not both")
+				return
+			}
+			found, err := h.Store.Get(r.Context(), c.CommodityID)
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusUnprocessableEntity, "no commodity "+string(c.CommodityID))
+				return
+			}
+			if err != nil {
+				h.Logger.Error("value means of production", "commodity_id", c.CommodityID, "err", err)
+				writeError(w, http.StatusInternalServerError, "could not read the commodity")
+				return
+			}
+			c.OriginalValue = found.Value(c.Quantity)
+			if c.OriginalValue < 0 {
+				writeError(w, http.StatusUnprocessableEntity, "the quantity is too large to value")
+				return
+			}
+		} else if c.Quantity != 0 {
+			writeError(w, http.StatusBadRequest, "quantity needs commodity_id")
+			return
+		}
 		constants[i] = commodity.MeansOfProduction{
 			OriginalValue:   c.OriginalValue,
 			Kind:            c.Kind,
@@ -55,6 +87,30 @@ func (h *Handler) DecomposeCapital(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+	}
+	if id := req.Variable.LabourPowerPurchaseID; id != "" {
+		if req.Variable.WageValue != 0 {
+			writeError(w, http.StatusBadRequest, "give labour_power_purchase_id or wage_value, not both")
+			return
+		}
+		if h.Purchases == nil {
+			writeError(w, http.StatusServiceUnavailable, "labour_power_purchase_id needs agent-service, which is not configured")
+			return
+		}
+		p, err := h.Purchases.GetPurchase(r.Context(), id)
+		switch {
+		case errors.Is(err, labourpower.ErrInvalidPurchaseID):
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		case errors.Is(err, labourpower.ErrPurchaseNotFound):
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		case err != nil:
+			h.Logger.Warn("read labour-power purchase", "purchase_id", id, "err", err)
+			writeError(w, http.StatusBadGateway, "could not read the purchase from agent-service")
+			return
+		}
+		req.Variable.WageValue = *p.WageMinutes
 	}
 	v := commodity.LabourPowerAdvance{
 		WageValue:  req.Variable.WageValue,
