@@ -37,13 +37,13 @@ func TestWearFractionFor_RawMaterial(t *testing.T) {
 func TestTransferredValue_Machine(t *testing.T) {
 	t.Parallel()
 	machine := commodity.MeansOfProduction{
-		OriginalValue:   100_000,
+		OriginalValue:   2_400_000, // £1,000 at £1 = 2,400 labour-minutes
 		Kind:            commodity.KindInstrument,
 		ServiceLifeDays: 1000,
 	}
 	fraction := commodity.WearFractionFor(machine)
 	got := commodity.TransferredValue(machine, fraction)
-	const want = commodity.LabourMinutes(100)
+	const want = commodity.LabourMinutes(2400) // 1/1,000 a day
 	if got != want {
 		t.Errorf("TransferredValue(1000-day machine): want %d, got %d", want, got)
 	}
@@ -72,25 +72,22 @@ func TestNewValue_Identity(t *testing.T) {
 	}
 }
 
+// Twelve hours' spinning (Ch. 7 §2): 20 lbs of cotton (20 s.) and 4 s. of
+// spindle wear, 3 s. of labour-power and 3 s. of surplus-value, a product of
+// 30 s. At 1 s. = 120 labour-minutes.
 func TestDecomposeProductValue_CottonSpinning(t *testing.T) {
 	t.Parallel()
 	constants := []commodity.MeansOfProduction{
-		{OriginalValue: 1200, Kind: commodity.KindRawMaterial, ServiceLifeDays: 0},
-		{OriginalValue: 240, Kind: commodity.KindInstrument, ServiceLifeDays: 1},
+		{OriginalValue: 2400, Kind: commodity.KindRawMaterial, ServiceLifeDays: 0},
+		{OriginalValue: 480, Kind: commodity.KindInstrument, ServiceLifeDays: 1},
 	}
 	v := commodity.LabourPowerAdvance{WageValue: 360, WorkingDay: 720}
 	pv := commodity.DecomposeProductValue(constants, v)
-	if pv.Constant != 1440 {
-		t.Errorf("Constant: want 1440, got %d", pv.Constant)
+	if pv.Constant != 2880 || pv.Variable != 360 || pv.Surplus != 360 {
+		t.Errorf("c, v, s = %d, %d, %d; want 2880, 360, 360", pv.Constant, pv.Variable, pv.Surplus)
 	}
-	if pv.Variable != 360 {
-		t.Errorf("Variable: want 360, got %d", pv.Variable)
-	}
-	if pv.Surplus != 360 {
-		t.Errorf("Surplus: want 360, got %d", pv.Surplus)
-	}
-	if pv.Total() != 2160 {
-		t.Errorf("Total: want 2160, got %d", pv.Total())
+	if pv.Total() != 3600 {
+		t.Errorf("Total = %d, want 3600 (30 s.)", pv.Total())
 	}
 }
 

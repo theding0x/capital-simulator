@@ -34,6 +34,7 @@ var (
 	ErrInsufficientReserve          = errors.New("circulation: reserve draw exceeds balance")
 	ErrPartialRealisation           = errors.New("circulation: commodity capital not fully realised")
 	ErrNoCommodityCapital           = errors.New("circulation: no commodity capital recorded to realise")
+	ErrSurplusExceeded              = errors.New("circulation: revenue, hoard and reserve would together exceed the surplus-value of C'")
 	ErrValueRelationShift           = errors.New("circulation: value-relation shift detected mid-circuit")
 )
 

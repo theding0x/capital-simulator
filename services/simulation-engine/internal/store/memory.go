@@ -925,6 +925,9 @@ func (m *Memory) RecordRevenue(_ context.Context, id circulation.ProductiveCircu
 	if !ok {
 		return circulation.RevenueCircuit{}, ErrNotFound
 	}
+	if err := pc.CheckSurplusClaim(rc.Amount); err != nil {
+		return circulation.RevenueCircuit{}, err
+	}
 	rc.ProductiveCircuitID = id
 	if rc.SpentAt.IsZero() {
 		rc.SpentAt = m.now().UTC()
@@ -940,6 +943,9 @@ func (m *Memory) Accumulate(_ context.Context, id circulation.ProductiveCircuitI
 	pc, ok := m.productiveCircuits[id]
 	if !ok {
 		return circulation.LatentMoneyCapital{}, ErrNotFound
+	}
+	if err := pc.CheckSurplusClaim(amount); err != nil {
+		return circulation.LatentMoneyCapital{}, err
 	}
 	pc.LatentMoneyCapital.Accumulated += amount
 	m.productiveCircuits[id] = pc
@@ -977,6 +983,9 @@ func (m *Memory) DepositReserve(_ context.Context, id circulation.ProductiveCirc
 	pc, ok := m.productiveCircuits[id]
 	if !ok {
 		return circulation.ReserveFund{}, ErrNotFound
+	}
+	if err := pc.CheckSurplusClaim(amount); err != nil {
+		return circulation.ReserveFund{}, err
 	}
 	pc.ReserveFund.Balance += amount
 	m.productiveCircuits[id] = pc

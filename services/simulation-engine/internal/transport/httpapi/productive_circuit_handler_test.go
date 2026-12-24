@@ -115,6 +115,7 @@ func TestRecordRevenue_Created(t *testing.T) {
 	var created map[string]any
 	_ = json.NewDecoder(createW.Body).Decode(&created)
 	id := created["id"].(string)
+	recordMillExit(t, h, id)
 
 	revBody := `{"amount":7800}`
 	revReq := httptest.NewRequest(http.MethodPost, "/v1/productive-circuits/"+id+"/revenue", strings.NewReader(revBody))
@@ -144,6 +145,7 @@ func TestAccumulateLatentCapital_ArmsAtThreshold(t *testing.T) {
 	var created map[string]any
 	_ = json.NewDecoder(createW.Body).Decode(&created)
 	id := created["id"].(string)
+	recordMillExit(t, h, id)
 
 	accBody := `{"amount":99}`
 	accReq := httptest.NewRequest(http.MethodPost, "/v1/productive-circuits/"+id+"/accumulate", strings.NewReader(accBody))
@@ -259,6 +261,7 @@ func TestDepositAndDrawReserve_RoundTrip(t *testing.T) {
 	var created map[string]any
 	_ = json.NewDecoder(createW.Body).Decode(&created)
 	id := created["id"].(string)
+	recordMillExit(t, h, id)
 
 	depBody := `{"amount":7800}`
 	depReq := httptest.NewRequest(http.MethodPost, "/v1/productive-circuits/"+id+"/reserve/deposit", strings.NewReader(depBody))
@@ -318,5 +321,53 @@ func TestGetProductiveCircuit_RoundTrip(t *testing.T) {
 	}
 	if resp["constant_pence"] != float64(37200) {
 		t.Errorf("constant_pence = %v, want 37200", resp["constant_pence"])
+	}
+}
+
+// recordMillExit records the Spinning Mill's C' (£422 + £78), the surplus-value
+// that revenue, hoard and reserve draw on.
+func recordMillExit(t *testing.T, h *httpapi.Handler, id string) {
+	t.Helper()
+	body := `{"value_original":42200,"value_surplus":7800,"living_labour_minutes":307200}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/productive-circuits/"+id+"/commodity", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	h.RecordExitCommodity(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("record C': status = %d; body: %s", w.Code, w.Body.String())
+	}
+}
+
+// #598, R-cd2dd2: £78 of surplus-value cannot be spent as revenue and reserved
+// again, and nothing can be claimed before C' exists.
+func TestSurplusClaims_Bounded(t *testing.T) {
+	t.Parallel()
+	h := newPCHandler(t)
+	createReq := httptest.NewRequest(http.MethodPost, "/v1/productive-circuits", strings.NewReader(`{"constant_pence":37200,"variable_pence":5000,"mode":"extended","min_capitalisation_increment_pence":100}`))
+	createW := httptest.NewRecorder()
+	h.CreateProductiveCircuit(createW, createReq)
+	var created map[string]any
+	_ = json.NewDecoder(createW.Body).Decode(&created)
+	id := created["id"].(string)
+
+	post := func(handler http.HandlerFunc, amount string) int {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"amount":`+amount+`}`))
+		req.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		handler(w, req)
+		return w.Code
+	}
+	if code := post(h.RecordRevenue, "1"); code != http.StatusUnprocessableEntity {
+		t.Errorf("revenue before C' = %d, want 422", code)
+	}
+	recordMillExit(t, h, id)
+	if code := post(h.RecordRevenue, "7800"); code != http.StatusCreated {
+		t.Fatalf("revenue of the whole £78 = %d, want 201", code)
+	}
+	for name, handler := range map[string]http.HandlerFunc{"revenue": h.RecordRevenue, "accumulate": h.AccumulateLatentCapital, "reserve": h.DepositReserve} {
+		if code := post(handler, "1"); code != http.StatusUnprocessableEntity {
+			t.Errorf("%s beyond s = %d, want 422", name, code)
+		}
 	}
 }

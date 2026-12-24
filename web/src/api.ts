@@ -2366,6 +2366,8 @@ export const financeApi = {
     original_capital: number;
     original_profit: number;
     factor: number;
+    original_variable?: number;
+    new_variable?: number;
   }) =>
     http<import("./types").MagnitudeChangeAnalysisResponse>("/v1/profit/magnitude-change", {
       method: "POST",

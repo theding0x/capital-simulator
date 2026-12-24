@@ -187,10 +187,14 @@ func (cl CollectiveLabourer) IsParalysed(absentRoles int) bool {
 	return absentRoles > 0
 }
 
+// UseValueUnits counts products (pieces of type, needles). It is a quantity
+// of use-values, not a magnitude of value (#598, R-df4bc4).
+type UseValueUnits int64
+
 // OutputPerPeriod returns the bottleneck-bounded use-value output of the
 // collective labourer over periodMinutes. This is the §2 proportionality
 // law in action: the slowest group caps the whole.
-func (cl CollectiveLabourer) OutputPerPeriod(periodMinutes int64) LabourMinutes {
+func (cl CollectiveLabourer) OutputPerPeriod(periodMinutes int64) UseValueUnits {
 	if len(cl.Roles) == 0 || periodMinutes <= 0 {
 		return 0
 	}
@@ -204,7 +208,7 @@ func (cl CollectiveLabourer) OutputPerPeriod(periodMinutes int64) LabourMinutes 
 	if minCap < 0 {
 		return 0
 	}
-	return LabourMinutes(minCap)
+	return UseValueUnits(minCap)
 }
 
 // Manufacture is a Cooperation (Ch. 13) reorganised around a fixed division
@@ -343,8 +347,8 @@ func ManufactureProductivePowerFactor(m Manufacture) float64 {
 	return m.PowerFactor()
 }
 
-// ManufactureProductivePower returns the collective output of a Manufacture
-// in LabourMinutes-of-use-value over periodMinutes: the n x period baseline
+// ManufactureProductivePower returns the labour-time isolated workers would
+// need for the collective output of periodMinutes: the n x period baseline
 // times the recorded factor, rounded to the nearest minute. With no factor
 // recorded it equals the baseline exactly; no gain is asserted from the number
 // of roles alone.

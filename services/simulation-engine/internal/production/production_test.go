@@ -120,12 +120,13 @@ func TestRateOfSurplusValue_ZeroNL(t *testing.T) {
 }
 
 // §1 "double the productiveness ... individual value below social value"
-// ExtraSurplusValue(IndividualValue(30), SocialValue(60), Quantity(24)) = (60-30)*24 = 720
+// An article costs 9d (90 min) individually against a social value of 1s.
+// (120 min), at 1d = 10 min: 24 articles give (120-90)*24 = 720.
 func TestExtraSurplusValue_Fixture(t *testing.T) {
 	t.Parallel()
 	got := production.ExtraSurplusValue(
-		production.IndividualValue(30),
-		production.SocialValue(60),
+		production.IndividualValue(90),
+		production.SocialValue(120),
 		production.Quantity(24),
 	)
 	if got != 720 {
@@ -137,8 +138,8 @@ func TestExtraSurplusValue_Fixture(t *testing.T) {
 func TestExtraSurplusValue_PerUnit(t *testing.T) {
 	t.Parallel()
 	got := production.ExtraSurplusValue(
-		production.IndividualValue(30),
-		production.SocialValue(60),
+		production.IndividualValue(90),
+		production.SocialValue(120),
 		production.Quantity(1),
 	)
 	if got != 30 {
@@ -150,8 +151,8 @@ func TestExtraSurplusValue_PerUnit(t *testing.T) {
 func TestExtraSurplusValue_ZeroWhenEqual(t *testing.T) {
 	t.Parallel()
 	got := production.ExtraSurplusValue(
-		production.IndividualValue(60),
-		production.SocialValue(60),
+		production.IndividualValue(120),
+		production.SocialValue(120),
 		production.Quantity(24),
 	)
 	if got != 0 {
@@ -163,8 +164,8 @@ func TestExtraSurplusValue_ZeroWhenEqual(t *testing.T) {
 func TestExtraSurplusValue_ZeroWhenAbove(t *testing.T) {
 	t.Parallel()
 	got := production.ExtraSurplusValue(
-		production.IndividualValue(70),
-		production.SocialValue(60),
+		production.IndividualValue(150),
+		production.SocialValue(120),
 		production.Quantity(24),
 	)
 	if got != 0 {
@@ -231,6 +232,8 @@ func TestWorkingDayPartitioned(t *testing.T) {
 // s rises from 1s to 3s.
 func TestWorkedCase_SoldAtTenpence(t *testing.T) {
 	t.Parallel()
+	// The second argument is the value at which each article is sold. Here that
+	// is 10d, below the social value of 1s., so the gain is shared with buyers.
 	const (
 		sold     = production.SocialValue(100) // 10d, the price he actually gets
 		indiv    = production.IndividualValue(90)

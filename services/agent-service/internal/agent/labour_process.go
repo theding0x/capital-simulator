@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
 var ErrInvalidProcess = errors.New("agent: invalid process")
@@ -80,6 +82,14 @@ func (lp LabourProcess) Validate() error {
 		if rm.SNLTPerUnit < 0 {
 			return errors.New("agent: raw_material snlt_per_unit cannot be negative")
 		}
+		if rm.Quantity < 0 {
+			return errors.New("agent: raw_material quantity cannot be negative")
+		}
+	}
+	for _, inst := range lp.Means.Instruments {
+		if inst.WearPerRun < 0 {
+			return errors.New("agent: instrument wear_per_run cannot be negative")
+		}
 	}
 	return nil
 }
@@ -133,5 +143,5 @@ func ValueAdded(duration LabourMinutes) LabourMinutes { return duration }
 
 // SurplusLabour is the unpaid portion of the working day: wd - nl [§2].
 func SurplusLabour(workingDay, necessaryLabour LabourMinutes) LabourMinutes {
-	return workingDay - necessaryLabour
+	return value.SplitDay(workingDay, necessaryLabour).Surplus
 }

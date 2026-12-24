@@ -98,3 +98,33 @@ func ValidateRealisation(commodity *ExitCommodityCapital, realised Pence) error 
 	}
 	return nil
 }
+
+// SurplusClaimed is how much of the circuit's surplus-value has been spoken
+// for: spent as revenue, hoarded (whether or not since capitalised), or set
+// aside in the reserve (whether or not since drawn).
+func (p ProductiveCircuit) SurplusClaimed() Pence {
+	total := p.LatentMoneyCapital.Accumulated + p.ReserveFund.Balance
+	for _, r := range p.RevenueCircuits {
+		total += r.Amount
+	}
+	for _, c := range p.CapitalisationSteps {
+		total += c.AmountInjected
+	}
+	for _, d := range p.ReserveDraws {
+		total += d.DrawnPence
+	}
+	return total
+}
+
+// CheckSurplusClaim refuses a further claim of amount on a surplus-value that
+// has not been produced, or that the earlier claims have used up (Vol. II
+// Ch. 2 §IV: the reserve fund "is a part of the £78 of surplus-value").
+func (p ProductiveCircuit) CheckSurplusClaim(amount Pence) error {
+	if p.ExitCommodity == nil {
+		return ErrNoCommodityCapital
+	}
+	if amount > p.ExitCommodity.ValueSurplus-p.SurplusClaimed() {
+		return ErrSurplusExceeded
+	}
+	return nil
+}

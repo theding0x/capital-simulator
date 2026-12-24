@@ -63,11 +63,9 @@ type TotalCapital LabourMinutes
 // It is the Vol. I measure — the degree of exploitation of labour-power —
 // carried into Vol. III so it can be set beside the rate of profit.
 //
-// Unit seam: simulation-engine's RateResult fields (FormulaI/II/III) are
-// dimensionless float64 ratios, not basis points. To feed a simulation-engine
-// result here, multiply: RateOfSurplusValue(int64(ratio * 10000)). Passing a
-// raw float64 ratio without this conversion will produce a value ~10000× too
-// small and is a silent correctness bug.
+// Unit seam: simulation-engine's RateResult gives each rate both as a float64
+// ratio and in basis points (formula_i_bp). Feed this type the latter; do not
+// truncate the ratio.
 type RateOfSurplusValue int64
 
 // MystificationDegree quantifies how much the profit-form conceals the origin of
