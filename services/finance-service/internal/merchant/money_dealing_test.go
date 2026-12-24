@@ -349,68 +349,57 @@ func TestCashReserve_WithdrawnShare_SaturatesOnOverflow(t *testing.T) {
 
 // --- NewMoneyDealingCircuit ---
 
-// TestNewMoneyDealingCircuit_Valid covers moneyAdvanced=500000,
-// moneyReturned=575000 → Profit()==75000.
-func TestNewMoneyDealingCircuit_Valid(t *testing.T) {
+// The money-dealer's M—M′ returns the advance with the general rate on it, the
+// same figure NewMoneyDealingCapital derives (Ch. 19, spec invariant 2), so
+// the circuit's gain is never a free-standing sum (#596, R-400a50).
+func TestNewMoneyDealingCircuit_ProfitIsTheGeneralRate(t *testing.T) {
 	t.Parallel()
 
-	c, err := NewMoneyDealingCircuit(500000, 575000)
+	c, err := NewMoneyDealingCircuit(500000, 1500)
 	if err != nil {
 		t.Fatalf("NewMoneyDealingCircuit: %v", err)
 	}
-	if c.Profit() != 75000 {
+	capital, err := NewMoneyDealingCapital(500000, 1500, []MoneyOperationKind{1})
+	if err != nil {
+		t.Fatalf("NewMoneyDealingCapital: %v", err)
+	}
+	if c.Profit() != capital.MoneyDealingProfit || c.Profit() != 75000 {
 		t.Errorf("Profit() = %d, want 75000", c.Profit())
 	}
-	if c.MoneyAdvanced != 500000 {
-		t.Errorf("MoneyAdvanced = %d, want 500000", c.MoneyAdvanced)
-	}
-	if c.MoneyReturned != 575000 {
-		t.Errorf("MoneyReturned = %d, want 575000", c.MoneyReturned)
+	if c.MoneyAdvanced != 500000 || c.MoneyReturned != 575000 {
+		t.Errorf("circuit = %+v", c)
 	}
 }
 
-// TestNewMoneyDealingCircuit_NoProfit asserts moneyReturned<=moneyAdvanced
-// returns ErrNoProfit.
-func TestNewMoneyDealingCircuit_NoProfit(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name               string
-		advanced, returned Pence
-	}{
-		{"equal", 500000, 500000},
-		{"returned less", 500000, 499999},
-	} {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			_, err := NewMoneyDealingCircuit(tc.advanced, tc.returned)
-			if !errors.Is(err, ErrNoProfit) {
-				t.Errorf("%s: err = %v, want ErrNoProfit", tc.name, err)
-			}
-		})
-	}
-}
-
-// TestNewMoneyDealingCircuit_NonPositiveMoney asserts moneyAdvanced<=0 returns
-// ErrNonPositiveMoney.
-func TestNewMoneyDealingCircuit_NonPositiveMoney(t *testing.T) {
+func TestNewMoneyDealingCircuit_Errors(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name     string
 		advanced Pence
+		rateBP   int64
+		want     error
 	}{
-		{"zero", 0},
-		{"negative", -1},
+		{"no advance", 0, 1500, ErrNonPositiveMoney},
+		{"negative advance", -1, 1500, ErrNonPositiveMoney},
+		{"no rate", 500000, 0, ErrNonPositiveCapital},
+		{"profit rounds away", 1, 1, ErrNoProfit},
+		{"product overflows", math.MaxInt64, 2, ErrMerchantAmountOverflow},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := NewMoneyDealingCircuit(tc.advanced, 575000)
-			if !errors.Is(err, ErrNonPositiveMoney) {
-				t.Errorf("%s: err = %v, want ErrNonPositiveMoney", tc.name, err)
+			if _, err := NewMoneyDealingCircuit(tc.advanced, tc.rateBP); !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+// An advance too large for the rate is refused, not wrapped into a garbage profit.
+func TestNewMoneyDealingCapital_Overflow(t *testing.T) {
+	t.Parallel()
+	_, err := NewMoneyDealingCapital(math.MaxInt64, 2, []MoneyOperationKind{1})
+	if !errors.Is(err, ErrMerchantAmountOverflow) {
+		t.Errorf("err = %v, want ErrMerchantAmountOverflow", err)
 	}
 }

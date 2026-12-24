@@ -16,7 +16,8 @@
 // of 15%" (note 1), which CheckProfitPresupposed expresses.
 //
 // Key invariants:
-//   - CompoundInterestSchedule.FinalValue == integer iteration of
+//   - CompoundInterestSchedule.FinalValue == principal plus simple interest for
+//     FormSimpleInterest, otherwise integer iteration of
 //     v_{k+1} = roundHalfUp(v_k*(10000+RateBP), 10000) for PeriodYears steps.
 //   - CompoundInterestSchedule.NewValueCreated == 0 (fetish form).
 //   - RateBP > 0 and PeriodYears > 0 and Principal > 0.
@@ -57,6 +58,10 @@ var (
 	// (L-M2). The Ch. 21 sentinel ErrInterestExceedsProfit is reused for the
 	// profit bound.
 	ErrClaimExceedsWorkingDay = errors.New("credit: compound claim exceeds the surplus-labour the working day can yield")
+
+	// ErrInvalidAccumulationLimit is returned for a negative field or a
+	// necessary labour-time longer than the working day.
+	ErrInvalidAccumulationLimit = errors.New("credit: accumulation limit needs non-negative fields and necessary_minutes <= workday_minutes")
 
 	// ErrInvalidFetishForm is returned when fetish_form is not one of the
 	// three forms Ch. 24 distinguishes (#581, R-329157).
@@ -108,24 +113,55 @@ func (f FetishForm) Valid() bool {
 
 // ── AccumulationLimit ─────────────────────────────────────────────────────────
 
-// AccumulationLimit expresses the qualitative boundary that the working day
-// places on real accumulation regardless of the compound-interest formula.
-// No mathematical series can exceed the surplus-labour time actually available.
+// AccumulationLimit expresses the qualitative boundary that living labour
+// places on accumulation whatever the compound-interest formula says: Ch. 24,
+// "the total working-day, and the prevailing development of the productive
+// forces and of the population, which limits the number of simultaneously
+// exploitable working-days". Only the surplus part of each day can be claimed.
 type AccumulationLimit struct {
-	WorkdayMinutes int64 `json:"workday_minutes"` // total working day; >= 0
+	WorkdayMinutes   int64 `json:"workday_minutes"`   // total working day of one labourer; >= 0
+	NecessaryMinutes int64 `json:"necessary_minutes"` // part of the day that replaces labour-power; 0..WorkdayMinutes
+	Labourers        int64 `json:"labourers"`         // simultaneously exploited; 0 reads as 1
+	WorkingDays      int64 `json:"working_days"`      // days in the compounding period; 0 reads as 1
+}
+
+// Validate reports ErrInvalidAccumulationLimit for a negative field or a
+// necessary labour-time longer than the day.
+func (l AccumulationLimit) Validate() error {
+	if l.WorkdayMinutes < 0 || l.NecessaryMinutes < 0 || l.NecessaryMinutes > l.WorkdayMinutes ||
+		l.Labourers < 0 || l.WorkingDays < 0 {
+		return ErrInvalidAccumulationLimit
+	}
+	return nil
+}
+
+// SurplusMinutes is the surplus-labour all the working days of the period can
+// yield: (day − necessary) × labourers × days, saturating at MaxInt64.
+func (l AccumulationLimit) SurplusMinutes() int64 {
+	total := l.WorkdayMinutes - l.NecessaryMinutes
+	for _, n := range []int64{max(l.Labourers, 1), max(l.WorkingDays, 1)} {
+		if total > math.MaxInt64/n {
+			return math.MaxInt64
+		}
+		total *= n
+	}
+	return total
 }
 
 // CheckClaim reports whether the schedule's claim in its last period, the
-// interest that period added, is within what the working day can yield. The
-// claim is read as decimal pence (decpence) and converted to labour-minutes at
-// the MELT; it must not exceed WorkdayMinutes (ErrClaimExceedsWorkingDay).
+// interest that period added, is within the period's surplus-labour. The claim
+// is read as decimal pence (decpence) and converted to labour-minutes at the
+// MELT; it must not exceed SurplusMinutes (ErrClaimExceedsWorkingDay).
 func (l AccumulationLimit) CheckClaim(s CompoundInterestSchedule) error {
-	before, err := computeFinalValue(s.Principal, s.RateBP, s.PeriodYears-1)
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	before, err := computeFinalValue(int64(s.Principal), s.RateBP, s.PeriodYears-1, s.FetishForm)
 	if err != nil {
 		return err
 	}
-	claim := decpence.Pence(s.FinalValue - before)
-	if int64(claim) > math.MaxInt64/24 || int64(claim.LabourMinutes()) > l.WorkdayMinutes {
+	claim := s.FinalValue - decpence.Pence(before)
+	if int64(claim) > math.MaxInt64/24 || int64(claim.LabourMinutes()) > l.SurplusMinutes() {
 		return ErrClaimExceedsWorkingDay
 	}
 	return nil
@@ -147,10 +183,10 @@ func (l AccumulationLimit) CheckClaim(s CompoundInterestSchedule) error {
 //	NewValueCreated == 0
 type CompoundInterestSchedule struct {
 	ID              CompoundInterestID `json:"id"`
-	Principal       int64              `json:"principal"`         // > 0; base amount in smallest currency unit
+	Principal       decpence.Pence     `json:"principal"`         // decimal pence; > 0; base amount in smallest currency unit
 	RateBP          int64              `json:"rate_bp"`           // > 0; annual interest rate in basis points
 	PeriodYears     int64              `json:"period_years"`      // > 0; number of compounding periods
-	FinalValue      int64              `json:"final_value"`       // DERIVED: integer compound
+	FinalValue      decpence.Pence     `json:"final_value"`       // decimal pence; DERIVED: integer compound
 	NewValueCreated int64              `json:"new_value_created"` // always 0 — fetish form
 	FetishForm      FetishForm         `json:"fetish_form"`       // classification
 	CreatedAt       time.Time          `json:"created_at"`
@@ -169,14 +205,19 @@ func (s CompoundInterestSchedule) CheckProfitPresupposed(profitRateBP int64) err
 	return nil
 }
 
-// computeFinalValue applies integer fixed-point compound interest:
-// start with v = principal; repeat periodYears times:
+// computeFinalValue gives the value after periodYears. FormSimpleInterest
+// charges interest on the principal only:
+// principal + roundHalfUp(principal*rateBP*periodYears, 10000). The other
+// forms apply integer fixed-point compound interest: start with v = principal; repeat periodYears times:
 //
 //	v = roundHalfUp(v*(10000+rateBP), 10000)
 //
 // It returns ErrCompoundOverflow instead of wrapping when a step would leave
 // int64.
-func computeFinalValue(principal, rateBP, periodYears int64) (int64, error) {
+func computeFinalValue(principal, rateBP, periodYears int64, form FetishForm) (int64, error) {
+	if form == FormSimpleInterest {
+		return computeSimpleValue(principal, rateBP, periodYears)
+	}
 	v := principal
 	scale := basisPoints + rateBP
 	for i := int64(0); i < periodYears; i++ {
@@ -192,8 +233,21 @@ func computeFinalValue(principal, rateBP, periodYears int64) (int64, error) {
 	return v, nil
 }
 
+// computeSimpleValue is principal plus the simple interest on it, or
+// ErrCompoundOverflow when that leaves int64.
+func computeSimpleValue(principal, rateBP, periodYears int64) (int64, error) {
+	if periodYears > 0 && rateBP > (math.MaxInt64-basisPoints/2)/periodYears/principal {
+		return 0, ErrCompoundOverflow
+	}
+	interest := roundHalfUp(principal*rateBP*periodYears, basisPoints)
+	if interest > math.MaxInt64-principal {
+		return 0, ErrCompoundOverflow
+	}
+	return principal + interest, nil
+}
+
 // NewCompoundInterestSchedule constructs a CompoundInterestSchedule,
-// deriving FinalValue by integer iteration. NewValueCreated is always 0.
+// deriving FinalValue according to form. NewValueCreated is always 0.
 //
 //	principal <= 0   → ErrNonPositivePrincipal
 //	rateBP <= 0      → ErrNonPositiveRateBP
@@ -207,7 +261,7 @@ func computeFinalValue(principal, rateBP, periodYears int64) (int64, error) {
 // never grows by rounding at these rates) and then as overflow, so the tests
 // use a scaled principal. Child's £100 at 10% for 70 years is quoted by Marx
 // as £102,400; the integer model's value differs from it (see the test).
-func NewCompoundInterestSchedule(principal, rateBP, periodYears int64, form FetishForm) (CompoundInterestSchedule, error) {
+func NewCompoundInterestSchedule(principal decpence.Pence, rateBP, periodYears int64, form FetishForm) (CompoundInterestSchedule, error) {
 	if principal <= 0 {
 		return CompoundInterestSchedule{}, ErrNonPositivePrincipal
 	}
@@ -220,7 +274,7 @@ func NewCompoundInterestSchedule(principal, rateBP, periodYears int64, form Feti
 	if !form.Valid() {
 		return CompoundInterestSchedule{}, ErrInvalidFetishForm
 	}
-	final, err := computeFinalValue(principal, rateBP, periodYears)
+	final, err := computeFinalValue(int64(principal), rateBP, periodYears, form)
 	if err != nil {
 		return CompoundInterestSchedule{}, err
 	}
@@ -228,7 +282,7 @@ func NewCompoundInterestSchedule(principal, rateBP, periodYears int64, form Feti
 		Principal:       principal,
 		RateBP:          rateBP,
 		PeriodYears:     periodYears,
-		FinalValue:      final,
+		FinalValue:      decpence.Pence(final),
 		NewValueCreated: 0,
 		FetishForm:      form,
 	}, nil

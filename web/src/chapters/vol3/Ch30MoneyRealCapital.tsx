@@ -49,7 +49,9 @@ export function Ch30MoneyRealCapital() {
     "credit stops; idle industrial capital beside an almost absolute absence of loan capital",
   );
   const [reserveCapital, setReserveCapital] = useState(500_000);
-  const [creditLimitDesc, setCreditLimitDesc] = useState("Bank of England banking reserve");
+  const [creditLimitDesc, setCreditLimitDesc] = useState("reserve capital of the drawing industrialists and merchants");
+  const [expectedDays, setExpectedDays] = useState(90);
+  const [actualDays, setActualDays] = useState(180);
   const [contracts, setContracts] = useState(true);
   const [moneyScarcity, setMoneyScarcity] = useState(false);
   const [description, setDescription] = useState("blocked returns and lost confidence");
@@ -91,6 +93,8 @@ export function Ch30MoneyRealCapital() {
         correspondence_explanation: explanation,
         reserve_capital: reserveCapital,
         credit_limit_description: creditLimitDesc,
+        expected_return_days: expectedDays,
+        actual_return_days: actualDays,
         commercial_credit_contracts: contracts,
         cause_is_money_scarcity: moneyScarcity,
         description,
@@ -112,7 +116,11 @@ export function Ch30MoneyRealCapital() {
       corresponds,
       explanation,
     },
-    credit_limit: { reserve_capital: reserveCapital, description: creditLimitDesc },
+    credit_limit: {
+      reserve_capital: reserveCapital,
+      returns: { expected_days: expectedDays, actual_days: actualDays },
+      description: creditLimitDesc,
+    },
     commercial_credit_contracts: contracts,
     cause_is_money_scarcity: moneyScarcity,
     description,
@@ -249,6 +257,24 @@ export function Ch30MoneyRealCapital() {
             <input value={creditLimitDesc} onChange={(e) => setCreditLimitDesc(e.target.value)} />
           </label>
           <label>
+            Expected return (days)
+            <input
+              type="number"
+              min={0}
+              value={expectedDays}
+              onChange={(e) => setExpectedDays(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Actual return (days)
+            <input
+              type="number"
+              min={0}
+              value={actualDays}
+              onChange={(e) => setActualDays(Number(e.target.value))}
+            />
+          </label>
+          <label>
             Correspondence explanation
             <input value={explanation} onChange={(e) => setExplanation(e.target.value)} />
           </label>
@@ -316,6 +342,12 @@ export function Ch30MoneyRealCapital() {
                 <div className="v3-ch30-card-row">
                   <span>Reserve (credit limit)</span>
                   <span>{penceToMillions(a.credit_limit.reserve_capital)}</span>
+                </div>
+                <div className="v3-ch30-card-row">
+                  <span>Returns (actual / expected days)</span>
+                  <span>
+                    {a.credit_limit.returns.actual_days} / {a.credit_limit.returns.expected_days}
+                  </span>
                 </div>
                 <div className="v3-ch30-card-row">
                   <span>Commercial credit</span>

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // realCapitalAccumulationRequest is the body for POST /v1/credit/real-capital-accumulation.
@@ -15,8 +16,10 @@ type realCapitalAccumulationRequest struct {
 	RealCapitalGrowthBP       int64                       `json:"real_capital_growth_bp"`
 	Corresponds               bool                        `json:"corresponds"`
 	CorrespondenceExplanation string                      `json:"correspondence_explanation"`
-	ReserveCapital            int64                       `json:"reserve_capital"`
+	ReserveCapital            decpence.Pence              `json:"reserve_capital"`
 	CreditLimitDescription    string                      `json:"credit_limit_description"`
+	ExpectedReturnDays        int64                       `json:"expected_return_days"`
+	ActualReturnDays          int64                       `json:"actual_return_days"`
 	CommercialCreditContracts bool                        `json:"commercial_credit_contracts"`
 	CauseIsMoneyScarcity      bool                        `json:"cause_is_money_scarcity"`
 	Description               string                      `json:"description"`
@@ -40,6 +43,7 @@ func (h *Handler) CreateRealCapitalAccumulation(w http.ResponseWriter, r *http.R
 	creditLimit := credit.CreditLimit{
 		ReserveCapital: req.ReserveCapital,
 		Description:    req.CreditLimitDescription,
+		Returns:        credit.ReturnFlow{ExpectedDays: req.ExpectedReturnDays, ActualDays: req.ActualReturnDays},
 	}
 
 	a, err := credit.NewRealCapitalAccumulation(
@@ -53,7 +57,8 @@ func (h *Handler) CreateRealCapitalAccumulation(w http.ResponseWriter, r *http.R
 	)
 	if err != nil {
 		if errors.Is(err, credit.ErrInvalidCyclePhase) ||
-			errors.Is(err, credit.ErrNegativeReserveCapital) {
+			errors.Is(err, credit.ErrNegativeReserveCapital) ||
+			errors.Is(err, credit.ErrNegativeReturnDays) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

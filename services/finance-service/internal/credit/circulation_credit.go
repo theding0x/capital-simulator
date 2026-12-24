@@ -30,6 +30,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 33 sentinel errors.
@@ -84,9 +86,9 @@ type ClearingHouseSettlement struct {
 	ID          ClearingHouseSettlementID `json:"id"`
 	Name        string                    `json:"name"`
 	Description string                    `json:"description"`
-	TotalClaims int64                     `json:"total_claims"` // pence; gross mutual claims
-	MoneyUsed   int64                     `json:"money_used"`   // pence; actual money transferred
-	NetBalance  int64                     `json:"net_balance"`  // pence; the balance settled in money == MoneyUsed
+	TotalClaims decpence.Pence            `json:"total_claims"` // decimal pence; gross mutual claims
+	MoneyUsed   decpence.Pence            `json:"money_used"`   // decimal pence; actual money transferred
+	NetBalance  decpence.Pence            `json:"net_balance"`  // decimal pence; the balance settled in money == MoneyUsed
 	CreatedAt   time.Time                 `json:"created_at"`
 }
 
@@ -97,7 +99,7 @@ type ClearingHouseSettlement struct {
 //
 // Illustrative fixture (no figures occur in Ch. 33): claims of £150m cancel
 // against one another and only £10m, the balance, is settled in money.
-func NewClearingHouseSettlement(name, description string, totalClaims, moneyUsed int64) (ClearingHouseSettlement, error) {
+func NewClearingHouseSettlement(name, description string, totalClaims, moneyUsed decpence.Pence) (ClearingHouseSettlement, error) {
 	if moneyUsed > totalClaims {
 		return ClearingHouseSettlement{}, ErrMoneyUsedExceedsClaims
 	}
@@ -112,7 +114,7 @@ func NewClearingHouseSettlement(name, description string, totalClaims, moneyUsed
 
 // CancelledClaims is the part of TotalClaims that was crossed out against
 // counter-claims and needed no money: TotalClaims - MoneyUsed.
-func (s ClearingHouseSettlement) CancelledClaims() int64 {
+func (s ClearingHouseSettlement) CancelledClaims() decpence.Pence {
 	return s.TotalClaims - s.MoneyUsed
 }
 
@@ -235,9 +237,9 @@ func NewCreditContraction(phase IndustrialCyclePhase, causesPaymentCrisis bool) 
 //
 // Invariant: Velocity >= 1.
 type EffectiveMoneySupply struct {
-	ActualNotesAmount int64 `json:"actual_notes_amount"` // pence
-	Velocity          int64 `json:"velocity"`            // >= 1
-	Amount            int64 `json:"amount"`              // pence; == ActualNotesAmount * Velocity
+	ActualNotesAmount decpence.Pence `json:"actual_notes_amount"` // decimal pence
+	Velocity          int64          `json:"velocity"`            // >= 1
+	Amount            decpence.Pence `json:"amount"`              // decimal pence; == ActualNotesAmount * Velocity
 }
 
 // NewEffectiveMoneySupply computes the effective money supply. Not persisted —
@@ -249,13 +251,13 @@ type EffectiveMoneySupply struct {
 // A to B, to B's banker, to C, to C's bank and to the bill-broker, and the text
 // breaks off at "etc." Five transfers are listed in that one day; the £2 500
 // (velocity 5 x £500) is this model's derived figure, not one Marx states.
-func NewEffectiveMoneySupply(actualNotesAmount, velocity int64) (EffectiveMoneySupply, error) {
+func NewEffectiveMoneySupply(actualNotesAmount decpence.Pence, velocity int64) (EffectiveMoneySupply, error) {
 	if velocity < 1 {
 		return EffectiveMoneySupply{}, ErrVelocityTooLow
 	}
 	return EffectiveMoneySupply{
 		ActualNotesAmount: actualNotesAmount,
 		Velocity:          velocity,
-		Amount:            actualNotesAmount * velocity,
+		Amount:            actualNotesAmount * decpence.Pence(velocity),
 	}, nil
 }

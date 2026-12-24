@@ -143,7 +143,7 @@ func TestNewCommercialProfit_ErrNonPositiveCapital(t *testing.T) {
 
 	for _, tc := range []struct {
 		name      string
-		prod, com int64
+		prod, com Pence
 	}{
 		{"productiveCapital=0", 0, 10000},
 		{"commercialCapital=0", 90000, 0},
@@ -199,7 +199,7 @@ func TestNewAdjustedGeneralRate_ErrNonPositiveCapital(t *testing.T) {
 
 	for _, tc := range []struct {
 		name      string
-		prod, com int64
+		prod, com Pence
 	}{
 		{"productiveCapital=0", 0, 10000},
 		{"commercialCapital=0", 90000, 0},
@@ -258,7 +258,7 @@ func TestNewSurplusValueDeduction_ErrNonPositiveCapital(t *testing.T) {
 
 	for _, tc := range []struct {
 		name      string
-		prod, com int64
+		prod, com Pence
 	}{
 		{"productiveCapital=0", 0, 10000},
 		{"commercialCapital=0", 90000, 0},
@@ -422,7 +422,7 @@ func TestNewWholesaleRetailSpread_ErrRetailNotGreater(t *testing.T) {
 
 	for _, tc := range []struct {
 		name              string
-		wholesale, retail int64
+		wholesale, retail Pence
 	}{
 		{"retail == wholesale", 106200, 106200},
 		{"retail < wholesale", 106200, 106199},
@@ -624,9 +624,9 @@ func TestNewCommercialPriceFormation_Errors(t *testing.T) {
 func TestCommercialProfit_AdjustedNeverAboveUnadjusted(t *testing.T) {
 	t.Parallel()
 
-	for _, c := range []int64{1, 7, 900, 90000, 1_000_000} {
-		for _, b := range []int64{1, 3, 100, 10000, 1_000_000} {
-			for _, sv := range []int64{0, 1, 180, 18000, 999_999} {
+	for _, c := range []Pence{1, 7, 900, 90000, 1_000_000} {
+		for _, b := range []Pence{1, 3, 100, 10000, 1_000_000} {
+			for _, sv := range []Pence{0, 1, 180, 18000, 999_999} {
 				cp, err := NewCommercialProfit(c, b, sv)
 				if err != nil {
 					t.Fatalf("NewCommercialProfit(%d, %d, %d): %v", c, b, sv, err)

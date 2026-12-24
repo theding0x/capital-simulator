@@ -1965,10 +1965,10 @@ func scanCommercialCapital(s rowScanner) (merchant.CommercialCapital, error) {
 	}
 	return merchant.CommercialCapital{
 		ID:                   merchant.CommercialCapitalID(id),
-		MoneyAdvanced:        moneyAdvanced,
+		MoneyAdvanced:        merchant.Pence(moneyAdvanced),
 		CommodityDescription: commodityDescription,
 		Function:             merchant.CommercialCapitalFunction(function),
-		SurplusValueProduced: surplusValueProduced,
+		SurplusValueProduced: merchant.Pence(surplusValueProduced),
 		CreatedAt:            createdAt,
 	}, nil
 }
@@ -2045,9 +2045,9 @@ func scanCommercialProfit(s rowScanner) (merchant.CommercialProfit, error) {
 	}
 	return merchant.CommercialProfit{
 		ID:                merchant.CommercialProfitID(id),
-		ProductiveCapital: productiveCapital,
-		CommercialCapital: commercialCapital,
-		SurplusValue:      surplusValue,
+		ProductiveCapital: merchant.Pence(productiveCapital),
+		CommercialCapital: merchant.Pence(commercialCapital),
+		SurplusValue:      merchant.Pence(surplusValue),
 		UnadjustedRateBP:  unadjustedRateBP,
 		AdjustedRateBP:    adjustedRateBP,
 		NewValueCreated:   newValueCreated,
@@ -2136,12 +2136,12 @@ func scanMerchantTurnover(s rowScanner) (merchant.MerchantTurnover, error) {
 	}
 	mt := merchant.MerchantTurnover{
 		ID:                   merchant.MerchantTurnoverID(id),
-		MoneyAdvanced:        moneyAdvanced,
+		MoneyAdvanced:        merchant.Pence(moneyAdvanced),
 		GeneralRateBP:        generalRateBP,
 		TurnoverCount:        turnoverCount,
 		UnitsPerTurnover:     unitsPerTurnover,
-		AnnualMerchantProfit: annualMerchantProfit,
-		MarkupPerUnit:        markupPerUnit,
+		AnnualMerchantProfit: merchant.Pence(annualMerchantProfit),
+		MarkupPerUnit:        merchant.Pence(markupPerUnit),
 		CreatedAt:            createdAt,
 	}
 	mt.Derive()
@@ -2515,8 +2515,8 @@ func (m *MySQL) CreateProfitDivision(ctx context.Context, pd credit.ProfitDivisi
 	}
 	const q = `INSERT INTO profit_divisions (` +
 		"`id`, `total_profit_bp`, `interest_bp`, `profit_of_enterprise_bp`, " +
-		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?)`
+		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(pd.ID),
 		pd.TotalProfitBP,
@@ -2526,6 +2526,7 @@ func (m *MySQL) CreateProfitDivision(ctx context.Context, pd credit.ProfitDivisi
 		pd.WagesOfSuperintendence.LabourMinutes,
 		int64(pd.MystificationIndex),
 		pd.CreatedAt,
+		pd.RateOfInterestID,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -2540,7 +2541,7 @@ func (m *MySQL) CreateProfitDivision(ctx context.Context, pd credit.ProfitDivisi
 func (m *MySQL) GetProfitDivision(ctx context.Context, id credit.ProfitDivisionID) (credit.ProfitDivision, error) {
 	const q = `SELECT ` +
 		"`id`, `total_profit_bp`, `interest_bp`, `profit_of_enterprise_bp`, " +
-		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at` " +
+		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id` " +
 		"FROM `profit_divisions` WHERE `id` = ?"
 	return scanProfitDivision(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -2549,7 +2550,7 @@ func (m *MySQL) GetProfitDivision(ctx context.Context, id credit.ProfitDivisionI
 func (m *MySQL) ListProfitDivisions(ctx context.Context) ([]credit.ProfitDivision, error) {
 	const q = `SELECT ` +
 		"`id`, `total_profit_bp`, `interest_bp`, `profit_of_enterprise_bp`, " +
-		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at` " +
+		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id` " +
 		"FROM `profit_divisions` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2577,9 +2578,10 @@ func scanProfitDivision(s rowScanner) (credit.ProfitDivision, error) {
 		labourMinutes       int64
 		mystificationIndex  int64
 		createdAt           time.Time
+		rateOfInterestID    string
 	)
 	err := s.Scan(&id, &totalBP, &interestBP, &enterpriseBP,
-		&ownershipForm, &labourMinutes, &mystificationIndex, &createdAt)
+		&ownershipForm, &labourMinutes, &mystificationIndex, &createdAt, &rateOfInterestID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return credit.ProfitDivision{}, ErrNotFound
@@ -2596,6 +2598,7 @@ func scanProfitDivision(s rowScanner) (credit.ProfitDivision, error) {
 			LabourMinutes: labourMinutes,
 		},
 		MystificationIndex: credit.MystificationIndex(mystificationIndex),
+		RateOfInterestID:   rateOfInterestID,
 		CreatedAt:          createdAt,
 	}, nil
 }
@@ -2680,10 +2683,10 @@ func scanCompoundInterestSchedule(s rowScanner) (credit.CompoundInterestSchedule
 	}
 	return credit.CompoundInterestSchedule{
 		ID:              credit.CompoundInterestID(id),
-		Principal:       principal,
+		Principal:       decpence.Pence(principal),
 		RateBP:          rateBP,
 		PeriodYears:     periodYears,
-		FinalValue:      finalValue,
+		FinalValue:      decpence.Pence(finalValue),
 		NewValueCreated: newValueCreated,
 		FetishForm:      credit.FetishForm(fetishForm),
 		CreatedAt:       createdAt,
@@ -2980,11 +2983,11 @@ func scanMoneyCapitalAccumulation(s rowScanner) (credit.MoneyCapitalAccumulation
 			Period:         period,
 		},
 		LoanableSupply: credit.LoanableCapitalSupply{
-			Amount:   loanableAmount,
+			Amount:   decpence.Pence(loanableAmount),
 			Abundant: loanableAbundant,
 		},
 		IdleCapital: credit.IdleIndustrialCapital{
-			Amount:      idleAmount,
+			Amount:      decpence.Pence(idleAmount),
 			Description: idleDescription,
 		},
 		Gap: credit.AccumulationGap{
@@ -3092,9 +3095,9 @@ func scanStockCompany(s rowScanner) (credit.StockCompany, error) {
 	return credit.StockCompany{
 		ID:              credit.StockCompanyID(id),
 		Name:            name,
-		FixedCapital:    fixedCapital,
-		FloatingCapital: floatingCapital,
-		TotalCapital:    totalCapital,
+		FixedCapital:    decpence.Pence(fixedCapital),
+		FloatingCapital: decpence.Pence(floatingCapital),
+		TotalCapital:    decpence.Pence(totalCapital),
 		Manager: credit.Manager{
 			Name:        managerName,
 			Title:       managerTitle,
@@ -3189,7 +3192,7 @@ func scanCooperativeFactory(s rowScanner) (credit.CooperativeFactory, error) {
 		Name:            name,
 		WorkerOwned:     workerOwned,
 		WorkerCount:     workerCount,
-		CapitalAdvanced: capitalAdvanced,
+		CapitalAdvanced: decpence.Pence(capitalAdvanced),
 		Description:     description,
 		CreatedAt:       createdAt,
 	}, nil
@@ -3288,11 +3291,11 @@ func scanCurrencyObservation(s rowScanner) (credit.CurrencyObservation, error) {
 	return credit.CurrencyObservation{
 		ID:                       credit.CurrencyObservationID(id),
 		Name:                     name,
-		TotalCurrencyOutstanding: totalCurrencyOutstanding,
-		CoinFunctionAmount:       coinFunctionAmount,
-		CapitalTransferAmount:    capitalTransferAmount,
+		TotalCurrencyOutstanding: decpence.Pence(totalCurrencyOutstanding),
+		CoinFunctionAmount:       decpence.Pence(coinFunctionAmount),
+		CapitalTransferAmount:    decpence.Pence(capitalTransferAmount),
 		ReserveFund: credit.ReserveFund{
-			Amount:      reserveAmount,
+			Amount:      decpence.Pence(reserveAmount),
 			Description: reserveDescription,
 		},
 		Description: description,
@@ -3403,9 +3406,9 @@ func scanBankCapital(s rowScanner) (credit.BankCapital, error) {
 	return credit.BankCapital{
 		ID:               credit.BankCapitalID(id),
 		Name:             name,
-		CashAmount:       cashAmount,
-		SecuritiesAmount: securitiesAmount,
-		TotalCapital:     totalCapital,
+		CashAmount:       decpence.Pence(cashAmount),
+		SecuritiesAmount: decpence.Pence(securitiesAmount),
+		TotalCapital:     decpence.Pence(totalCapital),
 		Components:       components,
 		Description:      description,
 		CreatedAt:        createdAt,
@@ -3519,8 +3522,8 @@ func (m *MySQL) CreateRealCapitalAccumulation(ctx context.Context, a credit.Real
 		a.CreatedAt = m.now().UTC()
 	}
 	const q = `INSERT INTO real_capital_accumulations (` +
-		"`id`, `name`, `phase`, `money_capital_growth_bp`, `real_capital_growth_bp`, `corresponds`, `correspondence_explanation`, `reserve_capital`, `credit_limit_description`, `commercial_credit_contracts`, `cause_is_money_scarcity`, `description`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+		"`id`, `name`, `phase`, `money_capital_growth_bp`, `real_capital_growth_bp`, `corresponds`, `correspondence_explanation`, `reserve_capital`, `credit_limit_description`, `commercial_credit_contracts`, `cause_is_money_scarcity`, `description`, `created_at`, `expected_return_days`, `actual_return_days`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(a.ID),
 		a.Name,
@@ -3535,6 +3538,8 @@ func (m *MySQL) CreateRealCapitalAccumulation(ctx context.Context, a credit.Real
 		a.CauseIsMoneyScarcity,
 		a.Description,
 		a.CreatedAt,
+		a.CreditLimit.Returns.ExpectedDays,
+		a.CreditLimit.Returns.ActualDays,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -3548,7 +3553,7 @@ func (m *MySQL) CreateRealCapitalAccumulation(ctx context.Context, a credit.Real
 // GetRealCapitalAccumulation returns the record with id, or ErrNotFound.
 func (m *MySQL) GetRealCapitalAccumulation(ctx context.Context, id credit.RealCapitalAccumulationID) (credit.RealCapitalAccumulation, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `phase`, `money_capital_growth_bp`, `real_capital_growth_bp`, `corresponds`, `correspondence_explanation`, `reserve_capital`, `credit_limit_description`, `commercial_credit_contracts`, `cause_is_money_scarcity`, `description`, `created_at` " +
+		"`id`, `name`, `phase`, `money_capital_growth_bp`, `real_capital_growth_bp`, `corresponds`, `correspondence_explanation`, `reserve_capital`, `credit_limit_description`, `commercial_credit_contracts`, `cause_is_money_scarcity`, `description`, `created_at`, `expected_return_days`, `actual_return_days` " +
 		"FROM `real_capital_accumulations` WHERE `id` = ?"
 	return scanRealCapitalAccumulation(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -3556,7 +3561,7 @@ func (m *MySQL) GetRealCapitalAccumulation(ctx context.Context, id credit.RealCa
 // ListRealCapitalAccumulations returns all stored records, newest first.
 func (m *MySQL) ListRealCapitalAccumulations(ctx context.Context) ([]credit.RealCapitalAccumulation, error) {
 	const q = `SELECT ` +
-		"`id`, `name`, `phase`, `money_capital_growth_bp`, `real_capital_growth_bp`, `corresponds`, `correspondence_explanation`, `reserve_capital`, `credit_limit_description`, `commercial_credit_contracts`, `cause_is_money_scarcity`, `description`, `created_at` " +
+		"`id`, `name`, `phase`, `money_capital_growth_bp`, `real_capital_growth_bp`, `corresponds`, `correspondence_explanation`, `reserve_capital`, `credit_limit_description`, `commercial_credit_contracts`, `cause_is_money_scarcity`, `description`, `created_at`, `expected_return_days`, `actual_return_days` " +
 		"FROM `real_capital_accumulations` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -3590,13 +3595,14 @@ func scanRealCapitalAccumulation(s rowScanner) (credit.RealCapitalAccumulation, 
 		causeIsMoneyScarcity      bool
 		description               string
 		createdAt                 time.Time
+		expectedDays, actualDays  int64
 	)
 	err := s.Scan(
 		&id, &name, &phase,
 		&moneyCapitalGrowthBP, &realCapitalGrowthBP, &corresponds, &correspondenceExplanation,
 		&reserveCapital, &creditLimitDescription,
 		&commercialCreditContracts, &causeIsMoneyScarcity,
-		&description, &createdAt,
+		&description, &createdAt, &expectedDays, &actualDays,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -3615,8 +3621,9 @@ func scanRealCapitalAccumulation(s rowScanner) (credit.RealCapitalAccumulation, 
 			Explanation:          correspondenceExplanation,
 		},
 		CreditLimit: credit.CreditLimit{
-			ReserveCapital: reserveCapital,
+			ReserveCapital: decpence.Pence(reserveCapital),
 			Description:    creditLimitDescription,
+			Returns:        credit.ReturnFlow{ExpectedDays: expectedDays, ActualDays: actualDays},
 		},
 		CommercialCreditContracts: commercialCreditContracts,
 		CauseIsMoneyScarcity:      causeIsMoneyScarcity,
@@ -3721,16 +3728,16 @@ func scanFloatingCapital(s rowScanner) (credit.FloatingCapital, error) {
 	return credit.FloatingCapital{
 		ID:     credit.FloatingCapitalID(id),
 		Name:   name,
-		Amount: amount,
+		Amount: decpence.Pence(amount),
 		Source: credit.FloatingCapitalSource(source),
 		Velocity: credit.LoanCapitalVelocity{
-			MoneyAmount:          velocityMoneyAmount,
+			MoneyAmount:          decpence.Pence(velocityMoneyAmount),
 			TimesLent:            velocityTimesLent,
 			InterveningPurchases: velocityIntervening,
-			LoanCapitalCreated:   velocityLoanCapitalCreated,
+			LoanCapitalCreated:   decpence.Pence(velocityLoanCapitalCreated),
 		},
 		ReserveSaving: credit.CirculationReserveSaving{
-			Amount:      reserveSavingAmount,
+			Amount:      decpence.Pence(reserveSavingAmount),
 			Description: reserveSavingDescription,
 		},
 		Description: description,
@@ -3827,7 +3834,7 @@ func scanCapitalRelease(s rowScanner) (credit.CapitalRelease, error) {
 	return credit.CapitalRelease{
 		ID:             credit.CapitalReleaseID(id),
 		Name:           name,
-		ReleasedAmount: releasedAmount,
+		ReleasedAmount: decpence.Pence(releasedAmount),
 		Cause:          credit.CapitalReleaseCause(cause),
 		Reinvested:     reinvested,
 		Overstatement: credit.LoanCapitalOverstatement{
@@ -3919,9 +3926,9 @@ func scanClearingHouseSettlement(s rowScanner) (credit.ClearingHouseSettlement, 
 		ID:          credit.ClearingHouseSettlementID(id),
 		Name:        name,
 		Description: description,
-		TotalClaims: totalClaims,
-		MoneyUsed:   moneyUsed,
-		NetBalance:  netBalance,
+		TotalClaims: decpence.Pence(totalClaims),
+		MoneyUsed:   decpence.Pence(moneyUsed),
+		NetBalance:  decpence.Pence(netBalance),
 		CreatedAt:   createdAt,
 	}, nil
 }
@@ -4010,10 +4017,10 @@ func scanNoteIssueConstraint(s rowScanner) (credit.NoteIssueConstraint, error) {
 		ID:             credit.NoteIssueConstraintID(id),
 		Name:           name,
 		Regime:         credit.BankActRegime(regime),
-		MaxNotes:       maxNotes,
-		GoldBacking:    goldBacking,
-		UnbackedLimit:  unbackedLimit,
-		NotesBeyondMax: notesBeyondMax,
+		MaxNotes:       decpence.Pence(maxNotes),
+		GoldBacking:    decpence.Pence(goldBacking),
+		UnbackedLimit:  decpence.Pence(unbackedLimit),
+		NotesBeyondMax: decpence.Pence(notesBeyondMax),
 		Description:    description,
 		CreatedAt:      createdAt,
 	}, nil
@@ -4094,7 +4101,7 @@ func scanGoldReserve(s rowScanner) (credit.GoldReserve, error) {
 	return credit.GoldReserve{
 		ID:          credit.GoldReserveID(id),
 		Name:        name,
-		Amount:      amount,
+		Amount:      decpence.Pence(amount),
 		Description: description,
 		CreatedAt:   createdAt,
 	}, nil

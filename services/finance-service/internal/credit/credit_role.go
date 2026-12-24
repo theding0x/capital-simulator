@@ -26,6 +26,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 27 sentinel errors.
@@ -103,9 +105,9 @@ func (id StockCompanyID) IsZero() bool { return id == "" }
 type StockCompany struct {
 	ID              StockCompanyID `json:"id"`
 	Name            string         `json:"name"`
-	FixedCapital    int64          `json:"fixed_capital"`    // pence
-	FloatingCapital int64          `json:"floating_capital"` // pence
-	TotalCapital    int64          `json:"total_capital"`    // pence; MUST == Fixed + Floating
+	FixedCapital    decpence.Pence `json:"fixed_capital"`    // decimal pence
+	FloatingCapital decpence.Pence `json:"floating_capital"` // decimal pence
+	TotalCapital    decpence.Pence `json:"total_capital"`    // decimal pence; MUST == Fixed + Floating
 	Manager         Manager        `json:"manager"`
 	Description     string         `json:"description"`
 	CreatedAt       time.Time      `json:"created_at"`
@@ -117,7 +119,7 @@ type StockCompany struct {
 //	manager.WageMinutes <= 0                       → ErrNonPositiveWage
 func NewStockCompany(
 	name string,
-	fixedCapital, floatingCapital, totalCapital int64,
+	fixedCapital, floatingCapital, totalCapital decpence.Pence,
 	manager Manager,
 	description string,
 ) (StockCompany, error) {
@@ -165,7 +167,7 @@ type CooperativeFactory struct {
 	Name            string               `json:"name"`
 	WorkerOwned     bool                 `json:"worker_owned"`     // INVARIANT: must be true
 	WorkerCount     int64                `json:"worker_count"`     // number of worker-owners
-	CapitalAdvanced int64                `json:"capital_advanced"` // pence; total advanced capital
+	CapitalAdvanced decpence.Pence       `json:"capital_advanced"` // decimal pence; total advanced capital
 	Description     string               `json:"description"`
 	CreatedAt       time.Time            `json:"created_at"`
 }
@@ -176,7 +178,8 @@ type CooperativeFactory struct {
 func NewCooperativeFactory(
 	name string,
 	workerOwned bool,
-	workerCount, capitalAdvanced int64,
+	workerCount int64,
+	capitalAdvanced decpence.Pence,
 	description string,
 ) (CooperativeFactory, error) {
 	if !workerOwned {
@@ -212,14 +215,14 @@ func NewCreditFunctionAnalysisID() CreditFunctionAnalysisID {
 //
 // SavingAmount = MetallicEquivalent - ActualCurrency.
 type CirculationCostSaving struct {
-	MetallicEquivalent int64  `json:"metallic_equivalent"` // pence; what metallic circulation would cost
-	ActualCurrency     int64  `json:"actual_currency"`     // pence; what credit-money circulation costs
-	SavingAmount       int64  `json:"saving_amount"`       // DERIVED: MetallicEquivalent - ActualCurrency
-	Description        string `json:"description"`
+	MetallicEquivalent decpence.Pence `json:"metallic_equivalent"` // decimal pence; what metallic circulation would cost
+	ActualCurrency     decpence.Pence `json:"actual_currency"`     // decimal pence; what credit-money circulation costs
+	SavingAmount       decpence.Pence `json:"saving_amount"`       // decimal pence; DERIVED: MetallicEquivalent - ActualCurrency
+	Description        string         `json:"description"`
 }
 
 // ComputeCirculationCostSaving derives SavingAmount from metallic and actual amounts.
-func ComputeCirculationCostSaving(metallicEquivalent, actualCurrency int64, description string) CirculationCostSaving {
+func ComputeCirculationCostSaving(metallicEquivalent, actualCurrency decpence.Pence, description string) CirculationCostSaving {
 	return CirculationCostSaving{
 		MetallicEquivalent: metallicEquivalent,
 		ActualCurrency:     actualCurrency,

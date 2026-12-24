@@ -1412,6 +1412,12 @@ export const commodityCircuitApi = {
       body: JSON.stringify({ quantity, realised_pence: realisedPence }),
     }),
 
+  branchMoney: (id: string, revenuePence: number) =>
+    http<import("./types").MoneyBranching>(`/v1/commodity-circuits/${id}/money-branching`, {
+      method: "POST",
+      body: JSON.stringify({ revenue_pence: revenuePence }),
+    }),
+
   linkMPSource: (
     id: string,
     sourceKind: MeansOfProductionSource["source_kind"],
@@ -2694,6 +2700,7 @@ export const financeApi = {
   createProfitDivision: (body: {
     total_profit_bp: number;
     interest_bp: number;
+    rate_of_interest_id?: string; // read interest_bp from a stored rate
     ownership_form: number;
     wages_labour_minutes: number;
     mystification_index: number;
@@ -2716,7 +2723,10 @@ export const financeApi = {
     period_years: number;
     fetish_form: number;
     profit_rate_bp?: number;  // optional: the rate of profit that presupposes rate_bp (Ch. 24 note 1)
-    workday_minutes?: number; // optional: the working day that caps the last period's claim
+    workday_minutes?: number; // optional: the working day whose surplus part caps the last period's claim
+    necessary_minutes?: number; // part of the day that replaces labour-power
+    labourers?: number; // simultaneously exploited; 0 reads as 1
+    working_days?: number; // days in the period; 0 reads as 1
   }) =>
     http<import("./types").CompoundInterestSchedule>("/v1/credit/compound-interest", {
       method: "POST",

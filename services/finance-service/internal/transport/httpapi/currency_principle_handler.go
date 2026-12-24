@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // noteIssueConstraintRequest is the body for POST /v1/credit/note-issue-constraints.
@@ -13,9 +14,9 @@ import (
 type noteIssueConstraintRequest struct {
 	Name           string               `json:"name"`
 	Regime         credit.BankActRegime `json:"regime"`
-	GoldBacking    int64                `json:"gold_backing"`
-	UnbackedLimit  int64                `json:"unbacked_limit"`
-	NotesBeyondMax int64                `json:"notes_beyond_max"`
+	GoldBacking    decpence.Pence       `json:"gold_backing"`
+	UnbackedLimit  decpence.Pence       `json:"unbacked_limit"`
+	NotesBeyondMax decpence.Pence       `json:"notes_beyond_max"`
 	Description    string               `json:"description"`
 }
 

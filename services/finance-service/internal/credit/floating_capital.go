@@ -33,14 +33,14 @@
 // payment, otherwise the repeated lendings are "only five claims of £20 each".
 //
 // Key invariants:
-//   - FloatingCapital.Amount >= 0 (pence).
+//   - FloatingCapital.Amount >= 0 (decimal pence).
 //   - FloatingCapital.Source ∈ {1,2,3} (FloatingCapitalSource.IsValid()).
 //   - LoanCapitalVelocity.TimesLent >= 1.
 //   - LoanCapitalVelocity.InterveningPurchases >= TimesLent - 1 (lending alone
 //     creates no loan capital; R-5cddf5).
 //   - LoanCapitalVelocity.LoanCapitalCreated == MoneyAmount × TimesLent (the
 //     constructor computes it so the invariant always holds).
-//   - CirculationReserveSaving.Amount >= 0 (pence).
+//   - CirculationReserveSaving.Amount >= 0 (decimal pence).
 package credit
 
 import (
@@ -50,6 +50,8 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 31 sentinel errors.
@@ -147,10 +149,10 @@ func (id LoanCapitalVelocityID) IsZero() bool { return id == "" }
 //	InterveningPurchases >= TimesLent - 1
 //	LoanCapitalCreated == MoneyAmount × TimesLent
 type LoanCapitalVelocity struct {
-	MoneyAmount          int64 `json:"money_amount"`          // pence; >= 0; the stock of money lent
-	TimesLent            int64 `json:"times_lent"`            // >= 1
-	InterveningPurchases int64 `json:"intervening_purchases"` // >= TimesLent - 1; purchases or payments between the loans
-	LoanCapitalCreated   int64 `json:"loan_capital_created"`  // = MoneyAmount × TimesLent
+	MoneyAmount          decpence.Pence `json:"money_amount"`          // decimal pence; >= 0; the stock of money lent
+	TimesLent            int64          `json:"times_lent"`            // >= 1
+	InterveningPurchases int64          `json:"intervening_purchases"` // >= TimesLent - 1; purchases or payments between the loans
+	LoanCapitalCreated   decpence.Pence `json:"loan_capital_created"`  // decimal pence; = MoneyAmount × TimesLent
 }
 
 // NewLoanCapitalVelocity builds and validates a LoanCapitalVelocity, computing
@@ -164,7 +166,7 @@ type LoanCapitalVelocity struct {
 // Fixture (Marx, Vol. III Ch. 31): £20 lent 5 times, having served four times
 // as a means of purchase or payment → £100 of loan capital (moneyAmount=2000,
 // timesLent=5, interveningPurchases=4, LoanCapitalCreated=10000).
-func NewLoanCapitalVelocity(moneyAmount, timesLent, interveningPurchases int64) (LoanCapitalVelocity, error) {
+func NewLoanCapitalVelocity(moneyAmount decpence.Pence, timesLent, interveningPurchases int64) (LoanCapitalVelocity, error) {
 	if timesLent < 1 {
 		return LoanCapitalVelocity{}, ErrTimesLentTooLow
 	}
@@ -174,14 +176,14 @@ func NewLoanCapitalVelocity(moneyAmount, timesLent, interveningPurchases int64) 
 	if interveningPurchases < timesLent-1 {
 		return LoanCapitalVelocity{}, ErrLendingWithoutPurchases
 	}
-	if moneyAmount > math.MaxInt64/timesLent {
+	if int64(moneyAmount) > math.MaxInt64/timesLent {
 		return LoanCapitalVelocity{}, ErrLoanCapitalOverflow
 	}
 	return LoanCapitalVelocity{
 		MoneyAmount:          moneyAmount,
 		TimesLent:            timesLent,
 		InterveningPurchases: interveningPurchases,
-		LoanCapitalCreated:   moneyAmount * timesLent,
+		LoanCapitalCreated:   moneyAmount * decpence.Pence(timesLent),
 	}, nil
 }
 
@@ -189,14 +191,14 @@ func NewLoanCapitalVelocity(moneyAmount, timesLent, interveningPurchases int64) 
 // because too few purchases intervened: the full lent total when
 // interveningPurchases < timesLent - 1, otherwise zero. It is the amount that
 // remains "only claims" (R-5cddf5); NewLoanCapitalVelocity rejects such input.
-func ClaimsOnly(moneyAmount, timesLent, interveningPurchases int64) int64 {
+func ClaimsOnly(moneyAmount decpence.Pence, timesLent, interveningPurchases int64) decpence.Pence {
 	if timesLent < 1 || interveningPurchases >= timesLent-1 {
 		return 0
 	}
-	if moneyAmount > math.MaxInt64/timesLent {
+	if int64(moneyAmount) > math.MaxInt64/timesLent {
 		return math.MaxInt64 // saturate rather than overflow the product
 	}
-	return moneyAmount * timesLent
+	return moneyAmount * decpence.Pence(timesLent)
 }
 
 // ── BankReserve ────────────────────────────────────────────────────────────────
@@ -207,15 +209,15 @@ func ClaimsOnly(moneyAmount, timesLent, interveningPurchases int64) int64 {
 // against deposits of £22,500,000. A value type, never persisted; the matching
 // seed row records the deposits as a FloatingCapital parcel.
 type BankReserve struct {
-	MetalReserve  int64 `json:"metal_reserve"`  // decimal pence; >= 0
-	TotalDeposits int64 `json:"total_deposits"` // decimal pence; > 0
+	MetalReserve  decpence.Pence `json:"metal_reserve"`  // decimal pence; >= 0
+	TotalDeposits decpence.Pence `json:"total_deposits"` // decimal pence; > 0
 }
 
 // ErrInvalidBankReserve is returned when MetalReserve < 0 or TotalDeposits <= 0.
 var ErrInvalidBankReserve = errors.New("credit: bank reserve requires metal_reserve >= 0 and total_deposits > 0")
 
 // NewBankReserve builds and validates a BankReserve.
-func NewBankReserve(metalReserve, totalDeposits int64) (BankReserve, error) {
+func NewBankReserve(metalReserve, totalDeposits decpence.Pence) (BankReserve, error) {
 	if metalReserve < 0 || totalDeposits <= 0 {
 		return BankReserve{}, ErrInvalidBankReserve
 	}
@@ -228,7 +230,7 @@ func (b BankReserve) ReserveRatioBP() int64 {
 	if b.MetalReserve > math.MaxInt64/10000 {
 		return math.MaxInt64
 	}
-	return (b.MetalReserve*10000 + b.TotalDeposits/2) / b.TotalDeposits
+	return int64((b.MetalReserve*10000 + b.TotalDeposits/2) / b.TotalDeposits)
 }
 
 // ── CirculationReserveSaving ───────────────────────────────────────────────────
@@ -239,8 +241,8 @@ func (b BankReserve) ReserveRatioBP() int64 {
 // banking (SourceBankingTechnique). A value type, never persisted
 // independently.
 type CirculationReserveSaving struct {
-	Amount      int64  `json:"amount"` // pence; >= 0
-	Description string `json:"description"`
+	Amount      decpence.Pence `json:"amount"` // decimal pence; >= 0
+	Description string         `json:"description"`
 }
 
 // ── BillBrokerID ───────────────────────────────────────────────────────────────
@@ -268,10 +270,10 @@ func (id BillBrokerID) IsZero() bool { return id == "" }
 // deposits of agricultural districts to the manufacturing centres by
 // rediscounting bills. A value type, never persisted.
 type BillBroker struct {
-	ID               BillBrokerID `json:"id"`
-	Name             string       `json:"name"`
-	RediscountVolume int64        `json:"rediscount_volume"` // pence
-	Description      string       `json:"description"`
+	ID               BillBrokerID   `json:"id"`
+	Name             string         `json:"name"`
+	RediscountVolume decpence.Pence `json:"rediscount_volume"` // decimal pence
+	Description      string         `json:"description"`
 }
 
 // ── Rediscount ─────────────────────────────────────────────────────────────────
@@ -279,9 +281,9 @@ type BillBroker struct {
 // Rediscount records a single bill passed from its original discounter through a
 // broker to the centre that ultimately holds it. A value type, never persisted.
 type Rediscount struct {
-	OriginalDiscounter string `json:"original_discounter"`
-	Broker             string `json:"broker"`
-	BillAmount         int64  `json:"bill_amount"` // pence
+	OriginalDiscounter string         `json:"original_discounter"`
+	Broker             string         `json:"broker"`
+	BillAmount         decpence.Pence `json:"bill_amount"` // decimal pence
 }
 
 // ── FloatingCapitalID ──────────────────────────────────────────────────────────
@@ -317,7 +319,7 @@ func (id FloatingCapitalID) IsZero() bool { return id == "" }
 type FloatingCapital struct {
 	ID            FloatingCapitalID        `json:"id"`
 	Name          string                   `json:"name"`
-	Amount        int64                    `json:"amount"` // pence; >= 0
+	Amount        decpence.Pence           `json:"amount"` // decimal pence; >= 0
 	Source        FloatingCapitalSource    `json:"source"` // 1, 2 or 3
 	Velocity      LoanCapitalVelocity      `json:"loan_capital_velocity"`
 	ReserveSaving CirculationReserveSaving `json:"circulation_reserve_saving"`
@@ -340,7 +342,7 @@ type FloatingCapital struct {
 // (Source=SourceBankingTechnique, growth without real accumulation).
 func NewFloatingCapital(
 	name string,
-	amount int64,
+	amount decpence.Pence,
 	source FloatingCapitalSource,
 	velocity LoanCapitalVelocity,
 	reserveSaving CirculationReserveSaving,

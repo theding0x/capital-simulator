@@ -40,6 +40,9 @@ var ErrInvalidOperationKind = errors.New("merchant: invalid money_operation_kind
 // the capital is not money-dealing capital at all (R-a17157).
 var ErrNoOperationKinds = errors.New("merchant: a money-dealing capital performs at least one technical money operation")
 
+// ErrMerchantAmountOverflow is returned when a dealer's amount would leave int64.
+var ErrMerchantAmountOverflow = errors.New("merchant: amount overflows int64")
+
 // ErrPooledReserveExceedsIndividual is returned when the class-wide reserve
 // exceeds the sum of the reserves the capitalists would hold separately.
 // Pooling economises; it does not enlarge (Ch. 19).
@@ -145,6 +148,9 @@ func NewMoneyDealingCapital(moneyAdvanced Pence, generalRateBP int64, operationK
 			return MoneyDealingCapital{}, ErrInvalidOperationKind
 		}
 	}
+	if int64(moneyAdvanced) > (math.MaxInt64-basisPoints/2)/generalRateBP {
+		return MoneyDealingCapital{}, ErrMerchantAmountOverflow
+	}
 	profit := Pence(roundHalfUp(int64(moneyAdvanced)*generalRateBP, basisPoints))
 	kinds := make([]MoneyOperationKind, len(operationKinds))
 	copy(kinds, operationKinds)
@@ -226,20 +232,36 @@ type MoneyDealingCircuit struct {
 // Profit is the money-dealer's gain: MoneyReturned − MoneyAdvanced.
 func (c MoneyDealingCircuit) Profit() Pence { return c.MoneyReturned - c.MoneyAdvanced }
 
-// NewMoneyDealingCircuit builds and validates a MoneyDealingCircuit.
+// NewMoneyDealingCircuit builds the money-dealer's M—M′ from the money
+// advanced and the general rate of profit. M′ is the advance plus that rate on
+// it: "the money-dealers' profit is nothing but a deduction from the
+// surplus-value" (Ch. 19), apportioned by the general rate like any merchant's,
+// so the circuit cannot state a gain of its own.
 //
-//	moneyAdvanced ≤ 0                      → ErrNonPositiveMoney
-//	moneyReturned ≤ moneyAdvanced           → ErrNoProfit
-func NewMoneyDealingCircuit(moneyAdvanced, moneyReturned Pence) (MoneyDealingCircuit, error) {
+//	moneyAdvanced ≤ 0         → ErrNonPositiveMoney
+//	generalRateBP ≤ 0         → ErrNonPositiveCapital
+//	the sum leaves int64      → ErrMerchantAmountOverflow
+//	the profit rounds to zero → ErrNoProfit
+func NewMoneyDealingCircuit(moneyAdvanced Pence, generalRateBP int64) (MoneyDealingCircuit, error) {
 	if moneyAdvanced <= 0 {
 		return MoneyDealingCircuit{}, ErrNonPositiveMoney
 	}
-	if moneyReturned <= moneyAdvanced {
+	if generalRateBP <= 0 {
+		return MoneyDealingCircuit{}, ErrNonPositiveCapital
+	}
+	if int64(moneyAdvanced) > (math.MaxInt64-basisPoints/2)/generalRateBP {
+		return MoneyDealingCircuit{}, ErrMerchantAmountOverflow
+	}
+	profit := Pence(roundHalfUp(int64(moneyAdvanced)*generalRateBP, basisPoints))
+	if profit <= 0 {
 		return MoneyDealingCircuit{}, ErrNoProfit
+	}
+	if profit > math.MaxInt64-moneyAdvanced {
+		return MoneyDealingCircuit{}, ErrMerchantAmountOverflow
 	}
 	return MoneyDealingCircuit{
 		MoneyAdvanced: moneyAdvanced,
-		MoneyReturned: moneyReturned,
+		MoneyReturned: moneyAdvanced + profit,
 	}, nil
 }
 

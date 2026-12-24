@@ -85,7 +85,7 @@ func (k BankCapitalComponentKind) IsValid() bool {
 // BankCapitalComponent is one constituent of a bank's capital — an amount of a
 // particular kind (cash, bill, bond, stock, mortgage). Value type only.
 type BankCapitalComponent struct {
-	Amount      int64                    `json:"amount"` // pence
+	Amount      decpence.Pence           `json:"amount"` // decimal pence
 	Kind        BankCapitalComponentKind `json:"kind"`   // 1=cash,2=bill,3=bond,4=stock,5=mortgage
 	Description string                   `json:"description"`
 }
@@ -118,9 +118,9 @@ func (id BankCapitalID) IsZero() bool { return id == "" }
 type BankCapital struct {
 	ID               BankCapitalID          `json:"id"`
 	Name             string                 `json:"name"`
-	CashAmount       int64                  `json:"cash_amount"`       // pence; gold + notes
-	SecuritiesAmount int64                  `json:"securities_amount"` // pence; bills + public securities
-	TotalCapital     int64                  `json:"total_capital"`     // DERIVED: cash + securities
+	CashAmount       decpence.Pence         `json:"cash_amount"`       // decimal pence; gold + notes
+	SecuritiesAmount decpence.Pence         `json:"securities_amount"` // decimal pence; bills + public securities
+	TotalCapital     decpence.Pence         `json:"total_capital"`     // decimal pence; DERIVED: cash + securities
 	Components       []BankCapitalComponent `json:"components"`
 	Description      string                 `json:"description"`
 	CreatedAt        time.Time              `json:"created_at"`
@@ -138,7 +138,7 @@ type BankCapital struct {
 //	→ TotalCapital=2700000000 (£27m); the cash is a small fraction of the whole.
 func NewBankCapital(
 	name string,
-	cashAmount, securitiesAmount int64,
+	cashAmount, securitiesAmount decpence.Pence,
 	components []BankCapitalComponent,
 	description string,
 ) (BankCapital, error) {

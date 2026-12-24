@@ -5,17 +5,18 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // currencyObservationRequest is the body for POST /v1/credit/currency-observations.
 type currencyObservationRequest struct {
-	Name                     string `json:"name"`
-	TotalCurrencyOutstanding int64  `json:"total_currency_outstanding"`
-	CoinFunctionAmount       int64  `json:"coin_function_amount"`
-	CapitalTransferAmount    int64  `json:"capital_transfer_amount"`
-	ReserveAmount            int64  `json:"reserve_amount"`
-	ReserveDescription       string `json:"reserve_description"`
-	Description              string `json:"description"`
+	Name                     string         `json:"name"`
+	TotalCurrencyOutstanding decpence.Pence `json:"total_currency_outstanding"`
+	CoinFunctionAmount       decpence.Pence `json:"coin_function_amount"`
+	CapitalTransferAmount    decpence.Pence `json:"capital_transfer_amount"`
+	ReserveAmount            decpence.Pence `json:"reserve_amount"`
+	ReserveDescription       string         `json:"reserve_description"`
+	Description              string         `json:"description"`
 }
 
 // CreateCurrencyObservation handles POST /v1/credit/currency-observations.

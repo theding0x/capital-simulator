@@ -108,10 +108,10 @@ func (id CommercialCapitalID) IsZero() bool { return id == "" }
 // industrial circuit — it does not produce any itself.
 type CommercialCapital struct {
 	ID                   CommercialCapitalID       `json:"id"`
-	MoneyAdvanced        int64                     `json:"money_advanced"`         // pence; >0
+	MoneyAdvanced        Pence                     `json:"money_advanced"`         // decimal pence; >0
 	CommodityDescription string                    `json:"commodity_description"`  // textual description of the commodity handled
 	Function             CommercialCapitalFunction `json:"function"`               // realisation/storage/transport/distribution
-	SurplusValueProduced int64                     `json:"surplus_value_produced"` // always 0 — invariant of commercial capital
+	SurplusValueProduced Pence                     `json:"surplus_value_produced"` // decimal pence; always 0 — invariant of commercial capital
 	CreatedAt            time.Time                 `json:"created_at"`
 }
 
@@ -119,7 +119,7 @@ type CommercialCapital struct {
 // commodity description, and the merchant's function. It returns ErrNonPositiveMoney
 // if moneyAdvanced ≤ 0. SurplusValueProduced is always 0. No ID or timestamp is
 // assigned — the store does that on persistence.
-func NewCommercialCapital(moneyAdvanced int64, commodityDescription string, fn CommercialCapitalFunction) (CommercialCapital, error) {
+func NewCommercialCapital(moneyAdvanced Pence, commodityDescription string, fn CommercialCapitalFunction) (CommercialCapital, error) {
 	if moneyAdvanced <= 0 {
 		return CommercialCapital{}, ErrNonPositiveMoney
 	}
@@ -292,9 +292,9 @@ func NewCommodityCapitalForm(c, v, s Pence) (CommodityCapitalForm, error) {
 // merchant who buys 30,000 yards at 10p/yard = 300,000 pence. This exemplar
 // is used as the canonical test fixture for this chapter; it is not persisted.
 type LinenMerchantExample struct {
-	MoneyAdvanced     int64  `json:"money_advanced"`       // 300000 pence (£3,000)
+	MoneyAdvanced     Pence  `json:"money_advanced"`       // 300000 decimal pence (£3,000)
 	YardsBought       int64  `json:"yards_bought"`         // 30,000 yards
-	PricePerYardPence int64  `json:"price_per_yard_pence"` // 10 pence/yard
+	PricePerYardPence Pence  `json:"price_per_yard_pence"` // 10 decimal pence/yard
 	Description       string `json:"description"`
 }
 

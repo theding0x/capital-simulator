@@ -1642,3 +1642,14 @@ separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.m
 `2026-12-23-atlas-general-rate-design.md`, `2026-12-23-atlas-turnover-design.md`,
 `2026-12-23-atlas-credit-design.md`, `2026-12-23-atlas-rent-and-return-design.md` and
 `2026-12-23-atlas-reproduction-design.md`.
+
+## Node M reflection, second pass (#596)
+
+- **Money unit.** the money fields of finance-service's `credit` and `merchant` packages are `decpence.Pence` (100 to the pound); the wire format is unchanged. `pnode` converts simulation-engine's amounts by a named scale.
+- **Superseded below.** `NewMoneyDealingCircuit` now takes the general rate, and `CreditLimit` carries `Returns`, whatever the older chapter sections say.
+- **Forms of interest.** `FormSimpleInterest` charges the principal only. `AccumulationLimit` caps a period's claim by the surplus-labour of all the working days: (`workday_minutes` − `necessary_minutes`) × `labourers` × `working_days`.
+- **Distribution.** A profit division may read its interest from a stored rate (`rate_of_interest_id`). The money-dealer's M—M′ circuit derives M′ from the general rate. Commercial profit, rent and profit of enterprise are still not counted against a circuit's realised surplus.
+- **Cycle and credit.** Revenue passing through the bank never reads as accumulation. `CreditLimit` holds the drawers' reserve and the returns. Ch. 28's predominance of each kind of currency demand by cycle phase is `PredominantCurrencyDemand` (domain only, as is `InterestRunsCounterToGold`).
+- **The fork at M′.** `POST /v1/commodity-circuits/{id}/money-branching` computes reproduction fund, revenue and capitalised surplus; feeding the capitalised part into a new M—C is left to the caller.
+- **Spinning Mill hours.** Vol. II Ch. 1 §I's "3,000 hours, 1,500 surplus" cannot hold with §II's s = £78 on v = £50; the model keeps the money and derives 5,120 hours at the MELT.
+- **Open.** The Ch. 4 `Agent.money_balance` (pence) and the Ch. 6 `Capitalist.money_capital` (labour-minutes) remain two records of one capitalist's money.

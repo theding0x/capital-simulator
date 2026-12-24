@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // floatingCapitalRequest is the body for POST /v1/credit/floating-capital.
@@ -12,16 +13,16 @@ import (
 // into top-level snake_case fields; loan_capital_created is derived server-side.
 type floatingCapitalRequest struct {
 	Name                string                       `json:"name"`
-	Amount              int64                        `json:"amount"`
+	Amount              decpence.Pence               `json:"amount"`
 	Source              credit.FloatingCapitalSource `json:"source"`
-	VelocityMoneyAmount int64                        `json:"velocity_money_amount"`
+	VelocityMoneyAmount decpence.Pence               `json:"velocity_money_amount"`
 	VelocityTimesLent   int64                        `json:"velocity_times_lent"`
 	// VelocityInterveningPurchases is the number of purchases or payments the
 	// money served between the loans; lending alone creates no loan capital.
-	VelocityInterveningPurchases int64  `json:"velocity_intervening_purchases"`
-	ReserveSavingAmount          int64  `json:"reserve_saving_amount"`
-	ReserveSavingDescription     string `json:"reserve_saving_description"`
-	Description                  string `json:"description"`
+	VelocityInterveningPurchases int64          `json:"velocity_intervening_purchases"`
+	ReserveSavingAmount          decpence.Pence `json:"reserve_saving_amount"`
+	ReserveSavingDescription     string         `json:"reserve_saving_description"`
+	Description                  string         `json:"description"`
 }
 
 // CreateFloatingCapital handles POST /v1/credit/floating-capital.

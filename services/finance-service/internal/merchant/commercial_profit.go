@@ -86,9 +86,9 @@ func (id CommercialProfitID) IsZero() bool { return id == "" }
 // does not produce surplus-value.
 type CommercialProfit struct {
 	ID                CommercialProfitID `json:"id"`
-	ProductiveCapital int64              `json:"productive_capital"` // pence; > 0
-	CommercialCapital int64              `json:"commercial_capital"` // pence; > 0
-	SurplusValue      int64              `json:"surplus_value"`      // pence; >= 0
+	ProductiveCapital Pence              `json:"productive_capital"` // decimal pence; > 0
+	CommercialCapital Pence              `json:"commercial_capital"` // decimal pence; > 0
+	SurplusValue      Pence              `json:"surplus_value"`      // decimal pence; >= 0
 	UnadjustedRateBP  int64              `json:"unadjusted_rate_bp"` // s/C_productive in bp, round-half-up
 	AdjustedRateBP    int64              `json:"adjusted_rate_bp"`   // s/(C_productive+C_commercial) in bp, round-half-up
 	NewValueCreated   int64              `json:"new_value_created"`  // always 0
@@ -108,15 +108,15 @@ type CommercialProfit struct {
 //	productive=90000, commercial=10000, surplus=18000
 //	unadjusted = round_half_up(18000*10000, 90000)  = 2000 bp (20%)
 //	adjusted   = round_half_up(18000*10000, 100000) = 1800 bp (18%)
-func NewCommercialProfit(productiveCapital, commercialCapital, surplusValue int64) (CommercialProfit, error) {
+func NewCommercialProfit(productiveCapital, commercialCapital, surplusValue Pence) (CommercialProfit, error) {
 	if productiveCapital <= 0 || commercialCapital <= 0 {
 		return CommercialProfit{}, ErrNonPositiveCapital
 	}
 	if surplusValue < 0 {
 		return CommercialProfit{}, ErrNegativeSurplusValue
 	}
-	unadj := roundHalfUp(surplusValue*basisPoints, productiveCapital)
-	adj := roundHalfUp(surplusValue*basisPoints, productiveCapital+commercialCapital)
+	unadj := roundHalfUp(int64(surplusValue)*basisPoints, int64(productiveCapital))
+	adj := roundHalfUp(int64(surplusValue)*basisPoints, int64(productiveCapital+commercialCapital))
 	return CommercialProfit{
 		ProductiveCapital: productiveCapital,
 		CommercialCapital: commercialCapital,
@@ -133,9 +133,9 @@ func NewCommercialProfit(productiveCapital, commercialCapital, surplusValue int6
 // once commercial capital is included in the denominator. It is computed on
 // demand, not persisted.
 type AdjustedGeneralRate struct {
-	ProductiveCapital int64 `json:"productive_capital"`
-	CommercialCapital int64 `json:"commercial_capital"`
-	SurplusValue      int64 `json:"surplus_value"`
+	ProductiveCapital Pence `json:"productive_capital"` // decimal pence
+	CommercialCapital Pence `json:"commercial_capital"` // decimal pence
+	SurplusValue      Pence `json:"surplus_value"`      // decimal pence
 	UnadjustedRateBP  int64 `json:"unadjusted_rate_bp"`
 	AdjustedRateBP    int64 `json:"adjusted_rate_bp"`
 }
@@ -153,15 +153,15 @@ func (a AdjustedGeneralRate) Validate() error {
 }
 
 // NewAdjustedGeneralRate builds and validates an AdjustedGeneralRate.
-func NewAdjustedGeneralRate(productiveCapital, commercialCapital, surplusValue int64) (AdjustedGeneralRate, error) {
+func NewAdjustedGeneralRate(productiveCapital, commercialCapital, surplusValue Pence) (AdjustedGeneralRate, error) {
 	if productiveCapital <= 0 || commercialCapital <= 0 {
 		return AdjustedGeneralRate{}, ErrNonPositiveCapital
 	}
 	if surplusValue < 0 {
 		return AdjustedGeneralRate{}, ErrNegativeSurplusValue
 	}
-	unadj := roundHalfUp(surplusValue*basisPoints, productiveCapital)
-	adj := roundHalfUp(surplusValue*basisPoints, productiveCapital+commercialCapital)
+	unadj := roundHalfUp(int64(surplusValue)*basisPoints, int64(productiveCapital))
+	adj := roundHalfUp(int64(surplusValue)*basisPoints, int64(productiveCapital+commercialCapital))
 	return AdjustedGeneralRate{
 		ProductiveCapital: productiveCapital,
 		CommercialCapital: commercialCapital,
@@ -175,14 +175,14 @@ func NewAdjustedGeneralRate(productiveCapital, commercialCapital, surplusValue i
 
 // SurplusValueDeduction records the division of the total surplus-value between
 // the productive capitalist and the merchant, in proportion to their respective
-// capital advances (pence as the unit for the value magnitudes, matching the
+// capital advances (decimal pence as the unit for the value magnitudes, matching the
 // sibling CommercialProfit in this file — #413).
 //
 // Conservation invariant: ProductiveCapitalistShare + MerchantShare == TotalSurplusValue.
 type SurplusValueDeduction struct {
-	TotalSurplusValue         int64 `json:"total_surplus_value"`         // pence
-	ProductiveCapitalistShare int64 `json:"productive_capitalist_share"` // pence
-	MerchantShare             int64 `json:"merchant_share"`              // pence
+	TotalSurplusValue         Pence `json:"total_surplus_value"`         // decimal pence
+	ProductiveCapitalistShare Pence `json:"productive_capitalist_share"` // decimal pence
+	MerchantShare             Pence `json:"merchant_share"`              // decimal pence
 }
 
 // NewSurplusValueDeduction builds a SurplusValueDeduction, splitting
@@ -190,7 +190,7 @@ type SurplusValueDeduction struct {
 //
 //	MerchantShare              = round_half_up(total * commercial, productive + commercial)
 //	ProductiveCapitalistShare  = total - MerchantShare
-func NewSurplusValueDeduction(totalSurplusValue, productiveCapital, commercialCapital int64) (SurplusValueDeduction, error) {
+func NewSurplusValueDeduction(totalSurplusValue, productiveCapital, commercialCapital Pence) (SurplusValueDeduction, error) {
 	if productiveCapital <= 0 || commercialCapital <= 0 {
 		return SurplusValueDeduction{}, ErrNonPositiveCapital
 	}
@@ -198,7 +198,7 @@ func NewSurplusValueDeduction(totalSurplusValue, productiveCapital, commercialCa
 		return SurplusValueDeduction{}, ErrNegativeSurplusValue
 	}
 	total := productiveCapital + commercialCapital
-	merchantShare := roundHalfUp(totalSurplusValue*commercialCapital, total)
+	merchantShare := Pence(roundHalfUp(int64(totalSurplusValue*commercialCapital), int64(total)))
 	return SurplusValueDeduction{
 		TotalSurplusValue:         totalSurplusValue,
 		ProductiveCapitalistShare: totalSurplusValue - merchantShare,
@@ -269,14 +269,14 @@ func NewUnpaidCommercialLabour(minutes int64) (UnpaidCommercialLabour, error) {
 // consumer. The spread is a form of commercial profit — a deduction from the
 // surplus-value — not new value created in trade.
 type WholesaleRetailSpread struct {
-	WholesalePrice int64 `json:"wholesale_price"` // pence; > 0
-	RetailPrice    int64 `json:"retail_price"`    // pence; > WholesalePrice
-	SpreadPence    int64 `json:"spread_pence"`    // = RetailPrice - WholesalePrice
+	WholesalePrice Pence `json:"wholesale_price"` // decimal pence; > 0
+	RetailPrice    Pence `json:"retail_price"`    // decimal pence; > WholesalePrice
+	SpreadPence    Pence `json:"spread_pence"`    // decimal pence; = RetailPrice - WholesalePrice
 }
 
 // NewWholesaleRetailSpread builds and validates a WholesaleRetailSpread.
 // wholesalePrice must be > 0; retailPrice must be > wholesalePrice.
-func NewWholesaleRetailSpread(wholesalePrice, retailPrice int64) (WholesaleRetailSpread, error) {
+func NewWholesaleRetailSpread(wholesalePrice, retailPrice Pence) (WholesaleRetailSpread, error) {
 	if wholesalePrice <= 0 {
 		return WholesaleRetailSpread{}, ErrNonPositiveCapital
 	}
@@ -376,16 +376,16 @@ func NewCommercialPriceFormation(f CommodityCapitalForm, merchantCapital, circul
 		return CommercialPriceFormation{}, ErrNegativeCirculationCosts
 	}
 	commercial := merchantCapital + circulationCosts
-	rates, err := NewAdjustedGeneralRate(int64(industrial), int64(commercial), int64(f.SurplusValue))
+	rates, err := NewAdjustedGeneralRate(industrial, commercial, f.SurplusValue)
 	if err != nil {
 		return CommercialPriceFormation{}, err
 	}
-	d, err := NewSurplusValueDeduction(int64(f.SurplusValue), int64(industrial), int64(commercial))
+	d, err := NewSurplusValueDeduction(f.SurplusValue, industrial, commercial)
 	if err != nil {
 		return CommercialPriceFormation{}, err
 	}
-	industrialPrice := industrial + Pence(d.ProductiveCapitalistShare)
-	merchantPrice := industrialPrice + Pence(d.MerchantShare) + circulationCosts
+	industrialPrice := industrial + d.ProductiveCapitalistShare
+	merchantPrice := industrialPrice + d.MerchantShare + circulationCosts
 	circuit, err := NewMerchantCircuitWithCosts(f, industrialPrice, circulationCosts, merchantPrice)
 	if err != nil {
 		return CommercialPriceFormation{}, err

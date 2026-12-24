@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // capitalReleaseRequest is the body for POST /v1/credit/capital-release.
@@ -12,7 +13,7 @@ import (
 // fields (overstatement_pct, overstatement_description).
 type capitalReleaseRequest struct {
 	Name                     string                     `json:"name"`
-	ReleasedAmount           int64                      `json:"released_amount"`
+	ReleasedAmount           decpence.Pence             `json:"released_amount"`
 	Cause                    credit.CapitalReleaseCause `json:"cause"`
 	Reinvested               bool                       `json:"reinvested"`
 	OverstatementPct         int64                      `json:"overstatement_pct"`

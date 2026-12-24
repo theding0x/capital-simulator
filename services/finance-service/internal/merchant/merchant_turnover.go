@@ -78,12 +78,12 @@ func (id MerchantTurnoverID) IsZero() bool { return id == "" }
 // UnitsPerTurnover lowers MarkupPerUnit but leaves AnnualMerchantProfit unchanged.
 type MerchantTurnover struct {
 	ID                   MerchantTurnoverID `json:"id"`
-	MoneyAdvanced        int64              `json:"money_advanced"`         // pence; > 0
+	MoneyAdvanced        Pence              `json:"money_advanced"`         // decimal pence; > 0
 	GeneralRateBP        int64              `json:"general_rate_bp"`        // bp; > 0
 	TurnoverCount        int64              `json:"turnover_count"`         // count; >= 1
 	UnitsPerTurnover     int64              `json:"units_per_turnover"`     // count; > 0
-	AnnualMerchantProfit int64              `json:"annual_merchant_profit"` // pence; derived
-	MarkupPerUnit        int64              `json:"markup_per_unit"`        // pence; derived (integer div)
+	AnnualMerchantProfit Pence              `json:"annual_merchant_profit"` // decimal pence; derived
+	MarkupPerUnit        Pence              `json:"markup_per_unit"`        // decimal pence; derived (integer div)
 	// Derived on construction and on read, not stored (see Derive).
 	MarkupRatePerTurnoverBP int64     `json:"markup_rate_per_turnover_bp"` // p̄′/n, half-up
 	MarkupPerUnitExact      Fraction  `json:"markup_per_unit_exact"`       // annual / (n × units), reduced
@@ -131,17 +131,17 @@ func (mt *MerchantTurnover) Derive() {
 		return
 	}
 	mt.MarkupRatePerTurnoverBP = roundHalfUp(mt.GeneralRateBP, mt.TurnoverCount)
-	mt.MarkupPerUnitExact = NewFraction(mt.AnnualMerchantProfit, mt.TurnoverCount*mt.UnitsPerTurnover)
+	mt.MarkupPerUnitExact = NewFraction(int64(mt.AnnualMerchantProfit), mt.TurnoverCount*mt.UnitsPerTurnover)
 }
 
 // SalePerTurnover is what the merchant's capital sells for on each turnover:
 // the advance plus 1/n of the annual profit, half-up (Ch. 18: 100 → 103 at
 // 15% and five turnovers).
-func (mt MerchantTurnover) SalePerTurnover() int64 {
+func (mt MerchantTurnover) SalePerTurnover() Pence {
 	if mt.TurnoverCount < 1 {
 		return mt.MoneyAdvanced
 	}
-	return mt.MoneyAdvanced + roundHalfUp(mt.AnnualMerchantProfit, mt.TurnoverCount)
+	return mt.MoneyAdvanced + Pence(roundHalfUp(int64(mt.AnnualMerchantProfit), mt.TurnoverCount))
 }
 
 // NewMerchantTurnover constructs a MerchantTurnover from the money advanced,
@@ -156,7 +156,7 @@ func (mt MerchantTurnover) SalePerTurnover() int64 {
 //	£100 at 15%, turned once, 100 lbs of sugar at £1:
 //	annual = roundHalfUp(10000*1500, 10000) = 1500 (£15); markup = 1500/100 = 15 (3s. a lb)
 //	turned five times: markup rate per turnover = 1500/5 = 300 bp, sale per turnover 10300 (103)
-func NewMerchantTurnover(moneyAdvanced, generalRateBP, turnoverCount, unitsPerTurnover int64) (MerchantTurnover, error) {
+func NewMerchantTurnover(moneyAdvanced Pence, generalRateBP, turnoverCount, unitsPerTurnover int64) (MerchantTurnover, error) {
 	if moneyAdvanced <= 0 || generalRateBP <= 0 {
 		return MerchantTurnover{}, ErrNonPositiveCapital
 	}
@@ -166,12 +166,12 @@ func NewMerchantTurnover(moneyAdvanced, generalRateBP, turnoverCount, unitsPerTu
 	if unitsPerTurnover <= 0 {
 		return MerchantTurnover{}, ErrNoUnits
 	}
-	if moneyAdvanced > MaxTurnoverMagnitude || generalRateBP > MaxTurnoverMagnitude ||
+	if int64(moneyAdvanced) > MaxTurnoverMagnitude || generalRateBP > MaxTurnoverMagnitude ||
 		turnoverCount > MaxTurnoverMagnitude || unitsPerTurnover > MaxTurnoverMagnitude {
 		return MerchantTurnover{}, ErrTurnoverTooLarge
 	}
-	annual := roundHalfUp(moneyAdvanced*generalRateBP, basisPoints)
-	markup := annual / (turnoverCount * unitsPerTurnover)
+	annual := Pence(roundHalfUp(int64(moneyAdvanced)*generalRateBP, basisPoints))
+	markup := annual / Pence(turnoverCount*unitsPerTurnover)
 	mt := MerchantTurnover{
 		MoneyAdvanced:        moneyAdvanced,
 		GeneralRateBP:        generalRateBP,
@@ -192,7 +192,7 @@ func NewMerchantTurnover(moneyAdvanced, generalRateBP, turnoverCount, unitsPerTu
 type TurnoverPoint struct {
 	TurnoverCount int64 `json:"turnover_count"`
 	TotalUnits    int64 `json:"total_units"`     // = TurnoverCount * UnitsPerTurnover
-	MarkupPerUnit int64 `json:"markup_per_unit"` // pence; AnnualMerchantProfit / TotalUnits (integer div)
+	MarkupPerUnit Pence `json:"markup_per_unit"` // decimal pence; AnnualMerchantProfit / TotalUnits (integer div)
 	// MarkupRateBP is p̄′/n, half-up; MarkupPerUnitExact is the exact markup.
 	MarkupRateBP       int64    `json:"markup_rate_bp"`
 	MarkupPerUnitExact Fraction `json:"markup_per_unit_exact"`
@@ -205,9 +205,9 @@ type TurnoverPoint struct {
 // remains constant. It is computed on demand and returned directly from the
 // POST /v1/merchant/turnover-effect endpoint.
 type TurnoverEffectAnalysis struct {
-	MoneyAdvanced        int64           `json:"money_advanced"`
+	MoneyAdvanced        Pence           `json:"money_advanced"` // decimal pence
 	GeneralRateBP        int64           `json:"general_rate_bp"`
-	AnnualMerchantProfit int64           `json:"annual_merchant_profit"`
+	AnnualMerchantProfit Pence           `json:"annual_merchant_profit"` // decimal pence
 	Points               []TurnoverPoint `json:"points"`
 }
 
@@ -218,7 +218,7 @@ type TurnoverEffectAnalysis struct {
 //	AnnualMerchantProfit = roundHalfUp(moneyAdvanced * generalRateBP, basisPoints)
 //	for each count: TotalUnits = count * unitsPerTurnover
 //	                MarkupPerUnit = AnnualMerchantProfit / TotalUnits (integer div)
-func NewTurnoverEffectAnalysis(moneyAdvanced, generalRateBP, unitsPerTurnover int64, turnoverCounts []int64) (TurnoverEffectAnalysis, error) {
+func NewTurnoverEffectAnalysis(moneyAdvanced Pence, generalRateBP, unitsPerTurnover int64, turnoverCounts []int64) (TurnoverEffectAnalysis, error) {
 	if moneyAdvanced <= 0 || generalRateBP <= 0 {
 		return TurnoverEffectAnalysis{}, ErrNonPositiveCapital
 	}
@@ -228,7 +228,7 @@ func NewTurnoverEffectAnalysis(moneyAdvanced, generalRateBP, unitsPerTurnover in
 	if len(turnoverCounts) < 1 {
 		return TurnoverEffectAnalysis{}, ErrInvalidTurnoverCount
 	}
-	if moneyAdvanced > MaxTurnoverMagnitude || generalRateBP > MaxTurnoverMagnitude || unitsPerTurnover > MaxTurnoverMagnitude {
+	if int64(moneyAdvanced) > MaxTurnoverMagnitude || generalRateBP > MaxTurnoverMagnitude || unitsPerTurnover > MaxTurnoverMagnitude {
 		return TurnoverEffectAnalysis{}, ErrTurnoverTooLarge
 	}
 	if len(turnoverCounts) > MaxTurnoverPoints {
@@ -242,16 +242,16 @@ func NewTurnoverEffectAnalysis(moneyAdvanced, generalRateBP, unitsPerTurnover in
 			return TurnoverEffectAnalysis{}, ErrTurnoverTooLarge
 		}
 	}
-	annual := roundHalfUp(moneyAdvanced*generalRateBP, basisPoints)
+	annual := Pence(roundHalfUp(int64(moneyAdvanced)*generalRateBP, basisPoints))
 	points := make([]TurnoverPoint, len(turnoverCounts))
 	for i, count := range turnoverCounts {
 		total := count * unitsPerTurnover
 		points[i] = TurnoverPoint{
 			TurnoverCount:      count,
 			TotalUnits:         total,
-			MarkupPerUnit:      annual / total,
+			MarkupPerUnit:      annual / Pence(total),
 			MarkupRateBP:       roundHalfUp(generalRateBP, count),
-			MarkupPerUnitExact: NewFraction(annual, total),
+			MarkupPerUnitExact: NewFraction(int64(annual), total),
 		}
 	}
 	return TurnoverEffectAnalysis{
@@ -272,14 +272,14 @@ func NewTurnoverEffectAnalysis(moneyAdvanced, generalRateBP, unitsPerTurnover in
 //
 //	PriceOfProduction = CostPrice + AverageProfit
 type MerchantPriceOfProduction struct {
-	CostPrice         int64 `json:"cost_price"`          // pence; >= 0
-	AverageProfit     int64 `json:"average_profit"`      // pence; >= 0
-	PriceOfProduction int64 `json:"price_of_production"` // pence; = CostPrice + AverageProfit
+	CostPrice         Pence `json:"cost_price"`          // decimal pence; >= 0
+	AverageProfit     Pence `json:"average_profit"`      // decimal pence; >= 0
+	PriceOfProduction Pence `json:"price_of_production"` // decimal pence; = CostPrice + AverageProfit
 }
 
 // NewMerchantPriceOfProduction builds and validates a MerchantPriceOfProduction.
 // costPrice and averageProfit must both be >= 0.
-func NewMerchantPriceOfProduction(costPrice, averageProfit int64) (MerchantPriceOfProduction, error) {
+func NewMerchantPriceOfProduction(costPrice, averageProfit Pence) (MerchantPriceOfProduction, error) {
 	if costPrice < 0 || averageProfit < 0 {
 		return MerchantPriceOfProduction{}, ErrNonPositiveCapital
 	}

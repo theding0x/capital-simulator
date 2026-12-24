@@ -64,7 +64,7 @@ func TestMigration00120_Ch17MarxFigures(t *testing.T) {
 	}
 	for _, row := range []struct {
 		id         string
-		commercial int64
+		commercial merchant.Pence
 		wantAdj    int64
 		guard      string
 	}{
@@ -110,7 +110,7 @@ func TestMigration00121_Ch18MarxFigures(t *testing.T) {
 		count, units        int64
 		oldCount            int64
 		wantExact           merchant.Fraction
-		wantSalePerTurnover int64
+		wantSalePerTurnover merchant.Pence
 	}{
 		{"5eed000000000000001801", 1, 100, 1, merchant.Fraction{Num: 15, Den: 1}, 11500},
 		{"5eed000000000000001802", 5, 100, 5, merchant.Fraction{Num: 3, Den: 1}, 10300},

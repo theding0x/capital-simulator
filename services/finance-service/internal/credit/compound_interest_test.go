@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // TestNewCompoundInterestSchedule_PriceStyle_Illustrative is a scaled
@@ -100,19 +101,19 @@ func TestNewCompoundInterestSchedule_PittSinkingFund_Illustrative(t *testing.T) 
 	t.Parallel()
 
 	// £250,000 at 5% compound for 10 periods — verifying growth direction.
-	sched, err := credit.NewCompoundInterestSchedule(250000, 500, 10, credit.FormMM)
+	sched, err := credit.NewCompoundInterestSchedule(25_000_000, 500, 10, credit.FormMM)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if sched.FinalValue <= 250000 {
-		t.Errorf("FinalValue %d must exceed Principal 250000", sched.FinalValue)
+	if sched.FinalValue <= 25_000_000 {
+		t.Errorf("FinalValue %d must exceed Principal 25000000", sched.FinalValue)
 	}
 	if sched.NewValueCreated != 0 {
 		t.Errorf("NewValueCreated must be 0, got %d", sched.NewValueCreated)
 	}
-	// 250000 * 1.05^10 = 407,224 (integer iteration) — verify exact value.
-	if sched.FinalValue != 407224 {
-		t.Errorf("FinalValue: got %d, want 407224 (250000@5%%×10yr integer compound)", sched.FinalValue)
+	// £250,000 is 25,000,000 decimal pence; * 1.05^10 (integer iteration) — verify exact value.
+	if sched.FinalValue != 40722366 {
+		t.Errorf("FinalValue: got %d, want 40722366 (250000@5%%×10yr integer compound)", sched.FinalValue)
 	}
 }
 
@@ -150,13 +151,13 @@ func TestCheckProfitPresupposed_FivePercentNeedsFifteen(t *testing.T) {
 
 // TestAccumulationLimit_CheckClaim_WorkingDayCapsCompoundClaim: the claim of
 // the last period must be coverable by surplus-labour. A Pitt-style schedule
-// (last-period claim 19,392 decimal pence, 465,408 labour-minutes) passes a
+// (last-period claim 1,939,160 decimal pence, 46,539,840 labour-minutes) passes a
 // large day; the Price-style 100-year schedule (62,625 pence, 1,503,000
 // minutes) fails a 24-hour day of 1,440 minutes.
 func TestAccumulationLimit_CheckClaim_WorkingDayCapsCompoundClaim(t *testing.T) {
 	t.Parallel()
 
-	pitt, err := credit.NewCompoundInterestSchedule(250000, 500, 10, credit.FormMM)
+	pitt, err := credit.NewCompoundInterestSchedule(25_000_000, 500, 10, credit.FormMM)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,13 +165,13 @@ func TestAccumulationLimit_CheckClaim_WorkingDayCapsCompoundClaim(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := (credit.AccumulationLimit{WorkdayMinutes: 10_000_000}).CheckClaim(pitt); err != nil {
+	if err := (credit.AccumulationLimit{WorkdayMinutes: 100_000_000}).CheckClaim(pitt); err != nil {
 		t.Errorf("Pitt-style claim against a large day: %v", err)
 	}
-	if err := (credit.AccumulationLimit{WorkdayMinutes: 465_408}).CheckClaim(pitt); err != nil {
+	if err := (credit.AccumulationLimit{WorkdayMinutes: 46_539_840}).CheckClaim(pitt); err != nil {
 		t.Errorf("claim equal to the day is within it: %v", err)
 	}
-	if err := (credit.AccumulationLimit{WorkdayMinutes: 465_407}).CheckClaim(pitt); !errors.Is(err, credit.ErrClaimExceedsWorkingDay) {
+	if err := (credit.AccumulationLimit{WorkdayMinutes: 46_539_839}).CheckClaim(pitt); !errors.Is(err, credit.ErrClaimExceedsWorkingDay) {
 		t.Errorf("claim one minute above the day: err = %v, want ErrClaimExceedsWorkingDay", err)
 	}
 	if err := (credit.AccumulationLimit{WorkdayMinutes: 1440}).CheckClaim(price); !errors.Is(err, credit.ErrClaimExceedsWorkingDay) {
@@ -215,7 +216,7 @@ func TestNewCompoundInterestSchedule_ValidationErrors(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := credit.NewCompoundInterestSchedule(tc.principal, tc.rateBP, tc.periodYears, credit.FormCompoundInterest)
+			_, err := credit.NewCompoundInterestSchedule(decpence.Pence(tc.principal), tc.rateBP, tc.periodYears, credit.FormCompoundInterest)
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}
