@@ -159,8 +159,10 @@ func (m *MySQL) Update(ctx context.Context, id agent.ID, u Update) (agent.Agent,
 	// not round away a fraction of a penny.
 	if next.Class == agent.CapitalistClass && u.MoneyBalance != nil {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE labour_capitalists SET money_capital = ?, updated_at = ? WHERE id = ?`,
-			int64(capital), next.UpdatedAt, string(id)); err != nil {
+			`INSERT INTO labour_capitalists (id, kind, money_capital, created_at, updated_at)
+			 VALUES (?, 'capitalist', ?, ?, ?)
+			 ON DUPLICATE KEY UPDATE money_capital = VALUES(money_capital), updated_at = VALUES(updated_at)`,
+			string(id), int64(capital), next.CreatedAt, next.UpdatedAt); err != nil {
 			return agent.Agent{}, err
 		}
 	}
@@ -176,7 +178,15 @@ func (m *MySQL) Delete(ctx context.Context, id agent.ID) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// The money record of a capitalist goes with them.
+	// Lock the agent first, the order CreateCircuit and Update take, so the
+	// three cannot deadlock. The money record of a capitalist goes with them.
+	var class string
+	if err := tx.QueryRowContext(ctx, `SELECT class FROM agents WHERE id = ? FOR UPDATE`, string(id)).Scan(&class); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
 	if _, err := tx.ExecContext(ctx,
 		`DELETE c FROM labour_capitalists c JOIN agents a ON a.id = c.id WHERE a.id = ? AND a.class = 'capitalist'`,
 		string(id)); err != nil {
