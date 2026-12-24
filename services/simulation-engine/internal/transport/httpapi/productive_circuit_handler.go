@@ -477,6 +477,9 @@ func (h *Handler) RecordExitCommodity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if h.refuseDivergentCPrime(w, r, productiveForm, string(id), circulation.CommodityCapitalView{CapitalValuePence: c.ValueOriginal, SurplusPence: c.ValueSurplus}) {
+		return
+	}
 	recorded, err := h.ProductiveCircuits.RecordExitCommodity(r.Context(), id, c.ValueOriginal, c.ValueSurplus, c.LivingLabourMinutes)
 	if err != nil {
 		h.writeExitError(w, err)

@@ -245,6 +245,9 @@ func (h *Handler) CreateIndustrialCapital(w http.ResponseWriter, r *http.Request
 		EconomyMode:              circulation.EconomyMode(req.EconomyMode),
 		StagnationToleranceTicks: req.StagnationToleranceTicks,
 	}
+	if h.refuseDivergentCircuits(w, r, ic) {
+		return
+	}
 	created, err := h.IndustrialCapitals.CreateIndustrialCapital(r.Context(), ic)
 	if err != nil {
 		if isValidationError(err) {
@@ -658,4 +661,3 @@ func (h *Handler) TickSinkingFund(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, toSinkingFundDTO(updated))
 }
-

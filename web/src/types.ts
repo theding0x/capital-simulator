@@ -2107,6 +2107,7 @@ export interface CreateProductiveCircuitInput {
 
 // Vol. II Ch. 3 — The Circuit of Commodity-Capital
 export interface OpeningCommodityCapital {
+  living_labour_minutes: number;
   constant_pence: number;
   variable_pence: number;
   surplus_pence: number;
@@ -2116,6 +2117,7 @@ export interface OpeningCommodityCapital {
 }
 
 export interface CommodityAugmented {
+  living_labour_minutes: number;
   commodity_circuit_id: string;
   constant_pence: number;
   variable_pence: number;
@@ -2192,6 +2194,8 @@ export interface MoneyBranching {
 
 export interface CreateCommodityCircuitInput {
   agent_id?: string;
+  /** Labour performed in P; surplus_pence must equal minutes/24 - variable_pence. */
+  living_labour_minutes: number;
   constant_pence: number;
   variable_pence: number;
   surplus_pence: number;

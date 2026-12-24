@@ -39,7 +39,7 @@ func TestSeed_V2Ch03_ClosedCircuitsWhollyRealised(t *testing.T) {
 		circuits[id] = &circulation.CommodityCircuit{
 			ID: circulation.CommodityCircuitID(id),
 			Initial: circulation.OpeningCommodityCapital{
-				ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, PoundsTotal: 10000,
+				ConstantPence: 37200, VariablePence: 5000, SurplusPence: 7800, LivingLabourMinutes: 307200, PoundsTotal: 10000,
 			},
 		}
 	}

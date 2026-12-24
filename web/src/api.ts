@@ -1433,7 +1433,7 @@ export const commodityCircuitApi = {
       }),
     }),
 
-  close: (id: string, terminal: { constant_pence: number; variable_pence: number; surplus_pence: number; capitalised_pence: number; pounds_total: number }) =>
+  close: (id: string, terminal: { constant_pence: number; variable_pence: number; surplus_pence: number; capitalised_pence: number; pounds_total: number; living_labour_minutes: number }) =>
     http<CommodityCircuit>(`/v1/commodity-circuits/${id}/close`, {
       method: "POST",
       body: JSON.stringify(terminal),

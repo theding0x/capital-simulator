@@ -14,9 +14,16 @@ const DEFAULT_FORM: CreateCommodityCircuitInput = {
   constant_pence: 37200,
   variable_pence: 5000,
   surplus_pence: 7800,
+  living_labour_minutes: 307200,
   pounds_total: 10000,
   mode: "simple",
 };
+
+// The server's rule: the value living labour adds in P, at 24 labour-minutes
+// to the penny (rounded half-up), less v.
+function surplusFromLabour(minutes: number, variablePence: number) {
+  return Math.floor((minutes + 12) / 24) - variablePence;
+}
 
 function SocialCapitalCoda() {
   return (
@@ -85,7 +92,10 @@ export function Ch03CircuitCommodityCapital() {
     setCreateError("");
     setCreating(true);
     try {
-      const created = await commodityCircuitApi.create(form);
+      const created = await commodityCircuitApi.create({
+        ...form,
+        surplus_pence: surplusFromLabour(form.living_labour_minutes, form.variable_pence),
+      });
       setForm(DEFAULT_FORM);
       await refresh();
       setSelectedId(created.id);
@@ -213,11 +223,11 @@ export function Ch03CircuitCommodityCapital() {
             </div>
             <div className="cc-form-row">
               <label>
-                S (surplus, pence)
+                Living labour in P (minutes)
                 <input
                   type="number"
-                  value={form.surplus_pence}
-                  onChange={(e) => setForm({ ...form, surplus_pence: Number(e.target.value) })}
+                  value={form.living_labour_minutes}
+                  onChange={(e) => setForm({ ...form, living_labour_minutes: Number(e.target.value) })}
                   min={0}
                 />
               </label>
@@ -231,6 +241,10 @@ export function Ch03CircuitCommodityCapital() {
                 />
               </label>
             </div>
+            <p style={{ fontSize: "0.8rem", color: "var(--ink-muted)", margin: 0 }}>
+              S (surplus) = value added by that labour &minus; v ={" "}
+              {fmt(surplusFromLabour(form.living_labour_minutes, form.variable_pence))}
+            </p>
             <div className="cc-form-row">
               <label>
                 Mode
@@ -269,6 +283,8 @@ export function Ch03CircuitCommodityCapital() {
                 <dd>{fmt(selected.initial.surplus_pence)}</dd>
                 <dt>Total C&prime;</dt>
                 <dd><strong>{fmt(selected.initial.total)}</strong></dd>
+                <dt>Living labour in P (min)</dt>
+                <dd>{selected.initial.living_labour_minutes.toLocaleString()}</dd>
                 <dt>Output (lbs)</dt>
                 <dd>{selected.initial.pounds_total.toLocaleString()}</dd>
               </dl>
@@ -418,6 +434,8 @@ export function Ch03CircuitCommodityCapital() {
                   <dd>{fmt(selected.terminal.variable_pence)}</dd>
                   <dt>Surplus (s)</dt>
                   <dd>{fmt(selected.terminal.surplus_pence)}</dd>
+                  <dt>Living labour in P (min)</dt>
+                  <dd>{selected.terminal.living_labour_minutes.toLocaleString()}</dd>
                   <dt>Capitalised (m)</dt>
                   <dd>{fmt(selected.terminal.capitalised_pence)}</dd>
                   <dt>Total</dt>

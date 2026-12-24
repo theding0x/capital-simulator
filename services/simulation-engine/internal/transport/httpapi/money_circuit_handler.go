@@ -357,6 +357,9 @@ func (h *Handler) RecordMoneyCommodity(w http.ResponseWriter, r *http.Request) {
 		ValueOriginal: circulation.Pence(req.ValueOriginal),
 		ValueSurplus:  circulation.Pence(req.ValueSurplus),
 	}
+	if h.refuseDivergentCPrime(w, r, moneyForm, string(id), circulation.CommodityCapitalView{CapitalValuePence: cc.ValueOriginal, SurplusPence: cc.ValueSurplus}) {
+		return
+	}
 	mc, err := h.MoneyCircuits.RecordCommodity(r.Context(), id, cc)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

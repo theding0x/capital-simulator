@@ -14,8 +14,8 @@ func spinningMill1871Circuit(mode ReproductionMode) CommodityCircuit {
 		Initial: OpeningCommodityCapital{
 			ConstantPence: 37200,
 			VariablePence: 5000,
-			SurplusPence:  7800,
-			PoundsTotal:   10000,
+			SurplusPence:  7800, LivingLabourMinutes: 307200,
+			PoundsTotal: 10000,
 		},
 		Mode: mode,
 	}
