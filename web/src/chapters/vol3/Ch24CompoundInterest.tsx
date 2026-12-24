@@ -33,7 +33,7 @@ const SEED_EXEMPLARS = [
     label: "Pitt's sinking fund: £250,000 (Marx); 5% and 10 periods are illustrative",
     detail:
       "Marx quotes the fund 'should have grown to £4,000,000 annually' with the expired annuities; that figure is quoted, not computed.",
-    principal: 250000,
+    principal: 25000000,
     rate_bp: 500,
     period_years: 10,
   },
@@ -49,9 +49,14 @@ const SEED_EXEMPLARS = [
 
 // computePreview mirrors the Go integer compound iteration: round half up, and
 // overflow (beyond int64) reported as null, where the server answers 422.
-function computePreview(principal: number, rateBP: number, periodYears: number): bigint | null {
+function computePreview(principal: number, rateBP: number, periodYears: number, form: number): bigint | null {
   if (principal <= 0 || rateBP <= 0 || periodYears <= 0) return null;
   const limit = 9223372036854775807n;
+  if (form === 1) {
+    // Simple interest: charged on the principal only.
+    const total = BigInt(principal) + (BigInt(principal) * BigInt(rateBP) * BigInt(periodYears) + 5000n) / 10000n;
+    return total > limit ? null : total;
+  }
   const scale = 10000n + BigInt(rateBP);
   let v = BigInt(principal);
   for (let i = 0; i < periodYears; i++) {
@@ -75,10 +80,13 @@ export function Ch24CompoundInterest() {
   // Optional real limits (0 = not sent).
   const [profitRateBP, setProfitRateBP] = useState(0);
   const [workdayMinutes, setWorkdayMinutes] = useState(0);
+  const [necessaryMinutes, setNecessaryMinutes] = useState(0);
+  const [labourers, setLabourers] = useState(1);
+  const [workingDays, setWorkingDays] = useState(1);
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Live preview of the integer iteration; null when invalid or beyond int64.
-  const previewFinal = computePreview(principal, rateBP, periodYears);
+  const previewFinal = computePreview(principal, rateBP, periodYears, fetishForm);
 
   async function refreshItems() {
     try {
@@ -102,7 +110,14 @@ export function Ch24CompoundInterest() {
         period_years: periodYears,
         fetish_form: fetishForm,
         ...(profitRateBP > 0 ? { profit_rate_bp: profitRateBP } : {}),
-        ...(workdayMinutes > 0 ? { workday_minutes: workdayMinutes } : {}),
+        ...(workdayMinutes > 0
+          ? {
+              workday_minutes: workdayMinutes,
+              necessary_minutes: necessaryMinutes,
+              labourers,
+              working_days: workingDays,
+            }
+          : {}),
       });
       await refreshItems();
     } catch (e) {
@@ -219,8 +234,35 @@ export function Ch24CompoundInterest() {
             />
             <span className="v3-ch24-hint">
               0 = not checked. The last period&apos;s claim, in labour-minutes at the MELT, must not
-              exceed the surplus-labour the day can yield.
+              exceed the surplus-labour of all the working days.
             </span>
+          </label>
+          <label>
+            Necessary labour per day (minutes)
+            <input
+              type="number"
+              min={0}
+              value={necessaryMinutes}
+              onChange={(e) => setNecessaryMinutes(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Labourers simultaneously exploited
+            <input
+              type="number"
+              min={1}
+              value={labourers}
+              onChange={(e) => setLabourers(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Working days in the period
+            <input
+              type="number"
+              min={1}
+              value={workingDays}
+              onChange={(e) => setWorkingDays(Number(e.target.value))}
+            />
           </label>
           <label>
             Fetish form

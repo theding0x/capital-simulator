@@ -25,7 +25,7 @@
 // theory that confuses the two collapses on exactly this distinction.
 //
 // Key invariants:
-//   - CapitalRelease.ReleasedAmount >= 0 (pence).
+//   - CapitalRelease.ReleasedAmount >= 0 (decimal pence).
 //   - CapitalRelease.Cause ∈ {1,2,3,4} (CapitalReleaseCause.IsValid()).
 //   - LoanCapitalOverstatement.OverstatementPct >= 0 (basis points): loan
 //     capital never understates real accumulation in the long run.
@@ -43,6 +43,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 32 sentinel errors.
@@ -135,7 +137,7 @@ func (id RevenueLoanCapitalConversionID) IsZero() bool { return id == "" }
 //	RevenueAmount > 0
 type RevenueLoanCapitalConversion struct {
 	ID            RevenueLoanCapitalConversionID `json:"id"`
-	RevenueAmount int64                          `json:"revenue_amount"` // pence; > 0
+	RevenueAmount decpence.Pence                 `json:"revenue_amount"` // decimal pence; > 0
 	Description   string                         `json:"description"`
 }
 
@@ -148,7 +150,7 @@ type RevenueLoanCapitalConversion struct {
 // Fixture (Marx, Vol. III Ch. 32): a spinner realises the proceeds of his yarn
 // as money and sets a portion aside as revenue; deposited in a bank it becomes
 // loan capital for the period, though no new productive capital exists.
-func NewRevenueLoanCapitalConversion(revenueAmount int64, description string) (RevenueLoanCapitalConversion, error) {
+func NewRevenueLoanCapitalConversion(revenueAmount decpence.Pence, description string) (RevenueLoanCapitalConversion, error) {
 	if revenueAmount <= 0 {
 		return RevenueLoanCapitalConversion{}, ErrNonPositiveRevenue
 	}
@@ -186,7 +188,7 @@ func (id MeansOfPaymentDemandID) IsZero() bool { return id == "" }
 type MeansOfPaymentDemand struct {
 	ID                        MeansOfPaymentDemandID `json:"id"`
 	Phase                     IndustrialCyclePhase   `json:"phase"`  // 1..5
-	Amount                    int64                  `json:"amount"` // pence
+	Amount                    decpence.Pence         `json:"amount"` // decimal pence
 	IsProductiveCapitalDemand bool                   `json:"is_productive_capital_demand"`
 	Description               string                 `json:"description"`
 }
@@ -201,7 +203,7 @@ type MeansOfPaymentDemand struct {
 //
 // Fixture (Marx, Vol. III Ch. 32): the 1857 crisis — demand for loan capital is
 // demand for convertibility into gold, not for expansion of productive capacity.
-func NewMeansOfPaymentDemand(phase IndustrialCyclePhase, amount int64, isProductiveCapitalDemand bool, description string) (MeansOfPaymentDemand, error) {
+func NewMeansOfPaymentDemand(phase IndustrialCyclePhase, amount decpence.Pence, isProductiveCapitalDemand bool, description string) (MeansOfPaymentDemand, error) {
 	if !phase.IsValid() {
 		return MeansOfPaymentDemand{}, ErrInvalidCyclePhase
 	}
@@ -223,9 +225,9 @@ func NewMeansOfPaymentDemand(phase IndustrialCyclePhase, amount int64, isProduct
 // interest, swelling loan capital without expanding real capital. A value type,
 // never persisted.
 type Rentier struct {
-	Name           string `json:"name"`
-	InterestIncome int64  `json:"interest_income"` // pence
-	Description    string `json:"description"`
+	Name           string         `json:"name"`
+	InterestIncome decpence.Pence `json:"interest_income"` // decimal pence
+	Description    string         `json:"description"`
 }
 
 // ── CapitalReleaseID ────────────────────────────────────────────────────────────
@@ -264,7 +266,7 @@ func (id CapitalReleaseID) IsZero() bool { return id == "" }
 type CapitalRelease struct {
 	ID             CapitalReleaseID         `json:"id"`
 	Name           string                   `json:"name"`
-	ReleasedAmount int64                    `json:"released_amount"` // pence; >= 0
+	ReleasedAmount decpence.Pence           `json:"released_amount"` // decimal pence; >= 0
 	Cause          CapitalReleaseCause      `json:"cause"`           // 1..4
 	Reinvested     bool                     `json:"reinvested"`      // opportunity taken; the verdict follows the cause
 	Overstatement  LoanCapitalOverstatement `json:"loan_capital_overstatement"`
@@ -286,7 +288,7 @@ type CapitalRelease struct {
 // capital and promotes real accumulation; there is no overstatement.
 func NewCapitalRelease(
 	name string,
-	releasedAmount int64,
+	releasedAmount decpence.Pence,
 	cause CapitalReleaseCause,
 	reinvested bool,
 	overstatement LoanCapitalOverstatement,
@@ -319,10 +321,12 @@ func NewCapitalRelease(
 // of raw materials is "an actual release of a portion of formerly tied-up
 // capital", an opportunity to expand reproduction: it promotes accumulation.
 // Merchant money released by interruptions expresses "merely an interruption":
-// it obstructs it. For rentier savings and passed-through revenue the chapter
-// does not rule by cause, and the verdict keeps to whether the money was
-// reinvested in production. Reinvested only reports, for a price-fall release,
-// whether the opportunity has been taken.
+// it obstructs it. Revenue passed through on its way to consumption "does not
+// by any means become capital", so it overstates accumulation whether or not
+// the bank lends it on. For rentier savings the chapter does not rule by cause,
+// and the verdict keeps to whether the money was reinvested in production.
+// Reinvested only reports, for a price-fall release, whether the opportunity
+// has been taken.
 func (c CapitalRelease) AccumulationVerdict() string {
 	switch c.Cause {
 	case CauseInputPriceFall:
@@ -333,6 +337,8 @@ func (c CapitalRelease) AccumulationVerdict() string {
 		return v + " (opportunity not yet taken)"
 	case CauseMerchantIdleMoney:
 		return "obstructs real accumulation — merely an interruption in the flow of transactions"
+	case CauseRevenuePassthrough:
+		return "overstates real accumulation — revenue awaiting consumption swells loan capital but does not become capital"
 	}
 	if c.Reinvested {
 		return "reflects real accumulation — the released capital is reinvested in production"

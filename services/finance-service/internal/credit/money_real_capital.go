@@ -34,6 +34,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 30 sentinel errors.
@@ -64,12 +66,15 @@ type AccumulationCorrespondence struct {
 	Explanation          string `json:"explanation"`
 }
 
-// CreditLimit is the reserve of money-capital that sets the elastic limit of the
-// credit system. In normal times credit expands far beyond this reserve; in a
-// crisis the reserve becomes the hard floor and credit contracts back toward it.
+// CreditLimit holds the two limits Ch. 30 sets to commercial credit: "the
+// wealth of the industrialists and merchants, that is, their command of reserve
+// capital in case of delayed returns", and "these returns themselves". The
+// longer the bills run, the larger the reserve must be. It is the drawers' own
+// reserve, not the central bank's.
 type CreditLimit struct {
-	ReserveCapital int64  `json:"reserve_capital"` // pence; >= 0
-	Description    string `json:"description"`
+	ReserveCapital decpence.Pence `json:"reserve_capital"` // decimal pence; >= 0
+	Returns        ReturnFlow     `json:"returns"`         // the bills' expected and actual return time
+	Description    string         `json:"description"`
 }
 
 // ReturnFlow describes the C→M realisation that must complete before a bill of
@@ -135,7 +140,7 @@ func (id CommercialCreditCircuitID) IsZero() bool { return id == "" }
 type CommercialCreditCircuit struct {
 	ID               CommercialCreditCircuitID `json:"id"`
 	Stages           []string                  `json:"stages"`             // e.g. spinner→weaver→manufacturer→exporter
-	TotalBillsAmount int64                     `json:"total_bills_amount"` // pence; > 0
+	TotalBillsAmount decpence.Pence            `json:"total_bills_amount"` // decimal pence; > 0
 	Description      string                    `json:"description"`
 }
 
@@ -143,7 +148,7 @@ type CommercialCreditCircuit struct {
 // The ID is left zero; callers may assign one with NewCommercialCreditCircuitID.
 //
 //	totalBillsAmount <= 0 → ErrNonPositiveBills
-func NewCommercialCreditCircuit(stages []string, totalBillsAmount int64, description string) (CommercialCreditCircuit, error) {
+func NewCommercialCreditCircuit(stages []string, totalBillsAmount decpence.Pence, description string) (CommercialCreditCircuit, error) {
 	if totalBillsAmount <= 0 {
 		return CommercialCreditCircuit{}, ErrNonPositiveBills
 	}
@@ -187,6 +192,7 @@ func (id RealCapitalAccumulationID) IsZero() bool { return id == "" }
 //
 //	Phase.IsValid()
 //	CreditLimit.ReserveCapital >= 0
+//	CreditLimit.Returns days >= 0
 type RealCapitalAccumulation struct {
 	ID                        RealCapitalAccumulationID  `json:"id"`
 	Name                      string                     `json:"name"`
@@ -225,6 +231,9 @@ func NewRealCapitalAccumulation(
 	}
 	if creditLimit.ReserveCapital < 0 {
 		return RealCapitalAccumulation{}, ErrNegativeReserveCapital
+	}
+	if creditLimit.Returns.ExpectedDays < 0 || creditLimit.Returns.ActualDays < 0 {
+		return RealCapitalAccumulation{}, ErrNegativeReturnDays
 	}
 	return RealCapitalAccumulation{
 		Name:                      name,

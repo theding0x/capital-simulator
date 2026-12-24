@@ -228,7 +228,7 @@ func TestClassifyCurrency_CoinDominant(t *testing.T) {
 	t.Parallel()
 	obs := fixtureIllustrativeBankSplit(t)
 	got := ClassifyCurrency(obs)
-	want := "predominantly coin function: currency serves mainly revenue expenditure (retail/consumer)"
+	want := "revenue expenditure predominates: demand between consumers and dealers"
 	if got != want {
 		t.Errorf("ClassifyCurrency illustrative bank split: got %q, want %q", got, want)
 	}
@@ -238,22 +238,22 @@ func TestClassifyCurrency_CapitalTransferDominant(t *testing.T) {
 	t.Parallel()
 	obs := fixtureIllustrativeCapitalTransferDominant(t)
 	got := ClassifyCurrency(obs)
-	want := "predominantly capital-transfer function: currency moves productive capital between capitalists"
+	want := "capital transfer predominates: demand between capitalists"
 	if got != want {
 		t.Errorf("ClassifyCurrency illustrative capital-transfer-dominant: got %q, want %q", got, want)
 	}
 }
 
-func TestClassifyCurrency_Mixed(t *testing.T) {
+func TestClassifyCurrency_Neither(t *testing.T) {
 	t.Parallel()
 	reserve := ReserveFund{Amount: 0}
-	// 50% coin = 5000 bp → mixed
-	obs, err := NewCurrencyObservation("mixed", 1000, 500, 300, reserve, "")
+	// equal demand on each side: neither predominates
+	obs, err := NewCurrencyObservation("mixed", 1000, 500, 500, reserve, "")
 	if err != nil {
 		t.Fatalf("construct: %v", err)
 	}
 	got := ClassifyCurrency(obs)
-	want := "mixed function: currency serves both revenue expenditure and capital transfer"
+	want := "neither revenue expenditure nor capital transfer predominates"
 	if got != want {
 		t.Errorf("ClassifyCurrency mixed: got %q, want %q", got, want)
 	}

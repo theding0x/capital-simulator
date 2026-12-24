@@ -3,6 +3,8 @@ package credit
 import (
 	"strings"
 	"testing"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // ── CreditRole.IsValid ────────────────────────────────────────────────────────
@@ -140,9 +142,9 @@ func TestComputeCirculationCostSaving_Scottish(t *testing.T) {
 	t.Parallel()
 
 	const (
-		metallicEq = int64(2_700_000_000) // £27m in pence
-		actual     = int64(300_000_000)   // £3m in pence
-		wantSaving = int64(2_400_000_000) // £24m in pence
+		metallicEq = decpence.Pence(2_700_000_000) // £27m in pence
+		actual     = decpence.Pence(300_000_000)   // £3m in pence
+		wantSaving = decpence.Pence(2_400_000_000) // £24m in pence
 	)
 
 	saving := ComputeCirculationCostSaving(metallicEq, actual, "Scottish banking 1826")

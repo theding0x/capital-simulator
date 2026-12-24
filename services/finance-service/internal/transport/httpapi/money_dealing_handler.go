@@ -48,6 +48,7 @@ func (h *Handler) CreateMoneyDealingCapital(w http.ResponseWriter, r *http.Reque
 		if errors.Is(err, merchant.ErrNonPositiveMoney) ||
 			errors.Is(err, merchant.ErrNonPositiveCapital) ||
 			errors.Is(err, merchant.ErrNoOperationKinds) ||
+			errors.Is(err, merchant.ErrMerchantAmountOverflow) ||
 			errors.Is(err, merchant.ErrInvalidOperationKind) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return

@@ -26,6 +26,18 @@ import (
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
+// simulationPencePerPound is the scale of simulation-engine's money-circuit
+// amounts (circulation.Pence). It is named here so that a change of scale on
+// either side of the seam is made as a conversion, not assumed away.
+const simulationPencePerPound = 100
+
+// fromScale converts an amount reckoned at perPound units to the pound into
+// decimal pence, rounding half up. Amounts here are never negative.
+func fromScale(amount, perPound int64) decpence.Pence {
+	whole, rest := amount/perPound, amount%perPound
+	return decpence.Pence(whole*decpence.PerPound + (rest*decpence.PerPound+perPound/2)/perPound)
+}
+
 // ErrUnknownCircuit is returned when simulation-engine has no money-circuit
 // with the given ID.
 var ErrUnknownCircuit = errors.New("pnode: money circuit not found in simulation-engine")
@@ -42,7 +54,7 @@ var ErrNoCommodity = errors.New("pnode: money circuit has no commodity-capital C
 // paid out of.
 type Surplus struct {
 	// Produced is value_surplus of C′: the surplus-value embodied in the
-	// commodity-capital, decimal pence (simulation-engine also uses 100 to the £).
+	// commodity-capital, in decimal pence.
 	Produced decpence.Pence
 	// Pence is the surplus-value realised in money, M′ − M, which is zero until
 	// the circuit has closed. It is the ceiling on distributable profit.
@@ -126,14 +138,14 @@ func (c *Client) SurplusOf(ctx context.Context, moneyCircuitID string) (Surplus,
 	if out.Commodity.ValueSurplus < 0 {
 		return Surplus{}, fmt.Errorf("pnode: simulation-engine returned a negative value_surplus %d", out.Commodity.ValueSurplus)
 	}
-	s := Surplus{Produced: decpence.Pence(out.Commodity.ValueSurplus)}
+	s := Surplus{Produced: fromScale(out.Commodity.ValueSurplus, simulationPencePerPound)}
 	if rl := out.Realisation; rl != nil && rl.Closed {
 		realised := rl.SurplusRealised
 		if realised < 0 {
 			realised = 0 // M′ below M: nothing was valorised, nothing is distributable
 		}
 		s.Closed = true
-		s.Pence = decpence.Pence(realised)
+		s.Pence = fromScale(realised, simulationPencePerPound)
 		s.Minutes = s.Pence.LabourMinutes()
 	}
 	return s, nil

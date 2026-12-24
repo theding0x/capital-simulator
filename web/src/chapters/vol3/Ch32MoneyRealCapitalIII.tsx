@@ -33,6 +33,9 @@ function accumulationVerdict(cause: number, reinvested: boolean): string {
   if (cause === 2) {
     return "obstructs real accumulation — merely an interruption in the flow of transactions";
   }
+  if (cause === 4) {
+    return "overstates real accumulation — revenue awaiting consumption swells loan capital but does not become capital";
+  }
   return reinvested
     ? "reflects real accumulation — the released capital is reinvested in production"
     : "overstates real accumulation — the released capital swells loan capital but is not reinvested";

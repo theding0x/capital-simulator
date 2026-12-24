@@ -13,7 +13,7 @@ import (
 // 10.5 shillings; the legal maximum of £14,475,000 and the £488,830 above it in
 // November 1857; and the India figures of 1855 (balance in India's favour
 // £2,250,000, drafts £3,250,000, surplus £1,000,000). ILLUSTRATIVE, not in the
-// text: the £800,000 reserve of November 1857, the £14m "baseline" (the £14m is
+// text: the £8,000,000 reserve of November 1857, the £14m "baseline" (the £14m is
 // the fiduciary limit, not a gold stock), the -150 bp deviation, the
 // balance-of-payments figures of 5,000,000 and 3,000,000 and the 200,000,000
 // gold flow. All identifiers carry the ch35 prefix to avoid collisions with

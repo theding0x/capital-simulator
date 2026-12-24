@@ -170,7 +170,7 @@ func TestMerchantTurnover_DeriveOnRead(t *testing.T) {
 func TestNewMerchantTurnover_TooLarge(t *testing.T) {
 	t.Parallel()
 
-	if _, err := NewMerchantTurnover(MaxTurnoverMagnitude+1, 1500, 1, 100); !errors.Is(err, ErrTurnoverTooLarge) {
+	if _, err := NewMerchantTurnover(Pence(MaxTurnoverMagnitude+1), 1500, 1, 100); !errors.Is(err, ErrTurnoverTooLarge) {
 		t.Errorf("err = %v, want ErrTurnoverTooLarge", err)
 	}
 	if _, err := NewTurnoverEffectAnalysis(10000, 1500, 100, []int64{1, MaxTurnoverMagnitude + 1}); !errors.Is(err, ErrTurnoverTooLarge) {
@@ -184,9 +184,10 @@ func TestNewMerchantTurnover_Boundaries(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name                        string
-		money, rateBP, count, units int64
-		wantErr                     error
+		name                 string
+		money                Pence
+		rateBP, count, units int64
+		wantErr              error
 	}{
 		{"moneyAdvanced=0", 0, 1500, 1, 300, ErrNonPositiveCapital},
 		{"generalRateBP=0", 100000, 0, 1, 300, ErrNonPositiveCapital},
@@ -295,7 +296,7 @@ func TestNewMerchantPriceOfProduction_NegativeInputs(t *testing.T) {
 
 	for _, tc := range []struct {
 		name            string
-		cost, avgProfit int64
+		cost, avgProfit Pence
 	}{
 		{"negative costPrice", -1, 15000},
 		{"negative averageProfit", 100000, -1},

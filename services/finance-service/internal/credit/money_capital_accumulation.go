@@ -32,6 +32,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // Ch. 26 sentinel errors.
@@ -56,8 +58,8 @@ const MaxGrowthBP int64 = 1_000_000_000
 // LoanableCapitalSupply records the aggregate supply of loanable money-capital
 // at the observed phase of the industrial cycle.
 type LoanableCapitalSupply struct {
-	Amount   int64 `json:"amount"`   // pence; >= 0
-	Abundant bool  `json:"abundant"` // true when supply exceeds demand
+	Amount   decpence.Pence `json:"amount"`   // decimal pence; >= 0
+	Abundant bool           `json:"abundant"` // true when supply exceeds demand
 }
 
 // InterestCycleObservation records an interest-rate reading tied to a phase of
@@ -72,8 +74,8 @@ type InterestCycleObservation struct {
 // temporarily idle — sitting as money-capital waiting for profitable
 // employment. Its accumulation swells the supply of loanable funds.
 type IdleIndustrialCapital struct {
-	Amount      int64  `json:"amount"` // pence; >= 0
-	Description string `json:"description"`
+	Amount      decpence.Pence `json:"amount"` // decimal pence; >= 0
+	Description string         `json:"description"`
 }
 
 // AccumulationGap sets the growth of loanable money-capital against the growth

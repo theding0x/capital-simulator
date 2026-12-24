@@ -35,6 +35,13 @@ var (
 	// Marx's invariant: interest is a part of profit, strictly less than the whole.
 	ErrInterestNotLessThanTotal = errors.New("credit: interest_bp must be less than total_profit_bp")
 
+	// ErrMystificationOutOfRange is returned when mystification_index leaves
+	// [0, 10000] bp.
+	ErrMystificationOutOfRange = errors.New("credit: mystification_index must be 0..10000 basis points")
+
+	// ErrNegativeWages is returned when wages of superintendence are negative.
+	ErrNegativeWages = errors.New("credit: wages_labour_minutes must be >= 0")
+
 	// ErrInvalidOwnershipForm is returned when CapitalOwnershipForm is not 1 or 2.
 	ErrInvalidOwnershipForm = errors.New("credit: capital_ownership_form must be 1 (OwnerOperator) or 2 (Separated)")
 )
@@ -164,14 +171,17 @@ func (id ProfitOfEnterpriseID) IsZero() bool { return id == "" }
 //	InterestBP < TotalProfitBP
 //	OwnershipForm.IsValid()
 type ProfitDivision struct {
-	ID                       ProfitDivisionID     `json:"id"`
-	TotalProfitBP            int64                `json:"total_profit_bp"`              // bp; > 0
-	InterestBP               int64                `json:"interest_bp"`                  // bp; >= 0
-	ProfitOfEnterpriseBP     int64                `json:"profit_of_enterprise_bp"`       // bp; = total - interest; >= 0
-	OwnershipForm            CapitalOwnershipForm `json:"ownership_form"`               // 1 or 2
-	WagesOfSuperintendence   WagesOfSuperintendence `json:"wages_of_superintendence"`   // labour component
-	MystificationIndex       MystificationIndex   `json:"mystification_index"`          // bp [0,10000]
-	CreatedAt                time.Time            `json:"created_at"`
+	ID                     ProfitDivisionID       `json:"id"`
+	TotalProfitBP          int64                  `json:"total_profit_bp"`          // bp; > 0
+	InterestBP             int64                  `json:"interest_bp"`              // bp; >= 0
+	ProfitOfEnterpriseBP   int64                  `json:"profit_of_enterprise_bp"`  // bp; = total - interest; >= 0
+	OwnershipForm          CapitalOwnershipForm   `json:"ownership_form"`           // 1 or 2
+	WagesOfSuperintendence WagesOfSuperintendence `json:"wages_of_superintendence"` // labour component
+	MystificationIndex     MystificationIndex     `json:"mystification_index"`      // bp [0,10000]
+	// RateOfInterestID names the stored RateOfInterest that supplied InterestBP,
+	// when the split was not asserted by the caller.
+	RateOfInterestID string    `json:"rate_of_interest_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // NewProfitDivision constructs a ProfitDivision, deriving ProfitOfEnterpriseBP
@@ -207,6 +217,12 @@ func NewProfitDivision(
 	}
 	if !ownershipForm.IsValid() {
 		return ProfitDivision{}, ErrInvalidOwnershipForm
+	}
+	if mystification < 0 || mystification > 10000 {
+		return ProfitDivision{}, ErrMystificationOutOfRange
+	}
+	if wages.LabourMinutes < 0 {
+		return ProfitDivision{}, ErrNegativeWages
 	}
 	return ProfitDivision{
 		TotalProfitBP:          totalProfitBP,

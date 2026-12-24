@@ -20,6 +20,9 @@ type profitDivisionRequest struct {
 	OwnershipForm      credit.CapitalOwnershipForm `json:"ownership_form"`
 	WagesLabourMinutes int64                       `json:"wages_labour_minutes"`
 	MystificationIndex int64                       `json:"mystification_index"`
+	// RateOfInterestID, when set, reads interest_bp from a stored rate of
+	// interest; a different explicit interest_bp is refused.
+	RateOfInterestID string `json:"rate_of_interest_id"`
 }
 
 // CreateProfitDivision handles POST /v1/credit/profit-division.
@@ -37,10 +40,16 @@ func (h *Handler) CreateProfitDivision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	interestBP, err := h.rateOfInterestBP(r.Context(), req.RateOfInterestID, req.InterestBP)
+	if err != nil {
+		writeProvenanceError(w, err)
+		return
+	}
+
 	wages := credit.WagesOfSuperintendence{LabourMinutes: req.WagesLabourMinutes}
 	pd, err := credit.NewProfitDivision(
 		totalBP,
-		req.InterestBP,
+		interestBP,
 		req.OwnershipForm,
 		wages,
 		credit.MystificationIndex(req.MystificationIndex),
@@ -49,7 +58,9 @@ func (h *Handler) CreateProfitDivision(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, credit.ErrNonPositiveTotalProfit) ||
 			errors.Is(err, credit.ErrNegativeInterest) ||
 			errors.Is(err, credit.ErrInterestNotLessThanTotal) ||
-			errors.Is(err, credit.ErrInvalidOwnershipForm) {
+			errors.Is(err, credit.ErrInvalidOwnershipForm) ||
+			errors.Is(err, credit.ErrMystificationOutOfRange) ||
+			errors.Is(err, credit.ErrNegativeWages) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
@@ -57,6 +68,7 @@ func (h *Handler) CreateProfitDivision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pd.RateOfInterestID = req.RateOfInterestID
 	saved, err := h.Store.CreateProfitDivision(r.Context(), pd)
 	if err != nil {
 		writeStoreError(w, err)
