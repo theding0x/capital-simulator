@@ -401,9 +401,9 @@ func TestCompareLabourScenarios_RejectsInvalidInput(t *testing.T) {
 		"before: negative intensity": {withBefore(compareScenarioJSON(720, 480, "-1", "1")),
 			[]string{"before scenario", "factor must be positive"}},
 		"before: intensity 1e300": {withBefore(compareScenarioJSON(720, 480, "1e300", "1")),
-			[]string{"before scenario", "too large to compare"}},
+			[]string{"before scenario", "too large to evaluate"}},
 		"after: productivity 5e-324": {withAfter(compareScenarioJSON(720, 480, "1", "5e-324")),
-			[]string{"after scenario", "too large to compare"}},
+			[]string{"after scenario", "too large to evaluate"}},
 		"after: surplus-value would be negative": {withAfter(compareScenarioJSON(720, 480, "1", "0.5")),
 			[]string{"after scenario", "negative"}},
 	}

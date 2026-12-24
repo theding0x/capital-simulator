@@ -86,8 +86,23 @@ func DailyValueCreated(wd WorkingDay, li LabourIntensity) LabourMinutes {
 // productivity then divides the necessary labour-time (Ch. 17 §1 Case I:
 // the day is constant, so what necessary labour sheds becomes surplus
 // labour), and intensity scales the daily value.
-func ComputeOutcome(s LabourScenario) ScenarioOutcome {
+//
+// The partition exists only while necessary labour fits inside the day. Where
+// lowered productiveness pushes it past the day, surplus-value would be
+// negative and ErrScenarioSurplusNegative is returned instead of an outcome;
+// a surplus of exactly zero is accepted. Factors so extreme that the figures
+// could not be held as whole minutes give ErrScenarioMagnitudeOutOfRange.
+// ComputeOutcome does not run Validate: callers validate first.
+func ComputeOutcome(s LabourScenario) (ScenarioOutcome, error) {
+	if !withinComparableRange(s) {
+		return ScenarioOutcome{}, ErrScenarioMagnitudeOutOfRange
+	}
 	necessary := s.Productivity.ApplyToNecessaryLabour(LabourMinutes(s.WorkingDay.NecessaryLabourMinutes))
+	// Judged in clock time: comparing the two values after intensity has scaled
+	// and rounded them could hide a shortfall behind a tie at zero.
+	if int64(necessary) > s.WorkingDay.TotalMinutes() {
+		return ScenarioOutcome{}, ErrScenarioSurplusNegative
+	}
 
 	intensity := s.Intensity
 	if intensity.Factor <= 0 {
@@ -122,12 +137,13 @@ func ComputeOutcome(s LabourScenario) ScenarioOutcome {
 		outcome.ReserveArmyPressureBP = s.Pressure.PressureBP()
 		outcome.CompressedWageMinutes = s.Pressure.CompressMinutes(labourPowerValue)
 	}
-	return outcome
+	return outcome, nil
 }
 
 // LawConstantDailyValue encodes Ch. 17 §1 Law 1: at normal intensity,
 // the daily value created by a working day of fixed length is
-// independent of changes in productivity. (Productivity redistributes
+// independent of changes in productivity. It reports false for a productivity
+// at which no partition exists (see ComputeOutcome). (Productivity redistributes
 // the partition between necessary and surplus labour without altering
 // the total value created.)
 //
@@ -138,8 +154,11 @@ func LawConstantDailyValue(day WorkingDay, intensity LabourIntensity, productivi
 	if !intensity.IsNormal() {
 		return false
 	}
-	changed := ComputeOutcome(LabourScenario{WorkingDay: day, Intensity: intensity, Productivity: LabourProductivity{Factor: productivityFactor}})
-	baseline := ComputeOutcome(LabourScenario{WorkingDay: day, Intensity: intensity, Productivity: NormalLabourProductivity})
+	changed, changedErr := ComputeOutcome(LabourScenario{WorkingDay: day, Intensity: intensity, Productivity: LabourProductivity{Factor: productivityFactor}})
+	baseline, baselineErr := ComputeOutcome(LabourScenario{WorkingDay: day, Intensity: intensity, Productivity: NormalLabourProductivity})
+	if changedErr != nil || baselineErr != nil {
+		return false
+	}
 	return changed.DailyValueMinutes == baseline.DailyValueMinutes &&
 		changed.DailyValueMinutes == LabourMinutes(day.TotalMinutes())
 }

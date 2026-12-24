@@ -80,7 +80,11 @@ func (h *Handler) ComputeLabourScenario(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	out := agent.ComputeOutcome(scenario)
+	out, err := agent.ComputeOutcome(scenario)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, labourScenarioResponse{
 		DailyValueMinutes:       int64(out.DailyValueMinutes),
 		NecessaryLabourMinutes:  int64(out.NecessaryLabourMinutes),
