@@ -1,5 +1,6 @@
 import type { AggregateVitals, CreditYear, DistributionSnapshot } from "../types";
 import { formatBP, formatPence, formatPenceShort, formatPenceOrDash, formatPPM, lineWithGaps, seriesArea } from "./animation";
+import { jumpTo } from "./jump";
 import { Reading } from "./GeneralRate";
 import { YearPlot } from "./YearPlot";
 
@@ -149,7 +150,9 @@ export function InterestCycle({ distribution: d }: { distribution: DistributionS
       <p className="gr-note">
         This year {formatPence(d.loanable_pence)} can be lent: {formatPence(d.idle_money_pence)} in hoards when the
         year opened, and the profit accumulated since. The bills for goods not yet sold stand at{" "}
-        {formatPence(d.bills_due_pence)}.
+        {formatPence(d.bills_due_pence)}. The hoards are lent here as if all of them were money. Part of them exists only
+        as unsold goods, as <button type="button" className="rp-jump" onClick={jumpTo("made-and-bought")}>What was made, and what was bought</button>{" "}
+        in Volume II shows.
       </p>
       <p className="gr-note">
         Marx gives the order, <em>&ldquo;a low rate of interest generally corresponds to periods of

@@ -3452,7 +3452,8 @@ export interface DepartmentIGrowthLead {
   cycle_number: number;
   dept_i_growth_bps: number;
   dept_ii_growth_bps: number;
-  lead_confirmed: boolean;
+  lead_bps: number; // I − II, negative when Dept II grew faster
+  lead_confirmed: boolean; // Dept I grew faster in this year
 }
 
 // Vol. III Ch. 1 — Cost-Price and Profit. Magnitudes are LabourMinutes; Marx's
@@ -5467,7 +5468,14 @@ export interface FieldCapital {
   merchant_profit_pence: number; // part of profit_pence
   average_profit_pence: number; // equals profit_pence at full mobility
   rent_pence: number; // paid to landowners, by farming alone
+  department: Department;
+  opening_share_bp: number; // of the total capital
+  share_bp: number;
+  growth_ppm: number; // its capital now ÷ at the opening
+  invested_from_others_pence: number; // new capital received less its own accumulated profit
 }
+
+export type Department = "I" | "II";
 
 // One turnover, 360 ÷ n days, by phase. The selling days fix the merchant's
 // capital and the bills due; the rest is illustrative.
@@ -5542,8 +5550,8 @@ export interface DeptCVS {
 
 export interface CirculationSnapshot {
   departments: { I: DeptCVS; II: DeptCVS };
-  keystone_exchange_pence: number; // I(v + Δv + consumed s); I(v + s) without accumulation
-  dept_ii_constant_pence: number; // II(c + Δc); II(c) without accumulation
+  keystone_exchange_pence: number; // what the people of I buy from II
+  dept_ii_constant_pence: number; // what II buys from I
   accumulation_rate_bp: number;
   extended: boolean;
   plant_by_age: number[]; // by completed years of use
@@ -5553,6 +5561,32 @@ export interface CirculationSnapshot {
   cycle_series: CycleYear[];
   money_series: MoneyYear[]; // the same years
   freed_by_ten_days_pence: number; // if every trade sold ten days sooner
+  accumulated_pence: number; // this year's profit; more than the rate where goods to consume run short
+  standing_share_bp: number; // of the product, made by Department I
+  called_for_share_bp: number; // the same, as sales call for it
+  reserves_pence: number; // put aside as the year closes
+  unspent_pence: number; // incomes that found no goods, of all years
+  money_put_aside_pence: number; // the two, less the unsold goods
+  market_series: MarketYear[];
+}
+
+// A year of exchange between the departments (Vol. II Ch. 20–21).
+export interface MarketYear {
+  period: number;
+  I: DeptMarket;
+  II: DeptMarket;
+  supplied_ppm: number; // of the plant and new materials wanted
+  crisis: boolean;
+  crashed_departments: Department[];
+}
+
+export interface DeptMarket {
+  made_pence: number;
+  wanted_pence: number;
+  bought_pence: number;
+  written_off_pence: number;
+  unsold_pence: number; // as the year closes
+  closed_pence: number; // the capital of works closed in a crash
 }
 
 // The money form of all capitals at the start of a year (Vol. II Ch. 2, 8, 15).
@@ -5560,7 +5594,7 @@ export interface MoneyYear {
   period: number;
   purchase_pence: number; // for materials and labour-power
   wear_pence: number; // recovered from plant in use
-  awaiting_pence: number; // recovered from plant scrapped in a crisis
+  awaiting_pence: number; // recovered from plant that was scrapped in a crisis or could not be replaced
   hoard_pence: number;
   crisis: boolean;
 }

@@ -7,6 +7,12 @@ import (
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
 )
 
+func immobile() economy {
+	e := seedEconomy()
+	e.mobilityBP = 0
+	return e
+}
+
 func levers(surplusBP, wage, alphaBP int64) simulation.LeverUpdate {
 	return simulation.LeverUpdate{SurplusRateBaseBP: &surplusBP, BaseWagePence: &wage, AccumulationRateBP: &alphaBP}
 }
@@ -237,11 +243,11 @@ func TestEconomyCalibration(t *testing.T) {
 		field                                    economy
 		period, rate, composition, reserve, wage int64
 	}{
-		{seedEconomy(), 60, 784, 151800, 3427, 2078},
-		{seedEconomy(), 190, 377, 461600, 5481, 1816},
+		{seedEconomy(), 60, 823, 148600, 3351, 2085},
+		{seedEconomy(), 190, 405, 452900, 5343, 1833},
 		// Without farming there is no rent, and the run is that of the towns alone.
-		{townEconomy(), 60, 705, 174200, 3463, 2074},
-		{townEconomy(), 190, 312, 595100, 5634, 1797},
+		{townEconomy(), 60, 734, 175600, 3539, 2062},
+		{townEconomy(), 190, 322, 620900, 5676, 1792},
 	} {
 		a := at(tc.field, tc.period)
 		for _, f := range []struct {
@@ -260,31 +266,31 @@ func TestEconomyCalibration(t *testing.T) {
 	}
 }
 
-// Simple reproduction: once the labouring population has stopped following the growth
-// of capital before the opening, every year repeats the last, but for the age of the
-// plant.
-func TestEconomySimpleReproductionIsStatic(t *testing.T) {
+// Without accumulation the capital stays near its opening. But simple reproduction does
+// not succeed by itself: the plant is not renewed evenly, and the departments never come
+// into proportion, since there is no new capital to move.
+func TestEconomySimpleReproduction(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy().applyLevers(simulation.LeverUpdate{AccumulationRateBP: ptr(int64(0))})
-	open := e.assess()
-	var settled assessment
-	for year := 0; year < 60; year++ {
+	open := e.assess().Advanced
+	var short int
+	for year := 0; year < 200; year++ {
 		a := e.assess()
-		if a.C != open.C || a.V != open.V || a.Advanced != open.Advanced || a.Crisis {
-			t.Fatalf("year %d: c %d, v %d, K %d, crisis %v", year, a.C, a.V, a.Advanced, a.Crisis)
+		if abs(a.Advanced-open) > open/10 {
+			t.Fatalf("year %d: K %d, opened with %d", year, a.Advanced, open)
 		}
-		if year == 12 {
-			settled = a
-		}
-		if year > 12 && (a.Readout != settled.Readout || a.GeneralRateBP != settled.GeneralRateBP) {
-			t.Fatalf("year %d: %+v\nwant %+v", year, a.Readout, settled.Readout)
+		if year >= 100 && a.exchange.supplied < ppm {
+			short++
 		}
 		e = e.advance(a)
 	}
+	if short < 80 {
+		t.Errorf("plant ran short in %d of the last 100 years", short)
+	}
 }
 
-// The lever sets the average, at the opening weights and value of labour-power; each capital
-// keeps its ratio to it, even after a working day with no surplus labour at all.
+// The lever sets the average at the opening weights and value of labour-power; the weights
+// of the trades have shifted a little since. Each capital keeps its ratio to it, even after a working day with no surplus labour at all.
 func TestEconomyWorkingDayLeverKeepsRatios(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy()
@@ -299,7 +305,7 @@ func TestEconomyWorkingDayLeverKeepsRatios(t *testing.T) {
 	}
 	e = e.applyLevers(simulation.LeverUpdate{SurplusRateBaseBP: &double})
 	a := e.assess()
-	if got := a.Readout.RateOfExploitationBP; abs(got-double) > 5 {
+	if got := a.Readout.RateOfExploitationBP; abs(got-double) > 100 {
 		t.Errorf("average s′ = %d, want %d", got, double)
 	}
 	byID := map[circulation.IndustrialCapitalID]int64{}
@@ -397,24 +403,28 @@ func TestEconomyProfitsAndPricesConserve(t *testing.T) {
 	}
 }
 
-// Sold at their values, the commodities of a trade of low composition let its
-// capital outgrow the rest. The spinning mill goes from 8.9% to 13.4% of the total.
-func TestEconomyImmobileCapitalsDiverge(t *testing.T) {
+// Where capital moves it leaves Department II, whose goods are wanted less as the
+// composition rises. Where it does not, crashes move part of it, and more stays.
+func TestEconomyDepartmentsGrowUnevenly(t *testing.T) {
 	t.Parallel()
-	mill := func(mobility int64) int64 {
+	second := func(mobility int64) int64 {
 		e := seedEconomy()
 		e.mobilityBP = mobility
-		for i := 0; i < 60; i++ {
+		for range 60 {
 			e = e.advance(e.assess())
 		}
 		a := e.assess()
-		return RateBP(int64(a.Capitals[0].TotalPence), a.Advanced)
+		return RateBP(a.exchange.capital[1], a.Advanced)
 	}
-	if got := mill(10000); abs(got-869) > 15 {
-		t.Errorf("mill's share at full mobility = %d bp, want close to its opening 887", got)
+	open := seedEconomy().assess()
+	if got := RateBP(open.exchange.capital[1], open.Advanced); abs(got-1897) > 5 {
+		t.Errorf("Department II opens with %d bp of the capital, want about 1897", got)
 	}
-	if got := mill(0); abs(got-1343) > 30 {
-		t.Errorf("mill's share without mobility = %d bp, want about 1343", got)
+	if got := second(10000); abs(got-1101) > 20 {
+		t.Errorf("Department II at full mobility = %d bp, want about 1101", got)
+	}
+	if got := second(0); abs(got-1276) > 30 {
+		t.Errorf("Department II without mobility = %d bp, want about 1276", got)
 	}
 }
 

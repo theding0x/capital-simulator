@@ -10,12 +10,12 @@ import (
 
 // memoryExtendedReproduction is the in-memory backing store for Vol. II Ch. 21 types.
 type memoryExtendedReproduction struct {
-	mu              sync.RWMutex
-	schemes         map[repro.ExtendedReproductionSchemeID]extendedReproSchemeRow
-	reinvestments   map[repro.ExtendedReproductionSchemeID][]repro.Reinvestment
-	multiPeriods    map[repro.MultiPeriodSchemeID]repro.MultiPeriodScheme
-	compShifts      map[repro.MultiPeriodSchemeID][]repro.CompositionShift
-	growthLeads     map[repro.MultiPeriodSchemeID][]repro.DepartmentIGrowthLead
+	mu            sync.RWMutex
+	schemes       map[repro.ExtendedReproductionSchemeID]extendedReproSchemeRow
+	reinvestments map[repro.ExtendedReproductionSchemeID][]repro.Reinvestment
+	multiPeriods  map[repro.MultiPeriodSchemeID]repro.MultiPeriodScheme
+	compShifts    map[repro.MultiPeriodSchemeID][]repro.CompositionShift
+	growthLeads   map[repro.MultiPeriodSchemeID][]repro.DepartmentIGrowthLead
 }
 
 // extendedReproSchemeRow stores the scheme root plus the two optional departments.
@@ -161,36 +161,21 @@ func (m *Memory) TickExtendedScheme(_ context.Context, schemeID repro.ExtendedRe
 		return repro.ExtendedReproductionScheme{}, ErrNotFound
 	}
 
-	cycleNumber := row.scheme.TickCount + 1
-
-	rI, err := repro.ComputeReinvestment(*row.deptI, row.scheme.AccumulationRateIBps)
+	year, err := repro.AdvanceExtendedYear(assembleExtendedScheme(row))
 	if err != nil {
 		return repro.ExtendedReproductionScheme{}, err
 	}
-	rI.SchemeID = schemeID
-	rI.CycleNumber = cycleNumber
+	m.extendedRepro.reinvestments[schemeID] = append(m.extendedRepro.reinvestments[schemeID],
+		year.ReinvestmentI, year.ReinvestmentII)
 
-	rII, err := repro.ComputeReinvestment(*row.deptII, row.scheme.AccumulationRateIIBps)
-	if err != nil {
-		return repro.ExtendedReproductionScheme{}, err
-	}
-	rII.SchemeID = schemeID
-	rII.CycleNumber = cycleNumber
-
-	m.extendedRepro.reinvestments[schemeID] = append(m.extendedRepro.reinvestments[schemeID], rI, rII)
-
-	newDeptI := repro.ComputeNextPeriodCapital(*row.deptI, rI)
-	newDeptII := repro.ComputeNextPeriodCapital(*row.deptII, rII)
-
-	row.deptI = &newDeptI
-	row.deptII = &newDeptII
-
-	balanced := repro.ComputeExtendedBalance(newDeptI, newDeptII, rI, rII)
-	row.scheme.IsBalanced = balanced
-	row.scheme.TickCount = cycleNumber
+	row.deptI = year.Next.DepartmentI
+	row.deptII = year.Next.DepartmentII
+	row.scheme.AccumulationRateIIBps = year.Next.AccumulationRateIIBps
+	row.scheme.IsBalanced = year.Next.IsBalanced
+	row.scheme.TickCount = year.Next.TickCount
 
 	m.extendedRepro.schemes[schemeID] = row
-	return assembleExtendedScheme(row), nil
+	return year.Next, nil
 }
 
 // --- GetExtendedMoneyRequirement --------------------------------------------
@@ -262,22 +247,9 @@ func (m *Memory) CreateMultiPeriodScheme(_ context.Context, mp repro.MultiPeriod
 		}
 		m.extendedRepro.compShifts[mp.ID] = append(m.extendedRepro.compShifts[mp.ID], cs)
 
-		// Growth leads.
-		var deptIGrowth, deptIIGrowth int64
-		if prev.DepartmentI != nil && curr.DepartmentI != nil {
-			deptIGrowth = repro.ComputeGrowthBps(*prev.DepartmentI, *curr.DepartmentI)
-		}
-		if prev.DepartmentII != nil && curr.DepartmentII != nil {
-			deptIIGrowth = repro.ComputeGrowthBps(*prev.DepartmentII, *curr.DepartmentII)
-		}
-		gl := repro.DepartmentIGrowthLead{
-			ID:              repro.NewDepartmentIGrowthLeadID(),
-			MultiPeriodID:   mp.ID,
-			CycleNumber:     cycle,
-			DeptIGrowthBps:  deptIGrowth,
-			DeptIIGrowthBps: deptIIGrowth,
-			LeadConfirmed:   deptIGrowth > deptIIGrowth,
-		}
+		gl := repro.ComputeGrowthLead(prev, curr)
+		gl.MultiPeriodID = mp.ID
+		gl.CycleNumber = cycle
 		m.extendedRepro.growthLeads[mp.ID] = append(m.extendedRepro.growthLeads[mp.ID], gl)
 	}
 

@@ -81,7 +81,7 @@ Two value units flow through the simulator:
   | `simulation-engine/internal/composition` | 100 | local type + `Canonical()` (#502) |
   | `simulation-engine/internal/turnover` | 100 | local type + `Canonical()` (#501) |
   | `simulation-engine/internal/valorisation` | 240 | alias of `pkg/money.Pence` (#498) |
-  | `simulation-engine/internal/reproduction` | MIXED: Ch. 17 at 240 (seed 00053); Ch. 20/21 fixtures at ×1000 (seed 00058, £1000 → 1_000_000; the Ch. 21 seed 00060 stores Marx's figures unscaled); Ch. 18 internally inconsistent (seed 00055) | no bridge (#500) |
+  | `simulation-engine/internal/reproduction` | MIXED: Ch. 17 at 240 (seed 00053); Ch. 20/21 fixtures at ×1000 (seed 00058, £1000 → 1_000_000; the Ch. 21 seeds 00060 and 00107 store Marx's figures unscaled); Ch. 18 internally inconsistent (seed 00055) | no bridge (#500) |
   | `simulation-engine/internal/simulation` | MIXED: 1, 100 and 240 per £ by file | no bridge (#500) |
   | `market-service/internal/circulation` | 240 | alias of `pkg/money.Pence` (#499) |
   | `market-service/internal/costs` | 240 ASSUMED, unverified by any fixture | local type, deliberately not aliased (#499) |
@@ -851,7 +851,7 @@ Spec sweep pending; titles below are drawn from the vault filenames and will be 
 | Ch. 18    | ✅ Done     | The Role of Money-Capital in Reproduction — MoneySupplyApportionment, DepartmentMoneyReserve, CapitalDepartment, CirculatingMoneyMass, WageRotationFund, InterDepartmentSettlement, WageRotationFund, InterDepartmentSettlement; migrations 00054+00055 | simulation-engine |
 | Ch. 19    | ✅ Done     | Former Presentations of the Subject — 6 new KnownEconomistError constants (Quesnay×2, Smith×3, Ricardo×1); seed migration 00056; Ch19FormerPresentations React panel | simulation-engine |
 | Ch. 20    | ✅ Done     | Simple Reproduction — SimpleReproductionScheme, DepartmentalCapital, InterDepartmentExchange, ReproductionTick, MoneyClosedLoop; keystone I(v+s)==II(c); per-department TurnoverNumberBP with annualised keystone settlement on the balance-check (migration 00062, #221); ReproductionTick worker-pool labour-force assertion (wage bill vs worker subsistence → labour-force-shortfall; migration 00063, #220); migrations 00057+00058; BuildReproductionFromAnnualRates builder + /from-annual-rates endpoint (Ch. 16 → Ch. 20, #222); 8 HTTP endpoints; Ch20SimpleReproduction React panel | simulation-engine |
-| Ch. 21    | ✅ Done     | Accumulation and Reproduction on an Extended Scale — ExtendedReproductionScheme, Reinvestment, MultiPeriodScheme, CompositionShift, ExtendedMoneyRequirement, DepartmentIGrowthLead; ComputeReinvestment/ComputeNextPeriodCapital/ComputeExtendedBalance/ComputeCompositionBps/ComputeGrowthBps/ComputeExtendedMoneyRequirement; migrations 00059+00060; DepartmentalCapital.TurnoverNumberBP carried through accumulation ticks (#221); 9 HTTP endpoints; Ch21ExtendedReproduction React panel | simulation-engine |
+| Ch. 21    | ✅ Done     | Accumulation and Reproduction on an Extended Scale — ExtendedReproductionScheme, Reinvestment, MultiPeriodScheme, CompositionShift, ExtendedMoneyRequirement, DepartmentIGrowthLead; ComputeReinvestment/DeriveReinvestmentII/AdvanceExtendedYear/ComputeNextPeriodCapital/ComputeExtendedBalance/ComputeCompositionBps/ComputeGrowthBps/ComputeExtendedMoneyRequirement; migrations 00059+00060+00107; DepartmentalCapital.TurnoverNumberBP carried through accumulation ticks (#221); 9 HTTP endpoints; Ch21ExtendedReproduction React panel | simulation-engine |
 
 ### Volume III Roadmap — The Process of Capitalist Production as a Whole
 
@@ -986,12 +986,12 @@ Spec sweep pending; titles below are drawn from the vault filenames at `marx-eng
 
 `simulation-engine` adds the extended-reproduction domain from Capital Vol. II, Ch. 21.
 
-- **Domain types.** `ExtendedReproductionScheme` (root, holds both departments + accumulation rates in bps + tick count); `Reinvestment` (per-cycle surplus split: Δc, Δv, consumed surplus, cycle number); `MultiPeriodScheme` (ordered list of scheme IDs for cross-period analysis); `CompositionShift` (c/v ratio in bps for both departments + social average per cycle); `ExtendedMoneyRequirement` (base + additional + total money to circulate growing commodity mass); `DepartmentIGrowthLead` (confirms Dept I grows faster than Dept II each cycle).
-- **Pure functions.** `ComputeReinvestment(dept, rateBps)` — splits s into Δc/Δv/consumed using organic composition; integer arithmetic only. `ComputeNextPeriodCapital(dept, reinvest)` — advances c/v/s/total one cycle at same rate of exploitation. `ComputeExtendedBalance(deptI, deptII, rI, rII)` — checks keystone equation I(v + Δv + consumed_I) == II(c + Δc). `ComputeCompositionBps(dept)` — c/v in bps. `ComputeGrowthBps(prev, curr)` — total capital growth rate in bps. `ComputeExtendedMoneyRequirement(scheme, base)` — additional money proportional to accumulation rates.
-- **Store.** `ExtendedReproductionStore` interface (11 methods). `TickExtendedScheme` uses `SELECT ... FOR UPDATE` on both department rows inside a transaction. `CreateMultiPeriodScheme` eagerly computes `CompositionShift` and `DepartmentIGrowthLead` rows for each consecutive scheme pair. `Memory` (`memory_extended_reproduction.go`) and `MySQL` (`mysql_extended_reproduction.go`) implementations. Migrations `00059_v2_ch21_extended_reproduction.sql` (DDL — 7 tables) and `00060_v2_ch21_seed.sql` (Marx's Year I fixture: Dept I 4000c+1000v+1000s at 50%, Dept II 1500c+750v+750s at 0%; seed IDs `5eed000000000000002101`–`5eed000000000000002107`).
+- **Domain types.** `ExtendedReproductionScheme` (root, holds both departments + accumulation rates in bps + tick count); `Reinvestment` (per-cycle surplus split: Δc, Δv, consumed surplus, cycle number); `MultiPeriodScheme` (ordered list of scheme IDs for cross-period analysis); `CompositionShift` (c/v ratio in bps for both departments + social average per cycle); `ExtendedMoneyRequirement` (base + additional + total money to circulate growing commodity mass); `DepartmentIGrowthLead` (growth of both departments and `LeadBps` = I − II with its sign; `LeadConfirmed` only says that I grew faster in that year). The lead is a result, not a condition: in year 1 Dept I leads in Marx's first illustration and Dept II in his second, and from year 2 both grow equally up to rounding (#620).
+- **Pure functions.** `ComputeReinvestment(dept, rateBps)` — splits s into Δc/Δv/consumed by c ÷ (c + v), rounded half up as Marx does (500 at 5 : 1 gives 417c + 83v); integer arithmetic only. `DeriveReinvestmentII(deptI, deptII, rI)` — what Dept II accumulates, derived from Dept I: Δc = I(v + Δv + consumed) − IIc, with Δv in II's own composition, reckoned in two parts as Marx does. A negative need gives nothing and a need beyond II's surplus-value gives all of it; the year is then unbalanced. `AdvanceExtendedYear(scheme)` — the whole year, used by both stores: both reinvestments, the advanced departments, the derived rate of II, and the balance judged on the capital before accumulation plus one increment (#604). `ComputeGrowthLead(prev, curr)` — the signed difference in growth. `ComputeNextPeriodCapital(dept, reinvest)` — advances c/v/s/total one cycle at same rate of exploitation. `ComputeExtendedBalance(deptI, deptII, rI, rII)` — checks keystone equation I(v + Δv + consumed_I) == II(c + Δc). `ComputeCompositionBps(dept)` — c/v in bps. `ComputeGrowthBps(prev, curr)` — total capital growth rate in bps. `ComputeExtendedMoneyRequirement(scheme, base)` — additional money proportional to accumulation rates.
+- **Store.** `ExtendedReproductionStore` interface (11 methods). `TickExtendedScheme` uses `SELECT ... FOR UPDATE` on both department rows inside a transaction and stores the verdict and the derived `accumulation_rate_ii_bps` (2000 in year 1 and 3000 in year 2 of the first illustration). `Get` and `List` return the stored `is_balanced` and never recompute it (#605); a scheme that was only created is unbalanced until its first year is reckoned. `CreateMultiPeriodScheme` eagerly computes `CompositionShift` and `DepartmentIGrowthLead` rows for each consecutive scheme pair. `Memory` (`memory_extended_reproduction.go`) and `MySQL` (`mysql_extended_reproduction.go`) implementations. Migrations `00059_v2_ch21_extended_reproduction.sql` (DDL — 7 tables) and `00060_v2_ch21_seed.sql` (Marx's Year I fixture: Dept I 4000c+1000v+1000s at 50%, Dept II 1500c+750v+750s at 20%; seed IDs `5eed000000000000002101`–`5eed000000000000002107`). `00107_v2_ch21_second_illustration_seed.sql` adds the second illustration (Dept I 5000c+1000v+1000s at 50%, Dept II 1430c+285v+285s at the derived 64.56%; seed IDs `5eed000000000000002108`–`5eed00000000000000210c`).
 - **HTTP endpoints (9).** `POST/GET /v1/reproduction/extended/schemes[/{id}]`; `POST /v1/reproduction/extended/schemes/{id}/departments`; `POST /v1/reproduction/extended/schemes/{id}/reinvestments`; `POST /v1/reproduction/extended/schemes/{id}/tick`; `GET /v1/reproduction/extended/schemes/{id}/money-requirement`; `POST /v1/reproduction/extended/multi-period`; `GET /v1/reproduction/extended/multi-period/{id}/composition-shift`; `GET /v1/reproduction/extended/multi-period/{id}/growth-lead`.
 - **Ch. 17 integration (#215).** After each `TickExtendedScheme`, the handler projects the two departments' advanced capital (c+v) onto the period's Ch. 17 `SocialCapitalAggregate` via `UpsertAggregateShares`, so `DepartmentIShareBP`/`DepartmentIIShareBP` reflect the live scheme. The Ch. 20 simple-reproduction tick (`AdvanceReproductionTick`) does the same — populating the placeholders Ch. 17 reserved.
-- **React panel.** `Ch21ExtendedReproduction.tsx` (6 widgets): ① canonical fixture table (4000c+1000v+1000s | 1500c+750v+750s with Δc/Δv/consumed columns and balance badge); ② live reinvestment-split widget with range sliders for accumulation rates and real-time balance check; ③ 5-year growth projection table showing Dept I consistently outpacing Dept II; ④ organic composition table (c/v in bps) rising each cycle — highlighted in amber when composition increases; ⑤ money-requirement breakdown (base + additional + total); ⑥ Vol. III bridge note linking rising organic composition to the tendential fall in the rate of profit (Ch. 13, Vol. III).
+- **React panel.** `Ch21ExtendedReproduction.tsx`, with a switch between the two illustrations and 6 widgets: ① both departments with Δc/Δv/consumed and the balance; ② the split of surplus-value, with a slider for the rate of Dept I and the rate of Dept II derived from it (#607); ③ a 5-year projection with the signed difference in growth; ④ the composition c/v, constant within the scheme; ⑤ the money requirement (base + additional + total); ⑥ a bridge to Vol. III Part Three, which examines what follows when the composition rises. `extendedReproduction.ts` mirrors the arithmetic of `AdvanceExtendedYear` (#606).
 
 ### Issue #214 — automatic tick scheduler
 
@@ -1577,9 +1577,21 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
   price (Ch. 16–18); the surplus-value divided by place of work and by title (Ch. 21–24); the rate of
   interest and the idle money over the last 60 years (Ch. 22, 30, 32); and the prices of a
   share and of a government stock, with the paper value of the whole capital (Ch. 25, 29).
-- Vol. II shows the proportion between the departments that reproduction
-  *requires*, with Department I at (C + ΔC) ÷ (C + V + S). It does not sort the
-  14 trades.
+- **The two departments (`observatory/market.go`, Vol. II Ch. 20–21).** Every trade belongs to one: bakery, brewery,
+  pottery, matches and calico printing make means of consumption (II), the other nine means of production (I).
+  Everything sells at its price of production, and the seller is credited in full. What is not bought stays in stock.
+  When means of production run short, materials for current production come first, and plant and new
+  materials are rationed alike (`supplied_ppm`). When means of consumption run short, capitalists accumulate what they
+  cannot consume. New capital follows ten years of sales, less a tenth of the unsold stock. The lever m sets how far:
+  at 0% each department keeps its own profit. A department crashes when its unsold goods exceed a year's product. It
+  then closes the works in excess of the proportion (at most half), and what is set free goes to the other
+  department. A crash writes off a quarter of its unsold goods, a general crisis a quarter of all, as far as the hoards reach.
+  What is put aside = money + unsold goods − income without goods to buy, and the money changes by no more than £1 a
+  year except in crashes. The default run has shortages in years 4, 5, 6, 15, 16, 25 and 35 and no crash before
+  year 880; at m = 0 Department II crashes 19 times in 200 years.
+- Three exhibits show it (`web/src/atlas/Reproduction.tsx`): the departments with their trades and what they buy
+  from each other; what was made, bought and left unsold over the last 60 years; and the share of each trade in the
+  capital at the opening and now.
 - **Farming and rent (`observatory/farm.go`, Vol. III Ch. 37–46).** The fourteenth capital is farming:
   £4,000 at 75c + 25v, turned over once a year. Each year it is laid out on the five soils of Engels's
   Table XI, always at the best yield still open. The first investment on a soil is £70, each later one
@@ -1591,7 +1603,7 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
   Differential rent is taken from all trades, absolute rent from the farm alone. Rent is at most S; beyond that both
   parts are cut in proportion (`rent.reduced`). Landowners consume their rent, so it slows accumulation.
 - **The money form (`circulation.money_series`, Vol. II Ch. 2, 8, 15, 17)** is what capitals must hold in money as
-  the year opens: the purchase fund, the wear fund, money recovered from scrapped plant, and the hoards.
+  the year opens: the purchase fund, the wear fund, money waiting for plant that was scrapped or could not be had, and the hoards.
   `freed_by_ten_days_pence` is the money set free if every trade sold ten days sooner.
 - **The end of Vol. III.** After the exhibits of credit come ground-rent (`RentTerrain.tsx`), then revenues and
   classes (`Revenues.tsx`, Ch. 48–52): wages, interest, profit of enterprise and rent, drawn once
@@ -1607,15 +1619,16 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
   mean rate of ten years. Without idle money there is no rate, and the figures are null.
 - Rent is a deduction from surplus-value, so wages + interest + profit of enterprise + rent = v + s, to the penny.
 - Known limits: the figures above are calibrations, and the cycle is sensitive to
-  them. In the default run rent takes 12% of the surplus-value at the opening, 15% in year 60, 31% in year 200 and 67%
-  in year 600. By about year 1,000 it takes the whole, and accumulation ends. After year 104 there is no crisis until
-  a further group between years 672 and 974. This follows from the assumed 7% fall of yields, not from a law of Marx's.
-  The lever tests it: rent takes 3% of the surplus-value in year 200 without a fall, 12% at 3%, 28% at 5% and 50% at 10%. Without farming in the field the run is that of step 4 (13 capitals, no rent). Production goes on through a crisis.
+  them. In the default run rent takes 12% of the surplus-value at the opening, 18% in year 60, 30% in year 200 and 73%
+  in year 600. From about year 1,430 it takes the whole, and accumulation ends. After year 104 there is no general crisis.
+  This follows from the assumed 7% fall of yields, not from a law of Marx's.
+  The lever tests it: rent takes 5% of the surplus-value in year 200 without a fall, 16% at 3%, 31% at 5% and 38% at 10%. Without farming in the field the run is that of step 4 (13 capitals, no rent). Production goes on through a crisis.
   The falling-rate line is thinned in a long run; the list of crises is not.
   A capital whose workers add no more than their wage shows no
-  surplus-value, not a loss. Shares of the total capital hardly change at
-  full mobility. The mobility lever takes the degree of equalisation as given; the
-  movement of capital between trades is not simulated.
+  surplus-value, not a loss. The mobility lever equalises profits directly; new capital follows
+  sales, not rates of profit, because there are no market prices. Within a department all trades are
+  treated alike, so single capitals neither merge nor fail (#638). That the default run has no early crash is not
+  robust: with the assumed figures drawn at random a department crashed within 200 years in 198 of 300 runs.
   The reserve army presses on the wage one period late, so a large move of the
   wage lever makes the rate of profit swing for about five periods.
   Accumulation stops when the total capital advanced would pass £1 trillion.
@@ -1623,4 +1636,5 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
 The persisted `AdvanceGeneralLaw` of `internal/simulation` is unchanged and
 separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.md`,
 `2026-12-23-atlas-general-rate-design.md`, `2026-12-23-atlas-turnover-design.md`,
-`2026-12-23-atlas-credit-design.md` and `2026-12-23-atlas-rent-and-return-design.md`.
+`2026-12-23-atlas-credit-design.md`, `2026-12-23-atlas-rent-and-return-design.md` and
+`2026-12-23-atlas-reproduction-design.md`.

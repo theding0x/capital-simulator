@@ -81,7 +81,8 @@ func creditYear(past []CreditYear, a assessment, f flows, period int64) CreditYe
 
 	profit := a.S - a.Rent.TotalPence()
 	if y.LoanablePence > 0 {
-		demand := accumulated - f.Hoarded
+		// What a crash sets free or writes off is not money drawn on for investment.
+		demand := accumulated - (f.Hoarded + f.WrittenOff - f.Freed)
 		if a.Crisis {
 			demand = y.BillsDuePence
 		}

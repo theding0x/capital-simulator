@@ -340,29 +340,6 @@ func TestComputeCompositionBps_ZeroVariable(t *testing.T) {
 
 // --- ComputeGrowthBps -------------------------------------------------------
 
-// TestComputeGrowthBps_DeptIFasterThanDeptII verifies that with the standard
-// Ch. 21 accumulation schedule Dept I (50% rate) grows proportionally faster
-// than Dept II (20% rate).
-func TestComputeGrowthBps_DeptIFasterThanDeptII(t *testing.T) {
-	t.Parallel()
-	sid := NewExtendedReproductionSchemeID()
-
-	prevI := newExtDeptI(sid)
-	rI, _ := ComputeReinvestment(prevI, 5000)
-	nextI := ComputeNextPeriodCapital(prevI, rI)
-
-	prevII := newExtDeptII(sid)
-	rII, _ := ComputeReinvestment(prevII, 2000) // slower accumulation
-	nextII := ComputeNextPeriodCapital(prevII, rII)
-
-	growthI := ComputeGrowthBps(prevI, nextI)
-	growthII := ComputeGrowthBps(prevII, nextII)
-
-	if growthI <= growthII {
-		t.Fatalf("expected Dept I growth (%d bps) > Dept II growth (%d bps)", growthI, growthII)
-	}
-}
-
 // TestComputeGrowthBps_ZeroPrev verifies that a zero previous total returns 0.
 func TestComputeGrowthBps_ZeroPrev(t *testing.T) {
 	t.Parallel()
@@ -605,5 +582,260 @@ func TestSentinelErrors_Distinct(t *testing.T) {
 	}
 	if errors.Is(ErrNegativeAccumulationRate, ErrAccumulationRateExceeds100Pct) {
 		t.Fatal("ErrNegativeAccumulationRate and ErrAccumulationRateExceeds100Pct must be distinct")
+	}
+}
+
+// --- AdvanceExtendedYear: Marx's two illustrations year by year --------------
+
+// illustration builds a scheme in which Dept I accumulates one half.
+func illustration(cI, vI, cII, vII int64) ExtendedReproductionScheme {
+	dept := func(d CapitalDepartment, c, v int64) *DepartmentalCapital {
+		return &DepartmentalCapital{Department: d, ConstantPence: c, VariablePence: v, SurplusPence: v, TotalPence: c + 2*v}
+	}
+	return ExtendedReproductionScheme{
+		ID:                   NewExtendedReproductionSchemeID(),
+		DepartmentI:          dept(DepartmentI, cI, vI),
+		DepartmentII:         dept(DepartmentII, cII, vII),
+		AccumulationRateIBps: 5000,
+	}
+}
+
+type reckonedYear struct {
+	dcI, dvI, consI    int64
+	dcII, dvII, consII int64
+	exchange           int64 // I(v + Δv + consumed) = II(c + Δc)
+	capitalI           int64
+	capitalII          int64
+	rateII             int64
+}
+
+func TestAdvanceExtendedYear_Illustrations(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		s     ExtendedReproductionScheme
+		years []reckonedYear
+	}{
+		{"first", illustration(4000, 1000, 1500, 750), []reckonedYear{
+			{400, 100, 500, 100, 50, 600, 1600, 5500, 2400, 2000},
+			{440, 110, 550, 160, 80, 560, 1760, 6050, 2640, 3000},
+			// Marx keeps the halves here (27½ + 60½ = 88v, 616 consumed). Whole
+			// pounds round both up, which moves one pound from consumption to v.
+			{484, 121, 605, 176, 89, 615, 1936, 6655, 2905, 3011},
+		}},
+		// Year 2 gives II 2,056 in whole pounds, since Marx rounds both halves of
+		// 1,083 up and has 2,057.
+		{"second, whole pounds", illustration(5000, 1000, 1430, 285), []reckonedYear{
+			{417, 83, 500, 153, 31, 101, 1583, 6500, 1899, 6456},
+			{452, 90, 541, 131, 26, 159, 1714, 7042, 2056, 4968},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := tc.s
+			for i, want := range tc.years {
+				before := s
+				y, err := AdvanceExtendedYear(s)
+				if err != nil {
+					t.Fatalf("year %d: %v", i+1, err)
+				}
+				s = y.Next
+				rI, rII := y.ReinvestmentI, y.ReinvestmentII
+				got := reckonedYear{
+					rI.DeltaConstantPence, rI.DeltaVariablePence, rI.ConsumedSurplusPence,
+					rII.DeltaConstantPence, rII.DeltaVariablePence, rII.ConsumedSurplusPence,
+					before.DepartmentI.VariablePence + rI.DeltaVariablePence + rI.ConsumedSurplusPence,
+					s.DepartmentI.AdvancedPence(), s.DepartmentII.AdvancedPence(), s.AccumulationRateIIBps,
+				}
+				if got != want {
+					t.Fatalf("year %d:\n got %+v\nwant %+v", i+1, got, want)
+				}
+				if rhs := before.DepartmentII.ConstantPence + rII.DeltaConstantPence; got.exchange != rhs {
+					t.Fatalf("year %d: %d != %d", i+1, got.exchange, rhs)
+				}
+				if !s.IsBalanced {
+					t.Fatalf("year %d: want balanced", i+1)
+				}
+				cycle := int64(i + 1)
+				if s.TickCount != cycle || rI.CycleNumber != cycle || rII.CycleNumber != cycle || rI.SchemeID != s.ID || rII.SchemeID != s.ID {
+					t.Fatalf("year %d: tick %d, cycles %d/%d", i+1, s.TickCount, rI.CycleNumber, rII.CycleNumber)
+				}
+			}
+		})
+	}
+}
+
+// Reckoned at ×1000 and rounded to whole pounds, the second illustration gives
+// Marx's capital of both departments after both years. The split of I into c and
+// v may differ by a pound, since he starts year 2 from rounded figures.
+func TestAdvanceExtendedYear_SecondIllustrationScaled(t *testing.T) {
+	t.Parallel()
+	s := illustration(5_000_000, 1_000_000, 1_430_000, 285_000)
+	pounds := func(p int64) int64 { return (p + 500) / 1000 }
+	for i, want := range [][4]int64{{5417, 1083, 1583, 316}, {5869, 1173, 1715, 342}} {
+		y, err := AdvanceExtendedYear(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = y.Next
+		got := [4]int64{
+			pounds(s.DepartmentI.ConstantPence), pounds(s.DepartmentI.VariablePence),
+			pounds(s.DepartmentII.ConstantPence), pounds(s.DepartmentII.VariablePence),
+		}
+		for k := range got {
+			if d := got[k] - want[k]; d > 1 || d < -1 || !s.IsBalanced {
+				t.Fatalf("year %d: got %v (balanced %v), want %v", i+1, got, s.IsBalanced, want)
+			}
+		}
+		capI, capII := pounds(s.DepartmentI.AdvancedPence()), pounds(s.DepartmentII.AdvancedPence())
+		if capI != want[0]+want[1] || capII != want[2]+want[3] {
+			t.Fatalf("year %d: capital I %d, II %d; want %d, %d", i+1, capI, capII, want[0]+want[1], want[2]+want[3])
+		}
+	}
+}
+
+// The first illustration ends with 8,784c + 2,782v = 11,566 after five years.
+func TestAdvanceExtendedYear_FirstIllustrationFiveYears(t *testing.T) {
+	t.Parallel()
+	s := illustration(4_000_000, 1_000_000, 1_500_000, 750_000)
+	for range 5 {
+		y, err := AdvanceExtendedYear(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s = y.Next; !s.IsBalanced {
+			t.Fatalf("year %d: want balanced", s.TickCount)
+		}
+	}
+	near := func(got, wantPounds int64) bool { d := got - wantPounds*1000; return d <= 3000 && d >= -3000 }
+	c := s.DepartmentI.ConstantPence + s.DepartmentII.ConstantPence
+	v := s.DepartmentI.VariablePence + s.DepartmentII.VariablePence
+	if !near(c, 8784) || !near(v, 2782) {
+		t.Fatalf("got %dc + %dv, want 8,784c + 2,782v to within 3 pounds", c, v)
+	}
+}
+
+func TestAdvanceExtendedYear_ConstantComposition(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		s        ExtendedReproductionScheme
+		compI    int64
+		compII   int64
+		tolerate int64
+	}{
+		{illustration(4_000_000, 1_000_000, 1_500_000, 750_000), 40000, 20000, 1},
+		{illustration(5_000_000, 1_000_000, 1_430_000, 285_000), 50000, 50175, 2},
+	} {
+		s := tc.s
+		for range 5 {
+			y, err := AdvanceExtendedYear(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s = y.Next
+			dI := ComputeCompositionBps(*s.DepartmentI) - tc.compI
+			dII := ComputeCompositionBps(*s.DepartmentII) - tc.compII
+			if max(dI, -dI, dII, -dII) > tc.tolerate {
+				t.Fatalf("year %d: composition moved by %d and %d bps", s.TickCount, dI, dII)
+			}
+		}
+	}
+}
+
+func TestComputeGrowthLead_Sign(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		s        ExtendedReproductionScheme
+		i, ii    int64
+		leadSign int
+	}{
+		{"first", illustration(4_000_000, 1_000_000, 1_500_000, 750_000), 1000, 666, 1},
+		{"second", illustration(5_000_000, 1_000_000, 1_430_000, 285_000), 833, 1072, -1},
+	} {
+		y1, err := AdvanceExtendedYear(tc.s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		y2, err := AdvanceExtendedYear(y1.Next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gl := ComputeGrowthLead(tc.s, y1.Next)
+		if d := gl.DeptIIGrowthBps - tc.ii; gl.DeptIGrowthBps != tc.i || d > 2 || d < -2 {
+			t.Fatalf("%s, year 1: growth %d and %d, want %d and about %d", tc.name, gl.DeptIGrowthBps, gl.DeptIIGrowthBps, tc.i, tc.ii)
+		}
+		if gl.LeadBps != gl.DeptIGrowthBps-gl.DeptIIGrowthBps || gl.LeadBps*int64(tc.leadSign) <= 0 || gl.LeadConfirmed != (tc.leadSign > 0) {
+			t.Fatalf("%s, year 1: %+v", tc.name, gl)
+		}
+		if gl := ComputeGrowthLead(y1.Next, y2.Next); gl.LeadBps > 2 || gl.LeadBps < -2 {
+			t.Fatalf("%s, year 2: lead %d bps, want about 0", tc.name, gl.LeadBps)
+		}
+	}
+}
+
+func TestAdvanceExtendedYear_LimitingCases(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name             string
+		s                ExtendedReproductionScheme
+		rateI            int64
+		dcII, dvII, rate int64
+		balanced         bool
+	}{
+		// Ch. 20: I(1,000v + 1,000s) = 2,000 IIc.
+		{"zero rate is simple reproduction", illustration(4000, 1000, 2000, 500), 0, 0, 0, 0, true},
+		// Need 1,600 − 2,000 < 0.
+		{"negative need", illustration(4000, 1000, 2000, 500), 5000, 0, 0, 0, false},
+		// Need 1,600 − 1,000 = 600c + 300v exceeds the surplus-value of 500.
+		{"surplus cap", illustration(4000, 1000, 1000, 500), 5000, 333, 167, 10000, false},
+		// Need exactly equal to the surplus-value: 500c + 250v of 750.
+		{"whole surplus suffices", illustration(4000, 1000, 1500, 750), 0, 500, 250, 10000, true},
+		// First part 1,500 − 1,550 = −50, need 50, in one step 25v.
+		{"negative first part", illustration(4000, 1000, 1550, 775), 5000, 50, 25, 968, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := tc.s
+			s.AccumulationRateIBps = tc.rateI
+			y, err := AdvanceExtendedYear(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := y.ReinvestmentII
+			if r.DeltaConstantPence != tc.dcII || r.DeltaVariablePence != tc.dvII || y.Next.AccumulationRateIIBps != tc.rate {
+				t.Fatalf("II: Δc=%d Δv=%d rate=%d, want %d, %d, %d", r.DeltaConstantPence, r.DeltaVariablePence, y.Next.AccumulationRateIIBps, tc.dcII, tc.dvII, tc.rate)
+			}
+			if r.DeltaConstantPence+r.DeltaVariablePence+r.ConsumedSurplusPence != s.DepartmentII.SurplusPence {
+				t.Fatalf("surplus-value of II not conserved: %+v", r)
+			}
+			if y.Next.IsBalanced != tc.balanced {
+				t.Fatalf("IsBalanced = %v, want %v", y.Next.IsBalanced, tc.balanced)
+			}
+		})
+	}
+}
+
+func TestAdvanceExtendedYear_MissingDepartment(t *testing.T) {
+	t.Parallel()
+	s := illustration(4000, 1000, 1500, 750)
+	s.DepartmentII = nil
+	if _, err := AdvanceExtendedYear(s); !errors.Is(err, ErrExtendedImbalance) {
+		t.Fatalf("got %v, want ErrExtendedImbalance", err)
+	}
+}
+
+func TestMulDivHalfUp(t *testing.T) {
+	t.Parallel()
+	const big = int64(1) << 62
+	for _, tc := range [][4]int64{
+		{500, 5000, 6000, 417}, {83, 285, 1430, 17}, {1083, 5000, 10000, 542}, {1, 1, 3, 0},
+		{0, 5, 7, 0}, {-5, 5, 7, 0}, {5, 5, 0, 0},
+		{big, 10000, 10000, big}, {big, big, 1, 1<<63 - 1},
+	} {
+		if got := mulDivHalfUp(tc[0], tc[1], tc[2]); got != tc[3] {
+			t.Errorf("mulDivHalfUp(%d, %d, %d) = %d, want %d", tc[0], tc[1], tc[2], got, tc[3])
+		}
 	}
 }

@@ -84,6 +84,7 @@ type departmentIGrowthLeadResponse struct {
 	CycleNumber     int64  `json:"cycle_number"`
 	DeptIGrowthBps  int64  `json:"dept_i_growth_bps"`
 	DeptIIGrowthBps int64  `json:"dept_ii_growth_bps"`
+	LeadBps         int64  `json:"lead_bps"`
 	LeadConfirmed   bool   `json:"lead_confirmed"`
 }
 
@@ -405,6 +406,7 @@ func (h *Handler) handleGetGrowthLead(w http.ResponseWriter, r *http.Request) {
 			CycleNumber:     gl.CycleNumber,
 			DeptIGrowthBps:  gl.DeptIGrowthBps,
 			DeptIIGrowthBps: gl.DeptIIGrowthBps,
+			LeadBps:         gl.LeadBps,
 			LeadConfirmed:   gl.LeadConfirmed,
 		}
 	}

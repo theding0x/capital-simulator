@@ -85,7 +85,7 @@ func TestTurnoverRaisesTheRateOfProfit(t *testing.T) {
 }
 
 // No money appears from nowhere: each year the advance and the hoards grow by the
-// accumulated profit less what a crisis destroys, to the penny.
+// accumulated profit less what a crisis or a crash destroys and writes off, to the penny.
 func TestYearConservesMoney(t *testing.T) {
 	t.Parallel()
 	wealth := func(e economy) (sum int64) {
@@ -109,10 +109,11 @@ func TestYearConservesMoney(t *testing.T) {
 					accumulated += sum
 				}
 				next, f := e.move(a)
-				if got, want := wealth(next), wealth(e)+accumulated-f.Destroyed; got != want {
+				if got, want := wealth(next), wealth(e)+accumulated-f.Destroyed-f.WrittenOff; got != want {
 					t.Fatalf("%s, mobility %d, year %d: %d, want %d", name, mobility, year, got, want)
 				}
-				if (f.Destroyed > 0) != a.Crisis || a.Crisis && f.Invested != 0 {
+				crash := a.exchange.crash != [2]bool{} // it may write off goods and close nothing
+				if lost := f.Destroyed > 0; a.Crisis && !lost || lost && !a.Crisis && !crash || a.Crisis && f.Invested != 0 {
 					t.Fatalf("%s, year %d: crisis %v with %+v", name, year, a.Crisis, f)
 				}
 				for _, k := range next.capitals {
@@ -144,13 +145,14 @@ func TestCrisesFollowTheTurnoverOfPlant(t *testing.T) {
 		want []int64
 	}{
 		"default":          {seedEconomy(), every(14, 10, 10)},
+		"no mobility":      {immobile(), []int64{14, 24, 30, 43, 53, 63, 73, 93, 103, 113, 123, 133, 141}},
 		"without farming":  {townEconomy(), every(14, 10, 9)},
 		"evenly aged":      {calibrated(func(c *calibration) { c.openingAges = every(0, 1, 10) }), nil},
 		"wider bunch":      {calibrated(func(c *calibration) { c.openingAges = every(2, 1, 7) }), nil},
-		"seven-year life":  {calibrated(func(c *calibration) { c.plantLife = 7; c.openingAges = []int64{3, 4, 5, 6, 6} }), every(9, 7, 8)},
-		"no accumulation":  {alpha(0), nil},
-		"all accumulated":  {alpha(10000), nil},
-		"slow, 30 percent": {alpha(3000), every(14, 10, 17)},
+		"seven-year life":  {calibrated(func(c *calibration) { c.plantLife = 7; c.openingAges = []int64{3, 4, 5, 6, 6} }), append(every(9, 7, 8), 72)},
+		"no accumulation":  {alpha(0), []int64{4}}, // the goods first unsold are written off, and little follows
+		"all accumulated":  {alpha(10000), every(4, 10, 6)},
+		"slow, 30 percent": {alpha(3000), every(24, 10, 12)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -161,7 +163,7 @@ func TestCrisesFollowTheTurnoverOfPlant(t *testing.T) {
 	}
 }
 
-// The first crisis, year by year, as the design gives it.
+// The first crisis, year by year.
 func TestFirstCrisis(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy()
@@ -174,12 +176,12 @@ func TestFirstCrisis(t *testing.T) {
 		e = next
 	}
 	for year, want := range map[int][4]int64{ // p′ (bp), capital advanced (£), s (£), wage (pence)
-		12: {1117, 85461, 9546, 2250},
-		13: {1103, 95363, 10522, 2246},
-		14: {1031, 101804, 10493, 2313},
-		15: {1114, 95240, 10609, 2299},
-		16: {1013, 101738, 10302, 2270},
-		17: {1065, 103522, 11026, 2206},
+		12: {1121, 82247, 9217, 2229},
+		13: {1106, 93497, 10339, 2227},
+		14: {1014, 100427, 10182, 2316},
+		15: {1109, 93089, 10319, 2299},
+		16: {1025, 99683, 10212, 2272},
+		17: {1049, 101439, 10642, 2227},
 	} {
 		a := years[year]
 		got := [4]int64{a.GeneralRateBP, a.Advanced / 100, a.S / 100, a.Readout.WagePence}
@@ -190,8 +192,11 @@ func TestFirstCrisis(t *testing.T) {
 			}
 		}
 	}
-	if lost := RateBP(moved[14].Destroyed, years[14].Advanced); abs(lost-515) > 10 {
-		t.Errorf("destroyed %d bp of the advance, want about 515", lost)
+	if lost := RateBP(moved[14].Destroyed, years[14].Advanced); abs(lost-603) > 10 {
+		t.Errorf("destroyed %d bp of the advance, want about 603", lost)
+	}
+	if lost := RateBP(moved[14].WrittenOff, years[14].Advanced); abs(lost-760) > 10 {
+		t.Errorf("wrote off %d bp of the advance, want about 760", lost)
 	}
 	if moved[15].Renewed < 3*moved[14].Destroyed {
 		t.Errorf("renewed %d the year after: a crisis is the starting-point of large new investments", moved[15].Renewed)
@@ -204,12 +209,12 @@ func TestRenewalRepelsWorkers(t *testing.T) {
 	k := newCapitals(seedField(), defaultCalibration())[0]
 	k.plant = []batch{{pence: k.FixedPence(), age: 0, price: priceUnit}}
 	k.ModernVariablePence = k.VariablePence / 2
-	kept, _ := k.year(defaultCalibration(), 0, priceUnit)
+	kept, _ := k.year(defaultCalibration(), 0, priceUnit, ppm)
 	if kept.VariablePence != k.VariablePence {
 		t.Errorf("v %d → %d without renewal", k.VariablePence, kept.VariablePence)
 	}
 	k.plant[0].age = 9
-	renewed, f := k.year(defaultCalibration(), 0, priceUnit)
+	renewed, f := k.year(defaultCalibration(), 0, priceUnit, ppm)
 	if f.Renewed != k.FixedPence() || renewed.VariablePence >= k.VariablePence*6/10 {
 		t.Errorf("v %d → %d on renewing all plant, want about half", k.VariablePence, renewed.VariablePence)
 	}
@@ -224,11 +229,11 @@ func TestWithoutCounteractingCauses(t *testing.T) {
 	for year := 0; year <= 190; year++ {
 		a := e.assess()
 		// Early on wages stand above their opening level, so the line lies higher.
-		if early := year >= 4 && year <= 9 || year == 14; year > 0 && !early && a.WithoutCausesBP > a.GeneralRateBP {
+		if early := year <= 9 || year == 14; year > 0 && !early && a.WithoutCausesBP > a.GeneralRateBP {
 			t.Fatalf("year %d: %d without the causes, %d with", year, a.WithoutCausesBP, a.GeneralRateBP)
 		}
-		if year == 190 && abs(a.WithoutCausesBP-189) > 5 {
-			t.Errorf("year 190: %d, want about 189", a.WithoutCausesBP)
+		if year == 190 && abs(a.WithoutCausesBP-212) > 5 {
+			t.Errorf("year 190: %d, want about 212", a.WithoutCausesBP)
 		}
 		e = e.advance(a)
 	}
@@ -245,6 +250,8 @@ func TestBreaksOut(t *testing.T) {
 	}{
 		"all three":            {1100, 100, 21, nil, true},
 		"capital did not grow": {1000, 90, 21, nil, false},
+		"grew by 1 percent":    {1010, 90, 21, nil, true},
+		"grew by less":         {1009, 90, 21, nil, false},
 		"surplus-value grew":   {1100, 101, 21, nil, false},
 		"wage did not rise":    {1100, 90, 20, nil, false},
 		"crisis last year":     {1100, 90, 21, func(r *reading) { r.crisis = true }, false},
@@ -271,7 +278,7 @@ func TestYearConservesMoneyForAnySmallCapital(t *testing.T) {
 		}}, defaultCalibration())[0]
 		for range 12 {
 			accumulated, before := rng.Int64N(30), int64(k.TotalPence)+k.HoardPence
-			next, _ := k.year(defaultCalibration(), accumulated, priceUnit)
+			next, _ := k.year(defaultCalibration(), accumulated, priceUnit, ppm)
 			if got := int64(next.TotalPence) + next.HoardPence; got != before+accumulated || next.CirculatingPence < 0 || next.VariablePence < 0 {
 				t.Fatalf("%+v\nplus %d gives %+v", k, accumulated, next)
 			}
@@ -294,11 +301,10 @@ func TestYearOfOddCapitals(t *testing.T) {
 		k := newCapitals([]circulation.FieldCapital{fc}, defaultCalibration())[0]
 		for year := range 40 {
 			before := int64(k.TotalPence) + k.HoardPence
-			step := k.year
+			next, f := k.year(defaultCalibration(), 7, priceUnit*3/4, ppm-int64(year%3)*ppm/2)
 			if year%14 == 13 {
-				step = k.crisis
+				next, f = k.crisis(defaultCalibration(), 7, priceUnit*3/4)
 			}
-			next, f := step(defaultCalibration(), 7, priceUnit*3/4)
 			if got := int64(next.TotalPence) + next.HoardPence; got != before+7-f.Destroyed {
 				t.Fatalf("%s, year %d: %d, want %d", fc.ID, year, got, before+7-f.Destroyed)
 			}

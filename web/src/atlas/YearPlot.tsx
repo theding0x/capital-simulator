@@ -1,5 +1,12 @@
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
+export interface YearMark {
+  period: number;
+  value: number;
+  /** A crisis unless said otherwise. */
+  kind?: "crisis" | "crash" | "shortage";
+}
+
 interface YearPlotProps {
   label: string;
   /** The years at the left and right edges. */
@@ -13,8 +20,8 @@ interface YearPlotProps {
   format: (value: number) => string;
   /** What to say of the year at this position in `periods`. */
   readout: (index: number) => ReactNode;
-  /** Crises, each set at its value. */
-  marks?: { period: number; value: number }[];
+  /** Crises and the like, each set at its value. */
+  marks?: YearMark[];
   height?: number;
   /** SVG in a 100 × 100 box that is stretched to the plot. */
   children: ReactNode;
@@ -83,9 +90,9 @@ export function YearPlot(props: YearPlotProps) {
           {marks.map((m) => (
             <i
               key={m.period}
-              className="yp-mark"
+              className={`yp-mark ${m.kind ?? "crisis"}`}
               style={{ left: left(m.period), bottom: `${((m.value - min) / (max - min)) * 100}%` }}
-              title={`Crisis in year ${m.period}`}
+              title={`${{ crisis: "Crisis", crash: "Crash", shortage: "Shortage" }[m.kind ?? "crisis"]} in year ${m.period}`}
             />
           ))}
           {chosen !== null && <i className="yp-cursor" style={{ left: left(periods[at]) }} />}

@@ -31,6 +31,7 @@ type Run struct {
 	credit  []CreditYear                  // past readings of interest, capped to maxSeries − 1
 	money   []MoneyYear                   // past readings of the money form, capped to maxSeries − 1
 	rent    []RentYear                    // past rents, capped to maxSeries − 1
+	market  []MarketYear                  // past years of exchange, capped to maxSeries − 1
 	rateBP  int64                         // S ÷ capital of the year before
 	stride  int64                         // periods between points of history; 0 counts as 1
 	tick    int64
@@ -68,7 +69,8 @@ func (r *Run) Advance(n int) {
 		a := r.economy.assess()
 		r.record(a.point(r.tick))
 		r.periods = capped(append(r.periods, a.lawPeriod(r.tick)), maxSeries-1)
-		next, f := r.economy.move(a)
+		next, f, market := r.economy.moveMarket(a)
+		r.market = capped(append(r.market, market), maxSeries-1)
 		r.cycle = capped(append(r.cycle, a.cycleYear(r.tick, f)), maxSeries-1)
 		r.crises = withYear(r.crises, a, f, r.tick, r.rateBP)
 		r.money = capped(append(r.money, r.economy.moneyYear(a, r.tick)), maxSeries-1)
@@ -157,8 +159,12 @@ func (r *Run) Snapshot() RunSnapshot {
 	// other display of the same figure.
 	periods := append(slices.Clone(r.periods), a.lawPeriod(r.tick))
 	history := append(slices.Clone(r.history), a.point(r.tick))
-	_, f := r.economy.move(a)
+	next, f, market := r.economy.moveMarket(a)
 	circ := DeriveCirculation(a, r.economy.abode.AccumulationRateBP)
+	circ.Market = append(slices.Clone(r.market), market)
+	circ.ReservesPence = next.reservesPence()
+	circ.MoneyPutAsidePence = circ.ReservesPence + next.market.unspent - next.market.stock.sum()
+	circ.UnspentPence = next.market.unspent
 	circ.Plant = r.economy.plantSnapshot(f)
 	circ.Plant.Cycle = append(slices.Clone(r.cycle), a.cycleYear(r.tick, f))
 	circ.Plant.Money = append(slices.Clone(r.money), r.economy.moneyYear(a, r.tick))

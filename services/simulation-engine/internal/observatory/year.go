@@ -4,12 +4,19 @@ import "github.com/theding0x/capital-simulator/services/simulation-engine/intern
 
 // flows are the sums moved in one year, for one capital or for all of them. The
 // advance and the hoard together grow by the accumulated profit less what is
-// destroyed, exactly.
+// destroyed and written off, exactly.
 type flows struct {
 	Renewed   int64 // spent on replacing plant
 	Invested  int64 // new capital set to work
 	Hoarded   int64 // added to the hoard, less what was drawn from it; may be negative
-	Destroyed int64 // value of plant lost in a crisis
+	Destroyed int64 // value of plant lost in a crisis or a crash
+	means     int64 // means of production bought beyond the materials used up in the year
+	wages     int64 // added to the wages advanced; may be negative
+
+	// The two parts of Hoarded that are neither profit put aside nor money invested,
+	// known for all capitals together (market.go).
+	WrittenOff int64 // unsold goods written off against the hoards
+	Freed      int64 // set free by works closed in a crash
 }
 
 func (f *flows) add(g flows) {
@@ -17,6 +24,10 @@ func (f *flows) add(g flows) {
 	f.Invested += g.Invested
 	f.Hoarded += g.Hoarded
 	f.Destroyed += g.Destroyed
+	f.means += g.means
+	f.wages += g.wages
+	f.WrittenOff += g.WrittenOff
+	f.Freed += g.Freed
 }
 
 // year moves the capital on by a year in which it accumulates the sum given. Part
@@ -26,12 +37,18 @@ func (f *flows) add(g flows) {
 // the capital then takes on the modern composition, so that "the old capital
 // periodically reproduced with change of composition, repels more and more of the
 // labourers" (Ch. 25 §2).
-func (k Capital) year(cal calibration, accumulated, price int64) (Capital, flows) {
+//
+// supplied is the part, in millionths, of the plant and new materials wanted that is to be
+// had. Plant that cannot be replaced runs on without transferring value, and money that
+// cannot be invested returns to the hoard.
+func (k Capital) year(cal calibration, accumulated, price, supplied int64) (Capital, flows) {
 	total, fixed, opened := int64(k.TotalPence), k.FixedPence(), k.HoardPence
+	circulating := k.CirculatingAdvance()
 	invested := mulDiv(accumulated, cal.investedBP, 10000)
 	k.HoardPence += accumulated - invested
 
-	// Plant scrapped in last year's crisis is replaced, as far as the hoard reaches.
+	// Plant scrapped in last year's crisis is replaced, as far as the hoard reaches, and
+	// so is what could not be bought last year.
 	topUp := min(k.HoardPence, k.shortfall)
 	k.HoardPence -= topUp
 	renewed := k.awaiting + topUp
@@ -50,6 +67,8 @@ func (k Capital) year(cal calibration, accumulated, price int64) (Capital, flows
 		invested += b.pence - cost // the wear fund buys the same plant for less
 	}
 	renewed += worn
+	k.awaiting = renewed - mulDiv(renewed, supplied, ppm)
+	renewed -= k.awaiting
 	k.plant = addPlant(k.plant, renewed, price)
 
 	released := min(mulDiv(k.HoardPence, worn*cal.release, fixed), k.HoardPence)
@@ -58,6 +77,9 @@ func (k Capital) year(cal calibration, accumulated, price int64) (Capital, flows
 	advance := k.CirculatingAdvance()
 	k.VariablePence -= mulDiv(max(k.VariablePence-k.ModernVariablePence, 0), min(renewed, fixed), fixed)
 	invested += advance - k.CirculatingAdvance() // the wages of those dismissed
+	unspent := invested - mulDiv(invested, supplied, ppm)
+	invested -= unspent
+	k.HoardPence += unspent
 
 	advance = k.CirculatingAdvance()
 	dv := mulDiv(invested, k.VariablePence, total)
@@ -74,7 +96,12 @@ func (k Capital) year(cal calibration, accumulated, price int64) (Capital, flows
 	k.plant = addPlant(k.plant, bought, price)
 
 	k.settle(cal)
-	return k, flows{Renewed: renewed, Invested: invested, Hoarded: k.HoardPence - opened}
+	grown := k.CirculatingAdvance() - circulating
+	materials := signedMulDiv(grown, k.CirculatingPence, k.CirculatingPence+k.VariablePence)
+	return k, flows{
+		Renewed: renewed, Invested: invested, Hoarded: k.HoardPence - opened,
+		means: renewed + bought + materials, wages: grown - materials,
+	}
 }
 
 // crisis moves the capital through a year of crisis. Nothing is invested. Plant is

@@ -3,8 +3,10 @@
 // Marx's two-department extended reproduction scheme shows how accumulation
 // of part of the surplus-value enables society to reproduce itself on a growing
 // scale. Unlike simple reproduction (Ch. 20), part of s is converted to
-// additional c and v, expanding the means of production in Dept I faster than
-// in Dept II.
+// additional c and v. New capital is divided in the existing proportion c : v,
+// so the composition of each department stays constant. Dept I sets its rate of
+// accumulation; what Dept II accumulates is derived from it each year. Which of
+// the two grows faster is a result of the opening magnitudes and the rate.
 //
 // The keystone equation for extended reproduction is:
 //
@@ -13,7 +15,10 @@
 // Marx's canonical fixture (period "Year I"):
 //
 //	Dept I:  4000c + 1000v + 1000s, 50% accumulation rate → ΔcI=400, ΔvI=100
-//	Dept II: 1500c +  750v +  750s
+//	Dept II: 1500c +  750v +  750s                         → ΔcII=100, ΔvII=50
+//
+// His second illustration (5000c + 1000v + 1000s and 1430c + 285v + 285s) is
+// reckoned in the same way: 417c + 83v in Dept I and 153c + 31v in Dept II.
 //
 // Balance check: I.v(1000) + ΔvI(100) + consumed_I(500) = 1600 = II.c(1500) + ΔcII(100). Balanced.
 //
@@ -31,6 +36,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
+	"math/bits"
 )
 
 // --- Sentinel errors --------------------------------------------------------
@@ -103,11 +110,19 @@ func NewDepartmentIGrowthLeadID() DepartmentIGrowthLeadID {
 
 // ExtendedReproductionScheme is the root of the extended reproduction model.
 // It holds references to both departments and tracks the accumulation rates
-// that drive the expansion of production in each department.
+// of each department.
 //
-// IsBalanced is true when:
+// AccumulationRateIBps is set. AccumulationRateIIBps is a result: each tick
+// stores the rate that Dept II needed in the year just reckoned.
+//
+// IsBalanced is the verdict on the year last reckoned, judged on the capital
+// before accumulation plus one increment, and is true when:
 //
 //	I(v + Δv + consumed_s_I) == II(c + Δc)
+//
+// It is stored with the scheme and never recomputed on reading. A scheme
+// created through the API is false until its first year is reckoned; the seeds carry
+// the verdict on their first year.
 //
 // TickCount advances each time TickExtendedScheme is called.
 type ExtendedReproductionScheme struct {
@@ -163,17 +178,31 @@ type ExtendedMoneyRequirement struct {
 	TotalMoneyPence      int64                        `json:"total_money_pence"`
 }
 
-// DepartmentIGrowthLead records whether Dept I grew faster than Dept II
-// between two consecutive periods, confirming Marx's thesis that means-of-
-// production production must outpace consumption-goods production for
-// accumulation to proceed.
+// DepartmentIGrowthLead records the difference in growth between the two
+// departments over two consecutive periods. The lead is a result of the opening
+// magnitudes and of the rate in Dept I, not a condition of the scheme: in the
+// first year Dept I leads in Marx's first illustration and Dept II in his
+// second, and from the second year both grow equally, up to rounding.
 type DepartmentIGrowthLead struct {
 	ID              DepartmentIGrowthLeadID `json:"id"`
 	MultiPeriodID   MultiPeriodSchemeID     `json:"multi_period_id"`
 	CycleNumber     int64                   `json:"cycle_number"`
 	DeptIGrowthBps  int64                   `json:"dept_i_growth_bps"`
 	DeptIIGrowthBps int64                   `json:"dept_ii_growth_bps"`
-	LeadConfirmed   bool                    `json:"lead_confirmed"`
+	// LeadBps is DeptIGrowthBps − DeptIIGrowthBps, negative when Dept II grew
+	// faster.
+	LeadBps int64 `json:"lead_bps"`
+	// LeadConfirmed is true when Dept I grew faster in this year.
+	LeadConfirmed bool `json:"lead_confirmed"`
+}
+
+// ExtendedYear is the reckoning of one year of accumulation.
+type ExtendedYear struct {
+	ReinvestmentI  Reinvestment
+	ReinvestmentII Reinvestment
+	// Next is the scheme after the year: both departments advanced, the derived
+	// rate of Dept II, the verdict on the year and the raised tick count.
+	Next ExtendedReproductionScheme
 }
 
 // --- Pure domain functions --------------------------------------------------
@@ -195,12 +224,13 @@ func ComputeExtendedBalance(deptI, deptII DepartmentalCapital, reinvestI, reinve
 // ComputeReinvestment splits dept.SurplusPence into Δc, Δv, and consumed
 // surplus according to accumulationRateBps (basis points; 5000 = 50%).
 //
-// The organic composition of the department determines the c:v split of the
-// reinvested amount:
+// The composition of the department determines the c:v split of the reinvested
+// amount. Both shares are rounded half up, as Marx does (500 at 5 : 1 gives
+// 417c + 83v):
 //
-//	reinvestedTotal = SurplusPence * accumulationRateBps / 10000
-//	DeltaConstantPence = reinvestedTotal * ConstantPence / TotalPence  (integer division)
-//	DeltaVariablePence = reinvestedTotal - DeltaConstantPence
+//	reinvestedTotal      = SurplusPence * accumulationRateBps / 10000
+//	DeltaConstantPence   = reinvestedTotal * ConstantPence / (ConstantPence + VariablePence)
+//	DeltaVariablePence   = reinvestedTotal - DeltaConstantPence
 //	ConsumedSurplusPence = SurplusPence - reinvestedTotal
 //
 // Returns ErrNegativeAccumulationRate if rate < 0.
@@ -212,20 +242,95 @@ func ComputeReinvestment(dept DepartmentalCapital, accumulationRateBps int64) (R
 	if accumulationRateBps > 10000 {
 		return Reinvestment{}, ErrAccumulationRateExceeds100Pct
 	}
-	reinvestedTotal := dept.SurplusPence * accumulationRateBps / 10000
-	var deltaC int64
-	if cv := dept.ConstantPence + dept.VariablePence; cv > 0 {
-		deltaC = reinvestedTotal * dept.ConstantPence / cv
+	return splitSurplus(dept, mulDivHalfUp(dept.SurplusPence, accumulationRateBps, 10000)), nil
+}
+
+// DeriveReinvestmentII returns what Dept II accumulates in a year, given what
+// Dept I accumulates. Dept II buys the means of production that the workers and
+// capitalists of Dept I exchange for articles of consumption beyond the
+// replacement of IIc, and adds variable capital in its own composition:
+//
+//	Δc = I(v + Δv + consumed_s) − IIc
+//	Δv = Δc * IIv / IIc
+//
+// Marx takes Δc in two parts, I(v + consumed_s) − IIc and then ΔvI, and rounds
+// the Δv of each part half up (14 + 17 = 31 in his second illustration, where a
+// single step gives 30). If the first part is negative and the whole is not,
+// it is reckoned in one step.
+//
+// If the need is negative, Dept II accumulates nothing. If Δc + Δv would exceed
+// its surplus-value, it accumulates all of it, divided by its own composition.
+// ComputeExtendedBalance then shows the year as unbalanced.
+func DeriveReinvestmentII(deptI, deptII DepartmentalCapital, rI Reinvestment) Reinvestment {
+	first := deptI.VariablePence + rI.ConsumedSurplusPence - deptII.ConstantPence
+	need := first + rI.DeltaVariablePence
+	if need <= 0 || deptII.SurplusPence <= 0 {
+		return splitSurplus(deptII, 0)
 	}
-	deltaV := reinvestedTotal - deltaC
-	consumed := dept.SurplusPence - reinvestedTotal
+	parts := [2]int64{first, rI.DeltaVariablePence}
+	if first < 0 {
+		parts = [2]int64{need, 0}
+	}
+	left := deptII.SurplusPence - need
+	var deltaV int64
+	for _, part := range parts {
+		dv := mulDivHalfUp(part, deptII.VariablePence, deptII.ConstantPence)
+		if dv > left {
+			return splitSurplus(deptII, deptII.SurplusPence)
+		}
+		left -= dv
+		deltaV += dv
+	}
+	if left < 0 {
+		return splitSurplus(deptII, deptII.SurplusPence)
+	}
 	return Reinvestment{
 		ID:                   NewReinvestmentID(),
-		Department:           dept.Department,
-		DeltaConstantPence:   deltaC,
+		Department:           deptII.Department,
+		DeltaConstantPence:   need,
 		DeltaVariablePence:   deltaV,
-		ConsumedSurplusPence: consumed,
-	}, nil
+		ConsumedSurplusPence: left,
+	}
+}
+
+// ComputeAccumulationRateBps returns (Δc + Δv) / s in basis points, rounded
+// half up. Returns 0 if there is no surplus-value.
+func ComputeAccumulationRateBps(r Reinvestment) int64 {
+	reinvested := r.DeltaConstantPence + r.DeltaVariablePence
+	return mulDivHalfUp(reinvested, 10000, reinvested+r.ConsumedSurplusPence)
+}
+
+// AdvanceExtendedYear reckons one year of accumulation of s: Dept I accumulates
+// at its own rate and Dept II as far as Dept I needs it. The balance is judged
+// on the departments before accumulation plus one increment. Both stores use
+// this function, so that they cannot differ.
+//
+// Returns ErrExtendedImbalance if a department is missing, and the errors of
+// ComputeReinvestment for an invalid rate of Dept I.
+func AdvanceExtendedYear(s ExtendedReproductionScheme) (ExtendedYear, error) {
+	if s.DepartmentI == nil || s.DepartmentII == nil {
+		return ExtendedYear{}, ErrExtendedImbalance
+	}
+	rI, err := ComputeReinvestment(*s.DepartmentI, s.AccumulationRateIBps)
+	if err != nil {
+		return ExtendedYear{}, err
+	}
+	rII := DeriveReinvestmentII(*s.DepartmentI, *s.DepartmentII, rI)
+
+	cycle := s.TickCount + 1
+	rI.SchemeID, rI.CycleNumber = s.ID, cycle
+	rII.SchemeID, rII.CycleNumber = s.ID, cycle
+
+	nextI := ComputeNextPeriodCapital(*s.DepartmentI, rI)
+	nextII := ComputeNextPeriodCapital(*s.DepartmentII, rII)
+
+	next := s
+	next.DepartmentI = &nextI
+	next.DepartmentII = &nextII
+	next.AccumulationRateIIBps = ComputeAccumulationRateBps(rII)
+	next.IsBalanced = ComputeExtendedBalance(*s.DepartmentI, *s.DepartmentII, rI, rII)
+	next.TickCount = cycle
+	return ExtendedYear{ReinvestmentI: rI, ReinvestmentII: rII, Next: next}, nil
 }
 
 // ComputeNextPeriodCapital advances dept by one accumulation cycle using r.
@@ -276,6 +381,25 @@ func ComputeGrowthBps(prev, curr DepartmentalCapital) int64 {
 	return (curr.TotalPence - prev.TotalPence) * 10000 / prev.TotalPence
 }
 
+// ComputeGrowthLead compares the growth of the two departments from prev to
+// curr. A department missing in either scheme counts as no growth.
+func ComputeGrowthLead(prev, curr ExtendedReproductionScheme) DepartmentIGrowthLead {
+	var growthI, growthII int64
+	if prev.DepartmentI != nil && curr.DepartmentI != nil {
+		growthI = ComputeGrowthBps(*prev.DepartmentI, *curr.DepartmentI)
+	}
+	if prev.DepartmentII != nil && curr.DepartmentII != nil {
+		growthII = ComputeGrowthBps(*prev.DepartmentII, *curr.DepartmentII)
+	}
+	return DepartmentIGrowthLead{
+		ID:              NewDepartmentIGrowthLeadID(),
+		DeptIGrowthBps:  growthI,
+		DeptIIGrowthBps: growthII,
+		LeadBps:         growthI - growthII,
+		LeadConfirmed:   growthI > growthII,
+	}
+}
+
 // ComputeExtendedMoneyRequirement computes the money-stock needed to circulate
 // the commodity mass in an accumulation cycle.
 //
@@ -299,6 +423,39 @@ func ComputeExtendedMoneyRequirement(s ExtendedReproductionScheme, baseMoneyPenc
 }
 
 // --- helpers ----------------------------------------------------------------
+
+// splitSurplus divides reinvested between c and v in the composition of dept,
+// rounding Δc half up; the rest of the surplus-value is consumed.
+func splitSurplus(dept DepartmentalCapital, reinvested int64) Reinvestment {
+	deltaC := mulDivHalfUp(reinvested, dept.ConstantPence, dept.ConstantPence+dept.VariablePence)
+	return Reinvestment{
+		ID:                   NewReinvestmentID(),
+		Department:           dept.Department,
+		DeltaConstantPence:   deltaC,
+		DeltaVariablePence:   reinvested - deltaC,
+		ConsumedSurplusPence: dept.SurplusPence - reinvested,
+	}
+}
+
+// mulDivHalfUp returns a*b/d rounded half up. The product is held in 128 bits,
+// so it cannot overflow; a quotient beyond int64 becomes math.MaxInt64. Returns
+// 0 unless all three are positive.
+func mulDivHalfUp(a, b, d int64) int64 {
+	if a <= 0 || b <= 0 || d <= 0 {
+		return 0
+	}
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	lo, carry := bits.Add64(lo, uint64(d)/2, 0)
+	hi += carry
+	if hi >= uint64(d) {
+		return math.MaxInt64
+	}
+	q, _ := bits.Div64(hi, lo, uint64(d))
+	if q > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(q)
+}
 
 // newExtendedReproHexID returns a 24-character lowercase hex string (96 bits).
 func newExtendedReproHexID() string {

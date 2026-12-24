@@ -231,6 +231,7 @@ func TestGetObservatorySnapshotTurnover(t *testing.T) {
 	if c := resp.Circulation; len(c.PlantByAge) != 10 || len(c.CycleSeries) != 1 {
 		t.Errorf("%d ages and %d years, want 10 and 1", len(c.PlantByAge), len(c.CycleSeries))
 	}
+	checkMarket(t, resp)
 	if resp.Distribution.Crises == nil {
 		t.Error("crises must be an empty list, not null")
 	}
@@ -270,5 +271,35 @@ func TestGetObservatorySnapshotRent(t *testing.T) {
 	New(nil, Deps{Observatory: newTestObservatory(t)}).GetObservatorySnapshot(rec, req)
 	if !strings.Contains(rec.Body.String(), `"soils":[],"investments":[]`) {
 		t.Error("without farming the lists of soils and investments must be empty, not null")
+	}
+}
+
+// The two departments on the wire: every capital has one, the shares sum to the whole, what
+// is made and not bought is a stock, and the ledger of what is put aside closes.
+func checkMarket(t *testing.T, resp observatorySnapshotResponse) {
+	t.Helper()
+	opening, share := int64(0), int64(0)
+	for _, k := range resp.Capitals {
+		if k.Department != "I" && k.Department != "II" {
+			t.Errorf("%s has department %q", k.ID, k.Department)
+		}
+		opening, share = opening+k.OpeningShareBP, share+k.ShareBP
+	}
+	n := int64(len(resp.Capitals))
+	for _, sum := range []int64{opening, share} {
+		if sum < 10000-n || sum > 10000+n {
+			t.Errorf("shares sum to %d bp", sum)
+		}
+	}
+	c := resp.Circulation
+	if len(c.MarketSeries) == 0 {
+		t.Fatal("no market series")
+	}
+	now := c.MarketSeries[len(c.MarketSeries)-1]
+	if now.CrashedDepartments == nil {
+		t.Error("crashed departments must be an empty list, not null")
+	}
+	if got := c.ReservesPence + c.UnspentPence - now.I.UnsoldPence - now.II.UnsoldPence; got != c.MoneyPutAsidePence {
+		t.Errorf("money put aside %d, the ledger gives %d", c.MoneyPutAsidePence, got)
 	}
 }

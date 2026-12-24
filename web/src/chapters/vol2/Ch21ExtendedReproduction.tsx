@@ -5,33 +5,46 @@ import type {
   DepartmentalCapital,
   ExtendedMoneyRequirement,
 } from "../../types";
+import { advanceExtendedYear, type Department, type Split } from "./extendedReproduction";
 import "./Ch21ExtendedReproduction.css";
 
 // Vol. II Ch. 21 — Accumulation and Reproduction on an Extended Scale.
 //
-// Unlike simple reproduction (Ch. 20), part of the surplus-value is
-// re-capitalised — converted into additional constant capital (Δc) and
-// additional variable capital (Δv). Society's productive capacity grows.
+// Unlike simple reproduction (Ch. 20), part of the surplus-value is converted
+// into additional constant capital (Δc) and variable capital (Δv).
 //
-// Marx's canonical fixture (period "Year I"):
-//   Dept I:  4000c + 1000v + 1000s = 6000  AccRate = 50% (5000 bps)
-//   Dept II: 1500c +  750v +  750s = 3000  AccRate = 20% (2000 bps)
+// Marx works through two illustrations. In both, Dept I accumulates one half of
+// its surplus-value, and new capital is divided in the existing proportion c : v:
 //
-// Reinvestment split uses organic-composition ratio c/(c+v):
-//   Dept I:  reinvested=500 → Δc=400, Δv=100, consumed=500
-//   Dept II: reinvested=150 → Δc=100, Δv=50,  consumed=600
+//   First:   I 4000c + 1000v + 1000s   → 400 Δc + 100 Δv, 500 consumed
+//            II 1500c + 750v + 750s    → 100 Δc +  50 Δv, 600 consumed (20%)
+//   Second:  I 5000c + 1000v + 1000s   → 417 Δc +  83 Δv, 500 consumed
+//            II 1430c + 285v + 285s    → 153 Δc +  31 Δv, 101 consumed (64.6%)
 //
-// Balance: I.v(1000) + ΔvI(100) + consumed_I(500) = 1600 = II.c(1500) + ΔcII(100) ✓
+// The accumulation of Dept II is not set. It is derived each year from what
+// Dept I needs, I(v + Δv + consumed) = II(c + Δc): 1600 = 1600 in year 1 and
+// 1760 = 1760 in year 2 of the first illustration.
 //
-// Dept I grows faster than Dept II — means of production must expand ahead
-// of consumption goods; that lead is Marx's thesis throughout Ch. 21.
+// Which department grows faster is a result of the opening magnitudes: I in the
+// first year of the first illustration, II in that of the second. From the
+// second year both grow equally, up to rounding.
 //
-// NOTE: the backend seed stores values in abstract units (not pence × 1 000).
+// The seeds store Marx's figures as they stand (not pence × 1000). Advancing a
+// year changes the scheme in the backend.
 
-// ── canonical fixture (fallback) ──────────────────────────────────────────────
+// ── the two illustrations ─────────────────────────────────────────────────────
 
-const YEAR_I_I_FB  = { c: 4000, v: 1000, s: 1000, total: 6000, rate: 0.5 };
-const YEAR_I_II_FB = { c: 1500, v: 750,  s: 750,  total: 3000, rate: 0.2 };
+const ILLUSTRATIONS = [
+  { id: "5eed000000000000002101", label: "First illustration" },
+  { id: "5eed000000000000002108", label: "Second illustration" },
+];
+
+// Used where the backend lists a scheme without its departments. The rate of
+// Dept II follows from these figures: 2000 bps in year 1.
+const FALLBACK = {
+  dI:  { c: 4000, v: 1000, s: 1000, total: 6000 },
+  dII: { c: 1500, v: 750,  s: 750,  total: 3000 },
+};
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -40,69 +53,99 @@ function fmt(n: number): string {
 }
 
 function bpsToPercent(bps: number): string {
-  return (bps / 100).toFixed(0) + "%";
+  return (bps / 100).toLocaleString(undefined, { maximumFractionDigits: 1 }) + "%";
 }
 
-// Backend seed stores abstract units directly; no conversion needed.
-function deptUnits(d: DepartmentalCapital) {
-  return {
-    c: d.constant_pence,
-    v: d.variable_pence,
-    s: d.surplus_pence,
-    total: d.total_pence,
-  };
+function signedPercent(bps: number, unit = "%"): string {
+  const tenths = Math.round(bps / 10);
+  const sign = tenths > 0 ? "+" : tenths < 0 ? "−" : "";
+  return `${sign}${(Math.abs(tenths) / 10).toFixed(1)}${unit}`;
 }
 
-type DeptState = { c: number; v: number; s: number; total: number };
-
-function advance(d: DeptState, rateBps: number): { next: DeptState; deltaC: number; deltaV: number; consumed: number } {
-  const reinvested = Math.floor(d.s * rateBps / 10000);
-  const deltaC = d.total > 0 ? Math.floor(reinvested * d.c / d.total) : 0;
-  const deltaV = reinvested - deltaC;
-  const consumed = d.s - reinvested;
-  const newV = d.v + deltaV;
-  const surplusRate = d.v > 0 ? d.s * 10000 / d.v : 0;
-  const newS = Math.floor(newV * surplusRate / 10000);
-  const newC = d.c + deltaC;
-  return { next: { c: newC, v: newV, s: newS, total: newC + newV + newS }, deltaC, deltaV, consumed };
+function schemeLabel(s: ExtendedReproductionScheme): string {
+  return ILLUSTRATIONS.find((i) => i.id === s.id)?.label ?? s.period;
 }
 
-// ── Widget 1 — Canonical Two-Department Table with Accumulation ───────────────
-
-interface CanonicalFixtureProps {
-  scheme: ExtendedReproductionScheme | null;
+function department(d: DepartmentalCapital): Department {
+  return { c: d.constant_pence, v: d.variable_pence, s: d.surplus_pence, total: d.total_pence };
 }
 
-function CanonicalFixture({ scheme }: CanonicalFixtureProps) {
-  const dI  = scheme?.department_i  ? deptUnits(scheme.department_i)  : YEAR_I_I_FB;
-  const dII = scheme?.department_ii ? deptUnits(scheme.department_ii) : YEAR_I_II_FB;
-  const rateIBps  = scheme?.accumulation_rate_i_bps  ?? 5000;
-  const rateIIBps = scheme?.accumulation_rate_ii_bps ?? 0;
+function openingDepartments(s: ExtendedReproductionScheme): { dI: Department; dII: Department } {
+  return s.department_i && s.department_ii
+    ? { dI: department(s.department_i), dII: department(s.department_ii) }
+    : FALLBACK;
+}
 
-  // Reinvestment split via c/(c+v) organic-composition ratio.
-  const reinvestedI = Math.floor(dI.s * rateIBps / 10000);
-  const deltaCI     = dI.total > 0 ? Math.floor(reinvestedI * dI.c / dI.total) : 0;
-  const deltaVI     = reinvestedI - deltaCI;
-  const consumedI   = dI.s - reinvestedI;
+/** The capital of both departments at the start of each of `count` years. */
+function projectYears(scheme: ExtendedReproductionScheme, count: number) {
+  let { dI, dII } = openingDepartments(scheme);
+  const years = [{ year: scheme.tick_count + 1, dI, dII }];
+  while (years.length < count) {
+    const next = advanceExtendedYear(dI, dII, scheme.accumulation_rate_i_bps);
+    dI = next.nextI;
+    dII = next.nextII;
+    years.push({ year: scheme.tick_count + 1 + years.length, dI, dII });
+  }
+  return years;
+}
 
-  const reinvestedII = Math.floor(dII.s * rateIIBps / 10000);
-  const deltaCII     = dII.total > 0 ? Math.floor(reinvestedII * dII.c / dII.total) : 0;
-  const deltaVII     = reinvestedII - deltaCII;
-  const consumedII   = dII.s - reinvestedII;
+function growthBps(prev: Department, curr: Department): number {
+  return prev.total > 0 ? Math.round(((curr.total - prev.total) * 10000) / prev.total) : 0;
+}
 
-  // Balance: I.v + ΔvI + consumed_I == II.c + ΔcII
-  const balanceLHS = dI.v + deltaVI + consumedI;
-  const balanceRHS = dII.c + deltaCII;
-  const balanced   = balanceLHS === balanceRHS;
+/** I − II, from the rounded tenths of a percent that the table shows. */
+function difference(gI: number, gII: number): number {
+  return (Math.round(gI / 10) - Math.round(gII / 10)) * 10;
+}
+
+interface SchemeProps {
+  scheme: ExtendedReproductionScheme;
+}
+
+// ── Switch between the illustrations ──────────────────────────────────────────
+
+interface IllustrationSwitchProps {
+  schemes: ExtendedReproductionScheme[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}
+
+function IllustrationSwitch({ schemes, selectedId, onSelect }: IllustrationSwitchProps) {
+  return (
+    <div className="ch21-switch" role="group" aria-label="Illustration">
+      {schemes.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          aria-pressed={s.id === selectedId}
+          onClick={() => onSelect(s.id)}
+        >
+          {schemeLabel(s)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ── Widget 1 — The two departments and their accumulation ────────────────────
+
+function DepartmentsTable({ scheme }: SchemeProps) {
+  const { dI, dII } = openingDepartments(scheme);
+  const year = advanceExtendedYear(dI, dII, scheme.accumulation_rate_i_bps);
+  const rows: { name: string; cls: string; d: Department; split: Split; rateBps: number }[] = [
+    { name: "I — Means of Production",     cls: "row-dept-i",  d: dI,  split: year.splitI,  rateBps: scheme.accumulation_rate_i_bps },
+    { name: "II — Articles of Consumption", cls: "row-dept-ii", d: dII, split: year.splitII, rateBps: year.splitII.rateBps },
+  ];
 
   return (
     <div className="ch21-widget">
       <p className="ch21-section-title">
-        Marx's Canonical Extended Reproduction Fixture — {scheme?.period ?? "Year I"}
+        {schemeLabel(scheme)}: Year {scheme.tick_count + 1}
       </p>
       <p className="ch21-subtitle">
-        {bpsToPercent(rateIBps)} accumulation in Dept I, {bpsToPercent(rateIIBps)} in Dept II.
-        {!scheme && " (displaying local fixture — connect to backend to load seed data)"}
+        Department I accumulates {bpsToPercent(scheme.accumulation_rate_i_bps)} of its surplus-value.
+        Department II then has to accumulate {bpsToPercent(year.splitII.rateBps)} of its own to
+        take the means of production that Department I offers.
       </p>
       <div className="ch21-table-wrap">
         <table className="ch21-table">
@@ -120,46 +163,37 @@ function CanonicalFixture({ scheme }: CanonicalFixtureProps) {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td className="row-dept-i">I — Means of Production</td>
-              <td className="num">{fmt(dI.c)}</td>
-              <td className="num">{fmt(dI.v)}</td>
-              <td className="num">{fmt(dI.s)}</td>
-              <td className="num">{bpsToPercent(rateIBps)}</td>
-              <td className="num col-delta">{fmt(deltaCI)}</td>
-              <td className="num col-delta">{fmt(deltaVI)}</td>
-              <td className="num col-consumed">{fmt(consumedI)}</td>
-              <td className="num">{fmt(dI.total)}</td>
-            </tr>
-            <tr>
-              <td className="row-dept-ii">II — Articles of Consumption</td>
-              <td className="num">{fmt(dII.c)}</td>
-              <td className="num">{fmt(dII.v)}</td>
-              <td className="num">{fmt(dII.s)}</td>
-              <td className="num">{bpsToPercent(rateIIBps)}</td>
-              <td className="num col-delta">{fmt(deltaCII)}</td>
-              <td className="num col-delta">{fmt(deltaVII)}</td>
-              <td className="num col-consumed">{fmt(consumedII)}</td>
-              <td className="num">{fmt(dII.total)}</td>
-            </tr>
+            {rows.map(({ name, cls, d, split, rateBps }) => (
+              <tr key={name}>
+                <td className={cls}>{name}</td>
+                <td className="num">{fmt(d.c)}</td>
+                <td className="num">{fmt(d.v)}</td>
+                <td className="num">{fmt(d.s)}</td>
+                <td className="num">{bpsToPercent(rateBps)}</td>
+                <td className="num col-delta">{fmt(split.deltaC)}</td>
+                <td className="num col-delta">{fmt(split.deltaV)}</td>
+                <td className="num col-consumed">{fmt(split.consumed)}</td>
+                <td className="num">{fmt(d.total)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
-      <div className={`ch21-balance-badge ${balanced ? "balanced" : "imbalanced"}`}>
+      <div className={`ch21-balance-badge ${year.balanced ? "balanced" : "imbalanced"}`}>
         <span className="ch21-balance-eq">
-          I.v({fmt(dI.v)}) + Δv_I({fmt(deltaVI)}) + consumed_I({fmt(consumedI)}) = {fmt(balanceLHS)}
-          &nbsp;&nbsp;{balanced ? "==" : "≠"}&nbsp;&nbsp;
-          II.c({fmt(dII.c)}) + Δc_II({fmt(deltaCII)}) = {fmt(balanceRHS)}
+          I.v({fmt(dI.v)}) + Δv_I({fmt(year.splitI.deltaV)}) + consumed_I({fmt(year.splitI.consumed)}) = {fmt(year.offeredByI)}
+          &nbsp;&nbsp;{year.balanced ? "==" : "≠"}&nbsp;&nbsp;
+          II.c({fmt(dII.c)}) + Δc_II({fmt(year.splitII.deltaC)}) = {fmt(year.requiredByII)}
         </span>
         <span className="ch21-balance-verdict">
-          {balanced ? "✓ Extended reproduction balance holds" : "✗ Balance fails"}
+          {year.balanced ? "✓ Extended reproduction balance holds" : "✗ Balance fails"}
         </span>
       </div>
       <p className="ch21-turnover-note">
         Turnover (Ch. 14):&nbsp;Dept I{" "}
-        {((scheme?.department_i?.turnover_number_bp ?? 10000) / 10000).toLocaleString(undefined, { maximumFractionDigits: 2 })}× / yr
+        {((scheme.department_i?.turnover_number_bp ?? 10000) / 10000).toLocaleString(undefined, { maximumFractionDigits: 2 })}× / yr
         &nbsp;·&nbsp;Dept II{" "}
-        {((scheme?.department_ii?.turnover_number_bp ?? 10000) / 10000).toLocaleString(undefined, { maximumFractionDigits: 2 })}× / yr
+        {((scheme.department_ii?.turnover_number_bp ?? 10000) / 10000).toLocaleString(undefined, { maximumFractionDigits: 2 })}× / yr
       </p>
     </div>
   );
@@ -167,42 +201,55 @@ function CanonicalFixture({ scheme }: CanonicalFixtureProps) {
 
 // ── Widget 2 — Reinvestment Split ────────────────────────────────────────────
 
-interface ReinvestmentSplitProps {
-  scheme: ExtendedReproductionScheme | null;
+interface ReinvestmentSplitProps extends SchemeProps {
   onTick: (updated: ExtendedReproductionScheme) => void;
 }
 
+function SplitRows({ d, split }: { d: Department; split: Split }) {
+  return (
+    <>
+      <div className="ch21-split-row">
+        <span className="ch21-split-label">Surplus (s)</span>
+        <span className="ch21-split-val">{fmt(d.s)}</span>
+      </div>
+      <div className="ch21-split-row">
+        <span className="ch21-split-label">Δc (added to constant capital)</span>
+        <span className="ch21-split-val delta-c">{fmt(split.deltaC)}</span>
+      </div>
+      <div className="ch21-split-row">
+        <span className="ch21-split-label">Δv (added to variable capital)</span>
+        <span className="ch21-split-val delta-v">{fmt(split.deltaV)}</span>
+      </div>
+      <div className="ch21-split-row">
+        <span className="ch21-split-label">Consumed (capitalist revenue)</span>
+        <span className="ch21-split-val consumed">{fmt(split.consumed)}</span>
+      </div>
+    </>
+  );
+}
+
 function ReinvestmentSplitWidget({ scheme, onTick }: ReinvestmentSplitProps) {
-  const seedRateI  = scheme?.accumulation_rate_i_bps  ?? 5000;
-  const seedRateII = scheme?.accumulation_rate_ii_bps ?? 0;
-  const [rateIBps,  setRateIBps]  = useState(seedRateI);
-  const [rateIIBps, setRateIIBps] = useState(seedRateII);
+  const [rateIBps,  setRateIBps]  = useState(scheme.accumulation_rate_i_bps);
   const [ticking,   setTicking]   = useState(false);
   const [tickError, setTickError] = useState<string | null>(null);
 
-  const dI:  DeptState = scheme?.department_i
-    ? deptUnits(scheme.department_i)
-    : { c: YEAR_I_I_FB.c, v: YEAR_I_I_FB.v, s: YEAR_I_I_FB.s, total: YEAR_I_I_FB.total };
-  const dII: DeptState = scheme?.department_ii
-    ? deptUnits(scheme.department_ii)
-    : { c: YEAR_I_II_FB.c, v: YEAR_I_II_FB.v, s: YEAR_I_II_FB.s, total: YEAR_I_II_FB.total };
+  const { dI, dII } = openingDepartments(scheme);
+  const year = advanceExtendedYear(dI, dII, rateIBps);
 
-  const aI  = advance(dI,  rateIBps);
-  const aII = advance(dII, rateIIBps);
-
-  const lhs = dI.v + aI.deltaV + aI.consumed;
-  const rhs = dII.c + aII.deltaC;
-  const balanced = lhs === rhs;
+  let verdict = "";
+  if (!year.balanced) {
+    verdict = year.offeredByI < year.requiredByII
+      ? "Department I offers less than II needs to replace its constant capital, so II accumulates nothing."
+      : "Department II accumulates its whole surplus-value and still cannot take all that Department I offers.";
+  }
 
   async function handleTick() {
-    if (!scheme) return;
     setTicking(true);
     setTickError(null);
     try {
-      const updated = await extendedReproductionApi.tickScheme(scheme.id);
-      onTick(updated);
+      onTick(await extendedReproductionApi.tickScheme(scheme.id));
     } catch {
-      setTickError("Failed to advance tick — is the backend running?");
+      setTickError("Could not advance the scheme. Is the backend running?");
     } finally {
       setTicking(false);
     }
@@ -210,146 +257,77 @@ function ReinvestmentSplitWidget({ scheme, onTick }: ReinvestmentSplitProps) {
 
   return (
     <div className="ch21-widget">
-      <p className="ch21-section-title">Reinvestment Split — Live Balance Check</p>
+      <p className="ch21-section-title">How the Surplus-Value Is Divided</p>
       <p className="ch21-subtitle">
-        Adjust accumulation rates to see how surplus splits into Δc, Δv, and consumed.
-        The balance equation must hold for extended reproduction to proceed.
-        {scheme && ` Backend tick count: ${scheme.tick_count}.`}
+        Set the rate of accumulation in Department I. The rate of Department II follows from it.
+        II must take the means of production that Department I exchanges for articles of
+        consumption, and add variable capital in its own proportion.
+        {` Years reckoned in the backend: ${scheme.tick_count}.`}
       </p>
       <div className="ch21-split-grid">
         <div className="ch21-split-card">
           <p className="ch21-split-card-title dept-i">Dept I — Means of Production</p>
           <div className="ch21-split-row">
-            <span className="ch21-split-label">Accumulation rate</span>
+            <label className="ch21-split-label" htmlFor="ch21-rate-i">Accumulation rate</label>
             <span>
               <input
+                id="ch21-rate-i"
                 type="range" min={0} max={10000} step={500}
                 value={rateIBps}
+                aria-valuetext={bpsToPercent(rateIBps)}
                 onChange={(e) => setRateIBps(Number(e.target.value))}
                 style={{ width: 80 }}
               />
               {" "}{bpsToPercent(rateIBps)}
             </span>
           </div>
-          <div className="ch21-split-row">
-            <span className="ch21-split-label">Surplus (s)</span>
-            <span className="ch21-split-val">{fmt(dI.s)}</span>
-          </div>
-          <div className="ch21-split-row">
-            <span className="ch21-split-label">Δc (reinvested to constant)</span>
-            <span className="ch21-split-val delta-c">{fmt(aI.deltaC)}</span>
-          </div>
-          <div className="ch21-split-row">
-            <span className="ch21-split-label">Δv (reinvested to variable)</span>
-            <span className="ch21-split-val delta-v">{fmt(aI.deltaV)}</span>
-          </div>
-          <div className="ch21-split-row">
-            <span className="ch21-split-label">Consumed (capitalist revenue)</span>
-            <span className="ch21-split-val consumed">{fmt(aI.consumed)}</span>
-          </div>
+          <SplitRows d={dI} split={year.splitI} />
         </div>
 
         <div className="ch21-split-card">
           <p className="ch21-split-card-title dept-ii">Dept II — Articles of Consumption</p>
           <div className="ch21-split-row">
-            <span className="ch21-split-label">Accumulation rate</span>
-            <span>
-              <input
-                type="range" min={0} max={10000} step={500}
-                value={rateIIBps}
-                onChange={(e) => setRateIIBps(Number(e.target.value))}
-                style={{ width: 80 }}
-              />
-              {" "}{bpsToPercent(rateIIBps)}
-            </span>
+            <span className="ch21-split-label">Accumulation rate, derived from I</span>
+            <span className="ch21-split-val">{bpsToPercent(year.splitII.rateBps)}</span>
           </div>
-          <div className="ch21-split-row">
-            <span className="ch21-split-label">Surplus (s)</span>
-            <span className="ch21-split-val">{fmt(dII.s)}</span>
-          </div>
-          <div className="ch21-split-row">
-            <span className="ch21-split-label">Δc (reinvested to constant)</span>
-            <span className="ch21-split-val delta-c">{fmt(aII.deltaC)}</span>
-          </div>
-          <div className="ch21-split-row">
-            <span className="ch21-split-label">Δv (reinvested to variable)</span>
-            <span className="ch21-split-val delta-v">{fmt(aII.deltaV)}</span>
-          </div>
-          <div className="ch21-split-row">
-            <span className="ch21-split-label">Consumed (capitalist revenue)</span>
-            <span className="ch21-split-val consumed">{fmt(aII.consumed)}</span>
-          </div>
+          <SplitRows d={dII} split={year.splitII} />
         </div>
       </div>
-      <div className={`ch21-balance-bar ${balanced ? "ok" : "fail"}`}>
-        I.v({fmt(dI.v)}) + Δv_I({fmt(aI.deltaV)}) + consumed_I({fmt(aI.consumed)}) = {fmt(lhs)}
-        &nbsp;{balanced ? "==" : "≠"}&nbsp;
-        II.c({fmt(dII.c)}) + Δc_II({fmt(aII.deltaC)}) = {fmt(rhs)}
-        {balanced ? " ✓" : " ✗"}
+      <div className={`ch21-balance-bar ${year.balanced ? "ok" : "fail"}`}>
+        I.v({fmt(dI.v)}) + Δv_I({fmt(year.splitI.deltaV)}) + consumed_I({fmt(year.splitI.consumed)}) = {fmt(year.offeredByI)}
+        &nbsp;{year.balanced ? "==" : "≠"}&nbsp;
+        II.c({fmt(dII.c)}) + Δc_II({fmt(year.splitII.deltaC)}) = {fmt(year.requiredByII)}
+        {year.balanced ? " ✓" : " ✗"}
       </div>
+      {verdict && <p className="ch21-note">{verdict}</p>}
       <button
         className="ch21-tick-btn"
         onClick={handleTick}
-        disabled={!scheme || ticking}
+        disabled={ticking}
       >
-        {ticking ? "Advancing…" : "Advance one accumulation cycle →"}
+        {ticking ? "Advancing…" : "Advance the scheme by one year →"}
       </button>
-      {tickError && <p className="ch21-tick-error">{tickError}</p>}
+      <p className="ch21-note">
+        Advancing changes the scheme stored in the backend and uses its own rate for Department I,{" "}
+        {bpsToPercent(scheme.accumulation_rate_i_bps)}. The slider only previews.
+      </p>
+      {tickError && <p className="ch21-tick-error" role="alert">{tickError}</p>}
     </div>
   );
 }
 
 // ── Widget 3 — 5-Year Growth Table ───────────────────────────────────────────
 
-interface GrowthTableProps {
-  scheme: ExtendedReproductionScheme | null;
-}
-
-function GrowthTable({ scheme }: GrowthTableProps) {
-  type YearRow = {
-    year: number;
-    dI: DeptState;
-    dII: DeptState;
-    dIGrowthBps: number;
-    dIIGrowthBps: number;
-    leadConfirmed: boolean;
-  };
-
-  const initI:  DeptState = scheme?.department_i  ? deptUnits(scheme.department_i)  : { c: YEAR_I_I_FB.c,  v: YEAR_I_I_FB.v,  s: YEAR_I_I_FB.s,  total: YEAR_I_I_FB.total };
-  const initII: DeptState = scheme?.department_ii ? deptUnits(scheme.department_ii) : { c: YEAR_I_II_FB.c, v: YEAR_I_II_FB.v, s: YEAR_I_II_FB.s, total: YEAR_I_II_FB.total };
-  const rateIBps  = scheme?.accumulation_rate_i_bps  ?? 5000;
-  const rateIIBps = scheme?.accumulation_rate_ii_bps ?? 0;
-
-  const rows: YearRow[] = [];
-  let curI  = initI;
-  let curII = initII;
-
-  rows.push({ year: 1, dI: curI, dII: curII, dIGrowthBps: 0, dIIGrowthBps: 0, leadConfirmed: false });
-
-  for (let y = 2; y <= 5; y++) {
-    const prevI  = curI;
-    const prevII = curII;
-    curI  = advance(curI,  rateIBps).next;
-    curII = advance(curII, rateIIBps).next;
-    const dIGrowth  = prevI.total  > 0 ? Math.round((curI.total  - prevI.total)  * 10000 / prevI.total)  : 0;
-    const dIIGrowth = prevII.total > 0 ? Math.round((curII.total - prevII.total) * 10000 / prevII.total) : 0;
-    rows.push({
-      year: y,
-      dI: curI,
-      dII: curII,
-      dIGrowthBps:  dIGrowth,
-      dIIGrowthBps: dIIGrowth,
-      leadConfirmed: dIGrowth > dIIGrowth,
-    });
-  }
+function GrowthTable({ scheme }: SchemeProps) {
+  const years = projectYears(scheme, 5);
 
   return (
     <div className="ch21-widget">
-      <p className="ch21-section-title">5-Year Growth Projection — Dept I Outpaces Dept II</p>
+      <p className="ch21-section-title">Growth of the Two Departments over Five Years</p>
       <p className="ch21-subtitle">
-        Dept I (means of production) grows faster because its accumulation rate is higher.
-        This is Marx's fundamental thesis of extended reproduction.
-        {scheme && ` Seeded from backend period "${scheme.period}".`}
+        The product of each department if Department I goes on accumulating{" "}
+        {bpsToPercent(scheme.accumulation_rate_i_bps)} of its surplus-value. The last column is
+        the growth of I less that of II, in percentage points.
       </p>
       <div className="ch21-table-wrap">
         <table className="ch21-growth-table">
@@ -360,70 +338,51 @@ function GrowthTable({ scheme }: GrowthTableProps) {
               <th>Dept I growth</th>
               <th>Dept II total</th>
               <th>Dept II growth</th>
-              <th>I leads II?</th>
+              <th>Difference, I − II</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.year}>
-                <td className="year-col">{r.year}</td>
-                <td className="dept-i-val num">{fmt(r.dI.total)}</td>
-                <td className="dept-i-val num">
-                  {r.year === 1 ? "—" : `+${(r.dIGrowthBps / 100).toFixed(1)}%`}
-                </td>
-                <td className="dept-ii-val num">{fmt(r.dII.total)}</td>
-                <td className="dept-ii-val num">
-                  {r.year === 1 ? "—" : `+${(r.dIIGrowthBps / 100).toFixed(1)}%`}
-                </td>
-                <td className={r.year === 1 ? "lead-no" : r.leadConfirmed ? "lead-yes" : "lead-no"}>
-                  {r.year === 1 ? "—" : r.leadConfirmed ? "✓ Yes" : "✗ No"}
-                </td>
-              </tr>
-            ))}
+            {years.map((y, i) => {
+              const prev = years[i - 1];
+              const gI  = prev && growthBps(prev.dI,  y.dI);
+              const gII = prev && growthBps(prev.dII, y.dII);
+              return (
+                <tr key={y.year}>
+                  <td className="year-col">{y.year}</td>
+                  <td className="dept-i-val num">{fmt(y.dI.total)}</td>
+                  <td className="dept-i-val num">{gI === undefined ? "—" : signedPercent(gI)}</td>
+                  <td className="dept-ii-val num">{fmt(y.dII.total)}</td>
+                  <td className="dept-ii-val num">{gII === undefined ? "—" : signedPercent(gII)}</td>
+                  <td className="num">
+                    {gI === undefined || gII === undefined ? "—" : signedPercent(difference(gI, gII), "")}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
       <p className="ch21-note">
-        Values in abstract units (same as backend seed). Dept I ({bpsToPercent(rateIBps)} acc. rate)
-        consistently outgrows Dept II ({bpsToPercent(rateIIBps)} acc. rate), confirming that
-        expanded accumulation requires prior expansion of means-of-production output.
+        The difference is a result of the opening magnitudes, not a condition of the scheme. In
+        the first year Department I grows faster in Marx's first illustration, and Department II
+        in his second. After that both grow equally. Small differences come from rounding to
+        whole units.
       </p>
     </div>
   );
 }
 
-// ── Widget 4 — Organic Composition Shifts ────────────────────────────────────
+// ── Widget 4 — Composition of capital ────────────────────────────────────────
 
-interface CompositionShiftProps {
-  scheme: ExtendedReproductionScheme | null;
-}
-
-function CompositionShiftWidget({ scheme }: CompositionShiftProps) {
-  type CompRow = { year: number; dIComp: number; dIIComp: number; social: number };
-
-  const initI:  DeptState = scheme?.department_i  ? deptUnits(scheme.department_i)  : { c: YEAR_I_I_FB.c,  v: YEAR_I_I_FB.v,  s: YEAR_I_I_FB.s,  total: YEAR_I_I_FB.total };
-  const initII: DeptState = scheme?.department_ii ? deptUnits(scheme.department_ii) : { c: YEAR_I_II_FB.c, v: YEAR_I_II_FB.v, s: YEAR_I_II_FB.s, total: YEAR_I_II_FB.total };
-  const rateIBps  = scheme?.accumulation_rate_i_bps  ?? 5000;
-  const rateIIBps = scheme?.accumulation_rate_ii_bps ?? 0;
-
-  const rows: CompRow[] = [];
-  let curI  = initI;
-  let curII = initII;
-
-  for (let y = 1; y <= 5; y++) {
-    const compI  = curI.v  > 0 ? Math.round(curI.c  * 10000 / curI.v)  : 0;
-    const compII = curII.v > 0 ? Math.round(curII.c * 10000 / curII.v) : 0;
-    rows.push({ year: y, dIComp: compI, dIIComp: compII, social: Math.round((compI + compII) / 2) });
-    curI  = advance(curI,  rateIBps).next;
-    curII = advance(curII, rateIIBps).next;
-  }
+function CompositionWidget({ scheme }: SchemeProps) {
+  const compositionBps = (d: Department) => (d.v > 0 ? Math.round((d.c * 10000) / d.v) : 0);
 
   return (
     <div className="ch21-widget">
-      <p className="ch21-section-title">Rising Organic Composition — c/v Ratio Each Cycle</p>
+      <p className="ch21-section-title">Composition of Capital: Constant within the Scheme</p>
       <p className="ch21-subtitle">
-        As Dept I reinvests, its constant capital grows relative to variable capital.
-        The rising c/v ratio is the material basis for the tendential fall in the rate of profit (Vol. III).
+        New capital is divided in the existing proportion of each department, so c/v stays the
+        same from year to year. Small changes come from rounding to whole units.
       </p>
       <div className="ch21-table-wrap">
         <table className="ch21-comp-table">
@@ -432,30 +391,28 @@ function CompositionShiftWidget({ scheme }: CompositionShiftProps) {
               <th>Year</th>
               <th>Dept I c/v (bps)</th>
               <th>Dept II c/v (bps)</th>
-              <th>Social average (bps)</th>
+              <th>Mean of both (bps)</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
-              <tr key={r.year}>
-                <td className="cycle-col">{r.year}</td>
-                <td className={i > 0 && r.dIComp > rows[i - 1].dIComp ? "ch21-comp-rising num" : "ch21-comp-flat num"}>
-                  {r.dIComp.toLocaleString()}
-                </td>
-                <td className={i > 0 && r.dIIComp > rows[i - 1].dIIComp ? "ch21-comp-rising num" : "ch21-comp-flat num"}>
-                  {r.dIIComp.toLocaleString()}
-                </td>
-                <td className={i > 0 && r.social > rows[i - 1].social ? "ch21-comp-rising num" : "ch21-comp-flat num"}>
-                  {r.social.toLocaleString()}
-                </td>
-              </tr>
-            ))}
+            {projectYears(scheme, 5).map((y) => {
+              const compI  = compositionBps(y.dI);
+              const compII = compositionBps(y.dII);
+              return (
+                <tr key={y.year}>
+                  <td className="cycle-col">{y.year}</td>
+                  <td className="num">{compI.toLocaleString()}</td>
+                  <td className="num">{compII.toLocaleString()}</td>
+                  <td className="num">{Math.round((compI + compII) / 2).toLocaleString()}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
       <p className="ch21-note">
-        10000 bps = composition of 1:1 (c equals v). Higher values indicate more constant
-        relative to variable capital. Rising composition = rising organic composition.
+        10,000 bps is a composition of 1 : 1. A higher figure means more constant capital for
+        each unit of variable capital.
       </p>
     </div>
   );
@@ -463,21 +420,18 @@ function CompositionShiftWidget({ scheme }: CompositionShiftProps) {
 
 // ── Widget 5 — Money Requirement ─────────────────────────────────────────────
 
-interface MoneyRequirementProps {
-  scheme: ExtendedReproductionScheme | null;
+interface MoneyRequirementProps extends SchemeProps {
   moneyReq: ExtendedMoneyRequirement | null;
 }
 
 function MoneyRequirementWidget({ scheme, moneyReq }: MoneyRequirementProps) {
-  const dI  = scheme?.department_i  ? deptUnits(scheme.department_i)  : { total: YEAR_I_I_FB.total };
-  const dII = scheme?.department_ii ? deptUnits(scheme.department_ii) : { total: YEAR_I_II_FB.total };
-  const rateIBps  = scheme?.accumulation_rate_i_bps  ?? 5000;
-  const rateIIBps = scheme?.accumulation_rate_ii_bps ?? 0;
+  const { dI, dII } = openingDepartments(scheme);
+  const year = advanceExtendedYear(dI, dII, scheme.accumulation_rate_i_bps);
 
   // Use backend values when available; otherwise compute locally.
   const baseMoneyPence  = moneyReq?.base_money_pence      ?? 500;
   const additionalMoney = moneyReq?.additional_money_pence
-    ?? Math.floor((dI.total + dII.total) * (rateIBps + rateIIBps) / 20000);
+    ?? Math.floor((dI.total + dII.total) * (scheme.accumulation_rate_i_bps + year.splitII.rateBps) / 20000);
   const totalMoney      = moneyReq?.total_money_pence ?? baseMoneyPence + additionalMoney;
 
   return (
@@ -505,6 +459,7 @@ function MoneyRequirementWidget({ scheme, moneyReq }: MoneyRequirementProps) {
       </div>
       <p className="ch21-note">
         Formula: AdditionalMoney = (I.total + II.total) × (rateI_bps + rateII_bps) / 20000.
+        The backend takes the rate of Department II from the year last reckoned.
         Linked to Ch. 17 realisation sources: gold production is the primary
         money-supply supplement; credit and velocity changes provide the remainder.
       </p>
@@ -517,25 +472,20 @@ function MoneyRequirementWidget({ scheme, moneyReq }: MoneyRequirementProps) {
 function VolIIIPreview() {
   return (
     <div className="ch21-widget">
-      <p className="ch21-section-title">Bridge to Volume III — The Tendential Fall in the Profit Rate</p>
+      <p className="ch21-section-title">Bridge to Volume III: When the Composition Rises</p>
       <div className="ch21-preview-box">
         <p className="ch21-preview-label">From Extended Reproduction to the Rate of Profit</p>
         <p>
-          Extended reproduction drives the <strong>rising organic composition of capital</strong> (c/v ↑).
-          As machinery and raw materials grow faster than living labour, the proportion of value
-          created by human labour — and therefore the rate of surplus-value relative to total capital
-          advanced — tends to fall.
+          In both illustrations Marx holds the composition of capital constant. Accumulation
+          enlarges c and v in the same proportion, and with a constant rate of surplus-value the
+          rate of profit s / (c + v) of each department does not change.
         </p>
         <p style={{ marginTop: "0.5rem" }}>
-          <strong>Vol. III, Ch. 13</strong> shows that the average rate of profit (s / (c + v)) tends
-          to decline as accumulation proceeds, even while the total mass of profit may grow. This is
-          the <em>law of the tendential fall in the rate of profit</em>, grounded in the reproduction
-          dynamics established here in Vol. II Ch. 21.
-        </p>
-        <p style={{ marginTop: "0.5rem" }}>
-          The growth lead of Dept I (means of production) over Dept II (articles of consumption),
-          confirmed in the table above, is the material precondition for this tendency: living
-          labour is progressively displaced by accumulated dead labour.
+          <strong>Vol. III, Part Three</strong> examines what follows when the composition
+          rises. The same rate of surplus-value is then expressed in a falling rate of profit,
+          even while the mass of profit grows. This is the{" "}
+          <em>law of the tendency of the rate of profit to fall</em>, with its counteracting
+          influences.
         </p>
       </div>
     </div>
@@ -544,34 +494,44 @@ function VolIIIPreview() {
 
 // ── Root export ───────────────────────────────────────────────────────────────
 
+/** The two illustrations if the backend lists them, otherwise its first scheme. */
+function pickSchemes(list: ExtendedReproductionScheme[]): ExtendedReproductionScheme[] {
+  const known = ILLUSTRATIONS.flatMap(({ id }) => list.find((s) => s.id === id) ?? []);
+  return known.length > 0 ? known : list.slice(0, 1);
+}
+
 export function Ch21ExtendedReproduction() {
-  const [scheme,   setScheme]   = useState<ExtendedReproductionScheme | null>(null);
-  const [moneyReq, setMoneyReq] = useState<ExtendedMoneyRequirement | null>(null);
-  const [loading,  setLoading]  = useState(true);
+  const [schemes,    setSchemes]    = useState<ExtendedReproductionScheme[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [moneyReq,   setMoneyReq]   = useState<ExtendedMoneyRequirement | null>(null);
+  const [loading,    setLoading]    = useState(true);
 
   useEffect(() => {
     extendedReproductionApi
       .listSchemes()
-      .then(async (list) => {
-        if (list.length === 0) return;
-        const s = list[0];
-        setScheme(s);
-        extendedReproductionApi
-          .getMoneyRequirement(s.id)
-          .then(setMoneyReq)
-          .catch(() => null);
-      })
+      .then((list) => setSchemes(pickSchemes(list)))
       .catch(() => null)
       .finally(() => setLoading(false));
   }, []);
 
-  function handleTick(updated: ExtendedReproductionScheme) {
-    setScheme(updated);
-    // Refresh money requirement after tick.
+  const scheme = schemes.find((s) => s.id === selectedId) ?? schemes[0];
+  const schemeId = scheme?.id;
+  const tickCount = scheme?.tick_count;
+
+  // The money requirement belongs to one scheme in one year.
+  useEffect(() => {
+    setMoneyReq(null);
+    if (!schemeId) return;
+    let current = true;
     extendedReproductionApi
-      .getMoneyRequirement(updated.id)
-      .then(setMoneyReq)
+      .getMoneyRequirement(schemeId)
+      .then((req) => { if (current) setMoneyReq(req); })
       .catch(() => null);
+    return () => { current = false; };
+  }, [schemeId, tickCount]);
+
+  function handleTick(updated: ExtendedReproductionScheme) {
+    setSchemes((list) => list.map((s) => (s.id === updated.id ? updated : s)));
   }
 
   if (loading) {
@@ -599,10 +559,13 @@ export function Ch21ExtendedReproduction() {
 
   return (
     <div className="ch21-root">
-      <CanonicalFixture scheme={scheme} />
-      <ReinvestmentSplitWidget scheme={scheme} onTick={handleTick} />
+      {schemes.length > 1 && (
+        <IllustrationSwitch schemes={schemes} selectedId={scheme.id} onSelect={setSelectedId} />
+      )}
+      <DepartmentsTable scheme={scheme} />
+      <ReinvestmentSplitWidget key={scheme.id} scheme={scheme} onTick={handleTick} />
       <GrowthTable scheme={scheme} />
-      <CompositionShiftWidget scheme={scheme} />
+      <CompositionWidget scheme={scheme} />
       <MoneyRequirementWidget scheme={scheme} moneyReq={moneyReq} />
       <VolIIIPreview />
     </div>

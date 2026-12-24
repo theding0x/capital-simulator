@@ -401,7 +401,7 @@ func TestMemoryExtendedReproduction_CreateMultiPeriodScheme(t *testing.T) {
 	// Build s2: Year II with larger capitals (representing growth from accumulation).
 	// Dept I grows from 6_000_000 to ~6_500_000 (≈8.3% growth).
 	// Dept II grows from 3_000_000 to ~3_225_000 (≈7.5% growth).
-	// This confirms Dept I growth lead (8.3% > 7.5%).
+	// Dept I grows faster in this pair (8.3% > 7.5%).
 	s2, err := mem.CreateExtendedReproductionScheme(ctx, repro.ExtendedReproductionScheme{
 		ID:                    repro.NewExtendedReproductionSchemeID(),
 		Period:                "Year II",
@@ -478,6 +478,9 @@ func TestMemoryExtendedReproduction_CreateMultiPeriodScheme(t *testing.T) {
 		t.Fatalf("expected LeadConfirmed=true: DeptI=%d bps, DeptII=%d bps",
 			leads[0].DeptIGrowthBps, leads[0].DeptIIGrowthBps)
 	}
+	if want := leads[0].DeptIGrowthBps - leads[0].DeptIIGrowthBps; leads[0].LeadBps != want {
+		t.Fatalf("LeadBps: want %d, got %d", want, leads[0].LeadBps)
+	}
 }
 
 func TestMemoryExtendedReproduction_MultiPeriod_GetNotFound(t *testing.T) {
@@ -540,52 +543,82 @@ func TestMemoryExtendedReproduction_ListGrowthLeads_Empty(t *testing.T) {
 	}
 }
 
+// --- Two years of Marx's first illustration ---------------------------------
+
+func TestMemoryExtendedReproduction_TwoTicks(t *testing.T) {
+	t.Parallel()
+	mem := store.NewMemory()
+	ctx := context.Background()
+	// The rate of Dept II passed at creation has no effect on the reckoning.
+	s := buildExtendedSchemeWithDepts(t, mem, 5000, 0)
+	if s.IsBalanced {
+		t.Fatal("a scheme that was only created must not be balanced")
+	}
+
+	for i, want := range []struct{ capI, capII, rateII int64 }{
+		{5_500_000, 2_400_000, 2000},
+		{6_050_000, 2_640_000, 3000},
+	} {
+		ticked, err := mem.TickExtendedScheme(ctx, s.ID)
+		if err != nil {
+			t.Fatalf("tick %d: %v", i+1, err)
+		}
+		got, err := mem.GetExtendedReproductionScheme(ctx, s.ID)
+		if err != nil {
+			t.Fatalf("get after tick %d: %v", i+1, err)
+		}
+		list, err := mem.ListExtendedReproductionSchemes(ctx, "")
+		if err != nil || len(list) != 1 {
+			t.Fatalf("list after tick %d: %v, %v", i+1, list, err)
+		}
+		for name, x := range map[string]repro.ExtendedReproductionScheme{"tick": ticked, "get": got, "list": list[0]} {
+			if !x.IsBalanced || x.TickCount != int64(i+1) || x.AccumulationRateIBps != 5000 || x.AccumulationRateIIBps != want.rateII ||
+				x.DepartmentI.AdvancedPence() != want.capI || x.DepartmentII.AdvancedPence() != want.capII {
+				t.Fatalf("%s after year %d: %+v, I %+v, II %+v", name, i+1, x, *x.DepartmentI, *x.DepartmentII)
+			}
+		}
+	}
+}
+
 // --- Zero accumulation rate — simple reproduction limiting case -------------
 
+// With Marx's scheme of Ch. 20, where I(v + s) = IIc, a rate of zero in Dept I
+// leaves nothing for Dept II to accumulate either.
 func TestMemoryExtendedReproduction_ZeroAccumulationRate_SimpleLimitingCase(t *testing.T) {
 	t.Parallel()
 	mem := store.NewMemory()
 	ctx := context.Background()
 
-	// With 0% accumulation, no capital growth should occur.
-	s := buildExtendedSchemeWithDepts(t, mem, 0, 0)
-
-	prevDeptI := *s.DepartmentI
-	prevDeptII := *s.DepartmentII
+	s, err := mem.CreateExtendedReproductionScheme(ctx, repro.ExtendedReproductionScheme{Period: "Ch. 20"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	prevI := newCh21ExtDeptI(s.ID)
+	prevII := newCh21ExtDeptII(s.ID)
+	prevII.ConstantPence, prevII.VariablePence, prevII.SurplusPence = 2_000_000, 500_000, 500_000
+	for _, d := range []repro.DepartmentalCapital{prevI, prevII} {
+		if _, err := mem.AddExtendedDepartmentToScheme(ctx, s.ID, d); err != nil {
+			t.Fatalf("add department: %v", err)
+		}
+	}
 
 	ticked, err := mem.TickExtendedScheme(ctx, s.ID)
 	if err != nil {
 		t.Fatalf("TickExtendedScheme with 0%% rate: %v", err)
 	}
-	if ticked.DepartmentI == nil || ticked.DepartmentII == nil {
-		t.Fatal("expected both departments after tick")
+	if *ticked.DepartmentI != prevI || *ticked.DepartmentII != prevII {
+		t.Fatalf("magnitudes changed at 0%% rate: I %+v, II %+v", *ticked.DepartmentI, *ticked.DepartmentII)
 	}
-	// With zero accumulation, constant and variable pence must not change.
-	if ticked.DepartmentI.ConstantPence != prevDeptI.ConstantPence {
-		t.Fatalf("DeptI.ConstantPence changed at 0%% rate: before=%d, after=%d",
-			prevDeptI.ConstantPence, ticked.DepartmentI.ConstantPence)
+	if !ticked.IsBalanced || ticked.AccumulationRateIIBps != 0 {
+		t.Fatalf("want a balanced year with rate II 0, got %+v", ticked)
 	}
-	if ticked.DepartmentI.VariablePence != prevDeptI.VariablePence {
-		t.Fatalf("DeptI.VariablePence changed at 0%% rate: before=%d, after=%d",
-			prevDeptI.VariablePence, ticked.DepartmentI.VariablePence)
-	}
-	if ticked.DepartmentII.ConstantPence != prevDeptII.ConstantPence {
-		t.Fatalf("DeptII.ConstantPence changed at 0%% rate: before=%d, after=%d",
-			prevDeptII.ConstantPence, ticked.DepartmentII.ConstantPence)
-	}
-	// Reinvestments should show DeltaC=0, DeltaV=0 for both departments.
 	reinvs, err := mem.ListReinvestments(ctx, s.ID)
 	if err != nil {
 		t.Fatalf("ListReinvestments: %v", err)
 	}
 	for _, rv := range reinvs {
-		if rv.DeltaConstantPence != 0 {
-			t.Fatalf("DeltaConstantPence must be 0 at zero rate, got %d (dept=%s)",
-				rv.DeltaConstantPence, rv.Department)
-		}
-		if rv.DeltaVariablePence != 0 {
-			t.Fatalf("DeltaVariablePence must be 0 at zero rate, got %d (dept=%s)",
-				rv.DeltaVariablePence, rv.Department)
+		if rv.DeltaConstantPence != 0 || rv.DeltaVariablePence != 0 {
+			t.Fatalf("want no reinvestment at zero rate, got %+v", rv)
 		}
 	}
 }
