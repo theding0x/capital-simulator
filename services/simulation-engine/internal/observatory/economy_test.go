@@ -15,17 +15,17 @@ func TestEconomyOpening(t *testing.T) {
 	t.Parallel()
 	e := seedEconomy()
 	a := e.assess()
-	if a.GeneralRateBP < 1050 || a.GeneralRateBP > 1058 {
-		t.Errorf("opening general rate = %d bp, want about 1054", a.GeneralRateBP)
+	if abs(a.GeneralRateBP-1153) > 3 || abs(a.AverageRateBP-1015) > 3 {
+		t.Errorf("opening rates = %d and %d bp, want about 1153, and 1015 after rent", a.GeneralRateBP, a.AverageRateBP)
 	}
-	if oc := a.Readout.OrganicCompositionBP; oc < 88000 || oc > 90000 {
-		t.Errorf("opening c/v = %d bp, want about 89000", oc)
+	if oc := a.Readout.OrganicCompositionBP; oc < 78500 || oc > 80000 {
+		t.Errorf("opening c/v = %d bp, want about 79300", oc)
 	}
-	if a.Readout.EmployedCount != 187 || e.abode.WorkerSupply != 234 || a.Readout.WagePence != 2250 {
-		t.Errorf("employed/supply/wage = %d/%d/%d, want 187/234/2250", a.Readout.EmployedCount, e.abode.WorkerSupply, a.Readout.WagePence)
+	if a.Readout.EmployedCount != 223 || e.abode.WorkerSupply != 278 || a.Readout.WagePence != 2250 {
+		t.Errorf("employed/supply/wage = %d/%d/%d, want 223/278/2250", a.Readout.EmployedCount, e.abode.WorkerSupply, a.Readout.WagePence)
 	}
-	if e.abode.SurplusRateBaseBP < 10700 || e.abode.SurplusRateBaseBP > 10900 {
-		t.Errorf("average own rate = %d bp, want about 10800", e.abode.SurplusRateBaseBP)
+	if e.abode.SurplusRateBaseBP < 10600 || e.abode.SurplusRateBaseBP > 10750 {
+		t.Errorf("average own rate = %d bp, want about 10660", e.abode.SurplusRateBaseBP)
 	}
 }
 
@@ -35,20 +35,21 @@ func TestEconomyTotalsAreSumsOfCapitals(t *testing.T) {
 	e := seedEconomy()
 	for period := 0; period <= 60; period++ {
 		a := e.assess()
-		var c, v, s, profit, advanced int64
+		var c, v, s, profit, rent, advanced int64
 		lowest, highest := a.Capitals[0].SurplusRateBP, a.Capitals[0].SurplusRateBP
 		for _, k := range a.Capitals {
 			c += k.ConstantPence
 			v += k.VariablePence
 			s += int64(k.SurplusPence)
 			profit += k.ProfitPence
+			rent += k.RentPence
 			advanced += int64(k.TotalPence)
 			lowest, highest = min(lowest, k.SurplusRateBP), max(highest, k.SurplusRateBP)
 			if k.ConstantPence+k.VariablePence != int64(k.CostPricePence) {
 				t.Fatalf("period %d: %s c+v ≠ cost-price", period, k.ID)
 			}
-			// S × advance ÷ total advance, and the seeded proportions of M and P
-			if share := mulDiv(a.S, int64(k.TotalPence), a.Advanced); abs(k.ProfitPence-share) > 1 {
+			// (S − rent) × advance ÷ total advance, and the seeded proportions of M and P
+			if share := mulDiv(a.S-a.Rent.TotalPence(), int64(k.TotalPence), a.Advanced); abs(k.ProfitPence-share) > 1 {
 				t.Fatalf("period %d: %s draws %d, want the average profit %d", period, k.ID, k.ProfitPence, share)
 			}
 			if m, p := RateBP(int64(k.MoneyPence), int64(k.TotalPence)), RateBP(int64(k.ProductionPence), int64(k.TotalPence)); m < 1990 || m > 2510 || p < 4990 || p > 6010 {
@@ -63,8 +64,8 @@ func TestEconomyTotalsAreSumsOfCapitals(t *testing.T) {
 			t.Fatalf("period %d: abode c/v/s = %d/%d/%d, capitals sum to %d/%d/%d", period,
 				e.abode.ConstantPence, r.TotalVariablePence, r.TotalSurplusPence, c, v, s)
 		}
-		if profit != s {
-			t.Fatalf("period %d: Σ profit = %d, Σ s = %d", period, profit, s)
+		if profit+rent != s || rent != a.Rent.TotalPence() {
+			t.Fatalf("period %d: Σ profit = %d, rent = %d, Σ s = %d", period, profit, rent, s)
 		}
 		if r.RateOfExploitationBP != RateBP(s, v) || r.RateOfExploitationBP <= lowest || r.RateOfExploitationBP >= highest {
 			t.Fatalf("period %d: average s′ = %d, want Σs÷Σv within (%d, %d)", period, r.RateOfExploitationBP, lowest, highest)
@@ -226,18 +227,23 @@ func TestEconomyRateFallsMassRises(t *testing.T) {
 // labouring population grows at 80% of the rate of the capital advanced.
 func TestEconomyCalibration(t *testing.T) {
 	t.Parallel()
-	e := seedEconomy()
-	at := func(period int64) assessment {
+	at := func(e economy, period int64) assessment {
 		for e.abode.Period < period {
 			e = e.advance(e.assess())
 		}
 		return e.assess()
 	}
-	for _, tc := range []struct{ period, rate, composition, reserve, wage int64 }{
-		{60, 705, 174200, 3463, 2074},
-		{190, 312, 595100, 5634, 1797},
+	for _, tc := range []struct {
+		field                                    economy
+		period, rate, composition, reserve, wage int64
+	}{
+		{seedEconomy(), 60, 784, 151800, 3427, 2078},
+		{seedEconomy(), 190, 377, 461600, 5481, 1816},
+		// Without farming there is no rent, and the run is that of the towns alone.
+		{townEconomy(), 60, 705, 174200, 3463, 2074},
+		{townEconomy(), 190, 312, 595100, 5634, 1797},
 	} {
-		a := at(tc.period)
+		a := at(tc.field, tc.period)
 		for _, f := range []struct {
 			name             string
 			got, want, slack int64
@@ -321,6 +327,7 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 	t.Parallel()
 	cases := map[string]*simulation.LeverUpdate{
 		"as seeded": nil,
+		"town":      nil,
 		"extreme":   ptr(levers(100000, 1_000_000_000, 10000)),
 		"cheap":     ptr(levers(100000, 1, 10000)),
 		"immobile":  ptr(levers(100000, 1, 10000)),
@@ -329,6 +336,9 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := seedEconomy()
+			if name == "town" {
+				e = townEconomy()
+			}
 			if name == "immobile" {
 				e.mobilityBP = 0
 			}
@@ -344,8 +354,9 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 				}
 				e = e.advance(a)
 			}
-			// At a wage of £10m nothing is accumulated, so the population does not grow.
-			if name != "extreme" && e.abode.WorkerSupply != simulation.LondonWorkingPopulation {
+			// At a wage of £10m nothing is accumulated, so the population does not grow. As
+			// seeded, rent has taken all surplus-value by about year 1,000 and growth ends.
+			if name != "extreme" && name != "as seeded" && e.abode.WorkerSupply != simulation.LondonWorkingPopulation {
 				t.Errorf("supply = %d, want the ceiling", e.abode.WorkerSupply)
 			}
 			a := e.assess()
@@ -354,30 +365,32 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 	}
 }
 
-// Vol. III Ch. 9–10: whatever the degree of equalisation, Σ profit = Σ s and
+// Vol. III Ch. 9–10: whatever the degree of equalisation, Σ profit + rent = Σ s and
 // Σ prices = Σ values. Without it each capital keeps what it produces.
 func TestEconomyProfitsAndPricesConserve(t *testing.T) {
 	t.Parallel()
-	for _, mobility := range []int64{0, 3333, 5000, 10000} {
+	for _, mobility := range []int64{0, 3333, 5000, 9995, 10000} {
 		e := seedEconomy()
 		e.mobilityBP = mobility
 		for period := 0; period <= 60; period++ {
 			a := e.assess()
 			var profit, value, price int64
 			for _, k := range a.Capitals {
-				s, average := int64(k.SurplusPence), mulDiv(a.S, int64(k.TotalPence), a.Advanced)
-				if want := s + mulDiv(average, mobility, 10000) - mulDiv(s, mobility, 10000); abs(k.ProfitPence-want) > 2 {
+				s, average := int64(k.SurplusPence), mulDiv(a.S-a.Rent.TotalPence(), int64(k.TotalPence), a.Advanced)
+				own := s
+				if k.ID == farmID {
+					own -= a.Rent.AbsolutePence
+				}
+				own -= mulDiv(own, a.Rent.DifferentialPence, a.S-a.Rent.AbsolutePence)
+				if want := own + mulDiv(average, mobility, 10000) - mulDiv(own, mobility, 10000); abs(k.ProfitPence-want) > 3 {
 					t.Fatalf("mobility %d, period %d: %s draws %d, want %d", mobility, period, k.Name, k.ProfitPence, want)
 				}
-				if mobility == 0 && k.ProfitPence != s {
-					t.Fatalf("period %d: immobile %s draws %d, produced %d", period, k.Name, k.ProfitPence, s)
-				}
-				profit += k.ProfitPence
+				profit += k.ProfitPence + k.RentPence
 				value += int64(k.CostPricePence) + s
-				price += int64(k.CostPricePence) + k.ProfitPence
+				price += k.PricePence()
 			}
 			if profit != a.S || price != value || value != a.C+a.V+a.S {
-				t.Fatalf("mobility %d, period %d: Σ profit %d of %d, Σ prices %d of %d", mobility, period, profit, a.S, price, value)
+				t.Fatalf("mobility %d, period %d: Σ profit and rent %d of %d, Σ prices %d of %d", mobility, period, profit, a.S, price, value)
 			}
 			e = e.advance(a)
 		}
@@ -385,7 +398,7 @@ func TestEconomyProfitsAndPricesConserve(t *testing.T) {
 }
 
 // Sold at their values, the commodities of a trade of low composition let its
-// capital outgrow the rest. The spinning mill goes from 9.5% to 15.3% of the total.
+// capital outgrow the rest. The spinning mill goes from 8.9% to 13.4% of the total.
 func TestEconomyImmobileCapitalsDiverge(t *testing.T) {
 	t.Parallel()
 	mill := func(mobility int64) int64 {
@@ -397,11 +410,11 @@ func TestEconomyImmobileCapitalsDiverge(t *testing.T) {
 		a := e.assess()
 		return RateBP(int64(a.Capitals[0].TotalPence), a.Advanced)
 	}
-	if got := mill(10000); abs(got-954) > 15 {
-		t.Errorf("mill's share at full mobility = %d bp, want close to its opening 954", got)
+	if got := mill(10000); abs(got-869) > 15 {
+		t.Errorf("mill's share at full mobility = %d bp, want close to its opening 887", got)
 	}
-	if got := mill(0); abs(got-1528) > 30 {
-		t.Errorf("mill's share without mobility = %d bp, want about 1528", got)
+	if got := mill(0); abs(got-1343) > 30 {
+		t.Errorf("mill's share without mobility = %d bp, want about 1343", got)
 	}
 }
 
@@ -433,10 +446,10 @@ func TestEconomyWorkingDayLeverAfterDivergence(t *testing.T) {
 // The opening table of the design, in pounds: value and price of production.
 func TestEconomyOpeningPricesOfProduction(t *testing.T) {
 	t.Parallel()
-	want := map[string][2]int64{"Bakery": {886, 684}, "Colliery": {6789, 7243}}
+	want := map[string][2]int64{"Bakery": {886, 681}, "Colliery": {6789, 7212}, "Farming": {4178, 4381}}
 	var value, price int64
 	for _, k := range seedEconomy().assess().Capitals {
-		v, p := int64(k.CostPricePence)+int64(k.SurplusPence), int64(k.CostPricePence)+k.ProfitPence
+		v, p := int64(k.CostPricePence)+int64(k.SurplusPence), k.PricePence()
 		value += v
 		price += p
 		if w, ok := want[k.Name]; ok {
@@ -449,7 +462,7 @@ func TestEconomyOpeningPricesOfProduction(t *testing.T) {
 	if len(want) != 0 {
 		t.Errorf("trades not found: %v", want)
 	}
-	if v, p := mulDiv(value, 1, 100), mulDiv(price, 1, 100); v != 47124 || p != 47124 {
-		t.Errorf("Σ values £%d, Σ prices £%d, want £47124 each", v, p)
+	if v, p := mulDiv(value, 1, 100), mulDiv(price, 1, 100); v != 51302 || p != 51302 {
+		t.Errorf("Σ values £%d, Σ prices £%d, want £51302 each", v, p)
 	}
 }

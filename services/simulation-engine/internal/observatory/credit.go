@@ -33,9 +33,10 @@ func (k Capital) MerchantProfitPence() int64 {
 }
 
 // ProducerPricePence is what the merchant pays for the year's product: the cost-price
-// and the producer's profit. The merchant's profit completes the final price.
+// with the producer's profit and, in farming, the rent. The merchant's profit completes
+// the final price.
 func (k Capital) ProducerPricePence() int64 {
-	return int64(k.CostPricePence) + k.ProfitPence - k.MerchantProfitPence()
+	return k.PricePence() - k.MerchantProfitPence()
 }
 
 // CreditYear is the reading of loan capital for one year. A nil figure is absent:
@@ -43,7 +44,7 @@ func (k Capital) ProducerPricePence() int64 {
 // nothing no income can be capitalised.
 type CreditYear struct {
 	Period        int64
-	GeneralRateBP int64
+	AverageRateBP int64 // of profit after rent, which bounds the rate of interest
 	AdvancedPence int64
 	Crisis        bool
 
@@ -68,8 +69,8 @@ type CreditYear struct {
 // means of payment" (Vol. III Ch. 32) and the bills must be met in money. Interest takes the profit left after rent
 // in the proportion of demand to the money at hand, up to all of it, its "maximum
 // limit" (Ch. 22). past holds the years before, the latest last.
-func creditYear(past []CreditYear, a assessment, f flows, rentPence, period int64) CreditYear {
-	y := CreditYear{Period: period, GeneralRateBP: a.GeneralRateBP, AdvancedPence: a.Advanced, Crisis: a.Crisis}
+func creditYear(past []CreditYear, a assessment, f flows, period int64) CreditYear {
+	y := CreditYear{Period: period, AverageRateBP: a.AverageRateBP, AdvancedPence: a.Advanced, Crisis: a.Crisis}
 	var accumulated int64
 	for i, k := range a.Capitals {
 		y.IdlePence += k.HoardPence
@@ -78,7 +79,7 @@ func creditYear(past []CreditYear, a assessment, f flows, rentPence, period int6
 	}
 	y.LoanablePence = y.IdlePence + accumulated
 
-	profit := max(a.S-rentPence, 0)
+	profit := a.S - a.Rent.TotalPence()
 	if y.LoanablePence > 0 {
 		demand := accumulated - f.Hoarded
 		if a.Crisis {

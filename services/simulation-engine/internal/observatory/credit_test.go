@@ -21,7 +21,7 @@ func creditYears(e economy, years int64, before func(int64, *economy)) ([]Credit
 		}
 		a := e.assess()
 		next, f := e.move(a)
-		past = append(past, creditYear(past, a, f, a.groundRent().TotalRentPence, year))
+		past = append(past, creditYear(past, a, f, year))
 		read = append(read, a)
 		e = next
 	}
@@ -48,11 +48,11 @@ func TestMerchant_Opening(t *testing.T) {
 	t.Parallel()
 	a := seedEconomy().assess()
 	capital, profit := merchants(a.Capitals)
-	if abs(capital-440_000) > 1_000 || abs(profit-46_400) > 200 {
-		t.Errorf("merchants: capital %d, profit %d; the design has £4,400 and £464", capital, profit)
+	if abs(capital-478_900) > 1_000 || abs(profit-48_600) > 200 {
+		t.Errorf("merchants: capital %d, profit %d; want about £4,789 and £486", capital, profit)
 	}
-	if rate := RateBP(a.S, a.Advanced-capital); abs(rate-1150) > 5 {
-		t.Errorf("s on the producers' capital alone = %d bp, want 11.5%%", rate)
+	if rate := DeriveDistribution(nil, a, []CreditYear{{}}).ProducersRateBP; abs(rate-1110) > 5 {
+		t.Errorf("profit after rent on the producers' capital alone = %d bp, want 11.1%%", rate)
 	}
 }
 
@@ -81,7 +81,10 @@ func checkMerchants(t *testing.T, mobility int64, e economy) {
 			if want := mulDiv(k.ProfitPence, m, int64(k.TotalPence)); p != want {
 				t.Fatalf("mobility %d, year %d, %s: merchant's profit %d, want %d", mobility, year, k.Name, p, want)
 			}
-			prices += k.ProducerPricePence() + p
+			if got := k.ProducerPricePence() + p; got != k.PricePence() {
+				t.Fatalf("year %d, %s: %d + %d ≠ %d", year, k.Name, got-p, p, k.PricePence())
+			}
+			prices += k.PricePence()
 		}
 		if want := a.C + a.V + a.S; prices != want {
 			t.Fatalf("mobility %d, year %d: prices %d, values %d", mobility, year, prices, want)
@@ -126,26 +129,26 @@ func TestCredit_SeriesOfARun(t *testing.T) {
 	}
 }
 
-// The figures of the design's trial calculation, on the default run.
+// The figures of the default run.
 func TestInterest_TrialFigures(t *testing.T) {
 	t.Parallel()
 	ys, _ := creditYears(seedEconomy(), 191, nil)
-	for year, want := range map[int]int64{9: 12, 12: 50, 14: 80, 15: 35, 19: 7, 24: 72} { // ‰
+	for year, want := range map[int]int64{9: 14, 12: 56, 14: 89, 15: 39, 19: 8, 24: 82} { // ‰
 		if got := *ys[year].InterestPPM / 1000; abs(got-want) > 1 {
 			t.Errorf("year %d: interest %d‰, want %d‰", year, got, want)
 		}
 	}
-	for year, want := range map[int]int64{10: 36, 30: 26, 60: 25, 190: 11} {
+	for year, want := range map[int]int64{10: 41, 30: 29, 60: 27, 190: 10} {
 		if got := *ys[year].AveragePPM / 1000; abs(got-want) > 1 {
 			t.Errorf("year %d: average interest %d‰, want %d‰", year, got, want)
 		}
 	}
-	for year, want := range map[int]int64{10: 241, 14: 227, 60: 243} {
+	for year, want := range map[int]int64{10: 236, 14: 222, 60: 243} {
 		if got := *ys[year].SharePricePence / 100; abs(got-want) > 2 {
 			t.Errorf("year %d: the share stands at £%d, want £%d", year, got, want)
 		}
 	}
-	for year, want := range map[int]int64{10: 84, 60: 122, 190: 279} {
+	for year, want := range map[int]int64{10: 72, 60: 109, 190: 262} {
 		if got := *ys[year].StockPricePence / 100; abs(got-want) > 2 {
 			t.Errorf("year %d: the stock stands at £%d, want £%d", year, got, want)
 		}
@@ -168,13 +171,13 @@ func TestInterest_OverTheCycle(t *testing.T) {
 				t.Errorf("year %d, the third after a crisis: interest's share %d bp", year+3, share)
 			}
 		}
-		rent := read[year].groundRent().TotalRentPence
+		rent := read[year].Rent.TotalPence()
 		if y.InterestPence < 0 || y.EnterprisePence < 0 || rent+y.InterestPence+y.EnterprisePence != read[year].S {
 			t.Errorf("year %d: rent %d + interest %d + enterprise %d ≠ s = %d", year, rent, y.InterestPence, y.EnterprisePence, read[year].S)
 		}
 	}
-	if crises != 9 {
-		t.Errorf("%d crises, want 9", crises)
+	if crises != 10 {
+		t.Errorf("%d crises, want 10", crises)
 	}
 }
 
@@ -190,7 +193,7 @@ func TestInterest_NoMoneyNoRate(t *testing.T) {
 			t.Fatalf("year %d without money: %+v", year, y)
 		}
 		d := DeriveDistribution(nil, read[year], ys[:year+1])
-		if d.Rent.LandPricePence != nil || d.Rent.Grades[3].LandPricePence != nil || d.Rent.TotalRentPence == 0 {
+		if d.Rent.LandPricePence != nil || d.Rent.TotalPence() == 0 {
 			t.Fatalf("year %d without a rate: land price %v", year, d.Rent.LandPricePence)
 		}
 	}
@@ -268,7 +271,7 @@ func TestCapitalise(t *testing.T) {
 func TestShareAtPar(t *testing.T) {
 	t.Parallel()
 	a := seedEconomy().assess()
-	profit := a.S - a.groundRent().TotalRentPence
+	profit := a.S - a.Rent.TotalPence()
 	rate := mulDiv(profit, ppm, a.Advanced)
 	past := slices.Repeat([]CreditYear{{InterestPPM: &rate}}, averageYears-1)
 	a.Crisis = true // interest takes the whole profit
@@ -276,7 +279,7 @@ func TestShareAtPar(t *testing.T) {
 		a.Capitals[i].HoardPence = 1
 		a.accumulated[i] = 0
 	}
-	y := creditYear(past, a, flows{}, a.groundRent().TotalRentPence, 9)
+	y := creditYear(past, a, flows{}, 9)
 	if *y.ShareBP != 10000 || abs(*y.SharePricePence-sharePence) > 1 {
 		t.Errorf("share of profit %d bp, price %d, want 10000 and £100", *y.ShareBP, *y.SharePricePence)
 	}
@@ -288,7 +291,7 @@ func TestInterest_NoDemand(t *testing.T) {
 	a := seedEconomy().assess()
 	clear(a.accumulated)
 	a.Capitals[0].HoardPence = 1_000
-	y := creditYear(nil, a, flows{}, 0, 0)
+	y := creditYear(nil, a, flows{}, 0)
 	if y.InterestPPM == nil || *y.InterestPPM != 0 || y.InterestPence != 0 || y.SharePricePence != nil {
 		t.Errorf("idle money without demand: %+v", y)
 	}
@@ -306,7 +309,7 @@ func TestCredit_LongRunsStayBounded(t *testing.T) {
 		for year := int64(0); year < 10_000; year++ {
 			a := e.assess()
 			next, f := e.move(a)
-			past = capped(append(past, creditYear(past, a, f, a.groundRent().TotalRentPence, year)), maxSeries)
+			past = capped(append(past, creditYear(past, a, f, year)), maxSeries)
 			y := past[len(past)-1]
 			d := DeriveDistribution(nil, a, past)
 			ok := y.InterestPence >= 0 && y.EnterprisePence >= 0 && y.BillsDuePence >= 0 && d.MerchantProfitPence >= 0

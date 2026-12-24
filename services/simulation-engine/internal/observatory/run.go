@@ -29,7 +29,9 @@ type Run struct {
 	cycle   []CycleYear                   // past renewals and investments, capped to maxSeries − 1
 	crises  []CrisisRecord                // every crisis since the opening
 	credit  []CreditYear                  // past readings of interest, capped to maxSeries − 1
-	rateBP  int64                         // the general rate of the year before
+	money   []MoneyYear                   // past readings of the money form, capped to maxSeries − 1
+	rent    []RentYear                    // past rents, capped to maxSeries − 1
+	rateBP  int64                         // S ÷ capital of the year before
 	stride  int64                         // periods between points of history; 0 counts as 1
 	tick    int64
 }
@@ -45,12 +47,15 @@ type RunSnapshot struct {
 	Circulation  CirculationSnapshot
 	Distribution DistributionSnapshot
 	// Field aggregate, summed once under the lock so the transport layer does not
-	// re-walk the field. GeneralRateBP = ΣS ÷ SumTotal, the capital advanced.
+	// re-walk the field. GeneralRateBP = ΣS ÷ SumTotal, the capital advanced;
+	// AverageRateBP is what capitals draw of it, after rent.
 	SumTotal      int64
 	SumCost       int64
 	SumSurplus    int64
 	GeneralRateBP int64
+	AverageRateBP int64
 	MobilityBP    int64 // the degree of equalisation of the rates of profit
+	LandedPowerBP int64 // the part of its possible absolute rent that landed property takes
 }
 
 // Advance runs n periods of the economy (clamped to [0, maxAdvancePerPoll]),
@@ -66,7 +71,9 @@ func (r *Run) Advance(n int) {
 		next, f := r.economy.move(a)
 		r.cycle = capped(append(r.cycle, a.cycleYear(r.tick, f)), maxSeries-1)
 		r.crises = withYear(r.crises, a, f, r.tick, r.rateBP)
+		r.money = capped(append(r.money, r.economy.moneyYear(a, r.tick)), maxSeries-1)
 		r.credit = capped(r.creditWith(a, f), maxSeries-1)
+		r.rent = capped(append(r.rent, a.rentYear(r.tick, r.credit[len(r.credit)-1].AveragePPM)), maxSeries-1)
 		r.rateBP = a.GeneralRateBP
 		r.economy = next
 		r.tick++
@@ -93,7 +100,7 @@ func (r *Run) record(p DistSeriesPoint) {
 
 // creditWith is the record of credit with the year of the assessment added.
 func (r *Run) creditWith(a assessment, f flows) []CreditYear {
-	return append(slices.Clone(r.credit), creditYear(r.credit, a, f, a.groundRent().TotalRentPence, r.tick))
+	return append(slices.Clone(r.credit), creditYear(r.credit, a, f, r.tick))
 }
 
 // capped keeps the last n entries of a series.
@@ -104,23 +111,35 @@ func capped[T any](series []T, n int) []T {
 	return series
 }
 
-// Levers is a partial change to a run: the three levers of the general law and
-// the mobility of capital. A nil field leaves its lever alone.
+// Levers is a partial change to a run: the three levers of the general law, the
+// mobility of capital and the power of landed property. A nil field leaves its lever
+// alone; the last two are clamped to [0, 10000].
 type Levers struct {
 	simulation.LeverUpdate
-	MobilityBP *int64 // clamped to [0, 10000]
+	MobilityBP    *int64
+	LandedPowerBP *int64
 }
 
-// ApplyLevers perturbs the run's live economy (clamped) and returns the new abode
-// and mobility of capital.
-func (r *Run) ApplyLevers(u Levers) (simulation.AbodeState, int64) {
+// Applied is the state of the levers after a change.
+type Applied struct {
+	Abode         simulation.AbodeState
+	MobilityBP    int64
+	LandedPowerBP int64
+}
+
+// ApplyLevers perturbs the run's live economy (clamped) and returns where
+// every lever now stands.
+func (r *Run) ApplyLevers(u Levers) Applied {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.economy = r.economy.applyLevers(u.LeverUpdate)
 	if u.MobilityBP != nil {
 		r.economy.mobilityBP = min(max(*u.MobilityBP, 0), 10000)
 	}
-	return r.economy.abode, r.economy.mobilityBP
+	if u.LandedPowerBP != nil {
+		r.economy.landedPowerBP = min(max(*u.LandedPowerBP, 0), 10000)
+	}
+	return Applied{Abode: r.economy.abode, MobilityBP: r.economy.mobilityBP, LandedPowerBP: r.economy.landedPowerBP}
 }
 
 // Snapshot returns a race-free copy of the run's current state.
@@ -136,7 +155,12 @@ func (r *Run) Snapshot() RunSnapshot {
 	circ := DeriveCirculation(a, r.economy.abode.AccumulationRateBP)
 	circ.Plant = r.economy.plantSnapshot(f)
 	circ.Plant.Cycle = append(slices.Clone(r.cycle), a.cycleYear(r.tick, f))
-	dist := DeriveDistribution(history, a, r.creditWith(a, f))
+	circ.Plant.Money = append(slices.Clone(r.money), r.economy.moneyYear(a, r.tick))
+	circ.Plant.FreedByTenDaysPence = r.economy.freedByTenDays()
+	credit := r.creditWith(a, f)
+	dist := DeriveDistribution(history, a, credit)
+	dist.Rent.LandedPowerBP = r.economy.landedPowerBP
+	dist.Rent.Series = append(slices.Clone(r.rent), a.rentYear(r.tick, credit[len(credit)-1].AveragePPM))
 	dist.Crises = withYear(r.crises, a, f, r.tick, r.rateBP)
 
 	return RunSnapshot{
@@ -151,6 +175,8 @@ func (r *Run) Snapshot() RunSnapshot {
 		SumCost:       a.C + a.V,
 		SumSurplus:    a.S,
 		GeneralRateBP: a.GeneralRateBP,
+		AverageRateBP: a.AverageRateBP,
 		MobilityBP:    r.economy.mobilityBP,
+		LandedPowerBP: r.economy.landedPowerBP,
 	}
 }

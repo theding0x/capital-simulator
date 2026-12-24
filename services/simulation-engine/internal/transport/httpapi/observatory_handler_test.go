@@ -170,7 +170,7 @@ func TestSetObservatoryLevers(t *testing.T) {
 	t.Parallel()
 	h := New(nil, Deps{Observatory: newTestObservatory(t)})
 
-	body := `{"accumulation_rate_bp": 0, "surplus_rate_base_bp": 30000, "capital_mobility_bp": 2500}`
+	body := `{"accumulation_rate_bp": 0, "surplus_rate_base_bp": 30000, "capital_mobility_bp": 2500, "landed_power_bp": 12000}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/observatory/levers", strings.NewReader(body))
 	req.Header.Set("X-Atlas-Session", "lev")
 	rec := httptest.NewRecorder()
@@ -183,11 +183,12 @@ func TestSetObservatoryLevers(t *testing.T) {
 		BaseWagePence      int64 `json:"base_wage_pence"`
 		AccumulationRateBP int64 `json:"accumulation_rate_bp"`
 		CapitalMobilityBP  int64 `json:"capital_mobility_bp"`
+		LandedPowerBP      int64 `json:"landed_power_bp"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.AccumulationRateBP != 0 || resp.SurplusRateBaseBP != 30000 || resp.CapitalMobilityBP != 2500 {
+	if resp.AccumulationRateBP != 0 || resp.SurplusRateBaseBP != 30000 || resp.CapitalMobilityBP != 2500 || resp.LandedPowerBP != 10000 {
 		t.Errorf("levers not applied: %+v", resp)
 	}
 	if resp.BaseWagePence != 2500 {
@@ -196,7 +197,7 @@ func TestSetObservatoryLevers(t *testing.T) {
 
 	// reflected in the SAME session's snapshot
 	same := snapshot(t, h, "lev", 0)
-	if same.Abode.SurplusRateBaseBP != 30000 || same.Abode.AccumulationRateBP != 0 || same.Aggregate.CapitalMobilityBP != 2500 {
+	if same.Abode.SurplusRateBaseBP != 30000 || same.Abode.AccumulationRateBP != 0 || same.Aggregate.CapitalMobilityBP != 2500 || same.Distribution.Rent.LandedPowerBP != 10000 {
 		t.Errorf("levers not reflected in session snapshot: %+v", same.Abode)
 	}
 
@@ -231,5 +232,42 @@ func TestGetObservatorySnapshotTurnover(t *testing.T) {
 	}
 	if resp.Distribution.Crises == nil {
 		t.Error("crises must be an empty list, not null")
+	}
+}
+
+// With farming in the field: rent and profits sum to the surplus-value on the wire, the
+// two rates differ by it, and every list is there.
+func TestGetObservatorySnapshotRent(t *testing.T) {
+	t.Parallel()
+	field := []circulation.FieldCapital{
+		{ID: "5eed000000000000009011", TotalPence: 600000, CostPricePence: 480000, SurplusPence: 24000, TurnoverNumber: 2},
+		{ID: "5eed000000000000009191", TotalPence: 400000, CostPricePence: 320000, SurplusPence: 80000, TurnoverNumber: 1},
+	}
+	h := New(nil, Deps{Observatory: observatory.NewManager(simulation.NewAbodeState(), field, slog.Default())})
+	resp := snapshot(t, h, "rent", 3)
+	rent, agg := resp.Distribution.Rent, resp.Aggregate
+	profit, paid := int64(0), int64(0)
+	for _, k := range resp.Capitals {
+		profit, paid = profit+k.ProfitPence, paid+k.RentPence
+	}
+	if paid != rent.TotalRentPence || paid <= 0 || profit+paid != agg.SurplusPence {
+		t.Errorf("profit %d + rent %d of s = %d; the terrain has %d", profit, paid, agg.SurplusPence, rent.TotalRentPence)
+	}
+	if agg.AvgRateOfProfitBP >= agg.SurplusRateOnCapitalBP || agg.AvgRateOfProfitBP != resp.Distribution.GeneralRateBP {
+		t.Errorf("rates %d after rent and %d before", agg.AvgRateOfProfitBP, agg.SurplusRateOnCapitalBP)
+	}
+	tr := resp.Distribution.Trinity
+	if tr.InterestPence+tr.EnterprisePence != tr.ProfitPence || tr.ProfitPence+tr.RentPence != agg.SurplusPence {
+		t.Errorf("trinity %+v of s = %d", tr, agg.SurplusPence)
+	}
+	if len(rent.Soils) != 5 || len(rent.Investments) == 0 || len(rent.Series) != 4 || len(resp.Circulation.MoneySeries) != 4 {
+		t.Errorf("%d soils, %d investments, %d and %d years", len(rent.Soils), len(rent.Investments), len(rent.Series), len(resp.Circulation.MoneySeries))
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/observatory/snapshot?advance=0", nil)
+	rec := httptest.NewRecorder()
+	New(nil, Deps{Observatory: newTestObservatory(t)}).GetObservatorySnapshot(rec, req)
+	if !strings.Contains(rec.Body.String(), `"soils":[],"investments":[]`) {
+		t.Error("without farming the lists of soils and investments must be empty, not null")
 	}
 }

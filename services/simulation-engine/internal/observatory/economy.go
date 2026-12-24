@@ -63,12 +63,16 @@ type economy struct {
 	// development" (Vol. III Ch. 10). 10000: every capital draws the average
 	// profit. 0: each keeps the surplus-value it produces.
 	mobilityBP int64
+	// landedPowerBP is the part of the excess of the farm's surplus-value over the
+	// average profit that landowners withhold as absolute rent (farm.go).
+	landedPowerBP int64
 
 	cal calibration
 	// openingRateBP is the average rate of surplus-value at the opening.
 	openingRateBP int64
 	openingRatio  int64   // c/v at the opening × ratioUnit
 	plantPrice    int64   // of the year before; it never rises
+	openingGrain  int64   // the price of grain at the opening; 0 without farming
 	growth        []int64 // of the capital advanced in the last growthYears × growthUnit
 	last          reading // the year before, against which a crisis shows itself
 }
@@ -87,7 +91,9 @@ type assessment struct {
 
 	C, V, S       int64
 	Advanced      int64 // total capital advanced, the denominator of the rate of profit
-	GeneralRateBP int64 // S ÷ Advanced
+	GeneralRateBP int64 // S ÷ Advanced, before "the division of profit into different independent categories" (Vol. III Ch. 13)
+	AverageRateBP int64 // (S − rent) ÷ Advanced, the average profit "already limited by the deduction of rent" (Ch. 48)
+	Rent          RentReading
 
 	Crisis bool
 	// WithoutCausesBP is the rate of profit on the same plant and the same v, at the
@@ -117,6 +123,7 @@ func newCalibratedEconomy(seed simulation.AbodeState, field []circulation.FieldC
 		capitals:         newCapitals(field, cal),
 		openingWagePence: seed.BaseWagePence,
 		mobilityBP:       10000,
+		landedPowerBP:    openingLandedPowerBP,
 		cal:              cal,
 		plantPrice:       priceUnit,
 	}
@@ -135,7 +142,9 @@ func newCalibratedEconomy(seed simulation.AbodeState, field []circulation.FieldC
 	employedMilli := mulDiv(int64(e.abode.VariablePence), milli, e.pressedWage())
 	e.setSupply(mulDiv(employedMilli, seed.WorkerSupply, seedEmployed))
 	e.openingRatio = e.modernRatio()
-	e.openingRateBP = e.assess().Readout.RateOfExploitationBP
+	opening := e.assess()
+	e.openingRateBP = opening.Readout.RateOfExploitationBP
+	e.openingGrain = opening.Rent.grainPrice()
 	return e
 }
 
@@ -231,10 +240,22 @@ func (e economy) assess() assessment {
 	a.Crisis = e.breaksOut(a, wage)
 	a.WithoutCausesBP = e.withoutCauses(a)
 
+	a.Rent = readRent(a, a.plantPrice, e.landedPowerBP)
+	a.AverageRateBP = RateBP(a.S-a.Rent.TotalPence(), a.Advanced)
+
 	var accumulated int64
-	for i, profit := range e.distribute(a.Capitals, advances) {
+	for i, profit := range e.distribute(a.Capitals, advances, a.Rent) {
 		k := &a.Capitals[i]
 		k.ProfitPence = profit
+		k.AverageProfitPence = mulDiv(a.S-a.Rent.TotalPence(), advances[i], a.Advanced)
+		if k.ID == farmID {
+			k.RentPence = a.Rent.TotalPence()
+			a.Rent.PricePence = k.PricePence()
+			a.Rent.GrainPricePPM = ppm
+			if e.openingGrain > 0 {
+				a.Rent.GrainPricePPM = mulDiv(a.Rent.grainPrice(), ppm, e.openingGrain)
+			}
+		}
 		sum := mulDiv(profit, e.abode.AccumulationRateBP, 10000)
 		newV := mulDiv(mulDiv(sum, e.cal.hiringBP, 10000), k.VariablePence, k.ConstantPence+k.VariablePence)
 		a.accumulated[i] = sum
@@ -271,13 +292,22 @@ func (e economy) withoutCauses(a assessment) int64 {
 
 // distribute gives the profit of each capital: (1 − mobility) × its own
 // surplus-value + mobility × the average profit on its advance (Vol. III
-// Ch. 9–10). The profits sum to the total surplus-value exactly at every degree
-// of mobility, so prices, cost-price + profit, sum to the total value.
-func (e economy) distribute(capitals []Capital, advances []int64) []int64 {
+// Ch. 9–10). Its own is what rent leaves of it: the farm first pays absolute rent, then
+// every capital its part of differential rent. Profits and rent sum to the total
+// surplus-value exactly at every degree of mobility, so prices sum to the total value.
+func (e economy) distribute(capitals []Capital, advances []int64, rent RentReading) []int64 {
 	var pool int64
-	kept := make([]int64, len(capitals))
+	kept, owns := make([]int64, len(capitals)), make([]int64, len(capitals))
 	for i, k := range capitals {
-		own := int64(k.SurplusPence)
+		owns[i] = int64(k.SurplusPence)
+		if k.ID == farmID {
+			owns[i] -= rent.AbsolutePence
+		}
+	}
+	for i, part := range shareOut(rent.DifferentialPence, owns) {
+		owns[i] -= part
+	}
+	for i, own := range owns {
 		pooled := mulDiv(own, e.mobilityBP, 10000)
 		kept[i] = own - pooled
 		pool += pooled

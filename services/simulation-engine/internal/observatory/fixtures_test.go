@@ -5,9 +5,14 @@ import (
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
 )
 
-// seedField is the field of 13 capitals exactly as the Atlas loads it at boot
-// (store migrations 00034, 00064 and 00069).
+// seedField is the field of 14 capitals exactly as the Atlas loads it at boot
+// (store migrations 00034, 00064, 00069 and 00106).
 func seedField() []circulation.FieldCapital {
+	return append(seedTowns(), circulation.FieldCapital{ID: farmID, TotalPence: 400000, MoneyPence: 80000, ProductionPence: 240000, CommodityPence: 80000, CostPricePence: 320000, SurplusPence: 80000, Status: "active", TurnoverNumber: 1})
+}
+
+// seedTowns is the field without farming.
+func seedTowns() []circulation.FieldCapital {
 	return []circulation.FieldCapital{
 		{ID: "5eed000000000000000401", TotalPence: 500000, MoneyPence: 100000, ProductionPence: 300000, CommodityPence: 100000, CostPricePence: 400000, SurplusPence: 80000, Status: "active", TurnoverNumber: 5},
 		{ID: "5eed000000000000009001", TotalPence: 200000, MoneyPence: 40000, ProductionPence: 120000, CommodityPence: 40000, CostPricePence: 150000, SurplusPence: 45000, Status: "active", TurnoverNumber: 8},
@@ -27,4 +32,8 @@ func seedField() []circulation.FieldCapital {
 
 func seedEconomy() economy {
 	return newEconomy(simulation.NewAbodeState(), seedField())
+}
+
+func townEconomy() economy {
+	return newEconomy(simulation.NewAbodeState(), seedTowns())
 }
