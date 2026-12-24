@@ -45,29 +45,59 @@ func (m *MySQL) Create(ctx context.Context, a agent.Agent) (agent.Agent, error) 
 	now := m.now().UTC()
 	a.CreatedAt = now
 	a.UpdatedAt = now
+	// A capitalist's money is written to the Capitalist record, in the same
+	// transaction; agents.money_balance then holds nothing for them.
+	ownBalance := a.MoneyBalance
+	var capital agent.LabourMinutes
+	if a.Class == agent.CapitalistClass {
+		var err error
+		if capital, err = agent.MoneyCapitalOf(a.MoneyBalance); err != nil {
+			return agent.Agent{}, err
+		}
+		ownBalance = 0
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return agent.Agent{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	const q = `INSERT INTO agents (id, name, class, money_balance, hoarding, labour_minutes, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q,
-		string(a.ID), a.Name, string(a.Class), int64(a.MoneyBalance), a.Hoarding,
+	if _, err := tx.ExecContext(ctx, q,
+		string(a.ID), a.Name, string(a.Class), int64(ownBalance), a.Hoarding,
 		a.LabourMinutes, a.CreatedAt, a.UpdatedAt,
-	)
-	if err != nil {
+	); err != nil {
+		return agent.Agent{}, err
+	}
+	if a.Class == agent.CapitalistClass {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO labour_capitalists (id, kind, money_capital, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+			string(a.ID), string(agent.AgentKindCapitalist), int64(capital), a.CreatedAt, a.UpdatedAt,
+		); err != nil {
+			return agent.Agent{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return agent.Agent{}, err
 	}
 	return a, nil
 }
 
+// selectAgents reads agents with their money: a capitalist's is the whole
+// decimal pence of the Capitalist record of the same ID (24 labour-minutes to
+// the penny), everyone else's is their own money_balance.
+const selectAgents = `SELECT a.id, a.name, a.class,
+		CASE WHEN a.class = 'capitalist' THEN COALESCE(c.money_capital, 0) DIV 24 ELSE a.money_balance END,
+		a.hoarding, a.labour_minutes, a.created_at, a.updated_at
+		FROM agents a LEFT JOIN labour_capitalists c ON c.id = a.id`
+
 func (m *MySQL) Get(ctx context.Context, id agent.ID) (agent.Agent, error) {
-	const q = `SELECT id, name, class, money_balance, hoarding, labour_minutes, created_at, updated_at
-		FROM agents WHERE id = ?`
-	row := m.db.QueryRowContext(ctx, q, string(id))
+	row := m.db.QueryRowContext(ctx, selectAgents+` WHERE a.id = ?`, string(id))
 	return scanAgent(row)
 }
 
 func (m *MySQL) List(ctx context.Context) ([]agent.Agent, error) {
-	const q = `SELECT id, name, class, money_balance, hoarding, labour_minutes, created_at, updated_at
-		FROM agents ORDER BY name ASC`
-	rows, err := m.db.QueryContext(ctx, q)
+	rows, err := m.db.QueryContext(ctx, selectAgents+` ORDER BY a.name ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -76,9 +106,7 @@ func (m *MySQL) List(ctx context.Context) ([]agent.Agent, error) {
 }
 
 func (m *MySQL) ListByClass(ctx context.Context, class agent.Class) ([]agent.Agent, error) {
-	const q = `SELECT id, name, class, money_balance, hoarding, labour_minutes, created_at, updated_at
-		FROM agents WHERE class = ? ORDER BY name ASC`
-	rows, err := m.db.QueryContext(ctx, q, string(class))
+	rows, err := m.db.QueryContext(ctx, selectAgents+` WHERE a.class = ? ORDER BY a.name ASC`, string(class))
 	if err != nil {
 		return nil, err
 	}
@@ -99,10 +127,25 @@ func (m *MySQL) Update(ctx context.Context, id agent.ID, u Update) (agent.Agent,
 		return agent.Agent{}, err
 	}
 	next.UpdatedAt = m.now().UTC()
+	ownBalance := next.MoneyBalance
+	var capital agent.LabourMinutes
+	if next.Class == agent.CapitalistClass {
+		ownBalance = 0
+		if u.MoneyBalance != nil {
+			if capital, err = agent.MoneyCapitalOf(*u.MoneyBalance); err != nil {
+				return agent.Agent{}, err
+			}
+		}
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return agent.Agent{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	const q = `UPDATE agents SET name = ?, class = ?, money_balance = ?, hoarding = ?, labour_minutes = ?, updated_at = ?
 		WHERE id = ?`
-	res, err := m.db.ExecContext(ctx, q,
-		next.Name, string(next.Class), int64(next.MoneyBalance), next.Hoarding,
+	res, err := tx.ExecContext(ctx, q,
+		next.Name, string(next.Class), int64(ownBalance), next.Hoarding,
 		next.LabourMinutes, next.UpdatedAt, string(id),
 	)
 	if err != nil {
@@ -112,11 +155,34 @@ func (m *MySQL) Update(ctx context.Context, id agent.ID, u Update) (agent.Agent,
 	if n == 0 {
 		return agent.Agent{}, ErrNotFound
 	}
+	// Only an explicit new balance rewrites a capitalist's money: a rename must
+	// not round away a fraction of a penny.
+	if next.Class == agent.CapitalistClass && u.MoneyBalance != nil {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE labour_capitalists SET money_capital = ?, updated_at = ? WHERE id = ?`,
+			int64(capital), next.UpdatedAt, string(id)); err != nil {
+			return agent.Agent{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return agent.Agent{}, err
+	}
 	return next, nil
 }
 
 func (m *MySQL) Delete(ctx context.Context, id agent.ID) error {
-	res, err := m.db.ExecContext(ctx, `DELETE FROM agents WHERE id = ?`, string(id))
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// The money record of a capitalist goes with them.
+	if _, err := tx.ExecContext(ctx,
+		`DELETE c FROM labour_capitalists c JOIN agents a ON a.id = c.id WHERE a.id = ? AND a.class = 'capitalist'`,
+		string(id)); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE id = ?`, string(id))
 	if err != nil {
 		return err
 	}
@@ -124,7 +190,7 @@ func (m *MySQL) Delete(ctx context.Context, id agent.ID) error {
 	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 // CreateCircuit atomically inserts the circuit and updates the agent's
@@ -144,15 +210,30 @@ func (m *MySQL) CreateCircuit(ctx context.Context, c agent.CapitalCircuit) (agen
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	var class string
 	var bal int64
 	err = tx.QueryRowContext(ctx,
-		`SELECT money_balance FROM agents WHERE id = ? FOR UPDATE`, string(c.AgentID),
-	).Scan(&bal)
+		`SELECT class, money_balance FROM agents WHERE id = ? FOR UPDATE`, string(c.AgentID),
+	).Scan(&class, &bal)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.CapitalCircuit{}, ErrNotFound
 	}
 	if err != nil {
 		return agent.CapitalCircuit{}, err
+	}
+	// A capitalist's money is locked and moved on the Capitalist record.
+	isCapitalist := agent.Class(class) == agent.CapitalistClass
+	var holder agent.Capitalist
+	if isCapitalist {
+		var mc int64
+		err = tx.QueryRowContext(ctx,
+			`SELECT money_capital FROM labour_capitalists WHERE id = ? FOR UPDATE`, string(c.AgentID),
+		).Scan(&mc)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return agent.CapitalCircuit{}, err
+		}
+		holder.MoneyCapital = agent.LabourMinutes(mc)
+		bal = int64(holder.PenceHeld())
 	}
 	if agent.Pence(bal) < c.MAdvanced {
 		return agent.CapitalCircuit{}, agent.ErrInsufficientFunds
@@ -171,12 +252,24 @@ func (m *MySQL) CreateCircuit(ctx context.Context, c agent.CapitalCircuit) (agen
 	}
 
 	now := m.now().UTC()
-	_, err = tx.ExecContext(ctx,
-		`UPDATE agents SET money_balance = money_balance + ?, updated_at = ? WHERE id = ?`,
-		int64(c.SurplusValue), now, string(c.AgentID),
-	)
-	if err != nil {
-		return agent.CapitalCircuit{}, err
+	if isCapitalist {
+		moved, err := holder.MoveMoney(c.SurplusValue)
+		if err != nil {
+			return agent.CapitalCircuit{}, err
+		}
+		_, err = tx.ExecContext(ctx,
+			`UPDATE labour_capitalists SET money_capital = ?, updated_at = ? WHERE id = ?`,
+			int64(moved.MoneyCapital), now, string(c.AgentID))
+		if err != nil {
+			return agent.CapitalCircuit{}, err
+		}
+	} else {
+		_, err = tx.ExecContext(ctx,
+			`UPDATE agents SET money_balance = money_balance + ?, updated_at = ? WHERE id = ?`,
+			int64(c.SurplusValue), now, string(c.AgentID))
+		if err != nil {
+			return agent.CapitalCircuit{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return agent.CapitalCircuit{}, err

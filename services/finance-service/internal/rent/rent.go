@@ -13,6 +13,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 	"time"
 )
 
@@ -113,6 +115,20 @@ type GroundRent struct {
 	AmountLabourMinutes int64        `json:"amount_labour_minutes"`
 	PeriodYears         int          `json:"period_years"`
 	CreatedAt           time.Time    `json:"created_at"`
+	// MoneyCircuitID optionally names the simulation-engine money circuit whose
+	// realised surplus the rent is deducted from (#596).
+	MoneyCircuitID string `json:"money_circuit_id,omitempty"`
+}
+
+// ClaimPence is the rent in decimal pence, rounded up so that no rent escapes
+// the circuit bound by being smaller than a penny.
+func (g GroundRent) ClaimPence() decpence.Pence {
+	const minutesPerPenny = money.LabourMinutesPerPound / 100
+	p := g.AmountLabourMinutes / minutesPerPenny
+	if g.AmountLabourMinutes%minutesPerPenny > 0 {
+		p++
+	}
+	return decpence.Pence(p)
 }
 
 // Validate enforces Ch. 37 invariants: non-negative rent, distinct

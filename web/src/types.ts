@@ -249,7 +249,7 @@ export interface Agent {
   id: string;
   name: string;
   class: "capitalist" | "worker" | "miser" | "owner";
-  money_balance: number; // Pence (pennies); divide by 100 for £
+  money_balance: number; // decimal pence; divide by 100 for £. A capitalist's is read from their labour-capitalist record
   labour_minutes: number;
   hoarding: boolean;
   created_at: string;
@@ -4167,6 +4167,7 @@ export interface MerchantCircuitResponse {
 
 // CommercialProfitResponse mirrors merchant.CommercialProfit.
 export interface CommercialProfitResponse {
+  money_circuit_id?: string; // bounds the claim to that circuit's realised surplus
   id: string;
   productive_capital: number; // pence; >0
   commercial_capital: number; // pence; >0
@@ -4992,6 +4993,7 @@ export interface CreateLandParcelInput {
 }
 // GroundRent mirrors rent.GroundRent. form: 1=Differential, 2=Absolute, 3=Monopoly.
 export interface GroundRent {
+  money_circuit_id?: string; // bounds the claim to that circuit's realised surplus
   id: string;
   parcel_id: string;
   capitalist_id: string;
@@ -5002,6 +5004,7 @@ export interface GroundRent {
   created_at: string;
 }
 export interface CreateGroundRentInput {
+  money_circuit_id?: string; // bounds the claim to that circuit's realised surplus
   parcel_id: string;
   capitalist_id: string;
   land_owner_id: string;
