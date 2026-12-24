@@ -46,7 +46,7 @@ func TestComputeOutcome_S1_PartitionAndRate(t *testing.T) {
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
 	}
-	out := ComputeOutcome(s)
+	out := mustOutcome(t, s)
 	if out.DailyValueMinutes != 720 {
 		t.Errorf("daily value: got %d, want 720", out.DailyValueMinutes)
 	}
@@ -74,7 +74,7 @@ func TestComputeOutcome_S3_WorkingDayLengthened(t *testing.T) {
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
 	}
-	out := ComputeOutcome(s)
+	out := mustOutcome(t, s)
 	if out.SurplusLabourMinutes != 480 {
 		t.Errorf("surplus after lengthening: got %d, want 480", out.SurplusLabourMinutes)
 	}
@@ -94,7 +94,7 @@ func TestComputeOutcome_S4A_LengthenedDayCompensatesRisingLPValue(t *testing.T) 
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
 	}
-	out := ComputeOutcome(s)
+	out := mustOutcome(t, s)
 	if out.SurplusLabourMinutes != 480 {
 		t.Errorf("surplus §4A: got %d, want 480", out.SurplusLabourMinutes)
 	}
@@ -125,8 +125,8 @@ func TestLawInverseRelation_ProductivityRise(t *testing.T) {
 func TestComputeOutcome_ProductivityRise_MarxCaseI(t *testing.T) {
 	t.Parallel()
 	day := WorkingDay{NecessaryLabourMinutes: 480, SurplusLabourMinutes: 240}
-	before := ComputeOutcome(LabourScenario{WorkingDay: day, Intensity: NormalLabourIntensity, Productivity: NormalLabourProductivity})
-	after := ComputeOutcome(LabourScenario{WorkingDay: day, Intensity: NormalLabourIntensity, Productivity: LabourProductivity{Factor: 4.0 / 3.0}})
+	before := mustOutcome(t, LabourScenario{WorkingDay: day, Intensity: NormalLabourIntensity, Productivity: NormalLabourProductivity})
+	after := mustOutcome(t, LabourScenario{WorkingDay: day, Intensity: NormalLabourIntensity, Productivity: LabourProductivity{Factor: 4.0 / 3.0}})
 
 	if after.NecessaryLabourMinutes != 360 || after.SurplusLabourMinutes != 360 {
 		t.Fatalf("partition: got %d/%d, want 360/360", after.NecessaryLabourMinutes, after.SurplusLabourMinutes)
@@ -152,7 +152,7 @@ func TestComputeOutcome_ProductivityRise_MarxCaseI(t *testing.T) {
 func TestComputeOutcome_ProductivityFall(t *testing.T) {
 	t.Parallel()
 	day := WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 360}
-	out := ComputeOutcome(LabourScenario{WorkingDay: day, Intensity: NormalLabourIntensity, Productivity: LabourProductivity{Factor: 0.75}})
+	out := mustOutcome(t, LabourScenario{WorkingDay: day, Intensity: NormalLabourIntensity, Productivity: LabourProductivity{Factor: 0.75}})
 	if out.NecessaryLabourMinutes != 480 || out.SurplusLabourMinutes != 240 {
 		t.Fatalf("partition: got %d/%d, want 480/240", out.NecessaryLabourMinutes, out.SurplusLabourMinutes)
 	}
@@ -223,7 +223,7 @@ func TestLabourScenario_Validate(t *testing.T) {
 // at 4/3 intensity, and the two parts rise together from 3s to 4s.
 func TestComputeOutcome_IntensityScalesBothPartsOfDailyValue(t *testing.T) {
 	t.Parallel()
-	out := ComputeOutcome(LabourScenario{
+	out := mustOutcome(t, LabourScenario{
 		WorkingDay:   WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 360},
 		Intensity:    LabourIntensity{Factor: 4.0 / 3.0},
 		Productivity: NormalLabourProductivity,
@@ -239,7 +239,7 @@ func TestComputeOutcome_IntensityScalesBothPartsOfDailyValue(t *testing.T) {
 func TestComputeOutcome_PartitionHoldsAtEveryIntensity(t *testing.T) {
 	t.Parallel()
 	for _, f := range []float64{0.5, 1.0, 1.1, 4.0 / 3.0, 1.37, 2.0} {
-		out := ComputeOutcome(LabourScenario{
+		out := mustOutcome(t, LabourScenario{
 			WorkingDay:   WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 360},
 			Intensity:    LabourIntensity{Factor: f},
 			Productivity: NormalLabourProductivity,
@@ -263,12 +263,12 @@ func TestDailyValueCreated_RoundsHalfUp(t *testing.T) {
 // relative rise is the rate s/v: 360/360 = 1.0 before, 480/360 = 4/3 after.
 func TestComputeOutcome_S3_LengtheningRaisesRateOfSurplusValue(t *testing.T) {
 	t.Parallel()
-	twelve := ComputeOutcome(LabourScenario{
+	twelve := mustOutcome(t, LabourScenario{
 		WorkingDay:   WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 360},
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
 	})
-	fourteen := ComputeOutcome(LabourScenario{
+	fourteen := mustOutcome(t, LabourScenario{
 		WorkingDay:   WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 480},
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
@@ -293,12 +293,12 @@ func TestComputeOutcome_S3_LengtheningRaisesRateOfSurplusValue(t *testing.T) {
 // absolutely (360 → 240) and relatively (rate 1.0 → 2/3).
 func TestComputeOutcome_S3_ShorteningLowersSurplusAbsolutelyAndRelatively(t *testing.T) {
 	t.Parallel()
-	before := ComputeOutcome(LabourScenario{
+	before := mustOutcome(t, LabourScenario{
 		WorkingDay:   WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 360},
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
 	})
-	after := ComputeOutcome(LabourScenario{
+	after := mustOutcome(t, LabourScenario{
 		WorkingDay:   WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 240},
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
@@ -316,12 +316,12 @@ func TestComputeOutcome_S3_ShorteningLowersSurplusAbsolutelyAndRelatively(t *tes
 // (360 → 480) but the rate s/v is unchanged at 1.0 — the rise is absolute only.
 func TestComputeOutcome_S4A_AbsoluteRiseWithUnchangedRate(t *testing.T) {
 	t.Parallel()
-	before := ComputeOutcome(LabourScenario{
+	before := mustOutcome(t, LabourScenario{
 		WorkingDay:   WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 360},
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
 	})
-	after := ComputeOutcome(LabourScenario{
+	after := mustOutcome(t, LabourScenario{
 		WorkingDay:   WorkingDay{NecessaryLabourMinutes: 480, SurplusLabourMinutes: 480},
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
@@ -342,13 +342,13 @@ func TestComputeOutcome_S4A_AbsoluteRiseWithUnchangedRate(t *testing.T) {
 // 1.0 → 11/9 even though the day is shorter.
 func TestComputeOutcome_S4B_ShorterDayWithIntensityAndProductivity(t *testing.T) {
 	t.Parallel()
-	before := ComputeOutcome(LabourScenario{
+	before := mustOutcome(t, LabourScenario{
 		WorkingDay:   WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 360},
 		Intensity:    NormalLabourIntensity,
 		Productivity: NormalLabourProductivity,
 	})
 	shorter := WorkingDay{NecessaryLabourMinutes: 360, SurplusLabourMinutes: 240}
-	after := ComputeOutcome(LabourScenario{
+	after := mustOutcome(t, LabourScenario{
 		WorkingDay:   shorter,
 		Intensity:    LabourIntensity{Factor: 1.2},
 		Productivity: LabourProductivity{Factor: 4.0 / 3.0},
@@ -380,4 +380,13 @@ func TestComputeOutcome_S4B_ShorterDayWithIntensityAndProductivity(t *testing.T)
 		t.Errorf("necessary labour %d must stay below the day %d",
 			after.NecessaryLabourMinutes, shorter.TotalMinutes())
 	}
+}
+
+func mustOutcome(t *testing.T, s LabourScenario) ScenarioOutcome {
+	t.Helper()
+	out, err := ComputeOutcome(s)
+	if err != nil {
+		t.Fatalf("ComputeOutcome: %v", err)
+	}
+	return out
 }

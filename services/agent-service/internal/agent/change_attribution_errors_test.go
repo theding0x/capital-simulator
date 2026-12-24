@@ -213,9 +213,8 @@ func TestAttributeChange_TheLimitOf2To53IsInclusive(t *testing.T) {
 func TestAttributeChange_AHugeValueOfLabourPowerIsOutOfRangeNotNegativeSurplus(t *testing.T) {
 	t.Parallel()
 	huge := attrScenario(720, 360, 1e12, 0.01)
-	if out := agent.ComputeOutcome(huge); out.SurplusLabourMinutes >= 0 || out.LabourPowerValueMinutes <= 1<<53 {
-		t.Fatalf("setup: surplus %d and value of labour-power %d, want a huge value of labour-power and negative surplus",
-			out.SurplusLabourMinutes, out.LabourPowerValueMinutes)
+	if _, err := agent.ComputeOutcome(huge); !errors.Is(err, agent.ErrScenarioMagnitudeOutOfRange) {
+		t.Fatalf("ComputeOutcome: got %v, want ErrScenarioMagnitudeOutOfRange", err)
 	}
 	attrExpectErrorOnEitherSide(t, huge, agent.ErrScenarioMagnitudeOutOfRange)
 }
@@ -223,9 +222,8 @@ func TestAttributeChange_AHugeValueOfLabourPowerIsOutOfRangeNotNegativeSurplus(t
 // The same clause also keeps a conversion defined: necessary labour of exactly
 // 2^53 (productivity 360/2^53) and a day's value of 7.2e15 (intensity 1e13) are
 // each inside the range, but their product, the value of labour-power, is about
-// 9e28 and has no int64 value. ComputeOutcome would convert it anyway and the
-// answer would depend on the platform, so it must be refused as out of range
-// before it gets there.
+// 9e28 and has no int64 value. Converting it would give an answer that depends
+// on the platform, so it must be refused as out of range before it gets there.
 func TestAttributeChange_AValueOfLabourPowerBeyondInt64IsRefusedBeforeItIsConverted(t *testing.T) {
 	t.Parallel()
 	beyondInt64 := attrScenario(720, 360, 1e13, 360.0/float64(int64(1)<<53))
@@ -260,8 +258,8 @@ func TestAttributeChange_SurplusOfExactlyZeroIsAccepted(t *testing.T) {
 func TestAttributeChange_SurplusOfMinusOneIsRefused(t *testing.T) {
 	t.Parallel()
 	deficit := attrScenario(720, 361, 1, 361.0/721.0)
-	if out := agent.ComputeOutcome(deficit); out.LabourPowerValueMinutes != 721 || out.SurplusLabourMinutes != -1 {
-		t.Fatalf("setup: value of labour-power %d and surplus %d, want 721 and -1", out.LabourPowerValueMinutes, out.SurplusLabourMinutes)
+	if _, err := agent.ComputeOutcome(deficit); !errors.Is(err, agent.ErrScenarioSurplusNegative) {
+		t.Fatalf("ComputeOutcome: got %v, want ErrScenarioSurplusNegative", err)
 	}
 	attrExpectError(t, attrScenario(720, 360, 1, 1), deficit, agent.ErrScenarioSurplusNegative, "after")
 	attrExpectError(t, deficit, attrScenario(720, 360, 1, 1), agent.ErrScenarioSurplusNegative, "before")

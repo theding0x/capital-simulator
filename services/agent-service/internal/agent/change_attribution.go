@@ -11,7 +11,7 @@ var (
 	// large (or so small, or not numbers) that its outcomes could not be held as
 	// whole numbers of minutes by the float arithmetic that computes them: see
 	// AttributeChange.
-	ErrScenarioMagnitudeOutOfRange = errors.New("agent: labour scenario magnitudes are too large to compare")
+	ErrScenarioMagnitudeOutOfRange = errors.New("agent: labour scenario magnitudes are too large to evaluate")
 	// ErrScenarioSurplusNegative is returned when a scenario's value of
 	// labour-power would exceed the value its day creates. Surplus-value is then
 	// negative, which Marx's chapter never contemplates; exactly zero is allowed.
@@ -129,13 +129,11 @@ const maxExactMagnitude float64 = 1 << 53
 //  1. before.Validate.
 //  2. after.Validate.
 //  3. The magnitude guard on before, then on after: ErrScenarioMagnitudeOutOfRange.
-//  4. ComputeOutcome for both.
-//  5. A negative surplus-value on before, then on after: ErrScenarioSurplusNegative.
-//     Exactly zero is allowed.
+//  4. ComputeOutcome for before, then for after. A negative surplus-value is
+//     refused there with ErrScenarioSurplusNegative; exactly zero is allowed.
 //
 // The guard exists because Validate bounds neither factor from above and lets NaN
-// and +Inf through, while ComputeOutcome converts floats to int64 without a check
-// and truncates the necessary labour (N / productivity) before intensity scales it.
+// and +Inf through, while ComputeOutcome converts floats to int64 and truncates the necessary labour (N / productivity) before intensity scales it.
 // withinComparableRange therefore bounds that necessary labour, the day's value
 // and the value of labour-power each by 2^53, the range where every integer is
 // representable in a float64. With every magnitude that small no float-to-int64
@@ -172,7 +170,7 @@ type scenarioSide struct {
 	scenario LabourScenario
 }
 
-// comparableOutcomes runs checks 1 to 5 of AttributeChange and returns the
+// comparableOutcomes runs checks 1 to 4 of AttributeChange and returns the
 // outcomes of the two scenarios.
 func comparableOutcomes(before, after LabourScenario) (ScenarioOutcome, ScenarioOutcome, error) {
 	sides := [2]scenarioSide{{"before", before}, {"after", after}}
@@ -181,12 +179,13 @@ func comparableOutcomes(before, after LabourScenario) (ScenarioOutcome, Scenario
 			return ScenarioOutcome{}, ScenarioOutcome{}, err
 		}
 	}
-	b, a := outcomeWithoutPressure(before), outcomeWithoutPressure(after)
-	if b.SurplusLabourMinutes < 0 {
-		return ScenarioOutcome{}, ScenarioOutcome{}, sideError("before", ErrScenarioSurplusNegative)
+	b, err := outcomeWithoutPressure(before)
+	if err != nil {
+		return ScenarioOutcome{}, ScenarioOutcome{}, sideError("before", err)
 	}
-	if a.SurplusLabourMinutes < 0 {
-		return ScenarioOutcome{}, ScenarioOutcome{}, sideError("after", ErrScenarioSurplusNegative)
+	a, err := outcomeWithoutPressure(after)
+	if err != nil {
+		return ScenarioOutcome{}, ScenarioOutcome{}, sideError("after", err)
 	}
 	return b, a, nil
 }
@@ -220,8 +219,8 @@ func magnitudeInRange(s LabourScenario) error {
 // classifies a huge value of labour-power as out of range rather than as negative
 // surplus-value. It also keeps the conversion of that value defined: necessary
 // labour and the day's value can each be in range while their product is beyond
-// int64, where ComputeOutcome's float-to-int64 conversion is platform-dependent
-// and only by accident ends in a negative surplus.
+// int64, where a float-to-int64 conversion is platform-dependent. ComputeOutcome
+// applies this same test before it converts anything.
 func withinComparableRange(s LabourScenario) bool {
 	necessary := float64(s.WorkingDay.NecessaryLabourMinutes) / s.Productivity.Factor
 	daily := float64(s.WorkingDay.TotalMinutes()) * s.Intensity.Factor
@@ -231,7 +230,7 @@ func withinComparableRange(s LabourScenario) bool {
 
 // outcomeWithoutPressure evaluates s on a copy with the reserve-army overlay
 // removed, so the outcomes describe the three magnitudes alone.
-func outcomeWithoutPressure(s LabourScenario) ScenarioOutcome {
+func outcomeWithoutPressure(s LabourScenario) (ScenarioOutcome, error) {
 	s.Pressure = nil
 	return ComputeOutcome(s)
 }
