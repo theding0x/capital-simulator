@@ -27,7 +27,7 @@ func twoCapitals(industry, farm [3]int64) assessment {
 
 // oneSoil keeps differential rent out: the first investment alone is in use.
 func oneSoil(a assessment, landedPower int64) RentReading {
-	return readRent(a, priceUnit*100, landedPower) // £10 at opening prices
+	return readRent(a, priceUnit*100, landedPower, openingYieldFallBP) // £10 at opening prices
 }
 
 // Vol. III Ch. 45: industry 85c + 15v, farming 75c + 25v, s′ = 100%. Without landed
@@ -61,7 +61,7 @@ func TestRent_NoAbsoluteRentAtAverageComposition(t *testing.T) {
 	for _, farm := range [][3]int64{{85_000, 15_000, 15_000}, {90_000, 10_000, 10_000}, {85_000, 15_000, 60_000}} {
 		a := twoCapitals([3]int64{85_000, 15_000, 15_000}, farm)
 		for _, power := range []int64{0, 5000, 10000} {
-			if r := readRent(a, priceUnit, power); r.AbsolutePence != 0 || r.AbsoluteLimitPence != 0 || r.DifferentialPence <= 0 {
+			if r := readRent(a, priceUnit, power, openingYieldFallBP); r.AbsolutePence != 0 || r.AbsoluteLimitPence != 0 || r.DifferentialPence <= 0 {
 				t.Errorf("%v at power %d: %+v", farm, power, r)
 			}
 		}
@@ -97,7 +97,7 @@ func TestLayOut(t *testing.T) {
 		var sum int64
 		last := int64(math.MaxInt64)
 		orders := map[string]int64{}
-		for _, in := range layOut(capital) {
+		for _, in := range layOut(capital, openingYieldFallBP) {
 			if in.YieldPPM > last || in.YieldPPM <= 0 || in.CapitalPence <= 0 || in.Order != orders[in.Soil]+1 {
 				t.Fatalf("capital %d: %+v after a yield of %d", capital, in, last)
 			}
@@ -108,7 +108,7 @@ func TestLayOut(t *testing.T) {
 			t.Errorf("laid out %d of %d", sum, capital)
 		}
 	}
-	opening := layOut(400_000)
+	opening := layOut(400_000, openingYieldFallBP)
 	if end := opening[len(opening)-1]; end.Soil != "E" || end.Order != 7 {
 		t.Errorf("the opening is regulated by %+v, want the seventh investment on E", end)
 	}
@@ -211,6 +211,45 @@ func TestRent_EveryYear(t *testing.T) {
 			e = e.advance(a)
 		}
 	}
+}
+
+// The fall in yields is the lever that decides most. Without it all capital goes to the best
+// soil, and only absolute rent is left. A steeper fall gives more rent and dearer grain.
+func TestRent_YieldFall(t *testing.T) {
+	t.Parallel()
+	var share, grain int64
+	for _, fall := range []int64{0, 300, 500, 700, 1000} {
+		e := seedEconomy()
+		e.yieldFallBP = fall
+		for year := 0; year < 200; year++ {
+			e = e.advance(e.assess())
+			a := e.assess()
+			if r := a.Rent; r.TotalPence()+profits(a) != a.S || r.AbsolutePence <= 0 || (r.DifferentialPence > 0) != (fall > 0) {
+				t.Fatalf("fall %d, year %d: %+v of s = %d", fall, year+1, r, a.S)
+			}
+		}
+		a := e.assess()
+		if fall == 0 {
+			for _, in := range a.Rent.Investments {
+				if in.Soil != "E" {
+					t.Errorf("without a fall, capital lies on soil %s", in.Soil)
+				}
+			}
+		}
+		s, g := RateBP(a.Rent.TotalPence(), a.S), a.Rent.GrainPricePPM
+		if s <= share || g <= grain {
+			t.Errorf("fall %d: rent %d bp and grain %d, no more than %d and %d at a lesser fall", fall, s, g, share, grain)
+		}
+		share, grain = s, g
+	}
+}
+
+func profits(a assessment) int64 {
+	var sum int64
+	for _, k := range a.Capitals {
+		sum += k.ProfitPence
+	}
+	return sum
 }
 
 // In one year, more power gives more rent and a lower average rate. Over a run, full

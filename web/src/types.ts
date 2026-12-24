@@ -5520,6 +5520,7 @@ export interface LeverUpdate {
   accumulation_rate_bp?: number;
   capital_mobility_bp?: number;
   landed_power_bp?: number;
+  yield_fall_bp?: number;
 }
 
 export interface LeverState {
@@ -5528,6 +5529,7 @@ export interface LeverState {
   accumulation_rate_bp: number;
   capital_mobility_bp: number;
   landed_power_bp: number;
+  yield_fall_bp: number;
 }
 
 // --- Atlas Observatory — deeper strata (Vol II + Vol III) ---
@@ -5652,6 +5654,7 @@ export interface RentSnapshot {
   reduced: boolean; // the rents reckoned exceeded all surplus-value and were cut to it
   land_price_pence: number | null; // null without an average rate of interest above 0
   landed_power_bp: number;
+  yield_fall_bp: number; // from one investment on a soil to the next, at most 1000
   series: RentYear[]; // the last 60 years, never thinned
 }
 

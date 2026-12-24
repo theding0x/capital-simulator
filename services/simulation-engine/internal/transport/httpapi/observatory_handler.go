@@ -211,7 +211,8 @@ type rentDTO struct {
 	Reduced                    bool            `json:"reduced"`          // rents above all surplus-value, cut to it
 	LandPricePence             *int64          `json:"land_price_pence"` // null without an average rate above 0
 	LandedPowerBP              int64           `json:"landed_power_bp"`
-	Series                     []rentYearDTO   `json:"series"` // the last 60 years, never thinned
+	YieldFallBP                int64           `json:"yield_fall_bp"` // from one investment on a soil to the next
+	Series                     []rentYearDTO   `json:"series"`        // the last 60 years, never thinned
 }
 
 type distributionDTO struct {
@@ -450,6 +451,7 @@ func mapRentDTO(r observatory.RentSnapshot) rentDTO {
 		Reduced:                    r.Reduced,
 		LandPricePence:             r.LandPricePence,
 		LandedPowerBP:              r.LandedPowerBP,
+		YieldFallBP:                r.YieldFallBP,
 		Series:                     make([]rentYearDTO, len(r.Series)),
 	}
 	if len(r.Investments) > 0 {

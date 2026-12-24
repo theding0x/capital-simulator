@@ -262,6 +262,9 @@ The new cards link to these panels, so their errors come first:
 - **After year 100** rent goes on rising, to 31% of surplus-value at year 200 and 67% at year 600. By about year 1,000 it takes the
   whole, and accumulation ends. Further crises fall between years 672 and 974. This follows from the assumed 7% fall in yields
   with every doubling of capital. It is not a law that Marx states: he treats constant, falling and rising yields alike.
+- **The 7% is a calibration.** It was chosen because progress then slightly outweighs the fall, so that rent rises while grain cheapens.
+  Lesser falls do this too; at 10% grain grows dearer. A lever from 0% to 10%, added at Aaron's word on 23 December 2026, opens the
+  assumption to test. In year 200 rent takes 3% of the surplus-value at 0%, 12% at 3%, 28% at 5%, 31% at 7% and 50% at 10%.
 - **With extreme levers** the rents reckoned can exceed all surplus-value, for example with a wage of £60 at the opening. Rent then takes all of it
   and the average profit is zero. Marx would no longer call such payments rent, but a deduction from profit or wages.
 

@@ -1583,7 +1583,7 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
 - **Farming and rent (`observatory/farm.go`, Vol. III Ch. 37–46).** The fourteenth capital is farming:
   £4,000 at 75c + 25v, turned over once a year. Each year it is laid out on the five soils of Engels's
   Table XI, always at the best yield still open. The first investment on a soil is £70, each later one
-  doubles the capital there, and each yields 7% less than the one before. The worst investment in use
+  doubles the capital there, and each yields less than the one before by the lever `yield_fall_bp` (0 to 10%, opens at 7%). The worst investment in use
   regulates the price. Differential rent is what the better ones save against it. Absolute rent is the lever β, the
   power of landed property (`landed_power_bp`, opens at 50%), × (the farm's surplus-value − average
   profit on its capital), and is zero unless farming has a lower composition than the average. Both are linear in the
@@ -1609,8 +1609,8 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
 - Known limits: the figures above are calibrations, and the cycle is sensitive to
   them. In the default run rent takes 12% of the surplus-value at the opening, 15% in year 60, 31% in year 200 and 67%
   in year 600. By about year 1,000 it takes the whole, and accumulation ends. After year 104 there is no crisis until
-  a further group between years 672 and 974. This follows from the fixed fall of yields. It is a limit of
-  the assumption, not a law of Marx's. Without farming in the field the run is that of step 4 (13 capitals, no rent). Production goes on through a crisis.
+  a further group between years 672 and 974. This follows from the assumed 7% fall of yields, not from a law of Marx's.
+  The lever tests it: rent takes 3% of the surplus-value in year 200 without a fall, 12% at 3%, 28% at 5% and 50% at 10%. Without farming in the field the run is that of step 4 (13 capitals, no rent). Production goes on through a crisis.
   The falling-rate line is thinned in a long run; the list of crises is not.
   A capital whose workers add no more than their wage shows no
   surplus-value, not a loss. Shares of the total capital hardly change at

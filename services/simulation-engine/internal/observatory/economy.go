@@ -66,6 +66,8 @@ type economy struct {
 	// landedPowerBP is the part of the excess of the farm's surplus-value over the
 	// average profit that landowners withhold as absolute rent (farm.go).
 	landedPowerBP int64
+	// yieldFallBP is how much less each investment on a soil yields than the one before it.
+	yieldFallBP int64
 
 	cal calibration
 	// openingRateBP is the average rate of surplus-value at the opening.
@@ -124,6 +126,7 @@ func newCalibratedEconomy(seed simulation.AbodeState, field []circulation.FieldC
 		openingWagePence: seed.BaseWagePence,
 		mobilityBP:       10000,
 		landedPowerBP:    openingLandedPowerBP,
+		yieldFallBP:      openingYieldFallBP,
 		cal:              cal,
 		plantPrice:       priceUnit,
 	}
@@ -240,7 +243,7 @@ func (e economy) assess() assessment {
 	a.Crisis = e.breaksOut(a, wage)
 	a.WithoutCausesBP = e.withoutCauses(a)
 
-	a.Rent = readRent(a, a.plantPrice, e.landedPowerBP)
+	a.Rent = readRent(a, a.plantPrice, e.landedPowerBP, e.yieldFallBP)
 	a.AverageRateBP = RateBP(a.S-a.Rent.TotalPence(), a.Advanced)
 
 	var accumulated int64

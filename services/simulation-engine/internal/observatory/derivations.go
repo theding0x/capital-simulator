@@ -93,6 +93,7 @@ type DistSeriesPoint struct {
 type RentSnapshot struct {
 	RentReading
 	LandedPowerBP  int64
+	YieldFallBP    int64
 	LandPricePence *int64     // rent ÷ average interest; nil without a rate
 	Series         []RentYear // ending with the present
 }

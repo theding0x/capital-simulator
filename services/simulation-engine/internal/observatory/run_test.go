@@ -159,6 +159,14 @@ func TestRunCompetitionLevers(t *testing.T) {
 	if got := r.Snapshot().LandedPowerBP; got != 5000 {
 		t.Errorf("opening power of landed property = %d, want 5000", got)
 	}
+	if got := r.Snapshot().Distribution.Rent.YieldFallBP; got != 700 {
+		t.Errorf("opening fall in yields = %d, want 700", got)
+	}
+	for given, want := range map[int64]int64{-5: 0, 300: 300, 20000: 1000} {
+		if got := r.ApplyLevers(Levers{YieldFallBP: &given}); got.YieldFallBP != want || r.Snapshot().Distribution.Rent.YieldFallBP != want {
+			t.Errorf("fall in yields %d applied as %d, want %d", given, got.YieldFallBP, want)
+		}
+	}
 	for given, want := range map[int64]int64{-5: 0, 4000: 4000, 20000: 10000} {
 		if got := r.ApplyLevers(Levers{MobilityBP: &given}); got.MobilityBP != want {
 			t.Errorf("mobility %d applied as %d, want %d", given, got.MobilityBP, want)

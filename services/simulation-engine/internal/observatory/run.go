@@ -112,12 +112,14 @@ func capped[T any](series []T, n int) []T {
 }
 
 // Levers is a partial change to a run: the three levers of the general law, the
-// mobility of capital and the power of landed property. A nil field leaves its lever
-// alone; the last two are clamped to [0, 10000].
+// mobility of capital, the power of landed property and the fall in yields on the land. A
+// nil field leaves its lever alone. Mobility and power are clamped to [0, 10000], the fall
+// to [0, maxYieldFallBP].
 type Levers struct {
 	simulation.LeverUpdate
 	MobilityBP    *int64
 	LandedPowerBP *int64
+	YieldFallBP   *int64
 }
 
 // Applied is the state of the levers after a change.
@@ -125,6 +127,7 @@ type Applied struct {
 	Abode         simulation.AbodeState
 	MobilityBP    int64
 	LandedPowerBP int64
+	YieldFallBP   int64
 }
 
 // ApplyLevers perturbs the run's live economy (clamped) and returns where
@@ -139,7 +142,10 @@ func (r *Run) ApplyLevers(u Levers) Applied {
 	if u.LandedPowerBP != nil {
 		r.economy.landedPowerBP = min(max(*u.LandedPowerBP, 0), 10000)
 	}
-	return Applied{Abode: r.economy.abode, MobilityBP: r.economy.mobilityBP, LandedPowerBP: r.economy.landedPowerBP}
+	if u.YieldFallBP != nil {
+		r.economy.yieldFallBP = min(max(*u.YieldFallBP, 0), maxYieldFallBP)
+	}
+	return Applied{Abode: r.economy.abode, MobilityBP: r.economy.mobilityBP, LandedPowerBP: r.economy.landedPowerBP, YieldFallBP: r.economy.yieldFallBP}
 }
 
 // Snapshot returns a race-free copy of the run's current state.
@@ -160,6 +166,7 @@ func (r *Run) Snapshot() RunSnapshot {
 	credit := r.creditWith(a, f)
 	dist := DeriveDistribution(history, a, credit)
 	dist.Rent.LandedPowerBP = r.economy.landedPowerBP
+	dist.Rent.YieldFallBP = r.economy.yieldFallBP
 	dist.Rent.Series = append(slices.Clone(r.rent), a.rentYear(r.tick, credit[len(credit)-1].AveragePPM))
 	dist.Crises = withYear(r.crises, a, f, r.tick, r.rateBP)
 

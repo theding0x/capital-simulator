@@ -13,10 +13,13 @@ const (
 	// firstInvestmentPence (£70, at the opening price of plant) is the first capital
 	// laid out on each soil. Every investment after it doubles the capital there.
 	firstInvestmentPence = 7000
-	// fallingYieldBP is what an investment yields of the one before it on the same
-	// soil: 7% less. Marx treats constant, falling and rising yields alike (Vol. III
-	// Ch. 40–43), so the fall is an assumption.
-	fallingYieldBP = 9300
+	// openingYieldFallBP is how much less an investment yields than the one before it on
+	// the same soil. Marx treats constant, falling and rising yields alike (Vol. III
+	// Ch. 40–43), so the 7% is an assumption: above about 8%, grain grows dearer over
+	// the first century, and without any fall there is no differential rent. The lever goes
+	// no further than maxYieldFallBP.
+	openingYieldFallBP = 700
+	maxYieldFallBP     = 1000
 	// openingLandedPowerBP is the part of its possible absolute rent that landed
 	// property withholds. It "will depend wholly on the relation between supply and
 	// demand" (Ch. 45), and half is an assumption.
@@ -73,7 +76,7 @@ func (r RentReading) TotalPence() int64 { return r.DifferentialPence + r.Absolut
 // layOut divides the farming capital among the soils: each part goes to the investment
 // with the best yield still open. The last one regulates the price. It need not be on the
 // worst soil, which may then yield differential rent too (Vol. III Ch. 44).
-func layOut(capital int64) []Investment {
+func layOut(capital, yieldFallBP int64) []Investment {
 	var out []Investment
 	type next struct{ order, size, yield int64 }
 	open := make([]next, len(soils))
@@ -95,7 +98,7 @@ func layOut(capital int64) []Investment {
 			o.size *= 2
 		}
 		o.order++
-		o.yield = mulDiv(o.yield, fallingYieldBP, 10000)
+		o.yield = mulDiv(o.yield, 10000-yieldFallBP, 10000)
 	}
 	return out
 }
@@ -128,7 +131,7 @@ func excessOverWorst(in []Investment) []int64 {
 //	r = (S − βsₐ − ρ(kₐ + βsₐ)) ÷ (K − βKₐ + ρKₐ(1 − β))
 //
 // solves average profit on K = S − both rents at once.
-func readRent(a assessment, plantPrice, landedPowerBP int64) RentReading {
+func readRent(a assessment, plantPrice, landedPowerBP, yieldFallBP int64) RentReading {
 	var farm *Capital
 	for i := range a.Capitals {
 		if a.Capitals[i].ID == farmID {
@@ -140,7 +143,7 @@ func readRent(a assessment, plantPrice, landedPowerBP int64) RentReading {
 	}
 	surplus, capital := int64(farm.SurplusPence), int64(farm.TotalPence)
 	r := RentReading{
-		Investments: layOut(max(mulDiv(capital, priceUnit, plantPrice), 1)),
+		Investments: layOut(max(mulDiv(capital, priceUnit, plantPrice), 1), yieldFallBP),
 		CostPence:   farm.ConstantPence + farm.VariablePence,
 	}
 	r.ValuePence = r.CostPence + surplus

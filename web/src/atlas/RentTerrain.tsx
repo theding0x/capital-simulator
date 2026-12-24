@@ -6,6 +6,7 @@ import { Lever } from "./Levers";
 import { YearPlot } from "./YearPlot";
 
 const bushels = (thousandths: number) => (thousandths / 1000).toFixed(1);
+const percent = (bp: number) => `${bp / 100}%`;
 const index = (ppm: number) => (ppm / 10_000).toFixed(1);
 const nth = (n: number) => {
   const tail = n % 100 > 10 && n % 100 < 14 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
@@ -51,13 +52,17 @@ export function GroundRent({ distribution: d, aggregate }: { distribution: Distr
         </p>
       )}
       <Terrain rent={rent} />
+      <YieldFall rent={rent} />
       <FarmersPrice rent={rent} mobilityBP={aggregate.capital_mobility_bp} />
       <LandedPower rent={rent} />
       <OverTheRun rent={rent} averagePPM={d.average_interest_ppm} />
       <p className="gr-note">
         Three assumptions carry the figures. Each soil bears what Engels&rsquo;s Table XI gives it (Ch. 43). Every
-        doubling of the capital on a soil yields 7% less than the investment before, while Marx treats constant, falling
-        and rising yields. And farming mechanises at the same pace as industry, so its progress alone does not
+        doubling of the capital on a soil yields{" "}
+        {rent.yield_fall_bp > 0
+          ? `${percent(rent.yield_fall_bp)} less than the investment before`
+          : "as much as the investment before"}
+        , as the lever sets it, while Marx treats constant, falling and rising yields. And farming mechanises at the same pace as industry, so its progress alone does not
         close the gap in composition, as Marx thinks it may (Ch. 45).
       </p>
       <p className="gr-links">
@@ -298,6 +303,40 @@ function FarmersPrice({ rent, mobilityBP }: { rent: RentSnapshot; mobilityBP: nu
           `The farm’s product sells ${formatPence(Math.abs(over))} ${over > 0 ? "above" : "below"} its value, and the products of the other trades together as much ${over > 0 ? "below" : "above"} theirs.`}
       </p>
     </>
+  );
+}
+
+/** Ch. 41–43: the assumption on which the size of differential rent rests, open to test. */
+function YieldFall({ rent }: { rent: RentSnapshot }) {
+  const applied = rent.yield_fall_bp;
+  const [fall, setFall] = useState(applied);
+  useEffect(() => setFall(applied), [applied]);
+  return (
+    <div className="gr-lever">
+      <Lever
+        label="The fall in yields"
+        sub="how much less each doubling of capital on a soil yields"
+        value={fall}
+        display={percent(fall)}
+        min={0}
+        max={1000}
+        step={50}
+        testId="lever-yield-fall"
+        onChange={(v) => {
+          setFall(v);
+          void api.setObservatoryLevers({ yield_fall_bp: v }).catch(() => setFall(applied));
+        }}
+      />
+      <p>
+        This is an assumption of the model and not a law. Marx derives differential rent from constant, falling and
+        rising yields alike (Ch. 41&ndash;43).{" "}
+        {applied === 0
+          ? "Without a fall, all capital goes to the best soil. Nothing is left that yields less, and differential rent is nil. "
+          : "The steeper the fall, the sooner capital turns to poorer soil, and the greater is the differential rent. "}
+        Technical progress works against the fall and cheapens grain. The run opens at 7%, where progress slightly
+        outweighs the fall; at 10% grain grows dearer. A change recasts all investments on the land at once, and the price of grain with them.
+      </p>
+    </div>
   );
 }
 

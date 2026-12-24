@@ -170,7 +170,7 @@ func TestSetObservatoryLevers(t *testing.T) {
 	t.Parallel()
 	h := New(nil, Deps{Observatory: newTestObservatory(t)})
 
-	body := `{"accumulation_rate_bp": 0, "surplus_rate_base_bp": 30000, "capital_mobility_bp": 2500, "landed_power_bp": 12000}`
+	body := `{"accumulation_rate_bp": 0, "surplus_rate_base_bp": 30000, "capital_mobility_bp": 2500, "landed_power_bp": 12000, "yield_fall_bp": 300}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/observatory/levers", strings.NewReader(body))
 	req.Header.Set("X-Atlas-Session", "lev")
 	rec := httptest.NewRecorder()
@@ -184,11 +184,12 @@ func TestSetObservatoryLevers(t *testing.T) {
 		AccumulationRateBP int64 `json:"accumulation_rate_bp"`
 		CapitalMobilityBP  int64 `json:"capital_mobility_bp"`
 		LandedPowerBP      int64 `json:"landed_power_bp"`
+		YieldFallBP        int64 `json:"yield_fall_bp"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.AccumulationRateBP != 0 || resp.SurplusRateBaseBP != 30000 || resp.CapitalMobilityBP != 2500 || resp.LandedPowerBP != 10000 {
+	if resp.AccumulationRateBP != 0 || resp.SurplusRateBaseBP != 30000 || resp.CapitalMobilityBP != 2500 || resp.LandedPowerBP != 10000 || resp.YieldFallBP != 300 {
 		t.Errorf("levers not applied: %+v", resp)
 	}
 	if resp.BaseWagePence != 2500 {
@@ -197,7 +198,7 @@ func TestSetObservatoryLevers(t *testing.T) {
 
 	// reflected in the SAME session's snapshot
 	same := snapshot(t, h, "lev", 0)
-	if same.Abode.SurplusRateBaseBP != 30000 || same.Abode.AccumulationRateBP != 0 || same.Aggregate.CapitalMobilityBP != 2500 || same.Distribution.Rent.LandedPowerBP != 10000 {
+	if same.Abode.SurplusRateBaseBP != 30000 || same.Abode.AccumulationRateBP != 0 || same.Aggregate.CapitalMobilityBP != 2500 || same.Distribution.Rent.LandedPowerBP != 10000 || same.Distribution.Rent.YieldFallBP != 300 {
 		t.Errorf("levers not reflected in session snapshot: %+v", same.Abode)
 	}
 
