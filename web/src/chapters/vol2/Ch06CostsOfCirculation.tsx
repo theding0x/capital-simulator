@@ -63,8 +63,8 @@ export function Ch06CostsOfCirculation() {
     circulationCostsApi.systemFauxFrais().then(setFauxFrais).catch(() => {});
 
     Promise.all([
-      fetch("/v1/transport-tariffs").then((r) => r.json()).catch(() => ({ items: [] })),
-      fetch("/v1/transport-legs").then((r) => r.json()).catch(() => ({ items: [] })),
+      fetch("/api/v1/transport-tariffs").then((r) => r.json()).catch(() => ({ items: [] })),
+      fetch("/api/v1/transport-legs").then((r) => r.json()).catch(() => ({ items: [] })),
     ]).then(([tariffRes, legRes]) => {
       if (Array.isArray(tariffRes.items)) setTariffs(tariffRes.items);
       if (Array.isArray(legRes.items)) setLegs(legRes.items);
@@ -220,6 +220,13 @@ export function Ch06CostsOfCirculation() {
                     <span className="leg-added-value">
                       Added value: {penceStr(addedValue)}
                     </span>
+                    {leg.delivered_value_pence > 0 && (
+                      <span className="leg-muted">
+                        Value {penceStr(leg.origin_value_pence)} at origin,{" "}
+                        {penceStr(leg.delivered_value_pence)} delivered (carriage{" "}
+                        {((addedValue / leg.origin_value_pence) * 100).toFixed(1)}%)
+                      </span>
+                    )}
                   </div>
                 );
               })}

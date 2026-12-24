@@ -17,6 +17,7 @@ package circulation
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"time"
 )
 
@@ -388,4 +389,32 @@ func (a AnnualSurplusPenalty) Validate() error {
 // lives in Ch. 16.
 func (a AnnualSurplusPenalty) ComputePenalty() int64 {
 	return a.IdealAnnualRateBasisPoints - a.ActualAnnualRateBasisPoints
+}
+
+// ErrNoProductionTime is returned when a turnover records no time of
+// production: there is then no production for circulation to interrupt, and
+// no annual rate to compare.
+var ErrNoProductionTime = errors.New("circulation: the turnover records no time of production")
+
+// DeriveAnnualSurplusPenalty derives the penalty from a turnover's own times
+// (Ch. 14 with Ch. 5 and Ch. 16). The number of turnovers in a year is
+// inversely proportional to production + circulation time, and the annual
+// surplus-value to that number; so against the ideal of no circulation time
+// (10,000 bp) the actual annual rate is production / (production +
+// circulation), rounded half-up (#597, R-2d306e).
+func DeriveAnnualSurplusPenalty(icID IndustrialCapitalID, period string, productionNanos, circulationNanos int64) (AnnualSurplusPenalty, error) {
+	if productionNanos <= 0 || circulationNanos < 0 {
+		return AnnualSurplusPenalty{}, ErrNoProductionTime
+	}
+	total := new(big.Int).Add(big.NewInt(productionNanos), big.NewInt(circulationNanos))
+	num := new(big.Int).Mul(big.NewInt(productionNanos), big.NewInt(10000))
+	num.Add(num, new(big.Int).Rsh(total, 1))
+	actual := num.Quo(num, total).Int64()
+	return AnnualSurplusPenalty{
+		IndustrialCapitalID:         icID,
+		Period:                      period,
+		IdealAnnualRateBasisPoints:  10000,
+		ActualAnnualRateBasisPoints: actual,
+		PenaltyBasisPoints:          10000 - actual,
+	}, nil
 }

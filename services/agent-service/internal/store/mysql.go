@@ -227,9 +227,27 @@ func (m *MySQL) CreateCircuitLeg(ctx context.Context, l agent.CircuitLeg) (agent
 		string(l.ID), string(l.AgentID), string(l.Kind), string(l.CounterpartyID),
 		l.CommodityID, int64(l.ValueMinutes), l.ExchangeID, l.CreatedAt,
 	)
+	if isDuplicate(err) {
+		// The settlement was sent before; the leg stands as first recorded.
+		return m.getCircuitLeg(ctx, l.ID)
+	}
 	if err != nil {
 		return agent.CircuitLeg{}, err
 	}
+	return l, nil
+}
+
+func (m *MySQL) getCircuitLeg(ctx context.Context, id agent.ID) (agent.CircuitLeg, error) {
+	const q = `SELECT id, agent_id, kind, counterparty_id, commodity_id, value_minutes, exchange_id, created_at
+		FROM circuit_legs WHERE id = ?`
+	var l agent.CircuitLeg
+	var lid, aid, cpid, kind string
+	var value int64
+	if err := m.db.QueryRowContext(ctx, q, string(id)).Scan(&lid, &aid, &kind, &cpid, &l.CommodityID, &value, &l.ExchangeID, &l.CreatedAt); err != nil {
+		return agent.CircuitLeg{}, err
+	}
+	l.ID, l.AgentID, l.CounterpartyID = agent.ID(lid), agent.ID(aid), agent.ID(cpid)
+	l.Kind, l.ValueMinutes = agent.CircuitLegKind(kind), agent.LabourMinutes(value)
 	return l, nil
 }
 
@@ -1412,10 +1430,10 @@ func (m *MySQL) AppendPiecePricePoint(ctx context.Context, p agent.PiecePricePoi
 	var last agent.PiecePricePoint
 	var lastID, lastAID string
 	err = tx.QueryRowContext(ctx,
-		`SELECT id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, occurred_at
+		`SELECT id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, daily_wage_farthings, occurred_at
 		 FROM piece_price_points WHERE agent_id = ? ORDER BY sequence_num DESC LIMIT 1 FOR UPDATE`,
 		string(p.AgentID),
-	).Scan(&lastID, &lastAID, &last.Sequence, &last.ProductivityFactor, &last.PriceFarthings, &last.NormalOutput, &last.OccurredAt)
+	).Scan(&lastID, &lastAID, &last.Sequence, &last.ProductivityFactor, &last.PriceFarthings, &last.NormalOutput, &last.DailyWageFarthings, &last.OccurredAt)
 	hasLast := true
 	if errors.Is(err, sql.ErrNoRows) {
 		hasLast = false
@@ -1442,11 +1460,11 @@ func (m *MySQL) AppendPiecePricePoint(ctx context.Context, p agent.PiecePricePoi
 		p.OccurredAt = p.OccurredAt.UTC()
 	}
 	const insertQ = `INSERT INTO piece_price_points
-		(id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, occurred_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
+		(id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, daily_wage_farthings, occurred_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	if _, err := tx.ExecContext(ctx, insertQ,
 		string(p.ID), string(p.AgentID), p.Sequence, p.ProductivityFactor,
-		p.PriceFarthings, p.NormalOutput, p.OccurredAt,
+		p.PriceFarthings, p.NormalOutput, p.DailyWageFarthings, p.OccurredAt,
 	); err != nil {
 		return agent.PiecePricePoint{}, false, err
 	}
@@ -1457,7 +1475,7 @@ func (m *MySQL) AppendPiecePricePoint(ctx context.Context, p agent.PiecePricePoi
 }
 
 func (m *MySQL) ListPiecePricePoints(ctx context.Context, agentID agent.AgentID) ([]agent.PiecePricePoint, error) {
-	const q = `SELECT id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, occurred_at
+	const q = `SELECT id, agent_id, sequence_num, productivity_factor, price_farthings, normal_output, daily_wage_farthings, occurred_at
 		FROM piece_price_points WHERE agent_id = ? ORDER BY sequence_num`
 	rows, err := m.db.QueryContext(ctx, q, string(agentID))
 	if err != nil {
@@ -1468,7 +1486,7 @@ func (m *MySQL) ListPiecePricePoints(ctx context.Context, agentID agent.AgentID)
 	for rows.Next() {
 		var p agent.PiecePricePoint
 		var id, aid string
-		if err := rows.Scan(&id, &aid, &p.Sequence, &p.ProductivityFactor, &p.PriceFarthings, &p.NormalOutput, &p.OccurredAt); err != nil {
+		if err := rows.Scan(&id, &aid, &p.Sequence, &p.ProductivityFactor, &p.PriceFarthings, &p.NormalOutput, &p.DailyWageFarthings, &p.OccurredAt); err != nil {
 			return nil, err
 		}
 		p.ID = agent.PiecePricePointID(id)

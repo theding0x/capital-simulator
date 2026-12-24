@@ -183,23 +183,24 @@ type TurnoverNumber struct {
 	BasisPoints          int64            `json:"basis_points"`
 }
 
-// ComputeTurnoverNumber builds a TurnoverNumber for the given turnover-time.
-// BasisPoints = 10000 × YearReferenceMinutes / turnoverTimeMinutes, rounded
-// half-up; 0 when the turnover time is not positive or exceeds a century
-// (pkg/turnover.MaxTurnoverMinutes), the same 0 a zero turnover time always
-// gave. No Ch. 7 fixture comes near the bound (the wine-maturer is 4 years).
-func ComputeTurnoverNumber(turnoverID TurnoverID, turnoverTimeMinutes int64) TurnoverNumber {
-	bp, err := pkgturnover.NumberBP(pkgturnover.CalendarYear, turnoverTimeMinutes)
+// ComputeTurnoverNumber builds a TurnoverNumber for the given turnover-time,
+// reckoned against the year the caller names: Ch. 7's calendar year or Ch. 16's
+// and Vol. III Ch. 4's year of 50 weeks. BasisPoints = 10000 x year /
+// turnoverTimeMinutes, rounded half-up. A turnover time that is not positive or
+// exceeds a century, or a year that is neither, is an error rather than n = 0
+// (#597, R-ced63b).
+func ComputeTurnoverNumber(turnoverID TurnoverID, year pkgturnover.Year, turnoverTimeMinutes int64) (TurnoverNumber, error) {
+	bp, err := pkgturnover.NumberBP(year, turnoverTimeMinutes)
 	if err != nil {
-		bp = 0
+		return TurnoverNumber{}, err
 	}
 	return TurnoverNumber{
 		ID:                   NewTurnoverNumberID(),
 		TurnoverID:           turnoverID,
-		YearReferenceMinutes: YearReferenceMinutes,
+		YearReferenceMinutes: int64(year),
 		TurnoverTimeMinutes:  turnoverTimeMinutes,
 		BasisPoints:          bp,
-	}
+	}, nil
 }
 
 // AverageTurnoverTime computes the average total minutes across a set of cycles.

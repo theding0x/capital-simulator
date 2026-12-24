@@ -152,6 +152,10 @@ type MoneyCh3Store interface {
 	ListCircuits(ctx context.Context) ([]market.Circuit, error)
 }
 
+// MaxSettlementAttempts bounds the resending of one exchange: a day of the
+// 30-second retry. An exchange refused that often stays unsettled.
+const MaxSettlementAttempts = 2880
+
 // Store is the persistence contract for market-service domain records.
 type Store interface {
 	TurnoverTimeStore
@@ -173,6 +177,11 @@ type Store interface {
 	CreateExchange(ctx context.Context, e market.Exchange) (market.Exchange, error)
 	GetExchange(ctx context.Context, id market.ExchangeID) (market.Exchange, error)
 	ListExchanges(ctx context.Context) ([]market.Exchange, error)
+	// Settlement outbox (#597, R-b4b7cf): an exchange is unsettled until
+	// agent-service has closed both owners' circuit legs.
+	MarkExchangeSettled(ctx context.Context, id market.ExchangeID) error
+	RecordSettlementFailure(ctx context.Context, id market.ExchangeID) error
+	ListUnsettledExchanges(ctx context.Context, limit int) ([]market.Exchange, error)
 
 	// UniversalEquivalent is a singleton: the commodity currently elected by
 	// social act to serve as universal equivalent. SetUniversalEquivalent is

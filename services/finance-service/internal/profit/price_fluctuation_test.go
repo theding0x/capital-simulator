@@ -152,7 +152,9 @@ func TestConstantCapitalPriceEffectValidate(t *testing.T) {
 	}
 }
 
-// §II — a 3-month stock of 1,000 units a month. When the price falls from £10 to
+// §II — illustrative, not Marx's: Ch. 6 §II gives no stock of months or units
+// and no price of £10 or £7 (#597, R-a1243c; its only release and tie-up figures
+// are the variable-capital ones). A 3-month stock of 1,000 units a month. When the price falls from £10 to
 // £7, the capital advanced to hold the stock is released: 3 × 1,000 × (10 − 7) =
 // £9,000. When it rises from £7 to £10, the same magnitude must be tied up.
 func TestStockCapitalReleaseAndTieUp(t *testing.T) {
@@ -177,6 +179,7 @@ func TestStockCapitalReleaseAndTieUp(t *testing.T) {
 	}
 }
 
+// The £10 and £7 prices are illustrative, not Marx's (#597, R-a1243c).
 func TestRawMaterialPriceFluctuation(t *testing.T) {
 	t.Parallel()
 
@@ -201,6 +204,7 @@ func TestRawMaterialPriceFluctuation(t *testing.T) {
 	}
 }
 
+// The £10 and £7 prices are illustrative, not Marx's (#597, R-a1243c).
 func TestSupplyRegulationAction(t *testing.T) {
 	t.Parallel()
 

@@ -129,15 +129,36 @@ type LabourLeg struct {
 	LabourPowerHours      int64                 `json:"labour_power_hours"`
 	LabourPowerPurchaseID string                `json:"labour_power_purchase_id,omitempty"`
 	VariableMinutes       value.VariableCapital `json:"variable_minutes,omitempty"`
+	// Exchange says whether the purchase bought labour-power at, below or
+	// above its value, and SellerValueMinutes is that value per day. The v
+	// that enters P is what was paid; these keep a departure from the exchange
+	// of equivalents visible to the circuit (#597, R-f0b766).
+	Exchange           string              `json:"exchange,omitempty"`
+	SellerValueMinutes value.LabourMinutes `json:"seller_value_minutes,omitempty"`
 }
 
 // labourMinutesPerPenny is the MELT at this package's 100 pence to the £:
 // £1 = 2,400 labour-minutes (pkg/money), so one penny here is 24 minutes.
 const labourMinutesPerPenny = money.LabourMinutesPerPound / legacyPencePerPound
 
+// ErrNotWholePence is returned when a sourced value is not a whole number of
+// pence at this package's scale (one penny is 24 labour-minutes). Rounding it
+// would send into P a c or v other than the one advanced (#597, R-83fc1f).
+var ErrNotWholePence = errors.New("circulation: the value advanced is not a whole number of pence (24 labour-minutes each)")
+
+// MoneyFormOf is the exact pence of a value in labour-minutes, or
+// ErrNotWholePence.
+func MoneyFormOf(minutes int64) (Pence, error) {
+	if minutes%labourMinutesPerPenny != 0 {
+		return 0, ErrNotWholePence
+	}
+	return Pence(minutes / labourMinutesPerPenny), nil
+}
+
 // LabourLegFromPurchase builds the labour leg from the v that a purchase of
 // labour-power advanced: the wage bill in labour-time, expressed in this
-// package's pence at the MELT, rounded half-up. Marx's shilling figures are
+// package's pence at the MELT, rounded half-up (the handler first refuses a
+// bill that is not a whole number of pence). Marx's shilling figures are
 // exact (1s. = 120 min = 5 pence); VariableMinutes keeps v exact either way.
 func LabourLegFromPurchase(purchaseID string, v value.VariableCapital, labourPowerHours int64) LabourLeg {
 	return LabourLeg{
@@ -152,6 +173,12 @@ func LabourLegFromPurchase(purchaseID string, v value.VariableCapital, labourPow
 type MeansLeg struct {
 	Amount             Pence `json:"amount"`
 	MeansCapacityHours int64 `json:"means_capacity_hours"`
+	// CommodityID, Quantity and ConstantMinutes are set when the leg is
+	// sourced from commodity-service: ConstantMinutes is the value of that
+	// quantity, and Amount its money-form at the MELT (#597, R-0a8cac).
+	CommodityID     string                `json:"means_commodity_id,omitempty"`
+	Quantity        float64               `json:"means_quantity,omitempty"`
+	ConstantMinutes value.ConstantCapital `json:"constant_minutes,omitempty"`
 }
 
 // PurchasePhase records M—C: the money advance split into L and MP.

@@ -118,6 +118,7 @@ services:
       REDIS_ADDR: redis:6379
       AGENT_SERVICE_URL: http://agent-service:8082
       MARKET_SERVICE_URL: http://market-service:8083
+      COMMODITY_SERVICE_URL: http://commodity-service:8081
     ports:
       - "8084:8084"
     depends_on:
