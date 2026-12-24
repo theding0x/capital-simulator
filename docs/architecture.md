@@ -1649,3 +1649,14 @@ separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.m
 - **The fork at M′.** `POST /v1/commodity-circuits/{id}/money-branching` computes reproduction fund, revenue and capitalised surplus; feeding the capitalised part into a new M—C is left to the caller.
 - **Spinning Mill hours.** Vol. II Ch. 1 §I's "3,000 hours, 1,500 surplus" cannot hold with §II's s = £78 on v = £50; the model keeps the money and derives 5,120 hours at the MELT.
 - **Open.** The Ch. 4 `Agent.money_balance` (pence) and the Ch. 6 `Capitalist.money_capital` (labour-minutes) remain two records of one capitalist's money.
+
+### Node P warnings, second reflection pass (#598)
+
+- **One day partition.** `pkg/value.DayPartition` and `SplitDay` state L-P1 once; the agent, simulation-engine and commodity working-day types read it. `value.AtProductivity` is the one inverse law, rounded half-up, for Chs. 12, 16 and 17.
+- **Rates on the wire.** Rate-of-surplus-value responses carry basis points (half-up) beside the float ratio.
+- **Surplus-value claims (Vol. II Ch. 2).** Revenue, hoard (including what is later capitalised) and reserve (including what is later drawn) together cannot exceed the s of the circuit's C′; none can be claimed before C′ is recorded (422). A circuit holds one C′, so it is recorded before any capitalisation.
+- **Working period and production time (Chs. 12/13).** `production_days_count` holds the production span; the natural floor applies to the span, `working_day_count` stays the labour-days.
+- **Turnover of variable capital (Ch. 16).** `working_period_id` on an advance refuses a turnover shorter than the period; `interruption_minutes` on the annual rate lowers n by n × d / year.
+- **Price revolutions (Ch. 15/16).** The adjusted figures are realised gain, never negative; the price movement is reported as `price_transfer_pence`, any excess fall as `capital_lost_pence`.
+- **Organic change (Vol. III Ch. 7).** `original_variable`/`new_variable` let the rate rise with a relatively rising v.
+- Illustrative, not Marx's: the Ch. 13 labour-day splits, the Ch. 7 magnitude rows 0705/0707, and the Ch. 49 split of s.

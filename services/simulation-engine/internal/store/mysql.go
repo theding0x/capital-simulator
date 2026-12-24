@@ -1492,8 +1492,48 @@ func (m *MySQL) ListProductiveCircuits(ctx context.Context) ([]circulation.Produ
 	return out, rows.Err()
 }
 
+// checkSurplusClaim locks the circuit's row and refuses a claim of amount that
+// its surplus-value cannot cover (circulation.ProductiveCircuit
+// .CheckSurplusClaim). Every claim path takes this lock first, so concurrent
+// claims cannot both pass.
+func checkSurplusClaim(ctx context.Context, tx *sql.Tx, id circulation.ProductiveCircuitID, amount circulation.Pence) error {
+	var hoard, reserve int64
+	const lock = `SELECT latent_accumulated, reserve_balance FROM productive_circuits WHERE id = ? FOR UPDATE`
+	if err := tx.QueryRowContext(ctx, lock, string(id)).Scan(&hoard, &reserve); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	var spent int64
+	const sums = `SELECT
+		(SELECT COALESCE(SUM(amount), 0) FROM revenue_circuits WHERE productive_circuit_id = ?) +
+		(SELECT COALESCE(SUM(amount_injected), 0) FROM capitalisation_steps WHERE productive_circuit_id = ?) +
+		(SELECT COALESCE(SUM(drawn_pence), 0) FROM reserve_draws WHERE productive_circuit_id = ?)`
+	if err := tx.QueryRowContext(ctx, sums, string(id), string(id), string(id)).Scan(&spent); err != nil {
+		return err
+	}
+	exit, err := queryExitCommodity(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	pc := circulation.ProductiveCircuit{
+		ExitCommodity:      exit,
+		LatentMoneyCapital: circulation.LatentMoneyCapital{Accumulated: circulation.Pence(hoard)},
+		ReserveFund:        circulation.ReserveFund{Balance: circulation.Pence(reserve)},
+		RevenueCircuits:    []circulation.RevenueCircuit{{Amount: circulation.Pence(spent)}},
+	}
+	return pc.CheckSurplusClaim(amount)
+}
+
 func (m *MySQL) RecordRevenue(ctx context.Context, id circulation.ProductiveCircuitID, rc circulation.RevenueCircuit) (circulation.RevenueCircuit, error) {
-	if _, err := m.GetProductiveCircuit(ctx, id); err != nil {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return circulation.RevenueCircuit{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := checkSurplusClaim(ctx, tx, id, rc.Amount); err != nil {
 		return circulation.RevenueCircuit{}, err
 	}
 	rc.ProductiveCircuitID = id
@@ -1501,10 +1541,10 @@ func (m *MySQL) RecordRevenue(ctx context.Context, id circulation.ProductiveCirc
 		rc.SpentAt = m.now().UTC()
 	}
 	const q = `INSERT INTO revenue_circuits (productive_circuit_id, amount, spent_at) VALUES (?, ?, ?)`
-	if _, err := m.db.ExecContext(ctx, q, string(id), int64(rc.Amount), rc.SpentAt); err != nil {
+	if _, err := tx.ExecContext(ctx, q, string(id), int64(rc.Amount), rc.SpentAt); err != nil {
 		return circulation.RevenueCircuit{}, err
 	}
-	return rc, nil
+	return rc, tx.Commit()
 }
 
 func (m *MySQL) Accumulate(ctx context.Context, id circulation.ProductiveCircuitID, amount circulation.Pence) (circulation.LatentMoneyCapital, error) {
@@ -1514,6 +1554,9 @@ func (m *MySQL) Accumulate(ctx context.Context, id circulation.ProductiveCircuit
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := checkSurplusClaim(ctx, tx, id, amount); err != nil {
+		return circulation.LatentMoneyCapital{}, err
+	}
 	const sel = `SELECT latent_accumulated, min_capitalisation_increment_pence FROM productive_circuits WHERE id = ? FOR UPDATE`
 	var latentAcc, threshold int64
 	if err := tx.QueryRowContext(ctx, sel, string(id)).Scan(&latentAcc, &threshold); err != nil {
@@ -1590,6 +1633,9 @@ func (m *MySQL) DepositReserve(ctx context.Context, id circulation.ProductiveCir
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := checkSurplusClaim(ctx, tx, id, amount); err != nil {
+		return circulation.ReserveFund{}, err
+	}
 	const sel = `SELECT reserve_balance FROM productive_circuits WHERE id = ? FOR UPDATE`
 	var balance int64
 	if err := tx.QueryRowContext(ctx, sel, string(id)).Scan(&balance); err != nil {

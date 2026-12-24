@@ -1,6 +1,10 @@
 package agent
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/theding0x/capital-simulator/pkg/value"
+)
 
 // LabourProductivity is a multiplicative change in the productiveness of
 // labour: a Factor > 1.0 means a unit of labour-time yields proportionally
@@ -36,8 +40,5 @@ func (lp LabourProductivity) Validate() error {
 // productivity change: necessary' = necessary / factor. Inversely
 // proportional, per Marx §1.
 func (lp LabourProductivity) ApplyToNecessaryLabour(necessary LabourMinutes) LabourMinutes {
-	if lp.Factor <= 0 {
-		return necessary
-	}
-	return LabourMinutes(float64(necessary) / lp.Factor)
+	return value.AtProductivity(necessary, lp.Factor)
 }

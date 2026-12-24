@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -178,6 +179,38 @@ type CapitalMagnitudeChange struct {
 	OriginalCapital TotalCapital        `json:"original_capital"`
 	OriginalProfit  SurplusValue        `json:"original_profit"`
 	Factor          int64               `json:"factor"`
+	// OriginalVariable and NewVariable state v before and after an organic
+	// change. Profit then moves with v, s' being constant. Both 0 means v is
+	// unchanged, so the whole change of magnitude is constant capital.
+	OriginalVariable VariableCapital `json:"original_variable"`
+	NewVariable      VariableCapital `json:"new_variable"`
+}
+
+// ErrVariableCapitalInvalid refuses a stated v that the two capitals cannot hold.
+var ErrVariableCapitalInvalid = errors.New("profit: original_variable and new_variable go together, only on an organic change, each positive and within its capital")
+
+func (m CapitalMagnitudeChange) validateVariable() error {
+	ov, nv := int64(m.OriginalVariable), int64(m.NewVariable)
+	if ov == 0 && nv == 0 {
+		return nil
+	}
+	if m.Kind != KindOrganicChange || ov <= 0 || nv <= 0 || ov > int64(m.OriginalCapital) ||
+		nv > m.newCapital() || (m.OriginalProfit > 0 && nv > math.MaxInt64/basisPoints/int64(m.OriginalProfit)) {
+		return ErrVariableCapitalInvalid
+	}
+	return nil
+}
+
+func (m CapitalMagnitudeChange) newCapital() int64 {
+	return int64(m.OriginalCapital) * m.Factor / magnitudeFactorBase
+}
+
+// NewProfit is the profit after an organic change: p × new v / old v.
+func (m CapitalMagnitudeChange) NewProfit() SurplusValue {
+	if m.OriginalVariable <= 0 {
+		return m.OriginalProfit
+	}
+	return SurplusValue(roundHalfUp(int64(m.OriginalProfit)*int64(m.NewVariable), int64(m.OriginalVariable)))
 }
 
 // Validate enforces non-negative magnitudes, a strictly positive factor, and a
@@ -192,7 +225,7 @@ func (m CapitalMagnitudeChange) Validate() error {
 	if !m.Kind.Valid() {
 		return ErrUnknownMagnitudeKind
 	}
-	return nil
+	return m.validateVariable()
 }
 
 // OldRate is the rate of profit before the change, p / C, in basis points.
@@ -202,12 +235,11 @@ func (m CapitalMagnitudeChange) OldRate() int64 {
 
 // NewRate is the rate of profit after the change, in basis points. For a nominal
 // money-value change or a proportional change at constant composition, capital and
-// profit move together and the rate is unchanged. For an organic change, only the
-// capital is scaled (the composition shifts), so the rate moves.
+// profit move together and the rate is unchanged. For an organic change the
+// capital is scaled and profit follows v (NewProfit), so the rate moves.
 func (m CapitalMagnitudeChange) NewRate() int64 {
 	if m.Kind == KindOrganicChange {
-		newCapital := int64(m.OriginalCapital) * m.Factor / magnitudeFactorBase
-		return magnitudeRateBP(int64(m.OriginalProfit), newCapital)
+		return magnitudeRateBP(int64(m.NewProfit()), m.newCapital())
 	}
 	return m.OldRate()
 }

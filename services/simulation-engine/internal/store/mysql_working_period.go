@@ -32,11 +32,11 @@ func (m *MySQL) CreateWorkingPeriod(ctx context.Context, w wp.WorkingPeriod) (wp
 		w.CreatedAt = m.now().UTC()
 	}
 	_, err := m.db.ExecContext(ctx,
-		`INSERT INTO working_periods (id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO working_periods (id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points, production_days_count)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(w.ID), w.IndustrialCapitalID, w.CommodityID,
 		w.WorkingDayCount, string(w.Mode), w.WorkingDayLengthMinutes, w.CreatedAt,
-		w.PrematureDeliveryDiscountBasisPoints)
+		w.PrematureDeliveryDiscountBasisPoints, w.ProductionDaysCount)
 	if err != nil {
 		if isDuplicateKey(err) {
 			return wp.WorkingPeriod{}, ErrAlreadyExists
@@ -48,7 +48,7 @@ func (m *MySQL) CreateWorkingPeriod(ctx context.Context, w wp.WorkingPeriod) (wp
 
 func (m *MySQL) GetWorkingPeriod(ctx context.Context, id wp.WorkingPeriodID) (wp.WorkingPeriod, error) {
 	row := m.db.QueryRowContext(ctx,
-		`SELECT id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points
+		`SELECT id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points, production_days_count
 		 FROM working_periods WHERE id = ?`, string(id))
 	w, err := scanWorkingPeriod(row.Scan)
 	if err != nil {
@@ -78,7 +78,7 @@ func (m *MySQL) GetWorkingPeriod(ctx context.Context, id wp.WorkingPeriodID) (wp
 }
 
 func (m *MySQL) ListWorkingPeriods(ctx context.Context, industrialCapitalID, mode, commodityID string) ([]wp.WorkingPeriod, error) {
-	q := `SELECT id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points
+	q := `SELECT id, industrial_capital_id, commodity_id, working_day_count, mode, working_day_length_minutes, created_at, premature_delivery_discount_basis_points, production_days_count
 	      FROM working_periods WHERE 1=1`
 	var args []any
 	if industrialCapitalID != "" {
@@ -261,7 +261,7 @@ func scanWorkingPeriod(scan func(...any) error) (wp.WorkingPeriod, error) {
 	var createdAt time.Time
 	if err := scan(&w.ID, &w.IndustrialCapitalID, &w.CommodityID,
 		&w.WorkingDayCount, &modeStr, &w.WorkingDayLengthMinutes, &createdAt,
-		&w.PrematureDeliveryDiscountBasisPoints); err != nil {
+		&w.PrematureDeliveryDiscountBasisPoints, &w.ProductionDaysCount); err != nil {
 		return wp.WorkingPeriod{}, err
 	}
 	w.Mode = wp.WorkingPeriodMode(modeStr)

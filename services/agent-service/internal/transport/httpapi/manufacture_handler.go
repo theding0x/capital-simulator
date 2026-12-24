@@ -41,7 +41,7 @@ type manufactureResponse struct {
 type collectiveLabourer struct {
 	Roles                  []agent.DetailRole  `json:"roles"`
 	TotalWorkers           int                 `json:"total_workers"`
-	OutputPerPeriodMinutes agent.LabourMinutes `json:"output_per_period_minutes"`
+	OutputPerPeriodMinutes agent.UseValueUnits `json:"output_per_period_minutes"`
 	PeriodMinutes          int64               `json:"period_minutes"`
 	IsParalysedIfAbsentOne bool                `json:"is_paralysed_if_absent_one"`
 }
@@ -219,7 +219,7 @@ func (h *Handler) ScaleManufacture(w http.ResponseWriter, r *http.Request) {
 type collectiveLabourerResponse struct {
 	ManufactureID          agent.ManufactureID `json:"manufacture_id"`
 	TotalWorkers           int                 `json:"total_workers"`
-	OutputPerPeriodMinutes agent.LabourMinutes `json:"output_per_period_minutes"`
+	OutputPerPeriodMinutes agent.UseValueUnits `json:"output_per_period_minutes"`
 	PeriodMinutes          int64               `json:"period_minutes"`
 	IsParalysedIfAbsentOne bool                `json:"is_paralysed_if_absent_one"`
 	Roles                  []agent.DetailRole  `json:"roles"`

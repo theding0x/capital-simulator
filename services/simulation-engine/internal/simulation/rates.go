@@ -31,15 +31,17 @@ type RateScenario struct {
 // RateResult holds the three equivalent expressions of the rate of
 // surplus-value computed by ComputeRates.
 //
-// Unit seam: all three fields are dimensionless float64 ratios (e.g. 1.0 =
-// 100% exploitation). They are NOT basis points. Finance-service endpoints
-// such as RateOfSurplusValue accept int64 basis points (10000 bp = 100%), so
-// a caller bridging the two services must multiply: basisPoints = int64(ratio * 10000).
-// The two endpoints are not directly chainable on the wire without this conversion.
+// The Formula fields are dimensionless ratios (1.0 = 100% exploitation). The
+// BP fields state the same rates in basis points, rounded half-up
+// (pkg/surplusrate), which is the form finance-service takes.
 type RateResult struct {
 	FormulaI   float64 `json:"formula_i"`
 	FormulaII  float64 `json:"formula_ii"`
 	FormulaIII float64 `json:"formula_iii"`
+
+	FormulaIBP   int64 `json:"formula_i_bp"`
+	FormulaIIBP  int64 `json:"formula_ii_bp"`
+	FormulaIIIBP int64 `json:"formula_iii_bp"`
 }
 
 // FormulaI returns surplus-labour divided by necessary-labour: s/v.
@@ -79,7 +81,13 @@ func ComputeRates(s RateScenario) RateResult {
 		NecessaryLabour: production.NecessaryLabour(s.NecessaryLabour.Minutes),
 		SurplusLabour:   production.SurplusLabour(s.SurplusLabour.Minutes),
 	}
+	// A zero denominator reads as a zero rate, as in the float form.
+	s1, _ := surplusrate.BasisPoints(int64(s.SurplusLabour.Minutes), int64(s.NecessaryLabour.Minutes))
+	s2, _ := surplusrate.BasisPoints(int64(s.SurplusLabour.Minutes), int64(wd.Total))
 	return RateResult{
+		FormulaIBP:   s1,
+		FormulaIIBP:  s2,
+		FormulaIIIBP: s1,
 		FormulaI:   FormulaI(s.SurplusLabour, s.NecessaryLabour),
 		FormulaII:  FormulaII(s.SurplusLabour, wd),
 		FormulaIII: FormulaIII(s.SurplusLabour.Minutes, s.NecessaryLabour.Minutes),

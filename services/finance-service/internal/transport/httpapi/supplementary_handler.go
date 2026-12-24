@@ -81,6 +81,9 @@ type magnitudeChangeRequest struct {
 	OriginalCapital int64  `json:"original_capital"`
 	OriginalProfit  int64  `json:"original_profit"`
 	Factor          int64  `json:"factor"`
+	// Optional, organic_change only: v before and after.
+	OriginalVariable int64 `json:"original_variable"`
+	NewVariable      int64 `json:"new_variable"`
 }
 
 // CreateMagnitudeChange handles POST /v1/profit/magnitude-change — compute the old
@@ -105,12 +108,20 @@ func (h *Handler) CreateMagnitudeChange(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusUnprocessableEntity, "factor must be positive (a percentage of the original magnitude: 100 = unchanged)")
 		return
 	}
-	analysis := profit.ComputeMagnitudeChangeAnalysis(profit.CapitalMagnitudeChange{
+	change := profit.CapitalMagnitudeChange{
 		Kind:            kind,
 		OriginalCapital: profit.TotalCapital(req.OriginalCapital),
 		OriginalProfit:  profit.SurplusValue(req.OriginalProfit),
 		Factor:          req.Factor,
-	})
+
+		OriginalVariable: profit.VariableCapital(req.OriginalVariable),
+		NewVariable:      profit.VariableCapital(req.NewVariable),
+	}
+	if err := change.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	analysis := profit.ComputeMagnitudeChangeAnalysis(change)
 	saved, err := h.Store.CreateMagnitudeChange(r.Context(), analysis)
 	if err != nil {
 		writeStoreError(w, err)

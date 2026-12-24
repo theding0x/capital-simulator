@@ -83,7 +83,7 @@ export function Ch49Analysis() {
         </p>
         <p className="v3-ch49-note">
           Magnitudes in labour-minutes. Seed fixture: c=6000, v=1500, s=1500 → total 9000, new value
-          3000; partition s=1500 → profit of enterprise 900 + interest 300 + ground-rent 300.
+          3000; partition s=1500 → profit of enterprise 900 + interest 300 + ground-rent 300 (an illustrative split; Marx gives none).
         </p>
       </section>
 

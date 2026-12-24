@@ -21,6 +21,9 @@ type ratesResponse struct {
 	FormulaI               float64 `json:"formula_i"`
 	FormulaII              float64 `json:"formula_ii"`
 	FormulaIII             float64 `json:"formula_iii"`
+	FormulaIBP             int64   `json:"formula_i_bp"`
+	FormulaIIBP            int64   `json:"formula_ii_bp"`
+	FormulaIIIBP           int64   `json:"formula_iii_bp"`
 }
 
 // ComputeRatesOfSurplusValue handles POST /v1/surplus-value/rates.
@@ -52,5 +55,8 @@ func (h *Handler) ComputeRatesOfSurplusValue(w http.ResponseWriter, r *http.Requ
 		FormulaI:               result.FormulaI,
 		FormulaII:              result.FormulaII,
 		FormulaIII:             result.FormulaIII,
+		FormulaIBP:   result.FormulaIBP,
+		FormulaIIBP:  result.FormulaIIBP,
+		FormulaIIIBP: result.FormulaIIIBP,
 	})
 }

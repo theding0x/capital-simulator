@@ -460,13 +460,13 @@ func (m *MySQL) CreateMagnitudeChange(ctx context.Context, a profit.MagnitudeCha
 	}
 
 	const q = `INSERT INTO magnitude_changes
-		(id, kind, original_capital, original_profit, factor, old_rate_bp, new_rate_bp, rate_unchanged, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, kind, original_capital, original_profit, factor, old_rate_bp, new_rate_bp, rate_unchanged, created_at, original_variable, new_variable)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(a.ID), string(a.Change.Kind),
 		int64(a.Change.OriginalCapital), int64(a.Change.OriginalProfit), a.Change.Factor,
 		a.OldRate, a.NewRate, a.RateUnchanged,
-		a.CreatedAt,
+		a.CreatedAt, int64(a.Change.OriginalVariable), int64(a.Change.NewVariable),
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -479,14 +479,14 @@ func (m *MySQL) CreateMagnitudeChange(ctx context.Context, a profit.MagnitudeCha
 
 // GetMagnitudeChange returns the change with id, or ErrNotFound.
 func (m *MySQL) GetMagnitudeChange(ctx context.Context, id profit.MagnitudeChangeID) (profit.MagnitudeChangeAnalysis, error) {
-	const q = `SELECT id, kind, original_capital, original_profit, factor, old_rate_bp, new_rate_bp, rate_unchanged, created_at
+	const q = `SELECT id, kind, original_capital, original_profit, factor, old_rate_bp, new_rate_bp, rate_unchanged, created_at, original_variable, new_variable
 		FROM magnitude_changes WHERE id = ?`
 	return scanMagnitudeChange(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListMagnitudeChanges returns all stored changes, newest first.
 func (m *MySQL) ListMagnitudeChanges(ctx context.Context) ([]profit.MagnitudeChangeAnalysis, error) {
-	const q = `SELECT id, kind, original_capital, original_profit, factor, old_rate_bp, new_rate_bp, rate_unchanged, created_at
+	const q = `SELECT id, kind, original_capital, original_profit, factor, old_rate_bp, new_rate_bp, rate_unchanged, created_at, original_variable, new_variable
 		FROM magnitude_changes ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -798,9 +798,10 @@ func scanMagnitudeChange(s rowScanner) (profit.MagnitudeChangeAnalysis, error) {
 		originalCapital, originalProfit int64
 		factor, oldRate, newRate        int64
 		rateUnchanged                   bool
+		originalVariable, newVariable   int64
 		createdAt                       time.Time
 	)
-	err := s.Scan(&id, &kind, &originalCapital, &originalProfit, &factor, &oldRate, &newRate, &rateUnchanged, &createdAt)
+	err := s.Scan(&id, &kind, &originalCapital, &originalProfit, &factor, &oldRate, &newRate, &rateUnchanged, &createdAt, &originalVariable, &newVariable)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return profit.MagnitudeChangeAnalysis{}, ErrNotFound
@@ -814,6 +815,9 @@ func scanMagnitudeChange(s rowScanner) (profit.MagnitudeChangeAnalysis, error) {
 			OriginalCapital: profit.TotalCapital(originalCapital),
 			OriginalProfit:  profit.SurplusValue(originalProfit),
 			Factor:          factor,
+
+			OriginalVariable: profit.VariableCapital(originalVariable),
+			NewVariable:      profit.VariableCapital(newVariable),
 		},
 		OldRate:       oldRate,
 		NewRate:       newRate,
