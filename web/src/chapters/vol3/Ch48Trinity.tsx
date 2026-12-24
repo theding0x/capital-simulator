@@ -18,8 +18,9 @@ export function Ch48Trinity() {
   const [listError, setListError] = useState<string | null>(null);
 
   // Trinity-formula builder fields (defaults = Ch. 48 seed fixture).
-  const [capApparent, setCapApparent] = useState(20);
-  const [capActual, setCapActual] = useState(17); // profit of enterprise 12 + interest 5 (rent already deducted)
+  const [surplusValue, setSurplusValue] = useState(20); // s, which profit after rent and rent divide
+  const [capApparent, setCapApparent] = useState(17); // profit after rent: profit of enterprise 12 + interest 5
+  const [capActual, setCapActual] = useState(17);
   const [landApparent, setLandApparent] = useState(3);
   const [landActual, setLandActual] = useState(3);
   const [labApparent, setLabApparent] = useState(80); // wages = variable capital
@@ -27,9 +28,8 @@ export function Ch48Trinity() {
   const [result, setResult] = useState<TrinityFormulaResponse | null>(null);
 
   const sumApparent = capApparent + landApparent + labApparent;
-  const sumSurplus = capActual + landActual; // profit + rent = the single surplus-value s (labour's actual is 0)
-  const newValue = sumSurplus + labApparent; // v + s — all the living labour added
-  const fetishOvershoot = sumApparent - newValue; // the rent counted twice — the measure of the fetish
+  const sumSurplus = capActual + landActual; // profit after rent + rent; must be s
+  const newValue = surplusValue + labApparent; // v + s — all the living labour added
 
   async function refreshLists() {
     try {
@@ -49,6 +49,7 @@ export function Ch48Trinity() {
     setResult(null);
     try {
       const r = await financeApi.createTrinityFormula({
+        total_surplus_value_bp: surplusValue,
         capital_stream: {
           apparent_revenue_bp: capApparent,
           actual_source_bp: capActual,
@@ -97,27 +98,39 @@ export function Ch48Trinity() {
           <strong>variable capital</strong> (v), not surplus-value.
         </p>
         <p className="v3-ch48-note">
-          Magnitudes in basis points (bp). The seed fixture: average profit&nbsp;20, of which
-          ground-rent&nbsp;3 is paid to the landlord, leaving the capitalist&nbsp;17 (profit of
-          enterprise&nbsp;12 + interest&nbsp;5). Profit&nbsp;17 + rent&nbsp;3 = the single
-          surplus-value&nbsp;s&nbsp;=&nbsp;20; wages&nbsp;80 = variable capital&nbsp;v. Apparent
-          revenue&nbsp;103 overshoots newly-created value&nbsp;v&nbsp;+&nbsp;s&nbsp;=&nbsp;100 by
-          exactly the rent&nbsp;3 — that overshoot is the fetish (rent appears as income with no
-          value behind it), not extra wealth.
+          Magnitudes in basis points (bp). The seed fixture: surplus-value&nbsp;s&nbsp;=&nbsp;20,
+          of which ground-rent&nbsp;3 goes to the landlord and profit&nbsp;17 (profit of
+          enterprise&nbsp;12 + interest&nbsp;5) to capital; wages&nbsp;80 = variable
+          capital&nbsp;v. Marx takes capital&apos;s revenue after rent: &ldquo;the deduction of
+          rent is assumed.&rdquo; The three revenues are together the newly-created value,
+          17&nbsp;+&nbsp;3&nbsp;+&nbsp;80 =&nbsp;100 =&nbsp;v&nbsp;+&nbsp;s. The fetish is not in
+          the sum. It is that three parts of one value appear to come from three independent
+          sources.
         </p>
       </section>
 
       <section className="v3-ch48-section" aria-label="Trinity formula builder">
         <h4>1. Bind a trinity formula</h4>
         <p className="v3-ch48-subintro">
-          Each stream carries an <em>apparent</em> revenue (its fetishised yield) and an{" "}
-          <em>actual</em> source (the portion of surplus-value it really represents). The labour
+          Each stream carries an <em>apparent</em> revenue (the yield its source seems to have)
+          and an <em>actual</em> source (the portion of surplus-value it really is). The labour
           stream&apos;s actual source is fixed at&nbsp;0 — wages are variable capital, not
-          surplus-value. The server computes the totals and binds the three streams.
+          surplus-value. The server accepts the formula only if profit after rent and rent add up
+          to the surplus-value; capital&nbsp;20 beside rent&nbsp;3 out of&nbsp;20 would count the
+          rent twice.
         </p>
         <div className="v3-ch48-form">
           <label>
-            Capital — apparent (bp)
+            Surplus-value s (bp)
+            <input
+              type="number"
+              min={0}
+              value={surplusValue}
+              onChange={(e) => setSurplusValue(Math.max(0, Number(e.target.value)))}
+            />
+          </label>
+          <label>
+            Capital — apparent, profit after rent (bp)
             <input
               type="number"
               min={0}
@@ -164,10 +177,9 @@ export function Ch48Trinity() {
           </label>
         </div>
         <p className="v3-ch48-totals">
-          apparent revenue&nbsp;= <strong>{sumApparent}</strong>&nbsp;bp&nbsp;·&nbsp; surplus-value
-          behind it (profit&nbsp;+&nbsp;rent)&nbsp;= <strong>{sumSurplus}</strong>&nbsp;bp&nbsp;·&nbsp;
-          new value (s&nbsp;+&nbsp;v)&nbsp;= <strong>{newValue}</strong>&nbsp;bp&nbsp;·&nbsp; fetish
-          overshoot (should&nbsp;=&nbsp;rent)&nbsp;= <strong>{fetishOvershoot}</strong>&nbsp;bp
+          profit after rent&nbsp;+&nbsp;rent&nbsp;= <strong>{sumSurplus}</strong>&nbsp;bp (must
+          be s&nbsp;= {surplusValue})&nbsp;·&nbsp; apparent revenue&nbsp;={" "}
+          <strong>{sumApparent}</strong>&nbsp;bp (must be v&nbsp;+&nbsp;s&nbsp;= {newValue})
         </p>
         <button className="v3-ch48-btn" onClick={handleCreate}>
           Bind trinity formula
@@ -178,8 +190,7 @@ export function Ch48Trinity() {
             <div className="v3-ch48-preview">
               <strong>
                 Bound — apparent revenue {result.formula.total_apparent_revenue_bp}&nbsp;bp,
-                surplus-value {result.formula.total_surplus_value_bp}&nbsp;bp, fetish overshoot{" "}
-                {result.fetish_overshoot_bp}&nbsp;bp
+                surplus-value {result.formula.total_surplus_value_bp}&nbsp;bp
               </strong>
               <span className="v3-ch48-hint">Formula ID: {result.formula.id}</span>
             </div>

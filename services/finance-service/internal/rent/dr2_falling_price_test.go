@@ -38,128 +38,81 @@ func TestFallingPriceVariantIsValid(t *testing.T) {
 func TestSoilExclusionEventValidate(t *testing.T) {
 	t.Parallel()
 
-	// A(1) → B(2): new regulator > excluded → no error.
-	evAB := SoilExclusionEvent{
-		ExcludedGrade:      SoilGradeA,
-		NewRegulatingGrade: SoilGradeB,
+	cases := []struct {
+		name               string
+		excluded, newReg   SoilGrade
+		oldPrice, newPrice int64
+		want               error
+	}{
+		{"A to B, 60s to 30s", SoilGradeA, SoilGradeB, 300, 150, nil},
+		{"B to A", SoilGradeB, SoilGradeA, 300, 150, ErrInvalidExclusion},
+		{"A to A", SoilGradeA, SoilGradeA, 300, 150, ErrInvalidExclusion},
+		{"price unchanged", SoilGradeA, SoilGradeB, 300, 300, ErrPriceNotFallen},
+		{"price risen", SoilGradeA, SoilGradeB, 300, 540, ErrPriceNotFallen},
+		{"old price not recorded", SoilGradeA, SoilGradeB, 0, 150, ErrPriceNotFallen},
 	}
-	if err := evAB.Validate(); err != nil {
-		t.Errorf("A→B: Validate() = %v, want nil", err)
-	}
-
-	// B(2) → A(1): new regulator < excluded → ErrInvalidExclusion.
-	evBA := SoilExclusionEvent{
-		ExcludedGrade:      SoilGradeB,
-		NewRegulatingGrade: SoilGradeA,
-	}
-	if err := evBA.Validate(); !errors.Is(err, ErrInvalidExclusion) {
-		t.Errorf("B→A: Validate() = %v, want ErrInvalidExclusion", err)
-	}
-
-	// A(1) → A(1): equal grades → ErrInvalidExclusion.
-	evAA := SoilExclusionEvent{
-		ExcludedGrade:      SoilGradeA,
-		NewRegulatingGrade: SoilGradeA,
-	}
-	if err := evAA.Validate(); !errors.Is(err, ErrInvalidExclusion) {
-		t.Errorf("A→A: Validate() = %v, want ErrInvalidExclusion", err)
+	for _, tc := range cases {
+		e := SoilExclusionEvent{ExcludedGrade: tc.excluded, NewRegulatingGrade: tc.newReg, OldPriceOfProductionBP: tc.oldPrice, NewPriceOfProductionBP: tc.newPrice}
+		if err := e.Validate(); !errors.Is(err, tc.want) {
+			t.Errorf("%s: Validate() = %v, want %v", tc.name, err, tc.want)
+		}
 	}
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-// tableIVExclusion returns the Ch. 42 Table IV soil-exclusion event:
-// Grade A excluded, Grade B becomes regulator at 45s (540 pence) per quarter.
+// tableIVExclusion returns the soil-exclusion event of Tables IV to IVd: A is
+// excluded, B becomes the regulator, and the price falls from 60s to 30s.
 func tableIVExclusion() SoilExclusionEvent {
 	return SoilExclusionEvent{
 		ID:                     NewSoilExclusionEventID(),
 		ExcludedGrade:          SoilGradeA,
 		NewRegulatingGrade:     SoilGradeB,
-		NewPriceOfProductionBP: 540,
+		OldPriceOfProductionBP: 300,
+		NewPriceOfProductionBP: 150,
 	}
 }
 
-// tableIVInvestments returns six successive investments from Marx Ch. 42
-// Table IV: capital 250p each, output 400 1/100-qtrs each, tranches 1–6.
-// SurplusProfitBP values (used as grain-rent in 1/100-qtr units): 0,0,50,50,75,75.
+// soilInvestment is the whole capital on one acre: £ × 100, and output and
+// grain-rent in 1/100 qr.
+func soilInvestment(capital, output, grainRent int64) SuccessiveInvestment {
+	return SuccessiveInvestment{ID: NewSuccessiveInvestmentID(), TrancheNumber: 1, CapitalBP: capital, OutputQuarters: output, SurplusProfitBP: grainRent}
+}
+
+// tableIVInvestments returns Table IV: £5 on each of B, C and D.
 func tableIVInvestments() []SuccessiveInvestment {
-	surplus := []int64{0, 0, 50, 50, 75, 75}
-	invs := make([]SuccessiveInvestment, 6)
-	for i, sp := range surplus {
-		invs[i] = SuccessiveInvestment{
-			ID:              NewSuccessiveInvestmentID(),
-			TrancheNumber:   i + 1,
-			CapitalBP:       250,
-			OutputQuarters:  400,
-			SurplusProfitBP: sp,
-		}
-	}
-	return invs
+	return []SuccessiveInvestment{soilInvestment(500, 400, 0), soilInvestment(500, 600, 200), soilInvestment(500, 800, 400)}
 }
 
-// ── ComputeFallingPriceDR2 — Table IV ─────────────────────────────────────────
+// ── ComputeFallingPriceDR2 — Tables IV, IVc, IVd ──────────────────────────────
 
-func TestComputeFallingPriceDR2_TableIV(t *testing.T) {
+func TestComputeFallingPriceDR2_Tables(t *testing.T) {
 	t.Parallel()
 
-	excl := tableIVExclusion()
-	invs := tableIVInvestments()
+	// Table I: price £3, grain-rent 6 qrs, money-rent £18.
+	const tableIRental, tableIGrainRent = int64(1800), int64(600)
 
-	out := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, invs)
-
-	// TotalGrainRentQtrs = 0+0+50+50+75+75 = 250
-	if out.TotalGrainRentQtrs != 250 {
-		t.Errorf("TotalGrainRentQtrs = %d, want 250", out.TotalGrainRentQtrs)
+	cases := []struct {
+		name                          string
+		invs                          []SuccessiveInvestment
+		capital, output, grain, money int64
+	}{
+		{"IV", tableIVInvestments(), 1500, 1800, tableIGrainRent, 900},
+		{"IVc", []SuccessiveInvestment{soilInvestment(500, 400, 0), soilInvestment(1500, 1800, 600), soilInvestment(750, 1200, 600)}, 2750, 3400, 2 * tableIGrainRent, tableIRental},
+		{"IVd", []SuccessiveInvestment{soilInvestment(500, 400, 0), soilInvestment(500, 600, 200), soilInvestment(1250, 2000, 1000)}, 2250, 3000, 2 * tableIGrainRent, tableIRental},
 	}
-	// TotalMoneyRentalBP = roundHalfUp(250×540, 100) = 1350
-	if out.TotalMoneyRentalBP != 1350 {
-		t.Errorf("TotalMoneyRentalBP = %d, want 1350", out.TotalMoneyRentalBP)
-	}
-	// TotalCapitalBP = 6 × 250 = 1500
-	if out.TotalCapitalBP != 1500 {
-		t.Errorf("TotalCapitalBP = %d, want 1500", out.TotalCapitalBP)
-	}
-	if out.ExclusionEventID != string(excl.ID) {
-		t.Errorf("ExclusionEventID = %q, want %q", out.ExclusionEventID, string(excl.ID))
-	}
-	if out.Variant != FallingPriceConstantProductivity {
-		t.Errorf("Variant = %d, want FallingPriceConstantProductivity (%d)",
-			out.Variant, FallingPriceConstantProductivity)
-	}
-}
-
-// ── ComputeFallingPriceDR2 — Table IVd compensation ──────────────────────────
-
-func TestComputeFallingPriceDR2_TableIVd_Compensation(t *testing.T) {
-	t.Parallel()
-
-	// Table IVd: price halved to 30s (360p); doubled grain-rent compensates.
-	excl := SoilExclusionEvent{
-		ID:                     NewSoilExclusionEventID(),
-		ExcludedGrade:          SoilGradeA,
-		NewRegulatingGrade:     SoilGradeB,
-		NewPriceOfProductionBP: 360,
-	}
-
-	// Five investments whose SurplusProfitBP (grain-rent units) sum to 500.
-	surplus := []int64{100, 100, 100, 100, 100}
-	invs := make([]SuccessiveInvestment, len(surplus))
-	for i, sp := range surplus {
-		invs[i] = SuccessiveInvestment{
-			ID:              NewSuccessiveInvestmentID(),
-			TrancheNumber:   i + 1,
-			CapitalBP:       250,
-			OutputQuarters:  400,
-			SurplusProfitBP: sp,
+	for _, tc := range cases {
+		excl := tableIVExclusion()
+		out := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, tc.invs)
+		if out.TotalCapitalBP != tc.capital || out.TotalOutputQuarters != tc.output ||
+			out.TotalGrainRentQtrs != tc.grain || out.TotalMoneyRentalBP != tc.money {
+			t.Errorf("Table %s: capital %d, output %d, grain-rent %d, money-rent %d; want %d, %d, %d, %d", tc.name,
+				out.TotalCapitalBP, out.TotalOutputQuarters, out.TotalGrainRentQtrs, out.TotalMoneyRentalBP,
+				tc.capital, tc.output, tc.grain, tc.money)
 		}
-	}
-
-	out := ComputeFallingPriceDR2(FallingPriceDecreasingProductivity, excl, invs)
-
-	// TotalMoneyRentalBP = roundHalfUp(500×360, 100) = 1800
-	// Compensation: equals original Table I rental despite lower price.
-	if out.TotalMoneyRentalBP != 1800 {
-		t.Errorf("TotalMoneyRentalBP = %d, want 1800 (compensation law)", out.TotalMoneyRentalBP)
+		if out.ExclusionEventID != string(excl.ID) || out.Variant != FallingPriceConstantProductivity {
+			t.Errorf("Table %s: event %q variant %d not carried over", tc.name, out.ExclusionEventID, out.Variant)
+		}
 	}
 }
 

@@ -1,11 +1,11 @@
 import type { AggregateVitals } from "../types";
 import { formatPence, formatBP } from "./animation";
 
-/** Rail vital signs: total social capital, p̄′ (gold), Σs, Σc, capitals in motion. */
+/** Rail vital signs: total social capital, p̄′ after rent (gold), Σs, Σc, capitals in motion. */
 export function VitalSigns({ vitals, count }: { vitals: AggregateVitals; count: number }) {
   const rows = [
     { k: "Total social capital", v: formatPence(vitals.total_social_capital_pence), gold: false },
-    { k: "Average rate of profit · p̄′", v: formatBP(vitals.avg_rate_of_profit_bp), gold: true },
+    { k: "Average rate of profit after rent · p̄′", v: formatBP(vitals.avg_rate_of_profit_bp), gold: true },
     { k: "Surplus-value · Σs", v: formatPence(vitals.surplus_pence), gold: false },
     { k: "Cost-price · Σc (c+v)", v: formatPence(vitals.cost_price_pence), gold: false },
     { k: "Capitals in motion", v: String(count), gold: false },

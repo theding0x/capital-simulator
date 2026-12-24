@@ -12,13 +12,14 @@ import (
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
+// ch43RisingOutcome is Table XXII.
 func ch43RisingOutcome() rent.RisingPriceDR2Outcome {
 	return rent.RisingPriceDR2Outcome{
-		Variant:                 rent.RisingPriceEventualityAVariant1,
-		TotalCapitalShillings:   500,
-		TotalRentShillings:      120,
-		TotalOutputBushels:      1500,
-		PricePerBushelShillings: 3,
+		Variant:               rent.RisingPriceEventualityBVariant1,
+		TotalCapitalShillings: 600,
+		TotalRentShillings:    450,
+		TotalOutputBushels:    156,
+		PricePerBushelPence:   90,
 	}
 }
 
@@ -57,9 +58,9 @@ func TestMemory_DR2Rising_CreateRisingPriceDR2Outcome_RoundTrip(t *testing.T) {
 	if saved.CreatedAt.IsZero() {
 		t.Error("expected CreatedAt to be assigned")
 	}
-	if saved.Variant != rent.RisingPriceEventualityAVariant1 {
-		t.Errorf("Variant = %d, want RisingPriceEventualityAVariant1 (%d)",
-			saved.Variant, rent.RisingPriceEventualityAVariant1)
+	if saved.Variant != rent.RisingPriceEventualityBVariant1 {
+		t.Errorf("Variant = %d, want RisingPriceEventualityBVariant1 (%d)",
+			saved.Variant, rent.RisingPriceEventualityBVariant1)
 	}
 }
 

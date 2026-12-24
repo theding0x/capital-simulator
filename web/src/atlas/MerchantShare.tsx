@@ -16,7 +16,9 @@ interface MerchantShareProps {
 export function MerchantShare({ distribution: d, capitals, aggregate }: MerchantShareProps) {
   if (capitals.length === 0) return null;
   const advanced = aggregate.total_social_capital_pence;
-  const profit = aggregate.surplus_pence;
+  const rent = d.trinity.rent_pence;
+  const profit = aggregate.surplus_pence - rent;
+  const price = aggregate.cost_price_pence + aggregate.surplus_pence;
   const merchants = { capital: d.merchant_capital_pence, profit: d.merchant_profit_pence };
   const producers = { capital: advanced - merchants.capital, profit: profit - merchants.profit };
   const full = aggregate.capital_mobility_bp >= 10000;
@@ -30,8 +32,8 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
         turnovers: days > 0 ? 360 / days : Infinity,
         capital: k.merchant_capital_pence,
         profit: k.merchant_profit_pence,
-        // On what the merchant pays: the cost-price and the producer's profit.
-        added: ratioBP(k.merchant_profit_pence, k.cost_price_pence + k.profit_pence - k.merchant_profit_pence),
+        // On what the merchant pays: the cost-price, the producer's profit and the farm's rent.
+        added: ratioBP(k.merchant_profit_pence, k.cost_price_pence + k.profit_pence + k.rent_pence - k.merchant_profit_pence),
       };
     })
     .sort((a, b) => b.turnovers - a.turnovers || a.name.localeCompare(b.name));
@@ -43,19 +45,21 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
       <h3 className="strat-h">The merchant sells, and draws a share</h3>
       <p className="strat-gloss">
         In pure buying and selling, merchant&rsquo;s capital <em>&ldquo;creates neither value nor surplus-value, but acts as middleman in their
-        realisation&rdquo;</em> (Ch. 17). It draws profit all the same. The producers sell to the merchants below
+        realisation&rdquo;</em> (Ch. 17). It takes its share of the profit all the same. The producers sell to the merchants below
         value, and the merchants&rsquo; profit is the part of the surplus-value which they give up.
+        {profit <= 0 && " This year no profit is left to share."}
       </p>
       <Reading
         title="The price of the year’s product"
         rate="of it is merchant’s profit"
-        rateBP={ratioBP(merchants.profit, aggregate.cost_price_pence + profit)}
+        rateBP={ratioBP(merchants.profit, price)}
         parts={[
           { label: "cost-price", pence: aggregate.cost_price_pence, tone: "k" },
           { label: "producers’ profit", pence: producers.profit, tone: "s" },
           { label: "merchants’ profit", pence: merchants.profit, tone: "m" },
+          { label: "rent", pence: rent, tone: "r" },
         ]}
-        value={aggregate.cost_price_pence + profit}
+        value={price}
       />
 
       <div className="gr-scroll">
@@ -64,7 +68,7 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
             <tr>
               <th scope="col">Capital</th>
               <th scope="col">Advanced</th>
-              <th scope="col">Profit</th>
+              <th scope="col">Profit after rent</th>
               <th scope="col">Rate of profit</th>
             </tr>
           </thead>
@@ -93,7 +97,7 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
         </table>
       </div>
       <p className="gr-note">
-        On the producers&rsquo; capital alone, the same surplus-value would be {formatBP(d.producers_rate_bp)}. This does not
+        On the producers&rsquo; capital alone, the same profit after rent would be {formatBP(d.producers_rate_bp)}. This does not
         mean that the merchant lowers the rate by existing. In Marx&rsquo;s example 180 on 900 is 20%, and with a
         merchant&rsquo;s 100 it is 18%; but without the merchant the producers would need 1,100 to do the selling
         themselves, and would earn 16 4/11%.
@@ -141,8 +145,8 @@ export function MerchantShare({ distribution: d, capitals, aggregate }: Merchant
         The oftener the merchant&rsquo;s capital turns over, the less each sale must add for the same
         yearly rate of profit (Ch. 18). {!full && "Here the rates still differ from trade to trade, and that breaks the order. "}
         Marx reckons that capital at the purchase price;
-        here it is counted at the cost of materials and wages, which makes the additions somewhat smaller. The days
-        to sell are assumptions.
+        here it is counted at the cost of materials and wages, which makes the additions somewhat smaller. The merchant who
+        buys from the farm also pays its rent in the price. The days to sell are assumptions.
       </p>
       <p className="gr-note">
         The merchant&rsquo;s clerks add no value either, but their unpaid labour enables the merchant{" "}

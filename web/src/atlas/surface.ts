@@ -3,8 +3,12 @@
  *
  * Each capital is a celestial body: a ring carrying the three coexisting arcs of
  * its circuit (M money · P production · C′ commodity), with value-dots travelling
- * the circumference — one lap per turnover, lingering in production. As a capital
- * accumulates it both GROWS and SPIRALS OUTWARD from the centre.
+ * the circumference — one lap per turnover, lingering in production. All rings share
+ * one orbit and one speed (orbit.ts seats them), so they never meet. As capital
+ * accumulates the rings grow and the orbit widens.
+ *
+ * "As it is" adds an outer band to each ring: the profit and rent the capital
+ * receives, in proportion to its size, divided by title.
  *
  * The alienation loop: when surplus (Σs) is pumped up from the abode below, gold
  * motes rise from the lower edge and are drawn into the orbits, thickening them.
@@ -13,24 +17,26 @@
  * Typed port of the design prototype's surface.js.
  */
 import type { ObservatorySnapshot } from "../types";
-import { clamp, lerp, hash, formatPence, formatBP } from "./animation";
+import { clamp, lerp, formatPence } from "./animation";
+import { orbitLayout, orbitPath, wantedRadius } from "./orbit";
+import type { FieldBox, OrbitLayout } from "./orbit";
+import { titlesOf } from "./titles";
+
+/** The two readings of the surface. */
+export type SurfaceView = "appears" | "is";
 
 type FieldCapital = ObservatorySnapshot["capitals"][number];
 
 interface Body {
   id: string;
   cap?: FieldCapital;
-  theta: number;
-  orbitSpeed: number;
   refTotal: number;
-  ang: number;
+  seat: number; // fraction of the orbit, eased toward the layout
+  outer: number; // radius of everything drawn for the ring, eased likewise
   dots: number[];
-  growth: number;
-  dist: number;
-  ringR: number;
   sx: number; // last-rendered screen centre x (CSS px)
   sy: number; // last-rendered screen centre y (CSS px)
-  sr: number; // last-rendered ring radius (CSS px)
+  sr: number; // last-rendered outer radius (CSS px)
 }
 
 interface Mote {
@@ -45,9 +51,34 @@ const GOLD: [number, number, number] = [200, 162, 64]; // surplus / value / mone
 const GOLD_HI: [number, number, number] = [232, 198, 96];
 const RED: [number, number, number] = [192, 57, 43]; // capital / production arc
 const LEAD: [number, number, number] = [74, 90, 138]; // necessary / constant / commodity arc
+const RED_HI: [number, number, number] = [212, 64, 48];
 const BONE: [number, number, number] = [244, 236, 216]; // value-dots
+// the titles, in the colours of the cards below (.gr-sw.e, .i, .r)
+const ENTERPRISE: [number, number, number] = [143, 116, 214];
+const INTEREST: [number, number, number] = [23, 165, 137];
+const RENT: [number, number, number] = [207, 102, 80];
 const rgba = (c: [number, number, number], a: number): string =>
   `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+const ORBIT_PER_SECOND = 0.003; // of the circumference, for every ring alike
+
+/** Thickness of the ring's arcs, as a part of its radius: the share of surplus-value. */
+function arcThickness(c: FieldCapital): number {
+  return 0.16 + clamp(c.surplus_pence / Math.max(1, c.total_pence), 0, 0.6) * 0.5;
+}
+
+/** Width of the outer band, as a part of the ring's radius: the profit and rent received
+ *  on each pound of capital. */
+function bandThickness(c: FieldCapital): number {
+  return clamp(((c.profit_pence + c.rent_pence) / Math.max(1, c.total_pence)) * 1.6, 0, 0.8);
+}
+
+/** Radius of all that is drawn for a ring, in either view, as a multiple of its own
+ *  radius. Both views use the same, so that switching moves nothing. */
+function reach(c: FieldCapital): number {
+  const arcs = arcThickness(c);
+  return Math.max(1 + arcs * 1.3, 1 + arcs / 2 + bandThickness(c) + 0.18);
+}
 
 // paced angle: lap-progress p∈[0,1) → fraction around the circle over arcs
 // [fm,fp,fc], lingering in P by `lingerP`× (the dot visibly slows in production).
@@ -105,7 +136,6 @@ export class AtlasSurface {
   private reduced = false;
   private running = true;
   private speed = 1;
-  private refMax = 0; // field reference total at load
   private t = 0; // seconds
   private _raf = 0;
   private _last = 0;
@@ -116,32 +146,56 @@ export class AtlasSurface {
   private _w = 0;
   private _h = 0;
   private _ro: ResizeObserver | null = null;
+  private box: FieldBox | null = null;
+  private layout: OrbitLayout | null = null; // where the rings are heading
+  private orbit = { cx: 0, cy: 0, a: 0, b: 0 }; // where they are
+  private phase = 0; // of the common orbit, 0–1
+  private view: SurfaceView = "appears";
+  private selectedId: string | null = null;
+  private stale = false; // something changed while the run is paused
   private hoveredId: string | null = null;
   private _onMove: ((e: PointerEvent) => void) | null = null;
   private _onLeave: (() => void) | null = null;
+  private _onClick: ((e: MouseEvent) => void) | null = null;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, onSelect: (id: string) => void) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
     this._resize(); // measure once up front; the observer keeps it current
-    this._onMove = (e: PointerEvent) => {
-      const mx = e.offsetX;
-      const my = e.offsetY;
-      const bodies: { id: string; sx: number; sy: number; sr: number }[] = [];
-      this.bodies.forEach((b) => {
-        if (b.cap) bodies.push({ id: b.id, sx: b.sx, sy: b.sy, sr: b.sr });
-      });
-      this.hoveredId = pickBody(bodies, mx, my);
-      this.canvas.style.cursor = this.hoveredId ? "pointer" : "default";
+    const at = (e: MouseEvent, tol: number) =>
+      pickBody([...this.bodies.values()].filter((b) => b.cap), e.offsetX, e.offsetY, tol);
+    const hover = (id: string | null) => {
+      if (id !== this.hoveredId) this.stale = true;
+      this.hoveredId = id;
+      this.canvas.style.cursor = id ? "pointer" : "default";
     };
-    this._onLeave = () => {
-      this.hoveredId = null;
-      this.canvas.style.cursor = "default";
+    this._onMove = (e) => {
+      // a finger has no hover, and would leave one behind
+      if (e.pointerType !== "touch") hover(at(e, 2));
+    };
+    this._onLeave = () => hover(null);
+    this._onClick = (e) => {
+      const id = at(e, 10);
+      if (id) onSelect(id);
     };
     this.canvas.addEventListener("pointermove", this._onMove);
     this.canvas.addEventListener("pointerleave", this._onLeave);
+    this.canvas.addEventListener("click", this._onClick);
   }
 
+  /** The part of the canvas in which the capitals orbit. */
+  setField(box: FieldBox) {
+    this.box = box;
+    this._arrange(true);
+  }
+  setView(view: SurfaceView) {
+    this.view = view;
+    this.stale = true;
+  }
+  setSelected(id: string | null) {
+    this.selectedId = id;
+    this.stale = true;
+  }
   setReduced(v: boolean) {
     this.reduced = v;
   }
@@ -154,8 +208,6 @@ export class AtlasSurface {
 
   setSnapshot(snap: ObservatorySnapshot) {
     this.snap = snap;
-    const max = snap.capitals.reduce((m, c) => Math.max(m, c.total_pence), 0);
-    if (this.refMax === 0 && max > 0) this.refMax = max;
     // surplus growth → loop pulse
     const s = snap.aggregate.surplus_pence;
     if (this._surplusPrev > 0) {
@@ -164,20 +216,21 @@ export class AtlasSurface {
     }
     this._surplusPrev = s;
 
-    snap.capitals.forEach((c, i) => {
+    const present = new Set(snap.capitals.map((c) => c.id));
+    this.bodies.forEach((b) => {
+      if (!present.has(b.id)) this.bodies.delete(b.id);
+    });
+    let seated = true;
+    snap.capitals.forEach((c) => {
       let b = this.bodies.get(c.id);
       if (!b) {
-        const h = hash(c.id);
+        seated = false;
         b = {
           id: c.id,
-          theta: ((h % 1000) / 1000) * Math.PI * 2, // orbital angle around p̄′
-          orbitSpeed: lerp(0.012, 0.05, ((h >> 3) % 100) / 100) * (c.turnover_number / 3),
           refTotal: c.total_pence || 1,
-          ang: i / snap.capitals.length, // seat angle (kept stable)
+          seat: 0,
+          outer: 0,
           dots: [0, 1 / 3, 2 / 3],
-          growth: 1,
-          dist: 0,
-          ringR: 0,
           sx: 0,
           sy: 0,
           sr: 0,
@@ -186,6 +239,7 @@ export class AtlasSurface {
       }
       b.cap = c;
     });
+    this._arrange(!seated);
     // paint immediately so the orrery is always composed, even where rAF is
     // throttled (hidden tabs / capture contexts); the rAF loop adds motion.
     try {
@@ -208,6 +262,7 @@ export class AtlasSurface {
       const dt = Math.min(0.05, (now - this._last) / 1000);
       this._last = now;
       if (this.running) this._frame(dt);
+      else if (this.stale) this._frame(0);
       this._raf = requestAnimationFrame(loop);
     };
     this._raf = requestAnimationFrame(loop);
@@ -219,11 +274,45 @@ export class AtlasSurface {
     this._ro = null;
     if (this._onMove) this.canvas.removeEventListener("pointermove", this._onMove);
     if (this._onLeave) this.canvas.removeEventListener("pointerleave", this._onLeave);
+    if (this._onClick) this.canvas.removeEventListener("click", this._onClick);
     this._onMove = null;
     this._onLeave = null;
+    this._onClick = null;
   }
   setRunning(v: boolean) {
     this.running = v;
+  }
+
+  /** Works out the seats anew; `atOnce` puts the rings there without easing. */
+  private _arrange(atOnce: boolean) {
+    const box = this.box;
+    const capitals = this.snap?.capitals;
+    if (!box || !capitals?.length) return;
+    const growths = capitals.map((c) => c.total_pence / (this.bodies.get(c.id)?.refTotal || 1));
+    const wanted = capitals.map((c, i) => wantedRadius(growths[i], box) * reach(c));
+    const mean = growths.reduce((n, g) => n + Math.log(Math.max(1, g)), 0) / growths.length;
+    this.layout = orbitLayout(wanted, box, Math.min(0.9 + 0.03 * mean, 1));
+    if (atOnce) this._ease(1);
+    this.stale = true;
+  }
+
+  /** Moves the rings the fraction `k` of the way to their seats. */
+  private _ease(k: number) {
+    const to = this.layout;
+    const capitals = this.snap?.capitals;
+    if (!to || !capitals || !this.box) return;
+    const o = this.orbit;
+    o.cx = lerp(o.cx, to.cx, k);
+    o.cy = lerp(o.cy, to.cy, k);
+    o.a = lerp(o.a, to.a, k);
+    o.b = lerp(o.b, to.b, k);
+    capitals.forEach((c, i) => {
+      const b = this.bodies.get(c.id);
+      if (!b || !this.box) return;
+      const outer = wantedRadius(c.total_pence / b.refTotal, this.box) * reach(c) * to.scale;
+      b.seat = lerp(b.seat, to.seats[i], k);
+      b.outer = lerp(b.outer, outer, k);
+    });
   }
 
   private _resize() {
@@ -234,6 +323,7 @@ export class AtlasSurface {
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
+      this.stale = true;
     }
     this._dpr = dpr;
     this._w = r.width;
@@ -246,12 +336,17 @@ export class AtlasSurface {
       H = this._h,
       dpr = this._dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.t += dt;
+    this.stale = false;
+    if (!this.reduced) this.t += dt;
     this._pulse = Math.max(0, this._pulse - dt * 0.35);
 
-    const cx = W / 2;
-    const cy = H * 0.46;
     const reduced = this.reduced;
+    this._ease(reduced || !this.running ? 1 : 0.08);
+    const box = this.box ?? { x: 0, y: 0, w: W, h: H };
+    const { a, b: semiMinor } = this.orbit;
+    const cx = this.layout ? this.orbit.cx : box.x + box.w / 2;
+    const cy = this.layout ? this.orbit.cy : box.y + box.h / 2;
+    const across = Math.min(box.w, box.h);
 
     // ---- ground: warm radial well toward the centre of gravity ----
     ctx.clearRect(0, 0, W, H);
@@ -265,14 +360,11 @@ export class AtlasSurface {
 
     if (!this.snap) return;
 
-    const baseDist = Math.min(W, H) * 0.16;
-    const distSpan = Math.min(W, H) * 0.32;
-
     // ---- centre of gravity: luminous gold core (p̄′) ----
     ctx.globalCompositeOperation = "lighter";
-    const coreR = Math.min(W, H) * (0.07 + 0.016 * Math.sin(this.t * 1.3) + this._pulse * 0.03);
+    const coreR = across * (0.07 + 0.016 * Math.sin(this.t * 1.3) + this._pulse * 0.03);
     const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 6.5);
-    const coreA = 0.7 * depthDim;
+    const coreA = 0.45 * depthDim; // the rate is read on it
     core.addColorStop(0, rgba(GOLD_HI, 1.0 * coreA));
     core.addColorStop(0.18, rgba(GOLD, 0.6 * coreA));
     core.addColorStop(0.5, rgba([120, 80, 30], 0.28 * coreA));
@@ -281,46 +373,37 @@ export class AtlasSurface {
     ctx.beginPath();
     ctx.arc(cx, cy, coreR * 6.5, 0, Math.PI * 2);
     ctx.fill();
-    // dense core
-    ctx.fillStyle = rgba(GOLD_HI, 0.6 * depthDim);
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreR * 0.42, 0, Math.PI * 2);
-    ctx.fill();
     ctx.globalCompositeOperation = "source-over";
 
     // ---- faint gravitation guide rings ----
     ctx.strokeStyle = rgba(GOLD, 0.05 * depthDim);
     ctx.lineWidth = 1;
-    for (let i = 1; i <= 3; i++) {
+    for (const part of [0.6, 0.8, 1]) {
       ctx.beginPath();
-      ctx.arc(cx, cy, baseDist + (distSpan / 3) * i * 0.8, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, a * part, semiMinor * part, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     // ---- bodies ----
     const lingerP = 2.4;
+    const asItIs = this.view === "is";
+    const allCapital = this.snap.capitals.reduce((n, c) => n + c.total_pence, 0);
+    const distribution = this.snap.distribution;
+    // the orbit waits while a ring is pointed at, so that it can be chosen
+    if (!reduced && this.running && this.hoveredId === null) {
+      this.phase = (this.phase + ORBIT_PER_SECOND * dt * this.speed) % 1;
+    }
+    const path = orbitPath(a, semiMinor);
     this.bodies.forEach((b) => {
       const c = b.cap;
       if (!c) return;
-      const growth = c.total_pence / b.refTotal;
-      b.growth = lerp(b.growth || growth, growth, 0.08);
-      // accumulation → spiral outward + enlarge. Capitals drawing the average
-      // profit all grow at one rate, so growth is read on a log scale: it stays
-      // visible for some 200 periods and the field stays in frame.
-      const logGrowth = Math.log(Math.max(1, b.growth));
-      const norm = Math.min(1 + 0.05 * logGrowth, 1.25);
-      const targetDist = baseDist + distSpan * norm;
-      b.dist = lerp(b.dist || targetDist, targetDist, 0.06);
-      if (!reduced) b.theta += b.orbitSpeed * dt * this.speed * (this.running ? 1 : 0);
-
-      const bx = cx + Math.cos(b.theta) * b.dist;
-      const by = cy + Math.sin(b.theta) * b.dist * 0.72; // ecliptic squash — keep the field a horizontal band
-
-      const ringR = Math.min(W, H) * Math.min(0.062 * (1 + 0.12 * logGrowth), 0.1);
-      b.ringR = ringR;
+      const at = path(b.seat + this.phase);
+      const bx = cx + at.x;
+      const by = cy + at.y;
+      const ringR = b.outer / reach(c);
       b.sx = bx;
       b.sy = by;
-      b.sr = ringR;
+      b.sr = b.outer;
 
       const halted = c.status === "halted";
       const sum = c.money_pence + c.production_pence + c.commodity_pence || 1;
@@ -328,12 +411,11 @@ export class AtlasSurface {
         fp = c.production_pence / sum,
         fc = c.commodity_pence / sum;
 
-      // ring thickness swells with surplus share + loop pulse (dead labour towering)
-      const surplusShare = clamp(c.surplus_pence / Math.max(1, c.total_pence), 0, 0.6);
-      const sw = clamp(ringR * (0.16 + surplusShare * 0.5 + this._pulse * 0.12), 3, ringR * 0.7);
+      const sw = ringR * arcThickness(c);
       const isHovered = this.hoveredId === c.id;
-      const hoverDim =
-        this.hoveredId === null ? 1 : isHovered ? 1 : 0.3;
+      const isSelected = this.selectedId === c.id;
+      const pointed = this.hoveredId ?? this.selectedId;
+      const hoverDim = pointed === null || isHovered || isSelected ? 1 : this.hoveredId ? 0.35 : 0.6;
       const dim = (halted ? 0.32 : depthDim) * hoverDim;
 
       // base track
@@ -344,14 +426,12 @@ export class AtlasSurface {
       ctx.arc(bx, by, ringR, 0, Math.PI * 2);
       ctx.stroke();
 
-      if (isHovered) {
-        ctx.globalCompositeOperation = "lighter";
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = rgba(GOLD_HI, 0.5 * depthDim);
+      if (isHovered || isSelected) {
+        ctx.lineWidth = isSelected ? 2 : 1;
+        ctx.strokeStyle = rgba(BONE, 0.85 * depthDim);
         ctx.beginPath();
-        ctx.arc(bx, by, ringR + sw * 0.5 + 3, 0, Math.PI * 2);
+        ctx.arc(bx, by, b.outer - 1, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.globalCompositeOperation = "source-over";
       }
 
       // three arcs (additive bloom = fat translucent + crisp)
@@ -366,23 +446,31 @@ export class AtlasSurface {
         const s = -Math.PI / 2 + (seg.a0 + gap) * TAU;
         const e = -Math.PI / 2 + (seg.a1 - gap) * TAU;
         if (e <= s) continue;
-        ctx.globalCompositeOperation = "lighter";
-        ctx.lineWidth = sw * 2.6;
-        ctx.strokeStyle = rgba(seg.col, 0.16 * dim);
-        ctx.beginPath();
-        ctx.arc(bx, by, ringR, s, e);
-        ctx.stroke();
-        ctx.lineWidth = sw * 1.5;
-        ctx.strokeStyle = rgba(seg.col, 0.14 * dim);
-        ctx.beginPath();
-        ctx.arc(bx, by, ringR, s, e);
-        ctx.stroke();
-        ctx.globalCompositeOperation = "source-over";
+        if (!asItIs) {
+          // the glow brightens as the mass of surplus-value grows
+          ctx.globalCompositeOperation = "lighter";
+          ctx.lineWidth = sw * 2.6;
+          ctx.strokeStyle = rgba(seg.col, (0.16 + this._pulse * 0.1) * dim);
+          ctx.beginPath();
+          ctx.arc(bx, by, ringR, s, e);
+          ctx.stroke();
+          ctx.lineWidth = sw * 1.5;
+          ctx.strokeStyle = rgba(seg.col, 0.14 * dim);
+          ctx.beginPath();
+          ctx.arc(bx, by, ringR, s, e);
+          ctx.stroke();
+          ctx.globalCompositeOperation = "source-over";
+        }
         ctx.lineWidth = sw;
-        ctx.strokeStyle = rgba(seg.col, 0.95 * dim);
+        ctx.strokeStyle = rgba(seg.col, (asItIs ? 0.4 : 0.95) * dim);
         ctx.beginPath();
         ctx.arc(bx, by, ringR, s, e);
         ctx.stroke();
+      }
+
+      if (asItIs) {
+        const titles = titlesOf(c, distribution, allCapital);
+        this._drawTitles(bx, by, ringR, sw, bandThickness(c) * ringR, titles, dim);
       }
 
       // value-dots travelling the circuit
@@ -396,7 +484,7 @@ export class AtlasSurface {
         ctx.globalCompositeOperation = "lighter";
         ctx.fillStyle = rgba(BONE, 0.5 * dim);
         ctx.beginPath();
-        ctx.arc(dx, dy, sw * 0.9, 0, Math.PI * 2);
+        ctx.arc(dx, dy, sw * (asItIs ? 0.5 : 0.9), 0, Math.PI * 2);
         ctx.fill();
         ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = rgba(BONE, 0.95 * dim);
@@ -409,7 +497,7 @@ export class AtlasSurface {
         ctx.fillStyle = rgba([138, 133, 120], 0.5);
         ctx.font = "9px 'IBM Plex Mono', monospace";
         ctx.textAlign = "center";
-        ctx.fillText("halted", bx, by + ringR + 12);
+        ctx.fillText("halted", bx, by + 3);
       }
     });
 
@@ -448,79 +536,75 @@ export class AtlasSurface {
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, W, H);
 
-    // ---- hover readout (drawn last, above the field) ----
-    if (this.hoveredId) {
-      const hb = this.bodies.get(this.hoveredId);
-      if (hb && hb.cap) this._drawCard(hb);
+    // ---- the name of the ring pointed at (last, above the field) ----
+    const named = this.hoveredId ? this.bodies.get(this.hoveredId) : undefined;
+    if (named?.cap) this._drawName(named, named.cap);
+  }
+
+  /** The outer band: what the capital receives, clockwise from the top. Where interest
+   *  exceeds the profit it fills the profit's place, and a broken rim marks the loss. */
+  private _drawTitles(
+    x: number,
+    y: number,
+    ringR: number,
+    sw: number,
+    width: number,
+    titles: ReturnType<typeof titlesOf>,
+    dim: number
+  ) {
+    const ctx = this.ctx;
+    const inner = ringR + sw / 2 + ringR * 0.06;
+    const band = titles.total > 0 ? Math.max(1.5, width) : 0;
+    const loss = titles.enterprise < 0;
+    const parts = [
+      { col: ENTERPRISE, pence: Math.max(0, titles.enterprise) },
+      { col: INTEREST, pence: Math.max(0, loss ? titles.total - titles.rent : titles.interest) },
+      { col: RENT, pence: Math.max(0, titles.rent) },
+    ].filter((p) => p.pence > 0);
+    if (band > 0) {
+      const gap = parts.length > 1 ? 0.03 : 0;
+      let from = -Math.PI / 2;
+      ctx.lineWidth = band;
+      for (const p of parts) {
+        const to = from + (p.pence / titles.total) * Math.PI * 2;
+        if (to - gap > from + gap) {
+          ctx.strokeStyle = rgba(p.col, dim);
+          ctx.beginPath();
+          ctx.arc(x, y, inner + band / 2, from + gap, to - gap);
+          ctx.stroke();
+        }
+        from = to;
+      }
+    }
+    if (titles.enterprise <= -50) {
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = rgba(RED_HI, dim);
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.arc(x, y, inner + band + ringR * 0.05, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
   }
 
-  /** Canvas readout for the hovered capital, anchored beside its ring. */
-  private _drawCard(b: Body) {
-    const c = b.cap;
-    if (!c) return;
+  private _drawName(b: Body, c: FieldCapital) {
     const ctx = this.ctx;
-    const W = this._w;
-
-    const pad = 12;
-    const cw = 196;
-    const lineH = 17;
-    const rows = 8; // C, s', p', M, P, C', s, n
-    const ch = pad * 2 + rows * lineH;
-
-    // anchor right of the ring, flip left near the edge, clamp vertically
-    let x = b.sx + b.sr + 14;
-    if (x + cw > W - 6) x = b.sx - b.sr - 14 - cw;
-    x = clamp(x, 6, Math.max(6, W - cw - 6));
-    let y = b.sy - ch / 2;
-    y = clamp(y, 6, Math.max(6, this._h - ch - 6));
-
-    // panel
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = "rgba(12,12,16,0.9)";
+    const text = `${c.name} · ${formatPence(c.total_pence)}`;
+    ctx.font = "12px 'IBM Plex Sans', sans-serif";
+    const w = ctx.measureText(text).width + 20;
+    const x = clamp(b.sx - w / 2, 6, Math.max(6, this._w - w - 6));
+    const above = b.sy - b.sr - 32;
+    const y = above > 54 ? above : b.sy + b.sr + 8;
+    ctx.fillStyle = "rgba(12,12,16,0.92)";
     ctx.strokeStyle = "rgba(200,162,64,0.35)";
     ctx.lineWidth = 1;
-    this._roundRect(x, y, cw, ch, 6);
+    this._roundRect(x, y, w, 24, 6);
     ctx.fill();
     ctx.stroke();
-
-    const lx = x + pad; // label column
-    const rx = x + cw - pad; // value column (right-aligned)
-    let ty = y + pad + 12;
-
-    const pprime = c.total_pence > 0 ? Math.round((c.surplus_pence / c.total_pence) * 10000) : 0;
-
-    const row = (label: string, value: string, col: [number, number, number]) => {
-      ctx.font = "10px 'IBM Plex Mono', monospace";
-      ctx.textAlign = "left";
-      ctx.fillStyle = "rgba(168,162,148,0.9)";
-      ctx.fillText(label, lx, ty);
-      ctx.textAlign = "right";
-      ctx.fillStyle = rgba(col, 0.95);
-      ctx.fillText(value, rx, ty);
-      ty += lineH;
-    };
-
-    row("C  advanced", formatPence(c.total_pence), BONE);
-    // rates of its own: the average s′ and the general p̄′ are results of the whole
-    row("s′ own rate", formatBP(c.surplus_rate_bp), RED);
-    row("p′ own rate", formatBP(pprime), GOLD_HI);
-    // the three coexisting arcs of the circuit, each tinted to its ring colour,
-    // one per row so values never collide at large magnitudes
-    row("M  money", formatPence(c.money_pence), GOLD_HI);
-    row("P  production", formatPence(c.production_pence), RED);
-    row("C′ commodity", formatPence(c.commodity_pence), LEAD);
-    row("s  surplus", formatPence(c.surplus_pence), GOLD);
-    row("n  turnover", c.turnover_number.toFixed(1), BONE);
-
-    // halted tag, top-right corner (only non-numeric element)
-    if (c.status === "halted") {
-      ctx.font = "9px 'IBM Plex Mono', monospace";
-      ctx.textAlign = "right";
-      ctx.fillStyle = "rgba(138,133,120,0.8)";
-      ctx.fillText("halted", x + cw - 8, y + 12);
-    }
-    ctx.textAlign = "left"; // restore default so later text draws aren't right-aligned
+    ctx.fillStyle = rgba(BONE, 0.95);
+    ctx.textAlign = "center";
+    ctx.fillText(text, x + w / 2, y + 16);
+    ctx.textAlign = "left";
   }
 
   /** Path a rounded rectangle (caller fills/strokes). */
@@ -533,9 +617,5 @@ export class AtlasSurface {
     ctx.arcTo(x, y + h, x, y, r);
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
-  }
-
-  centre() {
-    return { x: this._w / 2, y: this._h * 0.46 };
   }
 }

@@ -1,8 +1,8 @@
 // Package httpapi — handler tests for Vol. III Ch. 43 DR II Rising Price
 // endpoints. Fixtures drawn from Engels Table XI: base_rent=0, increment=12,
-// num_grades=5 → sequence=[0,12,24,36,48]; total_rent=120, total_capital=250,
-// total_output=70 bushels, price_per_bushel=6 shillings (variant 3, inferior
-// soil 'a' regulates with constant productivity).
+// num_grades=5 → sequence=[0,12,24,36,48], and Table XXII (variant 3, inferior
+// soil 'a' regulates with constant productivity): total_rent = 15 × 30 = 450s,
+// total_capital=600s, total_output=156 bushels, price = 7½s (90d) a bushel.
 package httpapi
 
 import (
@@ -39,13 +39,13 @@ func newDR2RisingTestServer(t *testing.T) (*httptest.Server, *store.Memory) {
 // ── POST /v1/rent/rising-price-outcomes — happy path ─────────────────────────
 
 // TestCreateRisingPriceDR2Outcome_HappyPath uses Engels Ch. 43 variant 3
-// (inferior soil 'a' regulates, constant productivity): total_capital=250s,
-// total_rent=120s, total_output=70 bushels, price_per_bushel=6s.
+// (inferior soil 'a' regulates, constant productivity), Table XXII. The second
+// 50s on each of the six soils raises the price from 6s to 7½s a bushel.
 func TestCreateRisingPriceDR2Outcome_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":3,"total_capital_shillings":250,"total_rent_shillings":120,"total_output_bushels":70,"price_per_bushel_shillings":6}`
+	body := `{"variant":3,"total_capital_shillings":600,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -67,6 +67,9 @@ func TestCreateRisingPriceDR2Outcome_HappyPath(t *testing.T) {
 	if saved.ID == "" {
 		t.Error("response id must be non-empty")
 	}
+	if saved.TotalRentShillings != 450 || saved.PricePerBushelPence != 90 {
+		t.Errorf("rent %ds at %dd, want 450s at 90d", saved.TotalRentShillings, saved.PricePerBushelPence)
+	}
 }
 
 // ── POST /v1/rent/rising-price-outcomes — validation failures ────────────────
@@ -75,7 +78,7 @@ func TestCreateRisingPriceDR2Outcome_VariantZero_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":0,"total_capital_shillings":250,"total_rent_shillings":120,"total_output_bushels":70,"price_per_bushel_shillings":6}`
+	body := `{"variant":0,"total_capital_shillings":600,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -91,7 +94,7 @@ func TestCreateRisingPriceDR2Outcome_VariantSix_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":6,"total_capital_shillings":250,"total_rent_shillings":120,"total_output_bushels":70,"price_per_bushel_shillings":6}`
+	body := `{"variant":6,"total_capital_shillings":600,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -107,7 +110,7 @@ func TestCreateRisingPriceDR2Outcome_ZeroCapital_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":3,"total_capital_shillings":0,"total_rent_shillings":120,"total_output_bushels":70,"price_per_bushel_shillings":6}`
+	body := `{"variant":3,"total_capital_shillings":0,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -123,7 +126,7 @@ func TestCreateRisingPriceDR2Outcome_ZeroPrice_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":3,"total_capital_shillings":250,"total_rent_shillings":120,"total_output_bushels":70,"price_per_bushel_shillings":0}`
+	body := `{"variant":3,"total_capital_shillings":600,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":0}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -131,7 +134,7 @@ func TestCreateRisingPriceDR2Outcome_ZeroPrice_Returns422(t *testing.T) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("status = %d, want 422 for price_per_bushel_shillings=0", res.StatusCode)
+		t.Errorf("status = %d, want 422 for price_per_bushel_pence=0", res.StatusCode)
 	}
 }
 

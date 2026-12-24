@@ -11,7 +11,8 @@ interface Advance {
   v: number;
   s: number;
   advanced: number;
-  received: number; // the profit drawn after equalisation
+  received: number; // the profit drawn, after rent and equalisation
+  rent: number; // paid out of its product to landowners
 }
 
 const ALL = "The total social capital";
@@ -31,19 +32,20 @@ export function GeneralRate({ capitals, aggregate }: { capitals: FieldCapital[];
   const one = capitals.find((k) => k.id === selected);
   const sum = (pick: (k: FieldCapital) => number) => capitals.reduce((total, k) => total + pick(k), 0);
   const shown: Advance = one
-    ? { name: one.name, c: one.constant_pence, v: one.variable_pence, s: one.surplus_pence, advanced: one.total_pence, received: one.profit_pence }
+    ? { name: one.name, c: one.constant_pence, v: one.variable_pence, s: one.surplus_pence, advanced: one.total_pence, received: one.profit_pence, rent: one.rent_pence }
     : {
         name: ALL,
         c: sum((k) => k.constant_pence),
         v: sum((k) => k.variable_pence),
         s: aggregate.surplus_pence,
         advanced: aggregate.total_social_capital_pence,
-        received: aggregate.surplus_pence,
+        received: sum((k) => k.profit_pence),
+        rent: sum((k) => k.rent_pence),
       };
 
   return (
     <>
-      <ProfitForm shown={shown} onClear={one ? () => setSelected(null) : undefined} />
+      <ProfitForm shown={shown} afterRentBP={aggregate.avg_rate_of_profit_bp} onClear={one ? () => setSelected(null) : undefined} />
       <Equalisation
         capitals={capitals}
         aggregate={aggregate}
@@ -55,8 +57,8 @@ export function GeneralRate({ capitals, aggregate }: { capitals: FieldCapital[];
 }
 
 /** Ch. 1–7: one bar read twice. */
-function ProfitForm({ shown, onClear }: { shown: Advance; onClear?: () => void }) {
-  const { c, v, s, advanced, received } = shown;
+function ProfitForm({ shown, afterRentBP, onClear }: { shown: Advance; afterRentBP: number; onClear?: () => void }) {
+  const { c, v, s, advanced, received, rent } = shown;
   const value = c + v + s;
   return (
     <section className="gr-card" data-testid="profit-form">
@@ -100,8 +102,18 @@ function ProfitForm({ shown, onClear }: { shown: Advance; onClear?: () => void }
       />
       {Math.abs(received - s) >= 50 && (
         <p className="gr-note">
-          This is the product at its value. Competition gives this capital {formatPence(received)} of profit
-          instead of {formatPence(s)}, as the table below shows.
+          {onClear ? (
+            <>
+              This is the product at its value, with its surplus-value not yet divided. At the price it
+              fetches, this capital draws {formatPence(received)} of profit
+              {rent > 0 && <>, and {formatPence(rent)} goes to landowners as rent</>}, as the table below shows.
+            </>
+          ) : (
+            <>
+              The surplus-value is not yet divided here. Landowners receive {formatPence(rent)} of it as rent.
+              Capitals draw the remaining {formatPence(received)}, which is {formatBP(afterRentBP)} of what they advanced.
+            </>
+          )}
         </p>
       )}
     </section>
@@ -167,13 +179,14 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
       own: ratioBP(k.surplus_pence, k.total_pence),
       received: ratioBP(k.profit_pence, k.total_pence),
       value: k.cost_price_pence + k.surplus_pence,
-      price: k.cost_price_pence + k.profit_pence,
+      price: k.cost_price_pence + k.profit_pence + k.rent_pence,
     }))
     .sort((a, b) => a.composition - b.composition || a.id.localeCompare(b.id));
   const top = Math.max(...rows.map((r) => Math.max(r.own, r.received)), general, 1) * 1.04;
   const values = rows.reduce((t, r) => t + r.value, 0);
   const prices = rows.reduce((t, r) => t + r.price, 0);
   const profits = rows.reduce((t, r) => t + r.profit_pence, 0);
+  const rents = rows.reduce((t, r) => t + r.rent_pence, 0);
 
   return (
     <section className="gr-card" data-testid="general-rate">
@@ -183,21 +196,23 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
         Each trade produces surplus-value at its own rate on its capital.{" "}
         {full ? (
           <>
-            Competition redistributes the total, so that equal capitals draw equal profits, whatever they
-            produced. The commodities then sell not at their values but at{" "}
+            Competition redistributes what rent leaves of the total, so that equal capitals draw equal
+            profits, whatever they produced. The commodities then sell not at their values but at{" "}
             <span className="g">prices of production</span>: cost-price plus the general rate on the
-            capital advanced.
+            capital advanced. The price of the farm&rsquo;s product also contains the rent, which goes to landowners.
           </>
         ) : applied > 0 ? (
           <>
-            Competition redistributes the total only in part, so that the rates received stop short of the
-            general rate, and prices stand between values and{" "}
-            <span className="g">prices of production</span>.
+            Competition redistributes what rent leaves of the total only in part, so that the rates received
+            stop short of the general rate, and prices go only part of the way to{" "}
+            <span className="g">prices of production</span>. The price of the farm&rsquo;s product also
+            contains the rent, which goes to landowners.
           </>
         ) : (
           <>
-            Nothing redistributes it: the commodities sell at their values, and equal capitals draw
-            unequal profits.
+            Competition redistributes nothing: each capital keeps the surplus-value it produced, less its part of
+            the rent, and equal capitals draw unequal profits. Only differential rent, which
+            all trades bear, still parts the prices from the values.
           </>
         )}
       </p>
@@ -207,10 +222,10 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
           <i className="gr-dot own" /> own rate, s &divide; capital advanced
         </span>
         <span>
-          <i className="gr-dot got" /> rate received
+          <i className="gr-dot got" /> rate received, after rent
         </span>
         <span>
-          <i className="gr-rule" /> general rate {formatBP(general)}
+          <i className="gr-rule" /> general rate after rent, {formatBP(general)}
         </span>
       </div>
 
@@ -227,7 +242,8 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
                 <span>{formatBP(top)}</span>
               </th>
               <th scope="col">Value</th>
-              <th scope="col">{full ? "Price of production" : "Price"}</th>
+              <th scope="col">Rent</th>
+              <th scope="col">Price</th>
               <th scope="col">Difference</th>
             </tr>
           </thead>
@@ -257,6 +273,7 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
                   </div>
                 </td>
                 <td>{formatPence(r.value)}</td>
+                <td>{r.rent_pence > 0 ? formatPence(r.rent_pence) : "–"}</td>
                 <td>{formatPence(r.price)}</td>
                 <td>{signed(r.price - r.value)}</td>
               </tr>
@@ -266,10 +283,11 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
             <tr>
               <th scope="row">All {rows.length}</th>
               <td>{(sumOf(rows, "constant_pence") / Math.max(sumOf(rows, "variable_pence"), 1)).toFixed(1)}</td>
-              <td>{formatBP(general)}</td>
+              <td>{formatBP(aggregate.surplus_rate_on_capital_bp)}</td>
               <td>{formatBP(ratioBP(profits, aggregate.total_social_capital_pence))}</td>
               <td />
               <td>{formatPence(values)}</td>
+              <td>{formatPence(rents)}</td>
               <td>{formatPence(prices)}</td>
               <td>{signed(prices - values)}</td>
             </tr>
@@ -278,17 +296,18 @@ function Equalisation({ capitals, aggregate, selected, onSelect }: EqualisationP
       </div>
 
       <p className="gr-note">
-        &Sigma; prices {prices === values ? "=" : "≠"} &Sigma; values, and &Sigma; profit {formatPence(profits)}{" "}
-        {profits === aggregate.surplus_pence ? "=" : "≠"} &Sigma; surplus-value {formatPence(aggregate.surplus_pence)}.
-        The rates differ for two reasons: the composition of the capitals, and each trade&rsquo;s own rate
-        of surplus-value, which Ch. 9 assumes to be equal. Choose a trade to read its product in the bars
+        Price = cost-price + profit + rent. &Sigma; prices {prices === values ? "=" : "≠"} &Sigma; values, and &Sigma;
+        profit {formatPence(profits)} + &Sigma; rent {formatPence(rents)}{" "}
+        {profits + rents === aggregate.surplus_pence ? "=" : "≠"} &Sigma; surplus-value {formatPence(aggregate.surplus_pence)}.
+        The trades&rsquo; own rates differ with the composition of the capitals, with their turnover, and with each
+        trade&rsquo;s own rate of surplus-value, which Ch. 9 assumes to be equal. Choose a trade to read its product in the bars
         above. Figures are rounded to the pound.
       </p>
 
       <div className="gr-lever">
         <Lever
           label="Mobility of capital"
-          sub="0%: sale at values · 100%: sale at prices of production"
+          sub="0%: each trade keeps its own · 100%: sale at prices of production"
           value={mobility}
           display={`${mobility / 100}%`}
           min={0}

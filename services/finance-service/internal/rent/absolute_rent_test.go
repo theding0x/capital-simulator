@@ -8,33 +8,102 @@
 package rent
 
 import (
+	"errors"
 	"testing"
 )
 
-// TestComputeAbsoluteRentLabourMinutes verifies max(0, S−P) using Marx Ch. 45 numerics.
-func TestComputeAbsoluteRentLabourMinutes(t *testing.T) {
+// ch45Composition returns C:V against the chapter's social average of 80:20.
+func ch45Composition(c, v int64) AgriculturalComposition {
+	return AgriculturalComposition{
+		ConstantCapitalBP:    c,
+		VariableCapitalBP:    v,
+		CompositionRatioBP:   ComputeCompositionRatioBP(c, v),
+		SocialAverageRatioBP: ComputeCompositionRatioBP(80, 20),
+	}
+}
+
+// TestComputeAbsoluteRent verifies max(0, S−P) below the social-average
+// composition and zero at or above it, whatever S and P are said to be.
+func TestComputeAbsoluteRent(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		name          string
+		c, v          int64
 		surplusValue  int64
 		averageProfit int64
 		want          int64
 	}{
-		{"surplus exceeds average: rent = difference", 40, 20, 20},
-		{"surplus equals average: rent = zero", 20, 20, 0},
-		{"surplus below average: clamped to zero", 10, 20, 0},
+		{"60:40, surplus exceeds average: rent = difference", 60, 40, 40, 20, 20},
+		{"60:40, surplus equals average: rent = zero", 60, 40, 20, 20, 0},
+		{"60:40, surplus below average: clamped to zero", 60, 40, 10, 20, 0},
+		{"80:20, at the social average: absolute rent disappears", 80, 20, 40, 20, 0},
+		{"90:10, above the social average: absolute rent disappears", 90, 10, 40, 20, 0},
 	}
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := ComputeAbsoluteRentLabourMinutes(tc.surplusValue, tc.averageProfit)
+			got := ComputeAbsoluteRent(ch45Composition(tc.c, tc.v), tc.surplusValue, tc.averageProfit)
 			if got != tc.want {
-				t.Errorf("ComputeAbsoluteRentLabourMinutes(%d, %d) = %d, want %d",
-					tc.surplusValue, tc.averageProfit, got, tc.want)
+				t.Errorf("ComputeAbsoluteRent(%d:%d, %d, %d) = %d, want %d",
+					tc.c, tc.v, tc.surplusValue, tc.averageProfit, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestNewAbsoluteRent_Bounds: the rent "forms the excess of value over the price
+// of production, or a part of it", here value 140, price of production 120.
+func TestNewAbsoluteRent_Bounds(t *testing.T) {
+	t.Parallel()
+	part := func(n int64) *int64 { return &n }
+	gap := ValuePriceGap{ID: "gap", GapLabourMinutes: ComputeValuePriceGap(140, 120)}
+	below, average := ch45Composition(60, 40), ch45Composition(80, 20)
+
+	cases := []struct {
+		name        string
+		composition AgriculturalComposition
+		gap         ValuePriceGap
+		surplus     int64
+		taken       *int64
+		want        int64
+		wantErr     error
+	}{
+		{"whole excess by default", below, gap, 40, nil, 20, nil},
+		{"whole excess stated", below, gap, 40, part(20), 20, nil},
+		{"a part of it", below, gap, 40, part(12), 12, nil},
+		{"none of it", below, gap, 40, part(0), 0, nil},
+		{"above the gap", below, gap, 40, part(21), 0, ErrAbsoluteRentAboveGap},
+		{"excess above the gap", below, gap, 50, nil, 0, ErrAbsoluteRentAboveGap},
+		{"above surplus-value less profit", below, gap, 30, part(15), 0, ErrAbsoluteRentAboveExcess},
+		{"at the average composition", average, gap, 40, nil, 0, nil},
+		{"at the average composition, rent claimed", average, gap, 40, part(5), 0, ErrAbsoluteRentAboveExcess},
+		{"value below price of production", average, ValuePriceGap{GapLabourMinutes: -40}, 10, nil, 0, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := NewAbsoluteRent("P1", tc.composition, tc.gap, tc.surplus, 20, tc.taken)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if got.AbsoluteRentLabourMinutes != tc.want {
+				t.Errorf("rent = %d, want %d", got.AbsoluteRentLabourMinutes, tc.want)
+			}
+		})
+	}
+}
+
+func TestNewAbsoluteRentLimit(t *testing.T) {
+	t.Parallel()
+	if l, err := NewAbsoluteRentLimit(20, 20); err != nil || !l.IsAtLimit {
+		t.Errorf("20 of 20 = %+v, %v; want at limit", l, err)
+	}
+	if l, err := NewAbsoluteRentLimit(20, 12); err != nil || l.IsAtLimit {
+		t.Errorf("12 of 20 = %+v, %v; want below limit", l, err)
+	}
+	if _, err := NewAbsoluteRentLimit(20, 21); !errors.Is(err, ErrAbsoluteRentAboveLimit) {
+		t.Errorf("21 of 20: err = %v, want ErrAbsoluteRentAboveLimit", err)
 	}
 }
 
@@ -47,10 +116,10 @@ func TestComputeCompositionRatioBP(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name               string
-		constantCapitalBP  int64
-		variableCapitalBP  int64
-		want               int64
+		name              string
+		constantCapitalBP int64
+		variableCapitalBP int64
+		want              int64
 	}{
 		{"agriculture 60:40 → 15000", 60, 40, 15000},
 		{"manufacturing 80:20 → 40000", 80, 20, 40000},
@@ -100,8 +169,7 @@ func TestComputeValuePriceGap(t *testing.T) {
 }
 
 // TestComputeIsBelowAverage pins the precondition for absolute rent: agriculture's
-// organic composition must be strictly below the social average. At or above parity
-// there is no value–price excess, so absolute rent is zero (surplus == avg profit).
+// organic composition must be strictly below the social average.
 func TestComputeIsBelowAverage(t *testing.T) {
 	t.Parallel()
 	if !ComputeIsBelowAverage(5000, 7000) {
@@ -112,9 +180,6 @@ func TestComputeIsBelowAverage(t *testing.T) {
 	}
 	if ComputeIsBelowAverage(8000, 7000) {
 		t.Error("composition above the average is not below average")
-	}
-	if got := ComputeAbsoluteRentLabourMinutes(5000, 5000); got != 0 {
-		t.Errorf("absolute rent at composition parity (surplus == avg profit) = %d, want 0", got)
 	}
 }
 

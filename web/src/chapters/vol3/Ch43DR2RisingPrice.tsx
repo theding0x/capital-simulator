@@ -10,11 +10,11 @@ import type {
 import "./Ch43DR2RisingPrice.css";
 
 const VARIANT_LABELS: Record<RisingPriceVariant, string> = {
-  1: "Eventuality A — constant productivity",
-  2: "Eventuality B — decreasing productivity",
-  3: "Eventuality B — increasing productivity",
-  4: "Eventuality A — total rent doubles",
-  5: "Eventuality B — mixed result",
+  1: "Eventuality A (soil A regulates) — constant productivity",
+  2: "Eventuality A (soil A regulates) — decreasing productivity",
+  3: "Eventuality B (inferior soil a regulates) — constant productivity",
+  4: "Eventuality B (inferior soil a regulates) — decreasing productivity",
+  5: "Eventuality B (inferior soil a regulates) — increasing productivity",
 };
 
 export function Ch43DR2RisingPrice() {
@@ -40,11 +40,11 @@ export function Ch43DR2RisingPrice() {
   const [lastSequenceResult, setLastSequenceResult] = useState<CreateRentSequenceResponse | null>(null);
 
   // Rising-price outcome form
-  const [variant, setVariant] = useState<RisingPriceVariant>(1);
-  const [totalCapitalShillings, setTotalCapitalShillings] = useState(250);
-  const [totalRentShillings, setTotalRentShillings] = useState(120);
-  const [totalOutputBushels, setTotalOutputBushels] = useState(70);
-  const [pricePerBushelShillings, setPricePerBushelShillings] = useState(6);
+  const [variant, setVariant] = useState<RisingPriceVariant>(3);
+  const [totalCapitalShillings, setTotalCapitalShillings] = useState(600);
+  const [totalRentShillings, setTotalRentShillings] = useState(450);
+  const [totalOutputBushels, setTotalOutputBushels] = useState(156);
+  const [pricePerBushelShillings, setPricePerBushelShillings] = useState(7.5);
   const [outcomeError, setOutcomeError] = useState<string | null>(null);
   const [lastOutcome, setLastOutcome] = useState<RisingPriceDR2Outcome | null>(null);
 
@@ -110,7 +110,7 @@ export function Ch43DR2RisingPrice() {
         total_capital_shillings: totalCapitalShillings,
         total_rent_shillings: totalRentShillings,
         total_output_bushels: totalOutputBushels,
-        price_per_bushel_shillings: pricePerBushelShillings,
+        price_per_bushel_pence: Math.round(pricePerBushelShillings * 12),
       });
       setLastOutcome(result);
       await refreshLists();
@@ -148,8 +148,8 @@ export function Ch43DR2RisingPrice() {
       <section className="v3-ch43-section" aria-label="Engels Table XI">
         <h4>1. Engels Table&nbsp;XI</h4>
         <p className="v3-ch43-subintro">
-          Engels&apos;s Table&nbsp;XI shows the five soil grades (A–E) under a rising price of
-          production. Each grade produces a given output (bu), requires a given capital (s), and
+          Engels&apos;s Table&nbsp;XI shows the five soil grades (A–E) after the first capital
+          investment, at 6s a bushel, before the price rises. Each grade produces a given output (bu), requires a given capital (s), and
           yields a rent (s) above the rent-free grade&nbsp;A. The total rent is the sum across
           all grades. Seed: grades A=0s, B=12s, C=24s, D=36s, E=48s (arithmetic progression
           increment 12s, total 120s). Add or browse entries below.
@@ -328,9 +328,9 @@ export function Ch43DR2RisingPrice() {
         <h4>3. Rising-price DR&nbsp;II outcomes</h4>
         <p className="v3-ch43-subintro">
           Record the aggregate outcome for each of Engels&apos;s five eventualities. Capital and
-          rent are in shillings (s); output in bushels (bu). The seed fixture uses eventuality&nbsp;A
-          (variant&nbsp;1) at the canonical Table&nbsp;XI values: 250s capital, 120s total rent,
-          70&nbsp;bu output, price 6s/bu.
+          rent are in shillings (s); output in bushels (bu). The seed fixture is Table&nbsp;XXII,
+          eventuality&nbsp;B with constant productivity: 600s capital, 450s total rent, 156&nbsp;bu output,
+          and a price risen from 6s to 7&frac12;s a bushel.
         </p>
         <div className="v3-ch43-form">
           <label>
@@ -378,6 +378,7 @@ export function Ch43DR2RisingPrice() {
             <input
               type="number"
               min={1}
+              step={0.5}
               value={pricePerBushelShillings}
               onChange={(e) => setPricePerBushelShillings(Math.max(1, Number(e.target.value)))}
             />
@@ -391,7 +392,7 @@ export function Ch43DR2RisingPrice() {
           <div className="v3-ch43-preview">
             <strong>
               Saved — {VARIANT_LABELS[lastOutcome.variant]}: {lastOutcome.total_rent_shillings}s
-              rent, {lastOutcome.total_output_bushels}&nbsp;bu @ {lastOutcome.price_per_bushel_shillings}s/bu
+              rent, {lastOutcome.total_output_bushels}&nbsp;bu @ {lastOutcome.price_per_bushel_pence / 12}s/bu
             </strong>
             <span className="v3-ch43-hint">ID: {lastOutcome.id}</span>
           </div>
@@ -417,7 +418,7 @@ export function Ch43DR2RisingPrice() {
                     <td>{o.total_capital_shillings}</td>
                     <td>{o.total_rent_shillings}</td>
                     <td>{o.total_output_bushels}</td>
-                    <td>{o.price_per_bushel_shillings}</td>
+                    <td>{o.price_per_bushel_pence / 12}</td>
                   </tr>
                 ))}
               </tbody>

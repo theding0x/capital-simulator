@@ -44,14 +44,16 @@ func NewRisingPriceDR2OutcomeID() RisingPriceDR2OutcomeID {
 }
 
 // RisingPriceDR2Outcome tabulates a rising-price scenario in shillings + bushels.
+// The price is in old pence, 12 to the shilling, because Engels's prices are not
+// all whole shillings: Table XXII has 7½s (90d) a bushel.
 type RisingPriceDR2Outcome struct {
-	ID                      RisingPriceDR2OutcomeID `json:"id"`
-	Variant                 RisingPriceVariant      `json:"variant"`
-	TotalCapitalShillings   int64                   `json:"total_capital_shillings"`
-	TotalRentShillings      int64                   `json:"total_rent_shillings"`
-	TotalOutputBushels      int64                   `json:"total_output_bushels"`
-	PricePerBushelShillings int64                   `json:"price_per_bushel_shillings"`
-	CreatedAt               time.Time               `json:"created_at"`
+	ID                    RisingPriceDR2OutcomeID `json:"id"`
+	Variant               RisingPriceVariant      `json:"variant"`
+	TotalCapitalShillings int64                   `json:"total_capital_shillings"`
+	TotalRentShillings    int64                   `json:"total_rent_shillings"`
+	TotalOutputBushels    int64                   `json:"total_output_bushels"`
+	PricePerBushelPence   int64                   `json:"price_per_bushel_pence"`
+	CreatedAt             time.Time               `json:"created_at"`
 }
 
 // RentSequenceID identifies a rent-sequence record.

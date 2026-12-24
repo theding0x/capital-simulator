@@ -59,7 +59,7 @@ func TestRunApplyLeversClampsAndPersistsInSession(t *testing.T) {
 	t.Parallel()
 	r := seedRun()
 	over := int64(999999)
-	abode, _ := r.ApplyLevers(Levers{LeverUpdate: simulation.LeverUpdate{SurplusRateBaseBP: &over}})
+	abode := r.ApplyLevers(Levers{LeverUpdate: simulation.LeverUpdate{SurplusRateBaseBP: &over}}).Abode
 	if abode.SurplusRateBaseBP != 100000 {
 		t.Fatalf("returned SurplusRateBaseBP = %d, want clamped 100000", abode.SurplusRateBaseBP)
 	}
@@ -84,8 +84,8 @@ func TestRunSeriesEndsWithThePresent(t *testing.T) {
 		if law.Period != snap.Tick || law.RateOfExploitationBP != snap.Readout.RateOfExploitationBP {
 			t.Fatalf("last law period %+v disagrees with the readout at tick %d", law, snap.Tick)
 		}
-		if snap.Distribution.GeneralRateBP != snap.GeneralRateBP {
-			t.Fatalf("Vol. III rate %d ≠ aggregate %d", snap.Distribution.GeneralRateBP, snap.GeneralRateBP)
+		if snap.Distribution.GeneralRateBP != snap.AverageRateBP || snap.AverageRateBP >= snap.GeneralRateBP {
+			t.Fatalf("rate after rent %d ≠ aggregate %d, or not below %d", snap.Distribution.GeneralRateBP, snap.AverageRateBP, snap.GeneralRateBP)
 		}
 	}
 }
@@ -150,15 +150,29 @@ func TestRunSnapshotIsUnalteredByLaterPeriods(t *testing.T) {
 	}
 }
 
-func TestRunMobilityLever(t *testing.T) {
+func TestRunCompetitionLevers(t *testing.T) {
 	t.Parallel()
 	r := &Run{economy: seedEconomy()}
 	if got := r.Snapshot().MobilityBP; got != 10000 {
 		t.Errorf("opening mobility = %d, want 10000", got)
 	}
+	if got := r.Snapshot().LandedPowerBP; got != 5000 {
+		t.Errorf("opening power of landed property = %d, want 5000", got)
+	}
+	if got := r.Snapshot().Distribution.Rent.YieldFallBP; got != 700 {
+		t.Errorf("opening fall in yields = %d, want 700", got)
+	}
+	for given, want := range map[int64]int64{-5: 0, 300: 300, 20000: 1000} {
+		if got := r.ApplyLevers(Levers{YieldFallBP: &given}); got.YieldFallBP != want || r.Snapshot().Distribution.Rent.YieldFallBP != want {
+			t.Errorf("fall in yields %d applied as %d, want %d", given, got.YieldFallBP, want)
+		}
+	}
 	for given, want := range map[int64]int64{-5: 0, 4000: 4000, 20000: 10000} {
-		if _, got := r.ApplyLevers(Levers{MobilityBP: &given}); got != want {
-			t.Errorf("mobility %d applied as %d, want %d", given, got, want)
+		if got := r.ApplyLevers(Levers{MobilityBP: &given}); got.MobilityBP != want {
+			t.Errorf("mobility %d applied as %d, want %d", given, got.MobilityBP, want)
+		}
+		if got := r.ApplyLevers(Levers{LandedPowerBP: &given}); got.LandedPowerBP != want || r.Snapshot().Distribution.Rent.LandedPowerBP != want {
+			t.Errorf("landed power %d applied as %d, want %d", given, got.LandedPowerBP, want)
 		}
 	}
 }
@@ -186,10 +200,12 @@ func TestRunKeepsEveryCrisis(t *testing.T) {
 		r.Advance(1)
 	}
 	snap := r.Snapshot()
-	if len(snap.Distribution.Crises) != 9 {
-		t.Fatalf("%d crises kept, want 9", len(snap.Distribution.Crises))
+	// Ten in the first century and a half. Others follow once rent takes most of the
+	// surplus-value, after year 600.
+	if len(snap.Distribution.Crises) < 10 {
+		t.Fatalf("%d crises kept, want at least 10", len(snap.Distribution.Crises))
 	}
-	for i, c := range snap.Distribution.Crises {
+	for i, c := range snap.Distribution.Crises[:10] {
 		if c.Period != int64(14+10*i) || c.RateBP >= c.RateBeforeBP || c.RateAfterBP <= c.RateBP || c.DestroyedPence <= 0 {
 			t.Errorf("crisis %d: %+v", i, c)
 		}

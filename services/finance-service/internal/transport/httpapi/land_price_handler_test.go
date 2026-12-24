@@ -109,7 +109,7 @@ func TestCreateBuildingSiteRent_ZeroLocationGrade_Returns422(t *testing.T) {
 
 // ── POST /v1/rent/mining-rents ────────────────────────────────────────────────
 
-// TestCreateMiningRent_HappyPath: Cornwall tin mine, ore grade 1, zero rent → 201.
+// TestCreateMiningRent_HappyPath: Scottish coal, ore grade 1, zero rent → 201.
 func TestCreateMiningRent_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newLandPriceTestServer(t)
@@ -135,6 +135,30 @@ func TestCreateMiningRent_HappyPath(t *testing.T) {
 	}
 	if saved.OreGrade != 1 {
 		t.Errorf("ore_grade = %d, want 1", saved.OreGrade)
+	}
+}
+
+// TestCreateMiningRent_RentIsSurplusProfit: "They afford some profit to the
+// undertaker of the work, but no rent to the landlord" (Smith, in Ch. 46).
+func TestCreateMiningRent_RentIsSurplusProfit(t *testing.T) {
+	t.Parallel()
+	ts, _ := newLandPriceTestServer(t)
+	for _, tc := range []struct {
+		name, body string
+		want       int
+	}{
+		{"poorest mine with rent", `{"parcel_id":"P1","ore_grade":1,"annual_rent_labour_minutes":50,"surplus_profit_bp":1200}`, http.StatusUnprocessableEntity},
+		{"no surplus-profit", `{"parcel_id":"P1","ore_grade":5,"annual_rent_labour_minutes":50,"surplus_profit_bp":0}`, http.StatusUnprocessableEntity},
+		{"better mine", `{"parcel_id":"P1","ore_grade":5,"annual_rent_labour_minutes":50,"surplus_profit_bp":1200}`, http.StatusCreated},
+	} {
+		res, err := http.Post(ts.URL+"/v1/rent/mining-rents", "application/json", strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != tc.want {
+			t.Errorf("%s: status = %d, want %d", tc.name, res.StatusCode, tc.want)
+		}
 	}
 }
 

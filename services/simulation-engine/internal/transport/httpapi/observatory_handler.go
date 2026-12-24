@@ -38,7 +38,7 @@ type fieldCapitalDTO struct {
 	ConstantPence   int64  `json:"constant_pence"`
 	VariablePence   int64  `json:"variable_pence"`
 	SurplusRateBP   int64  `json:"surplus_rate_bp"` // its own s′, not the average
-	ProfitPence     int64  `json:"profit_pence"`    // what it receives of Σs
+	ProfitPence     int64  `json:"profit_pence"`    // what it receives of Σs − rent
 	Status          string `json:"status"`
 	TurnoverNumber  int64  `json:"turnover_number"` // turnovers a year of the circulating capital
 	FixedPence      int64  `json:"fixed_pence"`
@@ -49,14 +49,18 @@ type fieldCapitalDTO struct {
 	// The merchant's parts of total_pence and of profit_pence.
 	MerchantCapitalPence int64 `json:"merchant_capital_pence"`
 	MerchantProfitPence  int64 `json:"merchant_profit_pence"`
+	// The average profit on total_pence, which profit_pence equals at full mobility.
+	AverageProfitPence int64 `json:"average_profit_pence"`
+	RentPence          int64 `json:"rent_pence"` // paid to landowners, by farming alone
 }
 
 type aggregateVitalsDTO struct {
 	TotalSocialCapitalPence int64 `json:"total_social_capital_pence"`
 	CostPricePence          int64 `json:"cost_price_pence"`
 	SurplusPence            int64 `json:"surplus_pence"`
-	AvgRateOfProfitBP       int64 `json:"avg_rate_of_profit_bp"`
-	CapitalMobilityBP       int64 `json:"capital_mobility_bp"` // 10000 = profits fully equalised
+	AvgRateOfProfitBP       int64 `json:"avg_rate_of_profit_bp"`      // (s − rent) ÷ capital
+	SurplusRateOnCapitalBP  int64 `json:"surplus_rate_on_capital_bp"` // s ÷ capital
+	CapitalMobilityBP       int64 `json:"capital_mobility_bp"`        // 10000 = profits fully equalised
 }
 
 type abodeDTO struct {
@@ -106,6 +110,19 @@ type circulationDTO struct {
 	HoardPence         int64          `json:"hoard_pence"`
 	HoardedPence       int64          `json:"hoarded_pence"` // this year, net; may be negative
 	CycleSeries        []cycleYearDTO `json:"cycle_series"`
+
+	MoneySeries         []moneyYearDTO `json:"money_series"`            // the same years
+	FreedByTenDaysPence int64          `json:"freed_by_ten_days_pence"` // if every trade sold ten days sooner
+}
+
+// moneyYearDTO is the money form of all capitals at the start of a year.
+type moneyYearDTO struct {
+	Period        int64 `json:"period"`
+	PurchasePence int64 `json:"purchase_pence"` // for materials and labour-power
+	WearPence     int64 `json:"wear_pence"`     // recovered from plant in use
+	AwaitingPence int64 `json:"awaiting_pence"` // recovered from plant scrapped in a crisis
+	HoardPence    int64 `json:"hoard_pence"`
+	Crisis        bool  `json:"crisis"`
 }
 
 type cycleYearDTO struct {
@@ -136,7 +153,7 @@ type distSeriesPointDTO struct {
 
 type creditYearDTO struct {
 	Period             int64  `json:"period"`
-	PprimeBP           int64  `json:"pprime_bp"`
+	PprimeBP           int64  `json:"pprime_bp"` // the rate of profit after rent
 	InterestPPM        *int64 `json:"interest_ppm"`
 	AverageInterestPPM *int64 `json:"average_interest_ppm"`
 	IdleMoneyPence     int64  `json:"idle_money_pence"`
@@ -150,37 +167,60 @@ type trinityDTO struct {
 	WagesPence  int64 `json:"wages_pence"`
 	ProfitPence int64 `json:"profit_pence"`
 	RentPence   int64 `json:"rent_pence"`
+	// The two parts of profit.
+	InterestPence   int64 `json:"interest_pence"`
+	EnterprisePence int64 `json:"enterprise_pence"`
 }
 
-type soilGradeDTO struct {
-	ID                    string `json:"id"`
-	Name                  string `json:"name"`
-	FertilityBP           int64  `json:"fertility_bp"`
-	YieldUnits            int64  `json:"yield_units"`
-	IndividualPricePence  int64  `json:"individual_price_pence"`
+type soilDTO struct {
+	ID      string `json:"id"` // "A" to "E", worst first
+	Bushels int64  `json:"bushels"`
+}
+
+type investmentDTO struct {
+	Soil                  string `json:"soil"`
+	Order                 int64  `json:"order"` // 1 for the first on its soil
+	CapitalPence          int64  `json:"capital_pence"`
+	YieldThousandths      int64  `json:"yield_thousandths"` // of a bushel, for equal capital
 	DifferentialRentPence int64  `json:"differential_rent_pence"`
 	AbsoluteRentPence     int64  `json:"absolute_rent_pence"`
-	TotalRentPence        int64  `json:"total_rent_pence"`
-	LandPricePence        *int64 `json:"land_price_pence"`
-	Regulating            bool   `json:"regulating"`
+}
+
+type rentYearDTO struct {
+	Period         int64  `json:"period"`
+	RentPence      int64  `json:"rent_pence"`
+	SurplusPence   int64  `json:"surplus_pence"`
+	GrainPricePPM  int64  `json:"grain_price_ppm"`
+	LandPricePence *int64 `json:"land_price_pence"`
+	Crisis         bool   `json:"crisis"`
 }
 
 type rentDTO struct {
-	Grades               []soilGradeDTO `json:"grades"`
-	WaterlinePence       int64          `json:"waterline_pence"`
-	CapitalPerGradePence int64          `json:"capital_per_grade_pence"`
-	DifferentialPence    int64          `json:"differential_pence"`
-	AbsolutePence        int64          `json:"absolute_pence"`
-	TotalRentPence       int64          `json:"total_rent_pence"`
-	LandPricePence       *int64         `json:"land_price_pence"` // null without an average rate above 0
+	Soils                      []soilDTO       `json:"soils"`
+	Investments                []investmentDTO `json:"investments"` // best first; the last regulates the price
+	RegulatingYieldThousandths int64           `json:"regulating_yield_thousandths"`
+	DifferentialPence          int64           `json:"differential_pence"`
+	AbsolutePence              int64           `json:"absolute_pence"`
+	AbsoluteLimitPence         int64           `json:"absolute_limit_pence"` // at the full power of landed property
+	TotalRentPence             int64           `json:"total_rent_pence"`
+	ValuePence                 int64           `json:"value_pence"` // of the farm's product
+	CostPence                  int64           `json:"cost_pence"`
+	AverageProfitPence         int64           `json:"average_profit_pence"`
+	PricePence                 int64           `json:"price_pence"`
+	PriceIndexPPM              int64           `json:"price_index_ppm"`  // of grain, against the opening
+	Reduced                    bool            `json:"reduced"`          // rents above all surplus-value, cut to it
+	LandPricePence             *int64          `json:"land_price_pence"` // null without an average rate above 0
+	LandedPowerBP              int64           `json:"landed_power_bp"`
+	YieldFallBP                int64           `json:"yield_fall_bp"` // from one investment on a soil to the next
+	Series                     []rentYearDTO   `json:"series"`        // the last 60 years, never thinned
 }
 
 type distributionDTO struct {
-	GeneralRateBP int64 `json:"general_rate_bp"`
+	GeneralRateBP int64 `json:"general_rate_bp"` // after rent
 
 	MerchantCapitalPence int64 `json:"merchant_capital_pence"`
 	MerchantProfitPence  int64 `json:"merchant_profit_pence"`
-	ProducersRateBP      int64 `json:"producers_rate_bp"` // s ÷ the producers' capital alone
+	ProducersRateBP      int64 `json:"producers_rate_bp"` // (s − rent) ÷ the producers' capital alone
 
 	IdleMoneyPence  int64 `json:"idle_money_pence"` // the hoards as the year opens
 	LoanablePence   int64 `json:"loanable_pence"`   // with the year's accumulation
@@ -260,6 +300,8 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 			TurnoverDays:         fc.Days,
 			MerchantCapitalPence: fc.MerchantCapitalPence(),
 			MerchantProfitPence:  fc.MerchantProfitPence(),
+			AverageProfitPence:   fc.AverageProfitPence,
+			RentPence:            fc.RentPence,
 		}
 	}
 	// The field aggregate is summed once in Run.Snapshot under the lock; reuse it.
@@ -267,7 +309,8 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 		TotalSocialCapitalPence: snap.SumTotal,
 		CostPricePence:          snap.SumCost,
 		SurplusPence:            snap.SumSurplus,
-		AvgRateOfProfitBP:       snap.GeneralRateBP,
+		AvgRateOfProfitBP:       snap.AverageRateBP,
+		SurplusRateOnCapitalBP:  snap.GeneralRateBP,
 		CapitalMobilityBP:       snap.MobilityBP,
 	}
 	ar := snap.Readout
@@ -314,6 +357,11 @@ func mapCirculationDTO(c observatory.CirculationSnapshot) circulationDTO {
 		HoardPence:            c.Plant.HoardPence,
 		HoardedPence:          c.Plant.HoardedPence,
 		CycleSeries:           make([]cycleYearDTO, len(c.Plant.Cycle)),
+		MoneySeries:           make([]moneyYearDTO, len(c.Plant.Money)),
+		FreedByTenDaysPence:   c.Plant.FreedByTenDaysPence,
+	}
+	for i, y := range c.Plant.Money {
+		dto.MoneySeries[i] = moneyYearDTO(y)
 	}
 	for i, y := range c.Plant.Cycle {
 		dto.CycleSeries[i] = cycleYearDTO(y)
@@ -343,7 +391,7 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 	for i, y := range d.Credit {
 		credit[i] = creditYearDTO{
 			Period:             y.Period,
-			PprimeBP:           y.GeneralRateBP,
+			PprimeBP:           y.AverageRateBP,
 			InterestPPM:        y.InterestPPM,
 			AverageInterestPPM: y.AveragePPM,
 			IdleMoneyPence:     y.IdlePence,
@@ -354,21 +402,6 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 		}
 	}
 	now := d.Credit[len(d.Credit)-1] // the present year, always there
-	grades := make([]soilGradeDTO, len(d.Rent.Grades))
-	for i, g := range d.Rent.Grades {
-		grades[i] = soilGradeDTO{
-			ID:                    g.ID,
-			Name:                  g.Name,
-			FertilityBP:           g.FertilityBP,
-			YieldUnits:            g.YieldUnits,
-			IndividualPricePence:  g.IndividualPricePence,
-			DifferentialRentPence: g.DifferentialRentPence,
-			AbsoluteRentPence:     g.AbsoluteRentPence,
-			TotalRentPence:        g.TotalRentPence,
-			LandPricePence:        g.LandPricePence,
-			Regulating:            g.Regulating,
-		}
-	}
 
 	return distributionDTO{
 		GeneralRateBP:        d.GeneralRateBP,
@@ -389,19 +422,51 @@ func mapDistributionDTO(d observatory.DistributionSnapshot) distributionDTO {
 		CreditSeries:         credit,
 		DistSeries:           series,
 		Crises:               crises,
-		Rent: rentDTO{
-			Grades:               grades,
-			WaterlinePence:       d.Rent.WaterlinePence,
-			CapitalPerGradePence: d.Rent.CapitalPerGradePence,
-			DifferentialPence:    d.Rent.DifferentialPence,
-			AbsolutePence:        d.Rent.AbsolutePence,
-			TotalRentPence:       d.Rent.TotalRentPence,
-			LandPricePence:       d.Rent.LandPricePence,
-		},
+		Rent:                 mapRentDTO(d.Rent),
 		Trinity: trinityDTO{
-			WagesPence:  d.Trinity.WagesPence,
-			ProfitPence: d.Trinity.ProfitPence,
-			RentPence:   d.Trinity.RentPence,
+			WagesPence:      d.Trinity.WagesPence,
+			ProfitPence:     d.Trinity.ProfitPence,
+			RentPence:       d.Trinity.RentPence,
+			InterestPence:   d.Trinity.InterestPence,
+			EnterprisePence: d.Trinity.EnterprisePence,
 		},
 	}
+}
+
+// mapRentDTO maps the ground-rent; its lists are empty, never null, without farming.
+func mapRentDTO(r observatory.RentSnapshot) rentDTO {
+	dto := rentDTO{
+		Soils:                      []soilDTO{},
+		Investments:                make([]investmentDTO, len(r.Investments)),
+		RegulatingYieldThousandths: r.RegulatingYieldPPM / 1000,
+		DifferentialPence:          r.DifferentialPence,
+		AbsolutePence:              r.AbsolutePence,
+		AbsoluteLimitPence:         r.AbsoluteLimitPence,
+		TotalRentPence:             r.TotalPence(),
+		ValuePence:                 r.ValuePence,
+		CostPence:                  r.CostPence,
+		AverageProfitPence:         r.AverageProfitPence,
+		PricePence:                 r.PricePence,
+		PriceIndexPPM:              r.GrainPricePPM,
+		Reduced:                    r.Reduced,
+		LandPricePence:             r.LandPricePence,
+		LandedPowerBP:              r.LandedPowerBP,
+		YieldFallBP:                r.YieldFallBP,
+		Series:                     make([]rentYearDTO, len(r.Series)),
+	}
+	if len(r.Investments) > 0 {
+		for _, s := range observatory.Soils() {
+			dto.Soils = append(dto.Soils, soilDTO{ID: s.Name, Bushels: s.Bushels})
+		}
+	}
+	for i, in := range r.Investments {
+		dto.Investments[i] = investmentDTO{
+			Soil: in.Soil, Order: in.Order, CapitalPence: in.CapitalPence, YieldThousandths: in.YieldPPM / 1000,
+			DifferentialRentPence: in.DifferentialPence, AbsoluteRentPence: in.AbsolutePence,
+		}
+	}
+	for i, y := range r.Series {
+		dto.Series[i] = rentYearDTO(y)
+	}
+	return dto
 }

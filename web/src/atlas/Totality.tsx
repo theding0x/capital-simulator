@@ -1,20 +1,22 @@
 import type { AggregateVitals, DistributionSnapshot, FieldCapital } from "../types";
-import { formatPence } from "./animation";
 import { GeneralRate } from "./GeneralRate";
 import { InterestCycle, PaperAndCapital, ProfitDivided } from "./Interest";
 import { MerchantShare } from "./MerchantShare";
+import { ReturnToSurface } from "./Return";
+import { Revenues } from "./Revenues";
 import { TRPFChart } from "./TRPFChart";
-import { RentTerrain } from "./RentTerrain";
+import { GroundRent } from "./RentTerrain";
 import { FetishismThread } from "./FetishismThread";
 
 interface TotalityProps {
   distribution: DistributionSnapshot;
   capitals: FieldCapital[];
   aggregate: AggregateVitals;
+  onReturn: () => void;
 }
 
-/** Vol III · the totality — profit, the general rate, its fall, its division + the trinity fetish. */
-export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
+/** Vol III · the totality — profit, the general rate, its fall, its division, rent and the revenues. */
+export function Totality({ distribution, capitals, aggregate, onReturn }: TotalityProps) {
   const d = distribution;
 
   return (
@@ -26,7 +28,7 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
           Vol III &middot; Ch. 13&ndash;15 &mdash; the tendential fall of the rate of profit
         </div>
         <p className="strat-gloss">
-          A rising organic composition drives <span className="g">p&#x0305;&#x2032;</span> down.
+          A rising organic composition drives the <span className="g">rate of profit</span> down.
           Where capital accumulates fast enough, the <span className="l">mass</span> of profit rises
           as the rate falls. A growing reserve army depresses wages below the value of
           labour-power, which raises the rate of surplus-value and slows the fall. The chart is
@@ -43,57 +45,9 @@ export function Totality({ distribution, capitals, aggregate }: TotalityProps) {
       <InterestCycle distribution={d} />
       <PaperAndCapital distribution={d} aggregate={aggregate} />
 
-      <section className="trinity-card">
-        <div className="strat-eyebrow" style={{ color: "var(--gold)" }}>
-          Vol III &middot; Ch. 48 &mdash; the trinity formula
-        </div>
-        <div className="trinity-row">
-          <div className="trinity-cell">
-            <span className="tc-src">Capital</span>
-            <span className="tc-arrow">&rarr;</span>
-            <span className="tc-rev">interest</span>
-          </div>
-          <div className="trinity-cell">
-            <span className="tc-src">Land</span>
-            <span className="tc-arrow">&rarr;</span>
-            <span className="tc-rev">rent</span>
-          </div>
-          <div className="trinity-cell">
-            <span className="tc-src">Labour</span>
-            <span className="tc-arrow">&rarr;</span>
-            <span className="tc-rev">wages</span>
-          </div>
-        </div>
-        <p className="trinity-note">
-          <em>
-            &ldquo;An enchanted, perverted, topsy-turvy world.&rdquo;
-          </em>{" "}
-          The culminating mystification &mdash; each revenue appears to spring from its
-          own source, when all are parts of the new value that labour creates, and profit,
-          interest and rent come from surplus-labour alone.
-        </p>
-        <p className="trinity-note" style={{ marginTop: "8px", color: "var(--ink-dim)", fontSize: "0.74rem" }}>
-          Wages {formatPence(d.trinity.wages_pence)} + profit {formatPence(d.trinity.profit_pence)}{" "}
-          + rent {formatPence(d.trinity.rent_pence)} = v + s. Rent is a deduction from
-          surplus-value. Its share, 15%, is an assumption until agriculture is simulated.
-        </p>
-      </section>
-
-      <section className="rent-card">
-        <div className="strat-eyebrow">
-          Vol III &middot; Ch. 37&ndash;47 &mdash; the ground-rent terrain
-        </div>
-        <p className="strat-gloss">
-          Equal capital on soils of differing fertility: the <span className="l">worst soil</span> in
-          cultivation regulates the market price &mdash; the waterline &mdash; and yields no
-          differential rent. More fertile soils clear more output at that price, and the surplus
-          profit rises above the waterline as <span className="g">differential rent</span>. From
-          agriculture&rsquo;s lower organic composition, landed property exacts an{" "}
-          <span className="r">absolute rent</span> on every soil. Land price is the rent
-          capitalised at the average rate of interest of ten years.
-        </p>
-        <RentTerrain rent={d.rent} averageInterestPPM={d.average_interest_ppm} />
-      </section>
+      <GroundRent distribution={d} aggregate={aggregate} />
+      <Revenues distribution={d} aggregate={aggregate} />
+      <ReturnToSurface onReturn={onReturn} />
 
       <FetishismThread />
     </div>

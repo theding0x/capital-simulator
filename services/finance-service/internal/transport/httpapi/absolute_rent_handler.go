@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/rent"
@@ -39,7 +40,7 @@ func (h *Handler) CreateAgriculturalComposition(w http.ResponseWriter, r *http.R
 		VariableCapitalBP:    req.VariableCapitalBP,
 		CompositionRatioBP:   ratio,
 		SocialAverageRatioBP: req.SocialAverageRatioBP,
-		IsBelowAverage:       ratio < req.SocialAverageRatioBP,
+		IsBelowAverage:       rent.ComputeIsBelowAverage(ratio, req.SocialAverageRatioBP),
 	}
 	saved, err := h.Store.CreateAgriculturalComposition(r.Context(), rec)
 	if err != nil {
@@ -125,12 +126,18 @@ func (h *Handler) ListValuePriceGaps(w http.ResponseWriter, r *http.Request) {
 type createAbsoluteRentRequest struct {
 	ParcelID                   string `json:"parcel_id"`
 	ValuePriceGapID            string `json:"value_price_gap_id"`
+	AgriculturalCompositionID  string `json:"agricultural_composition_id"`
 	SurplusValueLabourMinutes  int64  `json:"surplus_value_labour_minutes"`
 	AverageProfitLabourMinutes int64  `json:"average_profit_labour_minutes"`
+	// AbsoluteRentLabourMinutes is the part of the excess taken as rent; when
+	// omitted, the whole excess is.
+	AbsoluteRentLabourMinutes *int64 `json:"absolute_rent_labour_minutes,omitempty"`
 }
 
-// CreateAbsoluteRent handles POST /v1/rent/absolute-rents.
-// Returns 400 on bad JSON, 422 on invalid fields, 201 + Location on success.
+// CreateAbsoluteRent handles POST /v1/rent/absolute-rents. It loads the referenced
+// composition and value–price gap, and rejects a rent above what they allow.
+// Returns 400 on bad JSON, 422 on invalid fields, 404 if either reference is
+// missing, 201 + Location on success.
 func (h *Handler) CreateAbsoluteRent(w http.ResponseWriter, r *http.Request) {
 	var req createAbsoluteRentRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -141,6 +148,14 @@ func (h *Handler) CreateAbsoluteRent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "parcel_id must not be empty")
 		return
 	}
+	if req.ValuePriceGapID == "" {
+		writeError(w, http.StatusUnprocessableEntity, "value_price_gap_id must not be empty")
+		return
+	}
+	if req.AgriculturalCompositionID == "" {
+		writeError(w, http.StatusUnprocessableEntity, "agricultural_composition_id must not be empty")
+		return
+	}
 	if req.SurplusValueLabourMinutes < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "surplus_value_labour_minutes must be >= 0")
 		return
@@ -149,13 +164,25 @@ func (h *Handler) CreateAbsoluteRent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "average_profit_labour_minutes must be >= 0")
 		return
 	}
-	absoluteRent := rent.ComputeAbsoluteRentLabourMinutes(req.SurplusValueLabourMinutes, req.AverageProfitLabourMinutes)
-	rec := rent.AbsoluteRent{
-		ParcelID:                   req.ParcelID,
-		ValuePriceGapID:            req.ValuePriceGapID,
-		SurplusValueLabourMinutes:  req.SurplusValueLabourMinutes,
-		AverageProfitLabourMinutes: req.AverageProfitLabourMinutes,
-		AbsoluteRentLabourMinutes:  absoluteRent,
+	if req.AbsoluteRentLabourMinutes != nil && *req.AbsoluteRentLabourMinutes < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "absolute_rent_labour_minutes must be >= 0")
+		return
+	}
+	composition, err := h.Store.GetAgriculturalComposition(r.Context(), rent.AgriculturalCompositionID(req.AgriculturalCompositionID))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	gap, err := h.Store.GetValuePriceGap(r.Context(), rent.ValuePriceGapID(req.ValuePriceGapID))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	rec, err := rent.NewAbsoluteRent(req.ParcelID, composition, gap,
+		req.SurplusValueLabourMinutes, req.AverageProfitLabourMinutes, req.AbsoluteRentLabourMinutes)
+	if err != nil {
+		writeAbsoluteRentError(w, err)
+		return
 	}
 	saved, err := h.Store.CreateAbsoluteRent(r.Context(), rec)
 	if err != nil {
@@ -164,6 +191,17 @@ func (h *Handler) CreateAbsoluteRent(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/v1/rent/absolute-rents")
 	writeJSON(w, http.StatusCreated, saved)
+}
+
+// writeAbsoluteRentError maps the Ch. 45 bounds to 422.
+func writeAbsoluteRentError(w http.ResponseWriter, err error) {
+	if errors.Is(err, rent.ErrAbsoluteRentAboveGap) ||
+		errors.Is(err, rent.ErrAbsoluteRentAboveExcess) ||
+		errors.Is(err, rent.ErrAbsoluteRentAboveLimit) {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeError(w, http.StatusInternalServerError, err.Error())
 }
 
 // GetAbsoluteRent handles GET /v1/rent/absolute-rents/{id}.
@@ -214,10 +252,10 @@ func (h *Handler) CreateAbsoluteRentLimit(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusUnprocessableEntity, "actual_rent_bp must be >= 0")
 		return
 	}
-	rec := rent.AbsoluteRentLimit{
-		MaxRentBP:    req.MaxRentBP,
-		ActualRentBP: req.ActualRentBP,
-		IsAtLimit:    req.ActualRentBP >= req.MaxRentBP,
+	rec, err := rent.NewAbsoluteRentLimit(req.MaxRentBP, req.ActualRentBP)
+	if err != nil {
+		writeAbsoluteRentError(w, err)
+		return
 	}
 	saved, err := h.Store.CreateAbsoluteRentLimit(r.Context(), rec)
 	if err != nil {

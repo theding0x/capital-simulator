@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "./atlas.css";
 import { useSnapshot } from "./useSnapshot";
 import { AtlasSurface } from "./surface";
+import type { SurfaceView } from "./surface";
+import { SurfaceColumn } from "./SurfaceColumn";
+import { fieldBox } from "./orbit";
 import { VitalSigns } from "./VitalSigns";
 import { Abode } from "./Abode";
 import { Circulation } from "./Circulation";
@@ -11,8 +14,6 @@ import { clamp, formatBP } from "./animation";
 import { loadPrefs, savePrefs } from "./prefs";
 import { SpineMatrix } from "./SpineMatrix";
 import { AuthBar } from "../components/AuthBar";
-import { Gloss } from "./Gloss";
-import { GLOSS_MAP } from "./glossContent";
 import { GenesisTimeline } from "./GenesisTimeline";
 
 const STRATA = [
@@ -22,6 +23,10 @@ const STRATA = [
   { key: "totality", label: "Vol III · the totality", short: "Vol III" },
   { key: "genesis", label: "The genesis · primitive accumulation", short: "Genesis" },
 ] as const;
+
+// Room above and below the orbit, in CSS pixels: the top bar, and the gate.
+const FIELD_TOP = 58;
+const FIELD_FOOT = 122;
 
 /** Animated scrollTop tween (inOutCubic) on the stage container. */
 function useAnimatedScroll(stageRef: React.RefObject<HTMLDivElement | null>) {
@@ -72,6 +77,10 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
   const [level, setLevel] = useState(0);
   // SpineMatrix index overlay: open when initialChapterId is set, or via rail button.
   const [showIndex, setShowIndex] = useState(!!initialChapterId);
+  // How the surface is read, and the capital whose card is open.
+  const [view, setView] = useState<SurfaceView>("appears");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [field, setField] = useState({ cx: 0, cy: 0, beside: true });
 
   // Advance the session's in-memory run by `speed` periods per poll while running.
   const { snapshot } = useSnapshot(running ? speed : 0);
@@ -84,6 +93,9 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
   const surfaceRef = useRef<AtlasSurface | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const introRef = useRef<HTMLDivElement>(null);
+  const asItIsRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLSelectElement>(null);
 
   // One ref per stratum: surface / abode / circulation / totality.
   const surfaceZoneRef = useRef<HTMLDivElement>(null);
@@ -104,12 +116,32 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
   // Instantiate the canvas controller once.
   useEffect(() => {
     if (!canvasRef.current) return;
-    const surf = new AtlasSurface(canvasRef.current);
+    const surf = new AtlasSurface(canvasRef.current, setSelectedId);
     surfaceRef.current = surf;
     surf.setReduced(!!prefersReduced);
     surf.start();
     return () => surf.stop();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The orbit takes the space that the text and the gate leave free.
+  useEffect(() => {
+    const zone = surfaceZoneRef.current;
+    const intro = introRef.current;
+    if (!zone || !intro) return;
+    const measure = () => {
+      const z = zone.getBoundingClientRect();
+      const i = intro.getBoundingClientRect();
+      const column = { right: i.right - z.left + 16, bottom: i.bottom - z.top + 8 };
+      const { box, beside } = fieldBox(z.width, z.height, column, FIELD_TOP, FIELD_FOOT);
+      surfaceRef.current?.setField(box);
+      setField({ cx: box.x + box.w / 2, cy: box.y + box.h / 2, beside });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(zone);
+    observer.observe(intro);
+    measure();
+    return () => observer.disconnect();
+  }, []);
 
   // Feed the controller each new snapshot.
   useEffect(() => {
@@ -121,13 +153,34 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
   useEffect(() => {
     surfaceRef.current?.setSpeed(speed);
   }, [speed]);
+  useEffect(() => {
+    surfaceRef.current?.setView(view);
+  }, [view]);
+  useEffect(() => {
+    surfaceRef.current?.setSelected(selectedId);
+  }, [selectedId]);
+
+  const select = useCallback((id: string | null) => {
+    setSelectedId(id);
+    // Closing removes the button that had the focus; the list is the way back in.
+    if (id === null) listRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    if (selectedId === null || showIndex) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) select(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId, showIndex, select]);
 
   const goTo = useCallback(
-    (i: number) => {
+    (i: number, done?: () => void) => {
       const idx = clamp(i, 0, STRATA.length - 1);
       const ref = zoneRefs[idx];
       const target = idx === 0 ? 0 : (ref.current?.offsetTop ?? 0);
-      animateScroll(target, reduced ? 0 : 1100);
+      animateScroll(target, reduced ? 0 : 1100, done);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [animateScroll, reduced]
@@ -135,6 +188,12 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
 
   const descend = () => goTo(level + 1);
   const ascend = () => goTo(level - 1);
+
+  /** From the revenues straight back to the rings, now read as they are. */
+  const returnToSurface = () => {
+    setView("is");
+    goTo(0, () => asItIsRef.current?.focus({ preventScroll: true }));
+  };
 
   const depthRaf = useRef(0);
   const onScroll = useCallback(() => {
@@ -232,30 +291,24 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
       <main className="stage" ref={stageRef} onScroll={onScroll}>
         <div className="world">
           {/* ── SURFACE ── */}
-          <section className="zone-surface" ref={surfaceZoneRef}>
+          <section className={"zone-surface" + (field.beside ? "" : " stacked")} ref={surfaceZoneRef}>
             <canvas className="surface-canvas" ref={canvasRef}></canvas>
             {snapshot && (
-              <div className="centre-label" aria-hidden="true">
+              <div className="centre-label" aria-hidden="true" style={{ left: field.cx, top: field.cy }}>
                 <div className="centre-pbar">{formatBP(snapshot.aggregate.avg_rate_of_profit_bp)}</div>
                 <div className="centre-lbl">p̄′ · centre of gravity</div>
               </div>
             )}
-            <div className="surface-caption">
-              <h1 className="surface-title">The circuit of capital</h1>
-              <p className="surface-sub">
-                Each capital a ring of three coexisting arcs — <span className="g">M</span> money,{" "}
-                <span className="r">P</span> production, <span className="l">C′</span> commodity —
-                value travelling its circumference. They spiral outward as they accumulate.
-              </p>
-              <div className="surface-gloss">
-                <Gloss
-                  label={GLOSS_MAP["v1-ch01"].label}
-                  quote={GLOSS_MAP["v1-ch01"].quote}
-                  citation={GLOSS_MAP["v1-ch01"].citation}
-                  form={GLOSS_MAP["v1-ch01"].form}
-                />
-              </div>
-            </div>
+            <SurfaceColumn
+              snapshot={snapshot}
+              view={view}
+              onView={setView}
+              selectedId={selectedId}
+              onSelect={select}
+              introRef={introRef}
+              asItIsRef={asItIsRef}
+              listRef={listRef}
+            />
             <div
               className="gate"
               style={{ ["--cross"]: clamp((depth - 0.4) / 0.5, 0, 1) } as React.CSSProperties}
@@ -290,6 +343,7 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
               <Circulation
                 circulation={snapshot.circulation}
                 capitals={snapshot.capitals}
+                interest={snapshot.distribution.trinity.interest_pence}
                 reduced={reduced}
               />
             )}
@@ -307,6 +361,7 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
                 distribution={snapshot.distribution}
                 capitals={snapshot.capitals}
                 aggregate={snapshot.aggregate}
+                onReturn={returnToSurface}
               />
             )}
           </section>

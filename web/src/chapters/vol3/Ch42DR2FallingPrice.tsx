@@ -36,21 +36,22 @@ export function Ch42DR2FallingPrice() {
   // Soil exclusion event form
   const [excludedGrade, setExcludedGrade] = useState<number>(1);
   const [newRegulatingGrade, setNewRegulatingGrade] = useState<number>(2);
-  const [newPriceBp, setNewPriceBp] = useState<number>(540);
+  const [oldPriceBp, setOldPriceBp] = useState<number>(300);
+  const [newPriceBp, setNewPriceBp] = useState<number>(150);
   const [exclusionError, setExclusionError] = useState<string | null>(null);
   const [lastExclusion, setLastExclusion] = useState<SoilExclusionEvent | null>(null);
 
-  // Falling-price DR2 outcome form
+  // Falling-price DR2 outcome form (defaults = Table IVd, soils C and D)
   const [variant, setVariant] = useState<FallingPriceVariant>(1);
   const [exclusionEventId, setExclusionEventId] = useState<string>("");
   const [tranche1ParcelId, setTranche1ParcelId] = useState(DEFAULT_PARCEL_ID);
-  const [tranche1Capital, setTranche1Capital] = useState(250);
-  const [tranche1Output, setTranche1Output] = useState(400);
-  const [tranche1Surplus, setTranche1Surplus] = useState(125);
+  const [tranche1Capital, setTranche1Capital] = useState(500);
+  const [tranche1Output, setTranche1Output] = useState(600);
+  const [tranche1Surplus, setTranche1Surplus] = useState(200);
   const [tranche2ParcelId, setTranche2ParcelId] = useState(DEFAULT_PARCEL_ID);
-  const [tranche2Capital, setTranche2Capital] = useState(250);
-  const [tranche2Output, setTranche2Output] = useState(400);
-  const [tranche2Surplus, setTranche2Surplus] = useState(125);
+  const [tranche2Capital, setTranche2Capital] = useState(1250);
+  const [tranche2Output, setTranche2Output] = useState(2000);
+  const [tranche2Surplus, setTranche2Surplus] = useState(1000);
   const [outcomeError, setOutcomeError] = useState<string | null>(null);
   const [lastOutcome, setLastOutcome] = useState<FallingPriceDR2Outcome | null>(null);
 
@@ -86,6 +87,7 @@ export function Ch42DR2FallingPrice() {
       const result = await financeApi.createSoilExclusionEvent({
         excluded_grade: excludedGrade,
         new_regulating_grade: newRegulatingGrade,
+        old_price_of_production_bp: oldPriceBp,
         new_price_of_production_bp: newPriceBp,
       });
       setLastExclusion(result);
@@ -155,11 +157,13 @@ export function Ch42DR2FallingPrice() {
           The key result is the{" "}
           <strong>compensation law</strong>: even though the price per quarter falls, the
           grain-rent (in quarters) can double, so that the total money-rent is preserved or
-          even rises. Marx&apos;s Table&nbsp;IVd shows that when soil&nbsp;A is excluded and
-          soil&nbsp;B becomes the regulator, the grain-rent doubles while the price halves —
-          leaving the money-rent at £18 unchanged. Additionally, as cultivation intensifies,
+          even rises. In Marx&apos;s Tables&nbsp;IVc and&nbsp;IVd soil&nbsp;A is excluded and
+          soil&nbsp;B becomes the regulator; the price halves from 60s to 30s a quarter while the
+          grain-rent doubles from 6 to 12 quarters, leaving the money-rent at £18. With less
+          additional capital (Table&nbsp;IV) the grain-rent stays at 6 quarters and the money-rent
+          falls to £9. Additionally, as cultivation intensifies,
           the normal capital per acre rises (Marx notes England moved from roughly £8 to
-          £12&nbsp;/&nbsp;acre between the Napoleonic wars and the mid-nineteenth century).
+          £12&nbsp;/&nbsp;acre after 1848).
         </p>
       </section>
 
@@ -170,8 +174,8 @@ export function Ch42DR2FallingPrice() {
           Record when additional investment on better soils drives the worst grade out of
           cultivation and establishes a new regulating soil at a lower price of production.
           The new regulating grade must be a higher grade (lower number = worse) than the
-          excluded grade. Default price 540&nbsp;bp = 45s/qtr (price falls from 60s to 45s
-          when B replaces A as regulator).
+          excluded grade, and the new price must be below the old one. Money is in hundredths of
+          a pound throughout: 60s =&nbsp;£3 =&nbsp;300, 30s =&nbsp;£1.50 =&nbsp;150.
         </p>
         <div className="v3-ch42-form">
           <label>
@@ -199,7 +203,17 @@ export function Ch42DR2FallingPrice() {
             </select>
           </label>
           <label>
-            New price of production (basis-points)
+            Old price of production (£/100 per quarter)
+            <input
+              type="number"
+              min={1}
+              value={oldPriceBp}
+              onChange={(e) => setOldPriceBp(Math.max(1, Number(e.target.value)))}
+            />
+            <span className="v3-ch42-hint">Default 300 = £3 = 60s (Table&nbsp;I).</span>
+          </label>
+          <label>
+            New price of production (£/100 per quarter)
             <input
               type="number"
               min={1}
@@ -207,8 +221,7 @@ export function Ch42DR2FallingPrice() {
               onChange={(e) => setNewPriceBp(Math.max(1, Number(e.target.value)))}
             />
             <span className="v3-ch42-hint">
-              100&nbsp;bp = £1. Default 540&nbsp;bp = 45s (Table&nbsp;IVd: A→B, price falls
-              from 60s to 45s).
+              Default 150 = £1.50 = 30s (Tables&nbsp;IV to IVd: B replaces A as regulator).
             </span>
           </label>
         </div>
@@ -220,7 +233,8 @@ export function Ch42DR2FallingPrice() {
           <div className="v3-ch42-preview">
             <strong>
               Saved — grade {lastExclusion.excluded_grade} excluded; new regulator grade{" "}
-              {lastExclusion.new_regulating_grade} at{" "}
+              {lastExclusion.new_regulating_grade}; price falls from{" "}
+              {poundDisplay(lastExclusion.old_price_of_production_bp)} to{" "}
               {poundDisplay(lastExclusion.new_price_of_production_bp)}/qtr
             </strong>
             <span className="v3-ch42-hint">ID: {lastExclusion.id}</span>
@@ -234,6 +248,7 @@ export function Ch42DR2FallingPrice() {
                   <th>ID</th>
                   <th>Excluded grade</th>
                   <th>New regulating grade</th>
+                  <th>Old price (£/qtr)</th>
                   <th>New price (£/qtr)</th>
                 </tr>
               </thead>
@@ -243,7 +258,16 @@ export function Ch42DR2FallingPrice() {
                     <td title={ev.id}>{ev.id.slice(0, 8)}&hellip;</td>
                     <td>{ev.excluded_grade}</td>
                     <td>{ev.new_regulating_grade}</td>
-                    <td>{(ev.new_price_of_production_bp / 100).toFixed(2)}</td>
+                    <td>
+                      {ev.old_price_of_production_bp > 0
+                        ? (ev.old_price_of_production_bp / 100).toFixed(2)
+                        : "not recorded"}
+                    </td>
+                    <td>
+                      {ev.old_price_of_production_bp > 0
+                        ? (ev.new_price_of_production_bp / 100).toFixed(2)
+                        : "unit not recorded"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -258,11 +282,12 @@ export function Ch42DR2FallingPrice() {
         <h4>2. Falling-price DR&nbsp;II outcomes</h4>
         <p className="v3-ch42-subintro">
           Compute the aggregate rental after the exclusion event. Paste an exclusion event ID
-          from the table above. Capital and surplus-profit are in basis-points (100&nbsp;bp =
-          £1). The surplus_profit_bp field here represents the grain-rent in 1/100-qtr units
-          (grain-rent in hundredths of a quarter). The seed fixture uses variant&nbsp;1
-          (constant productivity) at the Table&nbsp;IVd compensation scenario: total
-          money-rent £18, grain-rent doubles.
+          from the table above. Capital is in hundredths of a pound, output and grain-rent in
+          hundredths of a quarter (the surplus_profit_bp field carries the grain-rent here). The
+          defaults are the two rent-bearing soils of Table&nbsp;IVd, C with £5 and D with
+          £12&nbsp;10s, both in variant&nbsp;1 (constant productivity): grain-rent
+          2&nbsp;+&nbsp;10 =&nbsp;12 quarters, money-rent £18. Soil&nbsp;B, with £5 and 4 quarters,
+          bears no rent and is left out of these totals; the seeded rows include it.
         </p>
         <div className="v3-ch42-form">
           <label>
@@ -285,7 +310,7 @@ export function Ch42DR2FallingPrice() {
             />
           </label>
           <fieldset style={{ border: "1px solid #ddd", borderRadius: 4, padding: "0.75rem" }}>
-            <legend style={{ fontSize: "0.8125rem", fontWeight: 600 }}>Tranche 1</legend>
+            <legend style={{ fontSize: "0.8125rem", fontWeight: 600 }}>Investment 1 (soil C)</legend>
             <label>
               Parcel ID
               <input
@@ -295,17 +320,17 @@ export function Ch42DR2FallingPrice() {
               />
             </label>
             <label>
-              Capital (basis-points)
+              Capital (£/100)
               <input
                 type="number"
                 min={1}
                 value={tranche1Capital}
                 onChange={(e) => setTranche1Capital(Math.max(1, Number(e.target.value)))}
               />
-              <span className="v3-ch42-hint">100&nbsp;bp = £1. Default £2.50 = 250&nbsp;bp.</span>
+              <span className="v3-ch42-hint">Default 500 = £5.</span>
             </label>
             <label>
-              Output (quarters)
+              Output (1/100 qtr)
               <input
                 type="number"
                 min={1}
@@ -322,12 +347,12 @@ export function Ch42DR2FallingPrice() {
                 onChange={(e) => setTranche1Surplus(Math.max(0, Number(e.target.value)))}
               />
               <span className="v3-ch42-hint">
-                Grain-rent in hundredths of a quarter. Default 125 = 1.25&nbsp;qtrs.
+                Grain-rent in hundredths of a quarter. Default 200 = 2&nbsp;qtrs.
               </span>
             </label>
           </fieldset>
           <fieldset style={{ border: "1px solid #ddd", borderRadius: 4, padding: "0.75rem" }}>
-            <legend style={{ fontSize: "0.8125rem", fontWeight: 600 }}>Tranche 2</legend>
+            <legend style={{ fontSize: "0.8125rem", fontWeight: 600 }}>Investment 2 (soil D)</legend>
             <label>
               Parcel ID
               <input
@@ -337,7 +362,7 @@ export function Ch42DR2FallingPrice() {
               />
             </label>
             <label>
-              Capital (basis-points)
+              Capital (£/100)
               <input
                 type="number"
                 min={1}
@@ -346,7 +371,7 @@ export function Ch42DR2FallingPrice() {
               />
             </label>
             <label>
-              Output (quarters)
+              Output (1/100 qtr)
               <input
                 type="number"
                 min={1}
@@ -377,7 +402,7 @@ export function Ch42DR2FallingPrice() {
             </strong>
             <span>
               Grain-rent: {(lastOutcome.total_grain_rent_qtrs / 100).toFixed(2)}&nbsp;qtrs,
-              total output: {lastOutcome.total_output_quarters}&nbsp;qtrs, capital:{" "}
+              total output: {(lastOutcome.total_output_quarters / 100).toFixed(2)}&nbsp;qtrs, capital:{" "}
               {poundDisplay(lastOutcome.total_capital_bp)}
             </span>
           </div>
@@ -389,6 +414,7 @@ export function Ch42DR2FallingPrice() {
                 <tr>
                   <th>ID</th>
                   <th>Variant</th>
+                  <th>Output (qtrs)</th>
                   <th>Grain-rent (qtrs)</th>
                   <th>Money-rent (£)</th>
                   <th>Capital (£)</th>
@@ -399,6 +425,7 @@ export function Ch42DR2FallingPrice() {
                   <tr key={o.id}>
                     <td title={o.id}>{o.id.slice(0, 8)}&hellip;</td>
                     <td>{VARIANT_LABELS[o.variant]}</td>
+                    <td>{(o.total_output_quarters / 100).toFixed(2)}</td>
                     <td>{(o.total_grain_rent_qtrs / 100).toFixed(2)}</td>
                     <td>{(o.total_money_rental_bp / 100).toFixed(2)}</td>
                     <td>{(o.total_capital_bp / 100).toFixed(2)}</td>

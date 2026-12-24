@@ -62,6 +62,7 @@ var trades = map[circulation.IndustrialCapitalID]trade{
 	"5eed000000000000009161": {"Colliery", 6000, 8, TurnoverDays{5, 0, 5, 30, 5}}, // 8-hour shifts (Ch. 15)
 	"5eed000000000000009171": {"Gas-works", defaultSurplusRateBP, 6, TurnoverDays{1, 0, 9, 45, 5}},
 	"5eed000000000000009181": {"Locomotive works", defaultSurplusRateBP, 2, TurnoverDays{90, 0, 15, 60, 15}},
+	farmID:                   {"Farming", defaultSurplusRateBP, 1, TurnoverDays{90, 180, 30, 45, 15}}, // one harvest a year (Vol. II Ch. 13)
 }
 
 // Capital is one capital of the Atlas economy: the seeded orbit, with its
@@ -84,7 +85,12 @@ type Capital struct {
 	awaiting            int64 // recovered from plant scrapped in a crisis, to be spent next year
 	shortfall           int64 // what replacing that plant needs beyond this, from the hoard
 	ProfitPence         int64 // what it receives of the total surplus-value: at full mobility, the average profit
+	RentPence           int64 // what its product pays to the landowner beyond that; farming alone pays rent
+	AverageProfitPence  int64 // the average profit on its advance, whatever it receives
 }
+
+// PricePence is the price of the year's product: cost-price, profit and rent.
+func (k Capital) PricePence() int64 { return int64(k.CostPricePence) + k.ProfitPence + k.RentPence }
 
 // newCapitals divides each seeded capital by its own rate of surplus-value:
 // v = s ÷ s′ᵢ and c = cost-price − v, and lays out its plant.

@@ -42,6 +42,21 @@ type PlantSnapshot struct {
 	HoardPence    int64       // latent money-capital, outside the capital advanced
 	HoardedPence  int64       // added to the hoard this year, less what is drawn; may be negative
 	Cycle         []CycleYear // the latest years, ending with the present
+	Money         []MoneyYear // the same years
+	// FreedByTenDaysPence is the purchase money set free if every trade sold ten days
+	// sooner, or at once where it now takes less (Vol. II Ch. 15).
+	FreedByTenDaysPence int64
+}
+
+// MoneyYear is the money form of capital at the start of a year: what must lie as money
+// for the circuit to go on.
+type MoneyYear struct {
+	Period        int64
+	PurchasePence int64 // to buy a year's materials and labour-power, × buying days ÷ 360
+	WearPence     int64 // recovered from plant still in use (Vol. II Ch. 8)
+	AwaitingPence int64 // recovered from plant scrapped in a crisis
+	HoardPence    int64 // latent money-capital (Vol. II Ch. 2)
+	Crisis        bool
 }
 
 // CycleYear is what one year spends on replacing plant and as new capital.
@@ -74,47 +89,34 @@ type DistSeriesPoint struct {
 	WithoutCausesBP int64 `json:"without_causes_bp"` // p′ without the counteracting causes (Vol. III Ch. 14)
 }
 
-// SoilGrade is one band of the rent terrain — a soil of a given fertility worked
-// with equal capital. The worst soil in cultivation regulates the market price
-// and yields no differential rent (Vol. III Ch.39); a more fertile soil clears
-// more output at that same price, and the surplus profit is differential rent.
-type SoilGrade struct {
-	ID                    string `json:"id"`                     // "A".."D", worst → best
-	Name                  string `json:"name"`                   // "worst soil" …
-	FertilityBP           int64  `json:"fertility_bp"`           // relative yield; worst soil = 10000
-	YieldUnits            int64  `json:"yield_units"`            // output at equal capital
-	IndividualPricePence  int64  `json:"individual_price_pence"` // the soil's own price of production per unit
-	DifferentialRentPence int64  `json:"differential_rent_pence"`
-	AbsoluteRentPence     int64  `json:"absolute_rent_pence"`
-	TotalRentPence        int64  `json:"total_rent_pence"`
-	LandPricePence        *int64 `json:"land_price_pence"` // rent ÷ average interest; nil without one
-	Regulating            bool   `json:"regulating"`       // the worst soil that sets the price
+// RentSnapshot is the ground-rent of the year (Vol. III Ch. 37–46), with the latest years.
+type RentSnapshot struct {
+	RentReading
+	LandedPowerBP  int64
+	YieldFallBP    int64
+	LandPricePence *int64     // rent ÷ average interest; nil without a rate
+	Series         []RentYear // ending with the present
 }
 
-// RentSnapshot is the Vol. III ground-rent terrain (Ch.37–47): differential rent
-// across soil grades above a waterline set by the worst soil, plus the absolute
-// rent landed property exacts on every soil out of agriculture's lower organic
-// composition. The live run does not simulate agriculture, so total rent is an
-// assumed share of the surplus-value (rentShareBP) and the terrain is scaled to it.
-type RentSnapshot struct {
-	Grades               []SoilGrade `json:"grades"`
-	WaterlinePence       int64       `json:"waterline_pence"`         // regulating worst-soil price per unit
-	CapitalPerGradePence int64       `json:"capital_per_grade_pence"` // equal capital advanced per soil
-	DifferentialPence    int64       `json:"differential_pence"`      // Σ differential rent
-	AbsolutePence        int64       `json:"absolute_pence"`          // Σ absolute rent (all soils)
-	TotalRentPence       int64       `json:"total_rent_pence"`
-	LandPricePence       *int64      `json:"land_price_pence"` // Σ capitalised rent; nil without a rate
+// RentYear is one year of rent and of the prices of grain and land.
+type RentYear struct {
+	Period         int64
+	RentPence      int64
+	SurplusPence   int64
+	GrainPricePPM  int64
+	LandPricePence *int64
+	Crisis         bool
 }
 
 // DistributionSnapshot is the Vol. III distribution view — the general rate of
 // profit, merchant's capital, interest, paper claims, ground-rent, the trinity formula, and
 // the p′ series.
 type DistributionSnapshot struct {
-	GeneralRateBP int64 `json:"general_rate_bp"`
+	GeneralRateBP int64 `json:"general_rate_bp"` // after rent
 
 	MerchantCapitalPence int64        // part of the capital advanced (credit.go)
 	MerchantProfitPence  int64        // part of the surplus-value
-	ProducersRateBP      int64        // the surplus-value on the producers' capital alone
+	ProducersRateBP      int64        // the profit after rent on the producers' capital alone
 	Credit               []CreditYear // the latest years, ending with the present
 
 	DistSeries []DistSeriesPoint `json:"dist_series"`
@@ -124,13 +126,11 @@ type DistributionSnapshot struct {
 		WagesPence  int64 `json:"wages_pence"`
 		ProfitPence int64 `json:"profit_pence"`
 		RentPence   int64 `json:"rent_pence"`
+		// Profit divides into these two (Ch. 23).
+		InterestPence   int64
+		EnterprisePence int64
 	} `json:"trinity"`
 }
-
-// rentShareBP is the share of surplus-value taken as ground-rent. It follows the
-// example of the Vol. III Ch. 48 spec, rent 3 of a surplus of 20, and remains an
-// assumption until agriculture is simulated.
-const rentShareBP = 1500
 
 // point records an assessment in the rate-of-profit series.
 func (a assessment) point(period int64) DistSeriesPoint {
@@ -167,6 +167,30 @@ func (e economy) plantSnapshot(f flows) PlantSnapshot {
 		}
 	}
 	return p
+}
+
+// moneyYear reads the money form of all capitals as the year opens.
+func (e economy) moneyYear(a assessment, period int64) MoneyYear {
+	y := MoneyYear{Period: period, Crisis: a.Crisis}
+	for _, k := range e.capitals {
+		y.PurchasePence += mulDiv(k.CirculatingPence+k.VariablePence, k.Days.Buy, daysPerYear)
+		for _, b := range k.plant {
+			y.WearPence += mulDiv(b.pence, b.age, e.cal.plantLife)
+		}
+		y.AwaitingPence += k.awaiting
+		y.HoardPence += k.HoardPence
+	}
+	return y
+}
+
+// freedByTenDays is the money that leaves the circuit when goods sell ten days sooner:
+// "the mere contraction of the period of turnover" makes it superfluous (Vol. II Ch. 15).
+func (e economy) freedByTenDays() int64 {
+	var freed int64
+	for _, k := range e.capitals {
+		freed += mulDiv(k.CirculatingPence+k.VariablePence, min(k.Days.Sell, 10), daysPerYear)
+	}
+	return freed
 }
 
 func (a assessment) cycleYear(period int64, f flows) CycleYear {
@@ -215,9 +239,14 @@ func DeriveCirculation(a assessment, alphaBP int64) CirculationSnapshot {
 	return snap
 }
 
-// groundRent is the rent of the year, before the price of land is known.
-func (a assessment) groundRent() RentSnapshot {
-	return DeriveRent(mulDiv(a.S, rentShareBP, 10000), a.Readout, a.GeneralRateBP)
+// rentYear records the rent of the assessment, with the price of land at the average rate
+// of interest: it is "nothing but the capitalised rent" (Vol. III Ch. 39).
+func (a assessment) rentYear(period int64, averagePPM *int64) RentYear {
+	rent := a.Rent.TotalPence()
+	return RentYear{
+		Period: period, RentPence: rent, SurplusPence: a.S, GrainPricePPM: a.Rent.GrainPricePPM,
+		LandPricePence: capitalise(rent, averagePPM), Crisis: a.Crisis,
+	}
 }
 
 // DeriveDistribution projects the Vol. III distribution view from the run's history of
@@ -226,111 +255,21 @@ func (a assessment) groundRent() RentSnapshot {
 // one mass of surplus-value.
 func DeriveDistribution(history []DistSeriesPoint, a assessment, credit []CreditYear) DistributionSnapshot {
 	now := credit[len(credit)-1]
-	rent := a.groundRent()
-	rent.capitalise(now.AveragePPM)
+	rent := a.Rent.TotalPence()
 
 	var dist DistributionSnapshot
-	dist.GeneralRateBP = a.GeneralRateBP
+	dist.GeneralRateBP = a.AverageRateBP
 	dist.MerchantCapitalPence, dist.MerchantProfitPence = merchants(a.Capitals)
-	dist.ProducersRateBP = RateBP(a.S, a.Advanced-dist.MerchantCapitalPence)
+	dist.ProducersRateBP = RateBP(a.S-rent, a.Advanced-dist.MerchantCapitalPence)
 	dist.Credit = credit
 	dist.DistSeries = history
-	dist.Rent = rent
+	dist.Rent = RentSnapshot{RentReading: a.Rent, LandPricePence: capitalise(rent, now.AveragePPM)}
 	// Rent is a deduction from surplus-value, so the three revenues sum to v + s
 	// (Vol. III Ch. 48).
 	dist.Trinity.WagesPence = a.V
-	dist.Trinity.ProfitPence = a.S - rent.TotalRentPence
-	dist.Trinity.RentPence = rent.TotalRentPence
+	dist.Trinity.ProfitPence = a.S - rent
+	dist.Trinity.RentPence = rent
+	dist.Trinity.InterestPence = now.InterestPence
+	dist.Trinity.EnterprisePence = now.EnterprisePence
 	return dist
-}
-
-// capitalise prices every soil, and all of them together, at the average rate of
-// interest.
-func (r *RentSnapshot) capitalise(averagePPM *int64) {
-	r.LandPricePence = nil
-	var sum int64
-	for i := range r.Grades {
-		g := &r.Grades[i]
-		g.LandPricePence = capitalise(g.TotalRentPence, averagePPM)
-		if g.LandPricePence == nil {
-			return
-		}
-		sum += *g.LandPricePence
-	}
-	r.LandPricePence = &sum
-}
-
-// DeriveRent projects the Vol. III ground-rent terrain from the general rate of
-// profit, scaled so that all soils together pay rentPence (to within the
-// rounding of one capital across the grades). Four soils of rising fertility (Marx's
-// canonical 1:2:3:4 yields, Ch.39) take equal capital; the worst regulates the
-// market price — the waterline. A more fertile soil clears more output at that
-// price, and the surplus profit is differential rent. Agriculture's lower
-// organic composition makes its value exceed its price of production; that
-// excess, withheld by the monopoly of landed property, is absolute rent, exacted
-// on every soil including the worst. The price of land is left to
-// RentSnapshot.capitalise. Pure — never mutates its inputs.
-func DeriveRent(rentPence int64, r simulation.AbodeReadout, generalRateBP int64) RentSnapshot {
-	const (
-		nGrades   = 4
-		agCompNum = 60        // agriculture's organic composition ≈ 60% of the social average
-		unit      = 1_000_000 // a notional capital, to find the rent per pence advanced
-	)
-
-	// Absolute rent — agriculture's value above its price of production. Its lower
-	// composition leaves more variable capital, hence more surplus, than the
-	// average; landed property withholds that excess on every soil.
-	agOCbp := r.OrganicCompositionBP * agCompNum / 100
-	unitProfit := mulDiv(unit, generalRateBP, 10000)
-	unitV := mulDiv(unit, 10000, 10000+agOCbp)
-	unitAbsolute := max(mulDiv(unitV, r.RateOfExploitationBP, 10000)-unitProfit, 0)
-
-	// The grades pay 0, 1, 2 and 3 waterlines of differential rent and one
-	// absolute rent each. That gives the rent of a notional capital, and so the
-	// capital per soil whose rent is rentPence.
-	const differentials = nGrades * (nGrades - 1) / 2
-	unitRent := differentials*(unit+unitProfit+unitAbsolute) + nGrades*unitAbsolute
-	k := mulDiv(rentPence, unit, unitRent)
-	priceProd := k + mulDiv(k, generalRateBP, 10000) // equal capital, equal price of production
-	absolute := mulDiv(k, unitAbsolute, unit)
-
-	// The regulating market price — the waterline — is the worst soil's price of
-	// production plus the absolute rent it must yield to landed property: every
-	// soil sells here; the worst pays it all out as absolute rent, the more
-	// fertile keep the surplus above it as differential rent. (So the price-of-
-	// production band + the absolute-rent band reach exactly the waterline.)
-	waterline := priceProd + absolute
-
-	names := [nGrades]string{"worst soil", "poorer soil", "richer soil", "best soil"}
-	ids := [nGrades]string{"A", "B", "C", "D"}
-
-	grades := make([]SoilGrade, nGrades)
-	var sumDR, sumTotal int64
-	for i := 0; i < nGrades; i++ {
-		yield := int64(i + 1)                // 1, 2, 3, 4
-		differential := int64(i) * waterline // (yield − worst yield) × the market price
-		total := differential + absolute
-		grades[i] = SoilGrade{
-			ID:                    ids[i],
-			Name:                  names[i],
-			FertilityBP:           yield * 10000,
-			YieldUnits:            yield,
-			IndividualPricePence:  mulDiv(priceProd, 1, yield),
-			DifferentialRentPence: differential,
-			AbsoluteRentPence:     absolute,
-			TotalRentPence:        total,
-			Regulating:            i == 0,
-		}
-		sumDR += differential
-		sumTotal += total
-	}
-
-	return RentSnapshot{
-		Grades:               grades,
-		WaterlinePence:       waterline,
-		CapitalPerGradePence: k,
-		DifferentialPence:    sumDR,
-		AbsolutePence:        absolute * nGrades,
-		TotalRentPence:       sumTotal,
-	}
 }

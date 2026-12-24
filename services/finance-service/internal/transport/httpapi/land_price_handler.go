@@ -105,6 +105,10 @@ func (h *Handler) CreateMiningRent(w http.ResponseWriter, r *http.Request) {
 		AnnualRentLabourMinutes: req.AnnualRentLabourMinutes,
 		SurplusProfitBP:         req.SurplusProfitBP,
 	}
+	if err := rec.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	saved, err := h.Store.CreateMiningRent(r.Context(), rec)
 	if err != nil {
 		writeStoreError(w, err)

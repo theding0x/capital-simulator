@@ -5176,6 +5176,8 @@ export interface SoilExclusionEvent {
   id: string;
   excluded_grade: number;
   new_regulating_grade: number;
+  /** 0 on events recorded before the old price was kept. */
+  old_price_of_production_bp: number;
   new_price_of_production_bp: number;
   created_at: string;
 }
@@ -5198,6 +5200,7 @@ export interface NormalCapitalPerAcre {
 export interface CreateSoilExclusionEventInput {
   excluded_grade: number;
   new_regulating_grade: number;
+  old_price_of_production_bp: number;
   new_price_of_production_bp: number;
 }
 export interface CreateFallingPriceDR2OutcomeInput {
@@ -5224,7 +5227,8 @@ export interface RisingPriceDR2Outcome {
   total_capital_shillings: number;
   total_rent_shillings: number;
   total_output_bushels: number;
-  price_per_bushel_shillings: number;
+  /** Old pence, 12 to the shilling: 7½s = 90. */
+  price_per_bushel_pence: number;
   created_at: string;
 }
 export interface CreateRisingPriceDR2OutcomeInput {
@@ -5232,7 +5236,8 @@ export interface CreateRisingPriceDR2OutcomeInput {
   total_capital_shillings: number;
   total_rent_shillings: number;
   total_output_bushels: number;
-  price_per_bushel_shillings: number;
+  /** Old pence, 12 to the shilling: 7½s = 90. */
+  price_per_bushel_pence: number;
 }
 export interface RentSequence {
   id: string;
@@ -5346,6 +5351,8 @@ export interface AbsoluteRent {
   id: string;
   parcel_id: string;
   value_price_gap_id: string;
+  /** Empty on records from before the composition was kept. */
+  agricultural_composition_id: string;
   surplus_value_labour_minutes: number;
   average_profit_labour_minutes: number;
   absolute_rent_labour_minutes: number;
@@ -5354,8 +5361,11 @@ export interface AbsoluteRent {
 export interface CreateAbsoluteRentInput {
   parcel_id: string;
   value_price_gap_id: string;
+  agricultural_composition_id: string;
   surplus_value_labour_minutes: number;
   average_profit_labour_minutes: number;
+  /** The part of the excess taken as rent; omitted, the whole of it. */
+  absolute_rent_labour_minutes?: number;
 }
 export interface AbsoluteRentLimit {
   id: string;
@@ -5398,8 +5408,9 @@ export interface RevenueStream { id: string; source: RevenueSourceKind; apparent
 export interface TrinityFormula { id: string; capital_stream_id: string; land_stream_id: string; labour_stream_id: string; total_surplus_value_bp: number; total_apparent_revenue_bp: number; created_at: string; }
 export interface RevenueFetishForm { id: string; source: RevenueSourceKind; surface_formula: string; real_relation: string; mystification_kind: string; created_at: string; }
 export interface TrinityStreamInput { apparent_revenue_bp: number; actual_source_bp: number; is_fetishised: boolean; }
-export interface CreateTrinityFormulaInput { capital_stream: TrinityStreamInput; land_stream: TrinityStreamInput; labour_stream: TrinityStreamInput; }
-export interface TrinityFormulaResponse { formula: TrinityFormula; streams: RevenueStream[]; fetish_overshoot_bp: number; }
+/** total_surplus_value_bp is the surplus-value that profit after rent and ground-rent divide. */
+export interface CreateTrinityFormulaInput { total_surplus_value_bp: number; capital_stream: TrinityStreamInput; land_stream: TrinityStreamInput; labour_stream: TrinityStreamInput; }
+export interface TrinityFormulaResponse { formula: TrinityFormula; streams: RevenueStream[]; }
 
 // Vol. III Ch. 49 — Concerning the Analysis of the Process of Production
 export interface AnnualValueComposition { id: string; constant_capital_labour_minutes: number; variable_capital_labour_minutes: number; surplus_value_labour_minutes: number; total_value_labour_minutes: number; new_value_labour_minutes: number; created_at: string; }
@@ -5445,7 +5456,7 @@ export interface FieldCapital {
   constant_pence: number;
   variable_pence: number;
   surplus_rate_bp: number; // its own s′, not the average
-  profit_pence: number; // what it receives of Σs
+  profit_pence: number; // what it receives of Σs − rent
   status: string;
   turnover_number: number; // turnovers a year of the circulating capital
   fixed_pence: number;
@@ -5454,6 +5465,8 @@ export interface FieldCapital {
   turnover_days: TurnoverDays;
   merchant_capital_pence: number; // part of total_pence
   merchant_profit_pence: number; // part of profit_pence
+  average_profit_pence: number; // equals profit_pence at full mobility
+  rent_pence: number; // paid to landowners, by farming alone
 }
 
 // One turnover, 360 ÷ n days, by phase. The selling days fix the merchant's
@@ -5470,7 +5483,8 @@ export interface AggregateVitals {
   total_social_capital_pence: number;
   cost_price_pence: number;
   surplus_pence: number;
-  avg_rate_of_profit_bp: number;
+  avg_rate_of_profit_bp: number; // (s − rent) ÷ capital: what capitals draw
+  surplus_rate_on_capital_bp: number; // s ÷ capital: the rate whose fall is a law
   capital_mobility_bp: number; // 10000 = profits fully equalised
 }
 
@@ -5505,6 +5519,8 @@ export interface LeverUpdate {
   base_wage_pence?: number;
   accumulation_rate_bp?: number;
   capital_mobility_bp?: number;
+  landed_power_bp?: number;
+  yield_fall_bp?: number;
 }
 
 export interface LeverState {
@@ -5512,6 +5528,8 @@ export interface LeverState {
   base_wage_pence: number;
   accumulation_rate_bp: number;
   capital_mobility_bp: number;
+  landed_power_bp: number;
+  yield_fall_bp: number;
 }
 
 // --- Atlas Observatory — deeper strata (Vol II + Vol III) ---
@@ -5533,6 +5551,18 @@ export interface CirculationSnapshot {
   hoard_pence: number;
   hoarded_pence: number; // this year, net; may be negative
   cycle_series: CycleYear[];
+  money_series: MoneyYear[]; // the same years
+  freed_by_ten_days_pence: number; // if every trade sold ten days sooner
+}
+
+// The money form of all capitals at the start of a year (Vol. II Ch. 2, 8, 15).
+export interface MoneyYear {
+  period: number;
+  purchase_pence: number; // for materials and labour-power
+  wear_pence: number; // recovered from plant in use
+  awaiting_pence: number; // recovered from plant scrapped in a crisis
+  hoard_pence: number;
+  crisis: boolean;
 }
 
 export interface CycleYear {
@@ -5565,7 +5595,7 @@ export interface DistSeriesPoint {
 
 export interface CreditYear {
   period: number;
-  pprime_bp: number;
+  pprime_bp: number; // the rate of profit after rent
   interest_ppm: number | null; // of the total capital, in millionths
   average_interest_ppm: number | null;
   idle_money_pence: number;
@@ -5577,42 +5607,62 @@ export interface CreditYear {
 
 export interface TrinityRevenues {
   wages_pence: number;
-  profit_pence: number;
+  profit_pence: number; // interest and profit of enterprise
   rent_pence: number;
+  interest_pence: number;
+  enterprise_pence: number;
 }
 
-// Vol. III Ch. 37–47 — the ground-rent terrain. One soil grade is one band; the
-// worst soil regulates the price (the waterline) and pays only absolute rent.
-// (Named RentSoilGrade to avoid clashing with the finance-service SoilGrade
-// union 1|2|3|4 used by the Ch.39 Differential-Rent-I tables.)
-export interface RentSoilGrade {
-  id: string;
-  name: string;
-  fertility_bp: number;
-  yield_units: number;
-  individual_price_pence: number;
+// Vol. III Ch. 37–46: ground-rent. Farming invests in turn on soils of unequal
+// fertility; the worst investment in use regulates the price.
+export interface RentSoil {
+  id: string; // "A" to "E", worst first
+  bushels: number;
+}
+
+export interface RentInvestment {
+  soil: string;
+  order: number; // 1 for the first on its soil
+  capital_pence: number; // at opening prices of plant
+  yield_thousandths: number; // of a bushel, for equal capital
   differential_rent_pence: number;
   absolute_rent_pence: number;
-  total_rent_pence: number;
+}
+
+export interface RentYear {
+  period: number;
+  rent_pence: number;
+  surplus_pence: number;
+  grain_price_ppm: number; // against the opening
   land_price_pence: number | null;
-  regulating: boolean;
+  crisis: boolean;
 }
 
 export interface RentSnapshot {
-  grades: RentSoilGrade[];
-  waterline_pence: number;
-  capital_per_grade_pence: number;
+  soils: RentSoil[]; // empty without farming, like investments
+  investments: RentInvestment[]; // best first; the last regulates the price
+  regulating_yield_thousandths: number;
   differential_pence: number;
   absolute_pence: number;
+  absolute_limit_pence: number; // at the full power of landed property
   total_rent_pence: number;
+  value_pence: number; // of the farm's yearly product
+  cost_pence: number;
+  average_profit_pence: number; // on the farm's capital
+  price_pence: number; // at which the product sells
+  price_index_ppm: number; // of grain, against the opening
+  reduced: boolean; // the rents reckoned exceeded all surplus-value and were cut to it
   land_price_pence: number | null; // null without an average rate of interest above 0
+  landed_power_bp: number;
+  yield_fall_bp: number; // from one investment on a soil to the next, at most 1000
+  series: RentYear[]; // the last 60 years, never thinned
 }
 
 export interface DistributionSnapshot {
-  general_rate_bp: number;
+  general_rate_bp: number; // after rent
   merchant_capital_pence: number;
   merchant_profit_pence: number;
-  producers_rate_bp: number; // s ÷ the producers' capital alone
+  producers_rate_bp: number; // (s − rent) ÷ the producers' capital alone
   idle_money_pence: number; // the hoards as the year opens
   loanable_pence: number; // with the year's accumulation
   bills_due_pence: number; // met in money only in a crisis

@@ -5,7 +5,8 @@ interface YearPlotProps {
   /** The years at the left and right edges. */
   from: number;
   to: number;
-  /** The value at the top edge; the bottom is zero. */
+  /** The values at the bottom edge, zero unless given, and at the top. */
+  min?: number;
   max: number;
   /** The years that can be read, ascending. */
   periods: number[];
@@ -22,7 +23,7 @@ interface YearPlotProps {
 /** A plot over the years of a run, with a value scale, crisis marks and a line that
  *  reads the year under the pointer, or the present. The arrow keys move it too. */
 export function YearPlot(props: YearPlotProps) {
-  const { label, from, to, max, periods, format, readout, marks = [], height = 170, children } = props;
+  const { label, from, to, min = 0, max, periods, format, readout, marks = [], height = 170, children } = props;
   // The year and not its position, which shifts as the run goes on.
   const [chosen, setChosen] = useState<number | null>(null);
   // Announced only when the keys move it: the present changes with every poll.
@@ -39,9 +40,16 @@ export function YearPlot(props: YearPlotProps) {
     setKeyed(false);
     if (box.width > 0) setChosen(from + ((e.clientX - box.left) / box.width) * span);
   };
+  const leave = () => {
+    setKeyed(false);
+    setChosen(null);
+  };
   const key = (e: KeyboardEvent) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (e.key === "Escape") setChosen(null);
+    if (e.key === "Escape") {
+      e.preventDefault(); // or it would also close the capital's card on the surface
+      leave();
+    }
     if (!step) return;
     e.preventDefault();
     setKeyed(true);
@@ -54,8 +62,8 @@ export function YearPlot(props: YearPlotProps) {
       <div className="yp-row" style={{ height }}>
         <div className="yp-scale" aria-hidden="true">
           <span>{format(max)}</span>
-          <span>{format(max / 2)}</span>
-          <span>0</span>
+          <span>{format((min + max) / 2)}</span>
+          <span>{min === 0 ? "0" : format(min)}</span>
         </div>
         <div
           className="yp-plot"
@@ -66,7 +74,7 @@ export function YearPlot(props: YearPlotProps) {
           onPointerDown={point}
           onPointerLeave={(e) => e.pointerType === "mouse" && setChosen(null)}
           onKeyDown={key}
-          onBlur={() => setChosen(null)}
+          onBlur={leave}
         >
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <line className="yp-grid" x1="0" x2="100" y1="50" y2="50" />
@@ -76,7 +84,7 @@ export function YearPlot(props: YearPlotProps) {
             <i
               key={m.period}
               className="yp-mark"
-              style={{ left: left(m.period), bottom: `${(m.value / max) * 100}%` }}
+              style={{ left: left(m.period), bottom: `${((m.value - min) / (max - min)) * 100}%` }}
               title={`Crisis in year ${m.period}`}
             />
           ))}

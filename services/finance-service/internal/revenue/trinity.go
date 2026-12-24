@@ -20,11 +20,10 @@ import (
 	"time"
 )
 
-// ErrSurplusNotConserved is returned when a trinity's streams do not partition a
-// single surplus-value: the apparent-revenue overshoot above newly-created value
-// (v + s) must equal the ground-rent — that overshoot is the trinity's one
-// fetish (rent appears as income with no value behind it), not extra wealth.
-var ErrSurplusNotConserved = errors.New("revenue: trinity does not conserve surplus-value (apparent-revenue overshoot must equal ground-rent)")
+// ErrSurplusNotConserved is returned when a trinity's streams do not partition
+// the one surplus-value: profit after rent and ground-rent must add up to s, so
+// that with the wages the three revenues are the newly-created value v + s.
+var ErrSurplusNotConserved = errors.New("revenue: trinity does not conserve surplus-value (profit after rent + ground-rent must equal s)")
 
 // RevenueSourceKind enumerates the three apparent sources of the trinity formula.
 type RevenueSourceKind int
@@ -49,8 +48,8 @@ func NewRevenueStreamID() RevenueStreamID {
 }
 
 // RevenueStream is one branch of the trinity formula: a source and its revenue.
-// ApparentRevenueBP is the fetishised yield as it appears on the surface;
-// ActualSourceBP is the portion of surplus-value the revenue really represents
+// ApparentRevenueBP is the revenue as it appears, the yield of its source
+// (capital's is profit after rent); ActualSourceBP is the portion of surplus-value the revenue really represents
 // (zero for wages, which recover variable capital, not surplus-value).
 type RevenueStream struct {
 	ID                RevenueStreamID   `json:"id"`
@@ -168,30 +167,32 @@ func NewValueBP(streams []RevenueStream) int64 {
 	return VariableCapitalBP(streams) + SumActualSourceBP(streams)
 }
 
-// FetishOvershootBP returns the amount by which the trinity's apparent revenues
-// exceed the value actually created (v + s). Marx's point: this overshoot is not
-// extra wealth. It is the ground-rent counted twice — once inside the
-// capitalist's average profit and again as the landlord's "independent" income
-// from land. Land creates no value; the overshoot is the measure of the fetish.
-// A faithful trinity has FetishOvershootBP == RentBP.
-func FetishOvershootBP(streams []RevenueStream) int64 {
-	return SumApparentRevenueBP(streams) - NewValueBP(streams)
-}
-
-// CheckConservation reports whether the streams form a trinity that conserves
-// surplus-value: wages carry no surplus-value and the apparent-revenue overshoot
-// above v + s equals the ground-rent (profit + rent partition one s). Returns
-// ErrSurplusNotConserved otherwise.
+// CheckConservation reports whether the streams divide surplusValueBP, the
+// surplus-value produced, without remainder or double count. Returns
+// ErrSurplusNotConserved unless
 //
-// Canonical reading of §48 (issue #403): the apparent side shows capital's full
-// pre-rent yield (20) and ground-rent (3) as independent streams, so total
-// apparent revenue (103) deliberately overshoots newly-created value v + s (100)
-// by exactly the rent. The conserved invariant is therefore this overshoot
-// identity — FetishOvershoot == Rent — not the naive "apparent <= v + s", which
-// the fetish is precisely designed to violate. (The actual side still conserves:
-// Σ ActualSource = profit 17 + rent 3 = s = 20; see #377 / migration 00105.)
-func CheckConservation(streams []RevenueStream) error {
-	if FetishOvershootBP(streams) != RentBP(streams) {
+//   - capital's and land's apparent revenues each equal the part of
+//     surplus-value they really are,
+//   - the labour stream claims no surplus-value, and
+//   - those parts add up to surplusValueBP.
+//
+// The three revenues then sum to v + s. Ch. 48 takes capital's revenue after
+// rent: "the deduction of rent is assumed" (#403). So 17 + 3 + 80 = 100 holds
+// for s = 20 and 20 + 3 + 80 = 103 does not. The fetish is that parts of one
+// value appear to come from three independent sources; it adds nothing to the sum.
+func CheckConservation(streams []RevenueStream, surplusValueBP int64) error {
+	for _, s := range streams {
+		if s.Source == RevenueSourceLabour {
+			if s.ActualSourceBP != 0 {
+				return ErrSurplusNotConserved
+			}
+			continue
+		}
+		if s.ApparentRevenueBP != s.ActualSourceBP {
+			return ErrSurplusNotConserved
+		}
+	}
+	if SumActualSourceBP(streams) != surplusValueBP {
 		return ErrSurplusNotConserved
 	}
 	return nil

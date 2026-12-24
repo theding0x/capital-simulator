@@ -1,6 +1,6 @@
 // Package store — in-memory tests for Vol. III Ch. 42 (DR II Falling Price)
 // store methods. Fixtures from Marx Vol. III Ch. 42 Table IV: Grade A excluded,
-// Grade B becomes regulator at 45s (540 pence) per quarter.
+// Grade B becomes regulator at 30s (150) per quarter.
 package store
 
 import (
@@ -18,7 +18,8 @@ func ch42ExclusionEvent() rent.SoilExclusionEvent {
 	return rent.SoilExclusionEvent{
 		ExcludedGrade:          rent.SoilGradeA,
 		NewRegulatingGrade:     rent.SoilGradeB,
-		NewPriceOfProductionBP: 540,
+		OldPriceOfProductionBP: 300,
+		NewPriceOfProductionBP: 150,
 	}
 }
 
@@ -27,15 +28,15 @@ func ch42FallingOutcome() rent.FallingPriceDR2Outcome {
 	return rent.FallingPriceDR2Outcome{
 		Variant:             rent.FallingPriceConstantProductivity,
 		ExclusionEventID:    "test-exclusion-01",
-		TotalGrainRentQtrs:  250,
-		TotalMoneyRentalBP:  1350,
-		TotalOutputQuarters: 2400,
+		TotalGrainRentQtrs:  600,
+		TotalMoneyRentalBP:  900,
+		TotalOutputQuarters: 1800,
 		TotalCapitalBP:      1500,
 	}
 }
 
 // ch42NormalCapital returns a pre-1848 England normal-capital-per-acre fixture
-// (Marx: £8/acre = 800 pence).
+// (Marx: £8/acre = 800).
 func ch42NormalCapital() rent.NormalCapitalPerAcre {
 	return rent.NormalCapitalPerAcre{
 		PeriodLabel:      "pre-1848 England",
@@ -66,8 +67,8 @@ func TestMemory_DR2Falling_CreateSoilExclusionEvent_RoundTrip(t *testing.T) {
 	if saved.NewRegulatingGrade != rent.SoilGradeB {
 		t.Errorf("NewRegulatingGrade = %v, want SoilGradeB", saved.NewRegulatingGrade)
 	}
-	if saved.NewPriceOfProductionBP != 540 {
-		t.Errorf("NewPriceOfProductionBP = %d, want 540", saved.NewPriceOfProductionBP)
+	if saved.NewPriceOfProductionBP != 150 {
+		t.Errorf("NewPriceOfProductionBP = %d, want 150", saved.NewPriceOfProductionBP)
 	}
 
 	got, err := m.GetSoilExclusionEvent(ctx, saved.ID)
@@ -162,11 +163,11 @@ func TestMemory_DR2Falling_CreateFallingPriceDR2Outcome_RoundTrip(t *testing.T) 
 		t.Errorf("Variant = %d, want FallingPriceConstantProductivity (%d)",
 			saved.Variant, rent.FallingPriceConstantProductivity)
 	}
-	if saved.TotalMoneyRentalBP != 1350 {
-		t.Errorf("TotalMoneyRentalBP = %d, want 1350", saved.TotalMoneyRentalBP)
+	if saved.TotalMoneyRentalBP != 900 {
+		t.Errorf("TotalMoneyRentalBP = %d, want 900", saved.TotalMoneyRentalBP)
 	}
-	if saved.TotalGrainRentQtrs != 250 {
-		t.Errorf("TotalGrainRentQtrs = %d, want 250", saved.TotalGrainRentQtrs)
+	if saved.TotalGrainRentQtrs != 600 {
+		t.Errorf("TotalGrainRentQtrs = %d, want 600", saved.TotalGrainRentQtrs)
 	}
 }
 

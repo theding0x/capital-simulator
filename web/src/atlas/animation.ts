@@ -33,6 +33,12 @@ export function formatPence(pence: number): string {
   return "£" + Math.round(pence / 100).toLocaleString("en-GB");
 }
 
+/** formatPence for a scale, which has room for a few figures only: £18.9bn. */
+export function formatPenceShort(pence: number): string {
+  if (Math.abs(pence) < 1e9) return formatPence(pence);
+  return "£" + (pence / 100).toLocaleString("en-GB", { notation: "compact", maximumFractionDigits: 1 });
+}
+
 /** formatPence for a figure that may be absent, shown as a dash. */
 export function formatPenceOrDash(pence: number | null): string {
   return pence === null ? "–" : formatPence(pence);
