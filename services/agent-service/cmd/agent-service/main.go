@@ -10,6 +10,7 @@ import (
 	"github.com/theding0x/capital-simulator/pkg/httpx"
 	applog "github.com/theding0x/capital-simulator/pkg/log"
 	pmysql "github.com/theding0x/capital-simulator/pkg/mysql"
+	"github.com/theding0x/capital-simulator/services/agent-service/internal/moneycircuit"
 	"github.com/theding0x/capital-simulator/services/agent-service/internal/store"
 	"github.com/theding0x/capital-simulator/services/agent-service/internal/transport/httpapi"
 )
@@ -40,7 +41,9 @@ func main() {
 	addr := getenv("SERVICE_ADDR", ":8082")
 	srv := httpx.New(httpx.Config{Addr: addr}, logger)
 
-	httpapi.Register(srv, httpapi.New(st, logger))
+	h := httpapi.New(st, logger)
+	h.MoneyCircuits = moneycircuit.New(getenv("SIMULATION_ENGINE_URL", "http://simulation-engine:8084"))
+	httpapi.Register(srv, h)
 	srv.MarkReady(true)
 
 	if err := srv.Run(ctx); err != nil {

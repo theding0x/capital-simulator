@@ -38,7 +38,7 @@ const pur597 = "5eed00000000000000060597"
 // purchase paid, and a purchase below value stays visible on the circuit.
 func TestRecordMoneyPurchase_BothLegsSourced(t *testing.T) {
 	t.Parallel()
-	h := sourcedBoth(labourpower.Purchase{ID: pur597, WageMinutes: 360, ContractDays: 1, SellerValueMinutes: 480, Exchange: "below_value"})
+	h := sourcedBoth(labourpower.Purchase{ID: pur597, WageMinutes: 360, ContractDays: 1, CapacityMinutesPerDay: 720, SellerValueMinutes: 480, Exchange: "below_value"})
 	id := openSpinnerCircuit(t, h)
 	w := recordPurchase(h, id, `{"labour_power_purchase_id":"`+pur597+`","labour_power_hours":12,"means_commodity_id":"cotton","means_quantity":2,"means_capacity_hours":12}`)
 	if w.Code != http.StatusOK {
@@ -62,7 +62,7 @@ func TestRecordMoneyPurchase_RefusesRounding(t *testing.T) {
 		"v": {350, `{"labour_power_purchase_id":"` + pur597 + `","labour_power_hours":12,"means_amount":120,"means_capacity_hours":12}`},
 		"c": {360, `{"labour_power_purchase_id":"` + pur597 + `","labour_power_hours":12,"means_commodity_id":"odd","means_quantity":1,"means_capacity_hours":12}`},
 	} {
-		h := sourcedBoth(labourpower.Purchase{ID: pur597, WageMinutes: value.LabourMinutes(tc.wage), ContractDays: 1})
+		h := sourcedBoth(labourpower.Purchase{ID: pur597, WageMinutes: value.LabourMinutes(tc.wage), ContractDays: 1, CapacityMinutesPerDay: 720})
 		id := openSpinnerCircuit(t, h)
 		if w := recordPurchase(h, id, tc.body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "whole number of pence") {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())

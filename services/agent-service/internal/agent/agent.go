@@ -51,7 +51,39 @@ type CapitalCircuit struct {
 	MReturned    Pence       `json:"m_returned"`
 	SurplusValue Pence       `json:"surplus_value"`
 	CircuitType  CircuitType `json:"circuit_type"`
-	CreatedAt    time.Time   `json:"created_at"`
+	// MoneyCircuitID names the completed money circuit (Vol. II Ch. 1) whose
+	// M and M′ this record carries, when it was not asserted by the caller.
+	MoneyCircuitID string `json:"money_circuit_id,omitempty"`
+	// SurplusOrigin is derived, never stored: see Origin.
+	SurplusOrigin SurplusOrigin `json:"surplus_origin"`
+	CreatedAt     time.Time     `json:"created_at"`
+}
+
+// SurplusOrigin says whether a circuit's ΔM has been accounted for.
+type SurplusOrigin string
+
+const (
+	// SurplusNone: M′ equals M; there is nothing to explain.
+	SurplusNone SurplusOrigin = "none"
+	// SurplusUnexplained: M′ differs from M and the record shows only
+	// circulation. This is the contradiction Ch. 4 ends on: the difference
+	// appears in circulation, which Ch. 5 shows cannot create it.
+	SurplusUnexplained SurplusOrigin = "unexplained"
+	// SurplusFromProduction: M and M′ were read from a completed money
+	// circuit, whose s was created by living labour in P.
+	SurplusFromProduction SurplusOrigin = "production"
+)
+
+// Origin classifies the circuit's ΔM.
+func (c CapitalCircuit) Origin() SurplusOrigin {
+	switch {
+	case c.MoneyCircuitID != "":
+		return SurplusFromProduction
+	case c.SurplusValue != 0:
+		return SurplusUnexplained
+	default:
+		return SurplusNone
+	}
 }
 
 func (id ID) IsZero() bool { return id == "" }
@@ -118,6 +150,41 @@ func (a Agent) Realise(circuit CapitalCircuit) Agent {
 	out := a
 	out.MoneyBalance += circuit.MReturned
 	return out
+}
+
+// Errors of a circuit that names a money circuit (#601, R-ea04d6).
+var (
+	// ErrMoneyCircuitOpen: the named circuit has not returned to M′.
+	ErrMoneyCircuitOpen = errors.New("circuit: the money circuit has not completed C′—M′")
+	// ErrMoneyCircuitMismatch: the circuit belongs to another agent, is not
+	// M—C—M′, or its M or M′ differs from the figure the caller states.
+	ErrMoneyCircuitMismatch = errors.New("circuit: does not agree with the money circuit named")
+	// ErrMoneyCircuitUsed: one money circuit returns its money once.
+	ErrMoneyCircuitUsed = errors.New("circuit: the money circuit is already recorded")
+)
+
+// CompletedMoneyCircuit is what a capital circuit reads from a money circuit
+// that has closed at M′.
+type CompletedMoneyCircuit struct {
+	ID        string
+	AgentID   ID
+	MAdvanced Pence
+	MReturned Pence
+}
+
+// FromMoneyCircuit takes c's M and M′ from m. A figure c already states must
+// agree with m's.
+func (c CapitalCircuit) FromMoneyCircuit(m CompletedMoneyCircuit) (CapitalCircuit, error) {
+	if m.AgentID != c.AgentID || c.CircuitType != CircuitMCM ||
+		(c.MAdvanced != 0 && c.MAdvanced != m.MAdvanced) ||
+		(c.MReturned != 0 && c.MReturned != m.MReturned) {
+		return CapitalCircuit{}, ErrMoneyCircuitMismatch
+	}
+	c.MoneyCircuitID = m.ID
+	c.MAdvanced, c.MReturned = m.MAdvanced, m.MReturned
+	c.SurplusValue = c.MReturned - c.MAdvanced
+	c.SurplusOrigin = c.Origin()
+	return c, nil
 }
 
 // Reinvest creates a new M-C-M' circuit using the agent's full balance as

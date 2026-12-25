@@ -95,7 +95,10 @@ type RateOfInterest struct {
 	AverageProfitRateBP int64                `json:"average_profit_rate_bp"` // bp; > 0
 	CyclePhase          IndustrialCyclePhase `json:"cycle_phase"`            // 1..5
 	Period              string               `json:"period"`                 // e.g. "1843", "1847 crisis"
-	CreatedAt           time.Time            `json:"created_at"`
+	// GeneralRateID names the stored general rate of profit that supplied
+	// AverageProfitRateBP, when it was not asserted by the caller.
+	GeneralRateID string    `json:"general_rate_id,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // NewRateOfInterest constructs a RateOfInterest from observed values.

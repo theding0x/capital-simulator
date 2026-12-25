@@ -198,10 +198,18 @@ func (m *Memory) CreateCircuit(_ context.Context, c agent.CapitalCircuit) (agent
 	if c.MAdvanced > m.withMoney(a).MoneyBalance {
 		return agent.CapitalCircuit{}, agent.ErrInsufficientFunds
 	}
+	if c.MoneyCircuitID != "" {
+		for _, other := range m.circuits {
+			if other.MoneyCircuitID == c.MoneyCircuitID {
+				return agent.CapitalCircuit{}, agent.ErrMoneyCircuitUsed
+			}
+		}
+	}
 	if c.ID.IsZero() {
 		c.ID = agent.NewID()
 	}
 	c.CreatedAt = m.now()
+	c.SurplusOrigin = c.Origin()
 	if a.Class == agent.CapitalistClass {
 		id := agent.AgentID(a.ID)
 		moved, err := m.labourCapitalists[id].MoveMoney(c.SurplusValue)

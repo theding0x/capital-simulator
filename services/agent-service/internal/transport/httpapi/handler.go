@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -31,6 +32,12 @@ type AgentStore interface {
 	store.NationalWageStore
 }
 
+// MoneyCircuitSource reads a money circuit that has closed at M′ from
+// simulation-engine (moneycircuit.Client in production, a fake in tests).
+type MoneyCircuitSource interface {
+	GetCompleted(ctx context.Context, id string) (agent.CompletedMoneyCircuit, error)
+}
+
 type Handler struct {
 	Store              store.Store
 	CircuitStore       store.CircuitStore
@@ -45,7 +52,10 @@ type Handler struct {
 	PieceWageStore     store.PieceWageStore
 	PiecePricePoints   store.PiecePricePointStore
 	NationalWageStore  store.NationalWageStore
-	Logger             *slog.Logger
+	// MoneyCircuits may be nil; a request naming a money circuit is then
+	// refused with 503.
+	MoneyCircuits MoneyCircuitSource
+	Logger        *slog.Logger
 }
 
 // New constructs a Handler. AgentStore is a composite interface that the
@@ -90,11 +100,15 @@ type createCircuitRequest struct {
 	CommodityID string            `json:"commodity_id"`
 	MReturned   agent.Pence       `json:"m_returned"`
 	CircuitType agent.CircuitType `json:"circuit_type"`
+	// MoneyCircuitID, when set, reads m_advanced and m_returned from that
+	// completed money circuit; a different explicit figure is refused.
+	MoneyCircuitID string `json:"money_circuit_id"`
 }
 
 type reinvestRequest struct {
-	CommodityID string      `json:"commodity_id"`
-	MReturned   agent.Pence `json:"m_returned"`
+	CommodityID    string      `json:"commodity_id"`
+	MReturned      agent.Pence `json:"m_returned"`
+	MoneyCircuitID string      `json:"money_circuit_id"`
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -209,6 +223,12 @@ func (h *Handler) CreateCircuit(w http.ResponseWriter, r *http.Request) {
 		SurplusValue: req.MReturned - req.MAdvanced,
 		CircuitType:  req.CircuitType,
 	}
+	if req.MoneyCircuitID != "" {
+		if c, err = h.fromMoneyCircuit(r.Context(), c, req.MoneyCircuitID); err != nil {
+			writeMoneyCircuitError(w, err)
+			return
+		}
+	}
 	if err := c.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -246,11 +266,26 @@ func (h *Handler) Reinvest(w http.ResponseWriter, r *http.Request) {
 		writeAppError(w, err)
 		return
 	}
-	circuit, _, err := a.Reinvest(req.CommodityID, req.MReturned)
+	mReturned := req.MReturned
+	var linked agent.CapitalCircuit
+	if req.MoneyCircuitID != "" {
+		// Reinvest advances the whole balance, so the money circuit named
+		// must have advanced exactly that.
+		linked, err = h.fromMoneyCircuit(r.Context(), agent.CapitalCircuit{
+			AgentID: agentID, MAdvanced: a.MoneyBalance, MReturned: req.MReturned, CircuitType: agent.CircuitMCM,
+		}, req.MoneyCircuitID)
+		if err != nil {
+			writeMoneyCircuitError(w, err)
+			return
+		}
+		mReturned = linked.MReturned
+	}
+	circuit, _, err := a.Reinvest(req.CommodityID, mReturned)
 	if err != nil {
 		writeAppError(w, err)
 		return
 	}
+	circuit.MoneyCircuitID = linked.MoneyCircuitID
 	saved, err := h.CircuitStore.CreateCircuit(r.Context(), circuit)
 	if err != nil {
 		writeAppError(w, err)
@@ -374,7 +409,7 @@ func writeAppError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, store.ErrAlreadyExists):
+	case errors.Is(err, store.ErrAlreadyExists), errors.Is(err, agent.ErrMoneyCircuitUsed):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, agent.ErrInsufficientFunds),
 		errors.Is(err, agent.ErrMoneyTooLarge),

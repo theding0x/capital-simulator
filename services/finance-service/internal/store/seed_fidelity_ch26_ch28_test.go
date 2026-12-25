@@ -99,3 +99,22 @@ func TestMigration00132_Ch28SeedsAreIllustrative(t *testing.T) {
 		t.Error("Down must restore the 00056 name and description")
 	}
 }
+
+// 00168 (#601, R-8bdd76): real capital is depreciated, not expanding, at the
+// 1847 crisis peak.
+func TestMigration00168_Ch26CrisisRealCapitalContracts(t *testing.T) {
+	t.Parallel()
+	up, down := readMigration(t, "00168_v3_ch26_seed_crisis_real_capital.sql")
+	g := credit.NewAccumulationGap(-500, -300, "")
+	if g.RealCapitalExpanding() || g.GapBP != -200 {
+		t.Errorf("gap = %+v, want contracting real capital and gap -200", g)
+	}
+	for _, want := range []string{"real_growth_bp = -300", "gap_bp = -200", "5eed000000000000002602", "real_growth_bp = 300"} {
+		if !strings.Contains(up, want) {
+			t.Errorf("Up must contain %q", want)
+		}
+	}
+	if !strings.Contains(down, "gap_bp = -800") {
+		t.Error("Down must restore the 00131 values")
+	}
+}

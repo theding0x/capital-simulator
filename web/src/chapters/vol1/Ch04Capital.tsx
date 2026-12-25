@@ -416,6 +416,7 @@ function CircuitSparklines({ circuits }: { circuits: CapitalCircuit[] }) {
             deltaSign={deltaSign}
             deltaCls={deltaCls}
             fmt={fmt}
+            origin={c.surplus_origin}
           />
         );
       })}
@@ -433,7 +434,9 @@ function CircuitRow({
   deltaSign,
   deltaCls,
   fmt,
+  origin,
 }: {
+  origin: CapitalCircuit["surplus_origin"];
   label: string;
   advancedPct: number;
   returnedPct: number;
@@ -471,6 +474,11 @@ function CircuitRow({
       <span className={`v1-ch04-sparkline-value ${deltaCls}`}>
         {deltaSign}
         {fmt(surplus)}
+        {origin !== "none" && (
+          <small className="v1-ch04-sparkline-origin">
+            {origin === "production" ? "from production" : "unexplained"}
+          </small>
+        )}
       </span>
     </>
   );
@@ -488,6 +496,7 @@ function CreateCircuitForm({
   const [commodityId, setCommodityId] = useState("");
   const [mAdvanced, setMAdvanced] = useState(10000);
   const [mReturned, setMReturned] = useState(11000);
+  const [moneyCircuitId, setMoneyCircuitId] = useState("");
   const [circuitType, setCircuitType] = useState<"C-M-C" | "M-C-M-prime">(
     agentClass === "worker" || agentClass === "owner" ? "C-M-C" : "M-C-M-prime"
   );
@@ -497,11 +506,13 @@ function CreateCircuitForm({
     e.preventDefault();
     setErr(null);
     try {
+      const linked = moneyCircuitId.trim();
       await api.createAgentCircuit(agentId, {
-        m_advanced: mAdvanced,
+        m_advanced: linked ? 0 : mAdvanced,
         commodity_id: commodityId,
-        m_returned: mReturned,
+        m_returned: linked ? 0 : mReturned,
         circuit_type: circuitType,
+        ...(linked ? { money_circuit_id: linked } : {}),
       });
       onCreated();
     } catch (e) {
@@ -522,6 +533,7 @@ function CreateCircuitForm({
           value={mAdvanced}
           onChange={(e) => setMAdvanced(Number(e.target.value))}
           min={1}
+          disabled={moneyCircuitId.trim() !== ""}
         />
       </label>
       <label>
@@ -531,7 +543,12 @@ function CreateCircuitForm({
           value={mReturned}
           onChange={(e) => setMReturned(Number(e.target.value))}
           min={0}
+          disabled={moneyCircuitId.trim() !== ""}
         />
+      </label>
+      <label>
+        <span>Money circuit ID (optional: takes M and M′ from production)</span>
+        <input value={moneyCircuitId} onChange={(e) => setMoneyCircuitId(e.target.value)} />
       </label>
       {agentClass !== "worker" && agentClass !== "owner" && (
         <label>

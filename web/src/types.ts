@@ -266,6 +266,10 @@ export interface CapitalCircuit {
   m_returned: number; // Pence
   surplus_value: number; // Pence; = m_returned - m_advanced
   circuit_type: "C-M-C" | "M-C-M-prime";
+  money_circuit_id?: string; // completed money circuit that supplied M and M′
+  // none: M′ = M; unexplained: ΔM seen only in circulation; production: read
+  // from a completed money circuit.
+  surplus_origin: "none" | "unexplained" | "production";
   created_at: string;
 }
 
@@ -287,6 +291,7 @@ export interface CreateAgentCircuitInput {
   commodity_id: string;
   m_returned: number;
   circuit_type: "C-M-C" | "M-C-M-prime";
+  money_circuit_id?: string; // sources M and M′ (send 0 for both)
 }
 
 // --- agent-service types (Ch. 5: Contradictions in the General Formula) ----
@@ -371,6 +376,8 @@ export interface LabourPowerPurchase {
   seller_value_minutes: number;
   exchange: "at_value" | "below_value" | "above_value" | "value_unknown";
   contract_days: number;
+  // Daily labour-time of the labour-power bought, recorded at the sale.
+  capacity_minutes_per_day: number;
   // The seller's Ch. 19 wage-form, when the purchase names one (#526).
   wage_form_id?: string;
   created_at: string;
@@ -4338,7 +4345,7 @@ export interface MoneyDealingCapitalResponse {
 // MoneyDealingCircuitResponse mirrors merchant.MoneyDealingCircuit (value object, M—M′ circuit).
 export interface MoneyDealingCircuitResponse {
   money_advanced: number; // pence; > 0
-  money_returned: number; // pence; > money_advanced
+  money_returned: number; // decimal pence; > money_advanced
 }
 
 // DevelopmentStage mirrors merchant.DevelopmentStage (Vol. III Ch. 20).
@@ -4417,7 +4424,7 @@ export interface InterestBearingCapital {
   loan_term_days: number;    // > 0
   average_profit_rate_bp: number; // bp; required on create; 0 = unrecorded legacy row
   interest_earned: number;   // decimal pence; derived
-  money_returned: number;    // pence; derived
+  money_returned: number;    // decimal pence; derived
   new_value_created: number; // always 0
   money_circuit_id?: string;     // optional: circuit whose P-node surplus bounds interest_earned
   general_rate_id?: string;      // optional: stored general rate average_profit_rate_bp was read from
@@ -4428,9 +4435,9 @@ export interface InterestBearingCapital {
 // MoneyCapitalCircuit mirrors credit.MoneyCapitalCircuit (Vol. III Ch. 21).
 // The M—M′ circuit of interest-bearing capital. Invariant: money_returned == money_advanced + interest_earned.
 export interface MoneyCapitalCircuit {
-  money_advanced: number;  // pence; > 0
-  interest_earned: number; // pence; >= 0
-  money_returned: number;  // pence; = money_advanced + interest_earned
+  money_advanced: number;  // decimal pence; > 0
+  interest_earned: number; // decimal pence; >= 0
+  money_returned: number;  // decimal pence; = money_advanced + interest_earned
 }
 
 // RateOfInterest mirrors credit.RateOfInterest (Vol. III Ch. 22).
@@ -4442,6 +4449,7 @@ export interface RateOfInterest {
   average_profit_rate_bp: number; // bp; > 0
   cycle_phase: IndustrialCyclePhase;            // 1..5
   period: string;
+  general_rate_id?: string;       // stored general rate that supplied average_profit_rate_bp
   created_at: string;
 }
 
@@ -4481,6 +4489,7 @@ export interface ProfitDivision {
   wages_of_superintendence: WagesOfSuperintendence;
   mystification_index: MystificationIndex;         // bp [0,10000]
   rate_of_interest_id?: string;        // stored rate that supplied interest_bp
+  general_rate_id?: string;            // stored general rate that supplied total_profit_bp
   created_at: string;
 }
 
@@ -4491,7 +4500,7 @@ export interface ProfitDivision {
 // A series that leaves int64 is refused (422), which is Marx's point about Price's penny.
 export interface CompoundInterestSchedule {
   id: string;
-  principal: number;           // > 0; base amount
+  principal: number;           // decimal pence; > 0; base amount
   rate_bp: number;             // > 0; annual interest rate in basis points
   period_years: number;        // > 0; number of compounding periods
   final_value: number;         // DERIVED: integer compound
@@ -4547,14 +4556,14 @@ export interface InterestCycleObservation {
 // LoanableCapitalSupply mirrors credit.LoanableCapitalSupply (Vol. III Ch. 26).
 // Records the aggregate supply of loanable money-capital at the observed phase.
 export interface LoanableCapitalSupply {
-  amount: number;    // pence; >= 0
+  amount: number;    // decimal pence; >= 0
   abundant: boolean; // true when supply exceeds demand
 }
 
 // IdleIndustrialCapital mirrors credit.IdleIndustrialCapital (Vol. III Ch. 26).
 // Portion of industrial capital temporarily idle as money-capital.
 export interface IdleIndustrialCapital {
-  amount: number;      // pence; >= 0
+  amount: number;      // decimal pence; >= 0
   description: string;
 }
 

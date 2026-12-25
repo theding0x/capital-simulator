@@ -1464,7 +1464,8 @@ export const moneyCircuitApi = {
       // Omit labour_amount when labour_power_purchase_id is given: the leg
       // is then the purchase's wage bill at the MELT (#526).
       labour_amount?: number;
-      labour_power_hours: number;
+      // Omit with labour_power_purchase_id: the hours are the purchase's.
+      labour_power_hours?: number;
       means_amount: number;
       means_capacity_hours: number;
       labour_power_purchase_id?: string;

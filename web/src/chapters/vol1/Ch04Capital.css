@@ -191,6 +191,12 @@
   min-width: 5rem;
 }
 
+.v1-ch04-sparkline-origin {
+  display: block;
+  font-size: 0.65rem;
+  color: var(--ink-muted);
+}
+
 .v1-ch04-sparkline-value--gold {
   color: var(--gold-bright);
 }

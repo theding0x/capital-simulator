@@ -61,3 +61,21 @@ func TestPurchase_VariableCapitalBounds(t *testing.T) {
 		}
 	}
 }
+
+// #601 (R-0905ef): the hours behind s follow from the purchase.
+func TestPurchase_LabourPowerHours(t *testing.T) {
+	t.Parallel()
+	if h, err := (labourpower.Purchase{CapacityMinutesPerDay: 720, ContractDays: 6}).LabourPowerHours(); err != nil || h != 72 {
+		t.Fatalf("six twelve-hour days: %d, %v; want 72", h, err)
+	}
+	for _, p := range []labourpower.Purchase{
+		{ContractDays: 1},
+		{CapacityMinutesPerDay: 725, ContractDays: 1},
+		{CapacityMinutesPerDay: 720},
+		{CapacityMinutesPerDay: math.MaxInt64 / 2, ContractDays: 3},
+	} {
+		if _, err := p.LabourPowerHours(); !errors.Is(err, labourpower.ErrNoLabourHours) {
+			t.Errorf("%+v: err = %v, want ErrNoLabourHours", p, err)
+		}
+	}
+}

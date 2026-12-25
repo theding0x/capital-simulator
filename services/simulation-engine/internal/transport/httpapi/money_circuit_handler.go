@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -445,11 +446,12 @@ type LabourPowerPurchaseSource interface {
 // labourLegFromPurchase fetches the purchase and builds the labour leg from
 // the v it advanced, with the HTTP status for each failure.
 //
+// The hours that fix s in P come from the purchase too (#601, R-0905ef): a
+// stated labour_power_hours may be omitted (0) but may not differ.
+//
 // Not checked: that the purchase's buyer is the circuit's agent_id (the
 // circuit's agent is the Ch. 4 circulation agent, a separate record from
-// agent-service's Ch. 6 capitalist who bought the labour-power), and
-// labour_power_hours, which stays the caller's figure: the purchase records
-// a daily wage and days, not the hours of labour-power bought.
+// agent-service's Ch. 6 capitalist who bought the labour-power).
 func (h *Handler) labourLegFromPurchase(r *http.Request, purchaseID string, hours int64) (circulation.LabourLeg, int, error) {
 	if h.LabourPowerPurchases == nil {
 		return circulation.LabourLeg{}, http.StatusServiceUnavailable, errors.New("labour_power_purchase_id needs agent-service, which is not configured")
@@ -469,7 +471,15 @@ func (h *Handler) labourLegFromPurchase(r *http.Request, purchaseID string, hour
 	if _, err := circulation.MoneyFormOf(int64(v)); err != nil {
 		return circulation.LabourLeg{}, http.StatusBadRequest, err
 	}
-	leg := circulation.LabourLegFromPurchase(purchaseID, v, hours)
+	bought, err := pur.LabourPowerHours()
+	if err != nil {
+		return circulation.LabourLeg{}, http.StatusBadRequest, err
+	}
+	if hours != 0 && hours != bought {
+		return circulation.LabourLeg{}, http.StatusBadRequest,
+			fmt.Errorf("labour_power_hours must be empty or the %d hours the purchase bought", bought)
+	}
+	leg := circulation.LabourLegFromPurchase(purchaseID, v, bought)
 	leg.Exchange, leg.SellerValueMinutes = pur.Exchange, pur.SellerValueMinutes
 	if leg.Amount <= 0 {
 		// A zero wage, or a wage bill under half a penny, advances no v.

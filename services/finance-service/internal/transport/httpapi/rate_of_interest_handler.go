@@ -29,7 +29,7 @@ type rateOfInterestRequest struct {
 //
 // As with rate-of-interest, average_profit_rate_bp must be the general average
 // rate of profit; set general_rate_id to read it from a stored general-rate
-// record instead (which then takes precedence over average_profit_rate_bp).
+// record instead; a different explicit average_profit_rate_bp is refused.
 type interestRateAnalysisRequest struct {
 	AverageProfitRateBP int64  `json:"average_profit_rate_bp"`
 	GeneralRateID       string `json:"general_rate_id"`
@@ -41,7 +41,8 @@ type interestRateAnalysisRequest struct {
 // *general* average rate of profit (ΣS/ΣC, round-half-up) the ceiling of the
 // rate of interest — not an individual firm's p′. When generalRateID is set, the
 // rate is read from the stored general-rate record, enforcing that provenance,
-// and fallbackBP is ignored; an id that names no record yields store.ErrNotFound.
+// and fallbackBP is ignored (callers refuse a
+// conflicting one through sourceGeneralRate); an id that names no record yields store.ErrNotFound.
 // When generalRateID is empty, fallbackBP is used (the request field is
 // documented as requiring the general rate).
 func (h *Handler) resolveAverageProfitRate(ctx context.Context, generalRateID string, fallbackBP int64) (int64, error) {
@@ -64,9 +65,9 @@ func (h *Handler) CreateRateOfInterest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	avgBP, err := h.resolveAverageProfitRate(r.Context(), req.GeneralRateID, req.AverageProfitRateBP)
+	avgBP, err := h.sourceGeneralRate(r.Context(), req.GeneralRateID, req.AverageProfitRateBP)
 	if err != nil {
-		writeStoreError(w, err)
+		writeProvenanceError(w, err)
 		return
 	}
 
@@ -83,6 +84,7 @@ func (h *Handler) CreateRateOfInterest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	roi.GeneralRateID = req.GeneralRateID
 	saved, err := h.Store.CreateRateOfInterest(r.Context(), roi)
 	if err != nil {
 		writeStoreError(w, err)
@@ -127,9 +129,9 @@ func (h *Handler) ComputeInterestRateAnalysis(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	avgBP, err := h.resolveAverageProfitRate(r.Context(), req.GeneralRateID, req.AverageProfitRateBP)
+	avgBP, err := h.sourceGeneralRate(r.Context(), req.GeneralRateID, req.AverageProfitRateBP)
 	if err != nil {
-		writeStoreError(w, err)
+		writeProvenanceError(w, err)
 		return
 	}
 
