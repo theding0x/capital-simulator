@@ -82,6 +82,11 @@ func (c *Client) GetCompleted(ctx context.Context, id string) (agent.CompletedMo
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
 		return none, fmt.Errorf("moneycircuit: decode: %w", err)
 	}
+	// The id is what makes a money circuit count once, so it must be the one
+	// asked for.
+	if body.ID != id {
+		return none, fmt.Errorf("moneycircuit: asked for %s, got %q", id, body.ID)
+	}
 	if body.Moment != closedMoment || body.Realisation == nil {
 		return none, agent.ErrMoneyCircuitOpen
 	}
