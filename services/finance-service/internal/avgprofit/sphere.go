@@ -163,3 +163,18 @@ func ComputeProductionSphere(name string, c TotalCapital, v VariableCapital, sRa
 		LabourPowerIndex:     labourPowerIndex(v, c),
 	}
 }
+
+// ComputeProductionSphereFromSurplus is ComputeProductionSphere for a capital
+// whose s was produced and measured, not assumed: s is kept exactly and the
+// rate of surplus-value s/v (half-up) is derived from it. v must be positive
+// when s is.
+func ComputeProductionSphereFromSurplus(name string, c TotalCapital, v VariableCapital, s SurplusValue) ProductionSphere {
+	var rate RateOfSurplusValue
+	if v > 0 {
+		rate = RateOfSurplusValue((int64(s)*basisPoints + int64(v)/2) / int64(v))
+	}
+	sphere := ComputeProductionSphere(name, c, v, rate)
+	sphere.SurplusValue = s
+	sphere.IndividualProfitRate = individualProfitRate(s, c)
+	return sphere
+}
