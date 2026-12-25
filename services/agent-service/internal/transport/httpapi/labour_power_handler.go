@@ -228,6 +228,7 @@ func (h *Handler) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 	}
 	// Record the seller's value of labour-power at the moment of sale.
 	purchase.SellerValueMinutes = seller.LabourPowerValueMinutes
+	purchase.CapacityMinutesPerDay = seller.LabourPower.CapacityMinutesPerDay
 	created, err := h.LabourPowerStore.CreatePurchase(r.Context(), purchase)
 	if err != nil {
 		writeAppError(w, err)

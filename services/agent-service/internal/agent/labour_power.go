@@ -291,6 +291,10 @@ type LabourPowerPurchase struct {
 	WageMinutes        LabourMinutes `json:"wage_minutes"`
 	SellerValueMinutes LabourMinutes `json:"seller_value_minutes"`
 	ContractDays       int64         `json:"contract_days"`
+	// CapacityMinutesPerDay is the daily labour-time of the labour-power
+	// bought, recorded from the seller at the moment of sale. With
+	// ContractDays it fixes the living labour the buyer acquires (#601).
+	CapacityMinutesPerDay LabourMinutes `json:"capacity_minutes_per_day"`
 	// WageFormID optionally names the seller's Ch. 19 wage-form; when set,
 	// the daily wage must be the wage-form's daily pence at the MELT.
 	WageFormID WageFormID `json:"wage_form_id,omitempty"`

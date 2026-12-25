@@ -12,7 +12,8 @@ import (
 // total_profit_bp is the average profit being split into interest and profit of
 // enterprise; like the rate of interest, its proper source is the general
 // average rate of profit. Set general_rate_id to read total_profit_bp from a
-// stored general-rate record instead (which then takes precedence).
+// stored general-rate record instead; a different explicit total_profit_bp is
+// refused (#601, R-d1b45e).
 type profitDivisionRequest struct {
 	TotalProfitBP      int64                       `json:"total_profit_bp"`
 	GeneralRateID      string                      `json:"general_rate_id"`
@@ -34,9 +35,9 @@ func (h *Handler) CreateProfitDivision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	totalBP, err := h.resolveAverageProfitRate(r.Context(), req.GeneralRateID, req.TotalProfitBP)
+	totalBP, err := h.sourceGeneralRate(r.Context(), req.GeneralRateID, req.TotalProfitBP)
 	if err != nil {
-		writeStoreError(w, err)
+		writeProvenanceError(w, err)
 		return
 	}
 
@@ -69,6 +70,7 @@ func (h *Handler) CreateProfitDivision(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pd.RateOfInterestID = req.RateOfInterestID
+	pd.GeneralRateID = req.GeneralRateID
 	saved, err := h.Store.CreateProfitDivision(r.Context(), pd)
 	if err != nil {
 		writeStoreError(w, err)

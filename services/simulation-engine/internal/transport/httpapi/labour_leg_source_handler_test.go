@@ -58,7 +58,7 @@ func newSourcedHandler(src httpapi.LabourPowerPurchaseSource) *httpapi.Handler {
 }
 
 var marysDay = fakePurchases{
-	"5eed00000000000000060020": {ID: "5eed00000000000000060020", SellerID: "mary", BuyerID: "mill", WageMinutes: 360, ContractDays: 1},
+	"5eed00000000000000060020": {ID: "5eed00000000000000060020", SellerID: "mary", BuyerID: "mill", WageMinutes: 360, ContractDays: 1, CapacityMinutesPerDay: 720},
 }
 
 func TestRecordMoneyPurchase_LabourLegFromPurchase(t *testing.T) {
@@ -130,5 +130,22 @@ func TestRecordMoneyPurchase_StatedLegStillAccepted(t *testing.T) {
 	body := fmt.Sprintf(`{"labour_amount":%d,"labour_power_hours":12,"means_amount":120,"means_capacity_hours":12}`, 15)
 	if w := recordPurchase(h, id, body); w.Code != http.StatusOK {
 		t.Fatalf("status = %d; body %s", w.Code, w.Body.String())
+	}
+}
+
+// #601 (R-0905ef): a caller cannot state more hours for the same v, and may
+// leave them to the purchase.
+func TestRecordMoneyPurchase_HoursComeFromThePurchase(t *testing.T) {
+	t.Parallel()
+	h := newSourcedHandler(marysDay)
+	id := openSpinnerCircuit(t, h)
+	over := `{"labour_power_purchase_id":"5eed00000000000000060020","labour_power_hours":18,"means_amount":120,"means_capacity_hours":18}`
+	if w := recordPurchase(h, id, over); w.Code != http.StatusBadRequest {
+		t.Fatalf("18 hours on a 12-hour purchase: status = %d; body %s", w.Code, w.Body.String())
+	}
+	omitted := `{"labour_power_purchase_id":"5eed00000000000000060020","means_amount":120,"means_capacity_hours":12}`
+	w := recordPurchase(h, id, omitted)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"labour_power_hours":12`) {
+		t.Fatalf("omitted hours: status = %d; body %s", w.Code, w.Body.String())
 	}
 }

@@ -2450,9 +2450,9 @@ func (m *MySQL) CreateRateOfInterest(ctx context.Context, r credit.RateOfInteres
 	if r.CreatedAt.IsZero() {
 		r.CreatedAt = time.Now().UTC()
 	}
-	const q = `INSERT INTO rate_of_interests (id, rate_bp, average_profit_rate_bp, cycle_phase, period, created_at) VALUES (?,?,?,?,?,?)`
+	const q = `INSERT INTO rate_of_interests (id, rate_bp, average_profit_rate_bp, cycle_phase, period, created_at, general_rate_id) VALUES (?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
-		string(r.ID), r.RateBP, r.AverageProfitRateBP, int(r.CyclePhase), r.Period, r.CreatedAt)
+		string(r.ID), r.RateBP, r.AverageProfitRateBP, int(r.CyclePhase), r.Period, r.CreatedAt, r.GeneralRateID)
 	if err != nil {
 		if isDuplicate(err) {
 			return credit.RateOfInterest{}, ErrAlreadyExists
@@ -2464,13 +2464,13 @@ func (m *MySQL) CreateRateOfInterest(ctx context.Context, r credit.RateOfInteres
 
 // GetRateOfInterest returns the rate-of-interest record with id, or ErrNotFound.
 func (m *MySQL) GetRateOfInterest(ctx context.Context, id credit.RateOfInterestID) (credit.RateOfInterest, error) {
-	const q = `SELECT id, rate_bp, average_profit_rate_bp, cycle_phase, period, created_at FROM rate_of_interests WHERE id = ?`
+	const q = `SELECT id, rate_bp, average_profit_rate_bp, cycle_phase, period, created_at, general_rate_id FROM rate_of_interests WHERE id = ?`
 	return scanRateOfInterest(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListRatesOfInterest returns all stored rate-of-interest records, newest first.
 func (m *MySQL) ListRatesOfInterest(ctx context.Context) ([]credit.RateOfInterest, error) {
-	const q = `SELECT id, rate_bp, average_profit_rate_bp, cycle_phase, period, created_at FROM rate_of_interests ORDER BY created_at DESC, id ASC`
+	const q = `SELECT id, rate_bp, average_profit_rate_bp, cycle_phase, period, created_at, general_rate_id FROM rate_of_interests ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -2495,8 +2495,9 @@ func scanRateOfInterest(s rowScanner) (credit.RateOfInterest, error) {
 		phase         int
 		period        string
 		createdAt     time.Time
+		generalRateID string
 	)
-	err := s.Scan(&id, &rateBP, &avgBP, &phase, &period, &createdAt)
+	err := s.Scan(&id, &rateBP, &avgBP, &phase, &period, &createdAt, &generalRateID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return credit.RateOfInterest{}, ErrNotFound
@@ -2510,6 +2511,7 @@ func scanRateOfInterest(s rowScanner) (credit.RateOfInterest, error) {
 		CyclePhase:          credit.IndustrialCyclePhase(phase),
 		Period:              period,
 		CreatedAt:           createdAt,
+		GeneralRateID:       generalRateID,
 	}, nil
 }
 
@@ -2523,8 +2525,8 @@ func (m *MySQL) CreateProfitDivision(ctx context.Context, pd credit.ProfitDivisi
 	}
 	const q = `INSERT INTO profit_divisions (` +
 		"`id`, `total_profit_bp`, `interest_bp`, `profit_of_enterprise_bp`, " +
-		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?)`
+		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id`, `general_rate_id`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(pd.ID),
 		pd.TotalProfitBP,
@@ -2535,6 +2537,7 @@ func (m *MySQL) CreateProfitDivision(ctx context.Context, pd credit.ProfitDivisi
 		int64(pd.MystificationIndex),
 		pd.CreatedAt,
 		pd.RateOfInterestID,
+		pd.GeneralRateID,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -2549,7 +2552,7 @@ func (m *MySQL) CreateProfitDivision(ctx context.Context, pd credit.ProfitDivisi
 func (m *MySQL) GetProfitDivision(ctx context.Context, id credit.ProfitDivisionID) (credit.ProfitDivision, error) {
 	const q = `SELECT ` +
 		"`id`, `total_profit_bp`, `interest_bp`, `profit_of_enterprise_bp`, " +
-		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id` " +
+		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id`, `general_rate_id` " +
 		"FROM `profit_divisions` WHERE `id` = ?"
 	return scanProfitDivision(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -2558,7 +2561,7 @@ func (m *MySQL) GetProfitDivision(ctx context.Context, id credit.ProfitDivisionI
 func (m *MySQL) ListProfitDivisions(ctx context.Context) ([]credit.ProfitDivision, error) {
 	const q = `SELECT ` +
 		"`id`, `total_profit_bp`, `interest_bp`, `profit_of_enterprise_bp`, " +
-		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id` " +
+		"`ownership_form`, `wages_labour_minutes`, `mystification_index`, `created_at`, `rate_of_interest_id`, `general_rate_id` " +
 		"FROM `profit_divisions` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -2587,9 +2590,10 @@ func scanProfitDivision(s rowScanner) (credit.ProfitDivision, error) {
 		mystificationIndex  int64
 		createdAt           time.Time
 		rateOfInterestID    string
+		generalRateID       string
 	)
 	err := s.Scan(&id, &totalBP, &interestBP, &enterpriseBP,
-		&ownershipForm, &labourMinutes, &mystificationIndex, &createdAt, &rateOfInterestID)
+		&ownershipForm, &labourMinutes, &mystificationIndex, &createdAt, &rateOfInterestID, &generalRateID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return credit.ProfitDivision{}, ErrNotFound
@@ -2607,6 +2611,7 @@ func scanProfitDivision(s rowScanner) (credit.ProfitDivision, error) {
 		},
 		MystificationIndex: credit.MystificationIndex(mystificationIndex),
 		RateOfInterestID:   rateOfInterestID,
+		GeneralRateID:      generalRateID,
 		CreatedAt:          createdAt,
 	}, nil
 }

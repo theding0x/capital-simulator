@@ -81,6 +81,7 @@ services:
       SERVICE_ADDR: ":8082"
       MYSQL_DSN: "root:capital@tcp(mysql:3306)/agent?parseTime=true&loc=UTC"
       REDIS_ADDR: redis:6379
+      SIMULATION_ENGINE_URL: http://simulation-engine:8084
     ports:
       - "8082:8082"
     depends_on:

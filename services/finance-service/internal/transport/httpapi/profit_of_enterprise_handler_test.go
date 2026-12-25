@@ -125,8 +125,8 @@ func TestCreateProfitDivision_ValidationError(t *testing.T) {
 }
 
 // TestCreateProfitDivision_GeneralRateProvenance asserts total_profit_bp is sourced
-// from the stored general rate when general_rate_id is supplied, ignoring any
-// caller-supplied total_profit_bp.
+// from the stored general rate when general_rate_id is supplied. A differing
+// total_profit_bp is refused (TestGeneralRateConflictRefused).
 func TestCreateProfitDivision_GeneralRateProvenance(t *testing.T) {
 	t.Parallel()
 
@@ -137,7 +137,6 @@ func TestCreateProfitDivision_GeneralRateProvenance(t *testing.T) {
 	}
 
 	body, _ := json.Marshal(map[string]any{
-		"total_profit_bp":      9999, // wrong on purpose — must be ignored
 		"general_rate_id":      string(gr.ID),
 		"interest_bp":          500,
 		"ownership_form":       int(credit.FormSeparated),
@@ -158,7 +157,7 @@ func TestCreateProfitDivision_GeneralRateProvenance(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	if pd.TotalProfitBP != 2000 {
-		t.Errorf("TotalProfitBP = %d, want 2000 (from stored general rate, not the supplied 9999)", pd.TotalProfitBP)
+		t.Errorf("TotalProfitBP = %d, want 2000 (from the stored general rate)", pd.TotalProfitBP)
 	}
 	if pd.ProfitOfEnterpriseBP != 1500 {
 		t.Errorf("ProfitOfEnterpriseBP = %d, want 1500 (2000 - 500)", pd.ProfitOfEnterpriseBP)

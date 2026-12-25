@@ -38,6 +38,9 @@ type Purchase struct {
 	BuyerID      string              `json:"buyer_id"`
 	WageMinutes  value.LabourMinutes `json:"wage_minutes"`
 	ContractDays int64               `json:"contract_days"`
+	// CapacityMinutesPerDay is the daily labour-time of the labour-power
+	// bought, as the purchase recorded it.
+	CapacityMinutesPerDay value.LabourMinutes `json:"capacity_minutes_per_day"`
 	// SellerValueMinutes is the seller's value of labour-power per day, and
 	// Exchange agent-service's reading of the wage against it (at_value,
 	// below_value, above_value, value_unknown).
@@ -55,6 +58,20 @@ func (p Purchase) VariableCapital() (value.VariableCapital, error) {
 		return 0, ErrInvalidPurchase
 	}
 	return value.VariableCapital(int64(p.WageMinutes) * p.ContractDays), nil
+}
+
+// ErrNoLabourHours: the purchase does not fix a whole number of hours of
+// labour-power.
+var ErrNoLabourHours = errors.New("labourpower: the purchase's capacity_minutes_per_day × contract_days is not a positive whole number of hours")
+
+// LabourPowerHours is the living labour the purchase acquired: the daily
+// capacity over the contract (#601, R-0905ef).
+func (p Purchase) LabourPowerHours() (int64, error) {
+	c := int64(p.CapacityMinutesPerDay)
+	if c <= 0 || p.ContractDays <= 0 || p.ContractDays > math.MaxInt64/c || c*p.ContractDays%60 != 0 {
+		return 0, ErrNoLabourHours
+	}
+	return c * p.ContractDays / 60, nil
 }
 
 var hexID = regexp.MustCompile(`^[0-9a-f]{24}$`)

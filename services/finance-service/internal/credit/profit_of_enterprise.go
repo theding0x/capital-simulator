@@ -180,8 +180,11 @@ type ProfitDivision struct {
 	MystificationIndex     MystificationIndex     `json:"mystification_index"`      // bp [0,10000]
 	// RateOfInterestID names the stored RateOfInterest that supplied InterestBP,
 	// when the split was not asserted by the caller.
-	RateOfInterestID string    `json:"rate_of_interest_id,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	RateOfInterestID string `json:"rate_of_interest_id,omitempty"`
+	// GeneralRateID names the stored general rate of profit that supplied
+	// TotalProfitBP, when it was not asserted by the caller.
+	GeneralRateID string    `json:"general_rate_id,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // NewProfitDivision constructs a ProfitDivision, deriving ProfitOfEnterpriseBP

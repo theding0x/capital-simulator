@@ -196,7 +196,8 @@ func TestComputeInterestRateAnalysis_ValidationError(t *testing.T) {
 // TestCreateRateOfInterest_GeneralRateProvenance asserts that when general_rate_id
 // is supplied, the average profit rate is sourced from the stored general rate
 // (ΣS/ΣC) — Marx's ceiling for the rate of interest — and any caller-supplied
-// average_profit_rate_bp is ignored.
+// average_profit_rate_bp that differs is refused (see
+// TestGeneralRateConflictRefused).
 func TestCreateRateOfInterest_GeneralRateProvenance(t *testing.T) {
 	t.Parallel()
 
@@ -207,11 +208,10 @@ func TestCreateRateOfInterest_GeneralRateProvenance(t *testing.T) {
 	}
 
 	body, _ := json.Marshal(map[string]any{
-		"rate_bp":                150,
-		"average_profit_rate_bp": 9999, // wrong on purpose — must be ignored
-		"general_rate_id":        string(gr.ID),
-		"cycle_phase":            int(credit.PhaseProsperity),
-		"period":                 "1843",
+		"rate_bp":         150,
+		"general_rate_id": string(gr.ID),
+		"cycle_phase":     int(credit.PhaseProsperity),
+		"period":          "1843",
 	})
 	resp, err := http.Post(ts.URL+"/v1/credit/rate-of-interest", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -227,7 +227,10 @@ func TestCreateRateOfInterest_GeneralRateProvenance(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	if roi.AverageProfitRateBP != 2000 {
-		t.Errorf("AverageProfitRateBP = %d, want 2000 (from stored general rate, not the supplied 9999)", roi.AverageProfitRateBP)
+		t.Errorf("AverageProfitRateBP = %d, want 2000 (from the stored general rate)", roi.AverageProfitRateBP)
+	}
+	if roi.GeneralRateID != string(gr.ID) {
+		t.Errorf("GeneralRateID = %q, want %q", roi.GeneralRateID, gr.ID)
 	}
 }
 
@@ -252,5 +255,52 @@ func TestCreateRateOfInterest_UnknownGeneralRate(t *testing.T) {
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", resp.StatusCode)
+	}
+}
+
+// #601 (R-d1b45e): Ch. 22 and Ch. 23 follow Ch. 21's sourcing rule. A stored
+// general rate and a different explicit number cannot both stand.
+func TestGeneralRateConflictRefused(t *testing.T) {
+	t.Parallel()
+
+	ts, st := newFinanceTestServer(t)
+	gr, err := st.CreateGeneralProfitRate(t.Context(), avgprofit.GeneralProfitRate{Rate: 2000})
+	if err != nil {
+		t.Fatalf("seed general rate: %v", err)
+	}
+	cases := []struct {
+		name, path string
+		body       map[string]any
+		want       int
+	}{
+		{"rate of interest conflict", "/v1/credit/rate-of-interest",
+			map[string]any{"rate_bp": 150, "average_profit_rate_bp": 9999, "cycle_phase": 3}, http.StatusUnprocessableEntity},
+		{"analysis conflict", "/v1/credit/interest-rate-analysis",
+			map[string]any{"interest_rate_bp": 150, "average_profit_rate_bp": 9999}, http.StatusUnprocessableEntity},
+		{"profit division conflict", "/v1/credit/profit-division",
+			map[string]any{"total_profit_bp": 9999, "interest_bp": 500, "ownership_form": 1}, http.StatusUnprocessableEntity},
+		{"profit division agreeing", "/v1/credit/profit-division",
+			map[string]any{"total_profit_bp": 2000, "interest_bp": 500, "ownership_form": 1}, http.StatusCreated},
+	}
+	for _, tc := range cases {
+		tc.body["general_rate_id"] = string(gr.ID)
+		body, _ := json.Marshal(tc.body)
+		resp, err := http.Post(ts.URL+tc.path, "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("%s: POST: %v", tc.name, err)
+		}
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: status = %d, want %d", tc.name, resp.StatusCode, tc.want)
+		}
+		if tc.want == http.StatusCreated {
+			var pd credit.ProfitDivision
+			if err := json.NewDecoder(resp.Body).Decode(&pd); err != nil {
+				t.Fatalf("%s: decode: %v", tc.name, err)
+			}
+			if pd.GeneralRateID != string(gr.ID) || pd.TotalProfitBP != 2000 {
+				t.Errorf("%s: got %+v", tc.name, pd)
+			}
+		}
+		_ = resp.Body.Close()
 	}
 }

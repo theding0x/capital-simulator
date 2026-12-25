@@ -213,6 +213,7 @@ func (m *MySQL) CreateCircuit(ctx context.Context, c agent.CapitalCircuit) (agen
 		c.ID = agent.NewID()
 	}
 	c.CreatedAt = m.now().UTC()
+	c.SurplusOrigin = c.Origin()
 
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -250,13 +251,16 @@ func (m *MySQL) CreateCircuit(ctx context.Context, c agent.CapitalCircuit) (agen
 	}
 
 	const insertQ = `INSERT INTO capital_circuits
-		(id, agent_id, m_advanced, commodity_id, m_returned, surplus_value, circuit_type, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, agent_id, m_advanced, commodity_id, m_returned, surplus_value, circuit_type, money_circuit_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err = tx.ExecContext(ctx, insertQ,
 		string(c.ID), string(c.AgentID), int64(c.MAdvanced),
 		c.CommodityID, int64(c.MReturned), int64(c.SurplusValue),
-		string(c.CircuitType), c.CreatedAt,
+		string(c.CircuitType), nullString(c.MoneyCircuitID), c.CreatedAt,
 	)
+	if c.MoneyCircuitID != "" && isDuplicate(err) {
+		return agent.CapitalCircuit{}, agent.ErrMoneyCircuitUsed
+	}
 	if err != nil {
 		return agent.CapitalCircuit{}, err
 	}
@@ -288,14 +292,14 @@ func (m *MySQL) CreateCircuit(ctx context.Context, c agent.CapitalCircuit) (agen
 }
 
 func (m *MySQL) GetCircuit(ctx context.Context, id agent.ID) (agent.CapitalCircuit, error) {
-	const q = `SELECT id, agent_id, m_advanced, commodity_id, m_returned, surplus_value, circuit_type, created_at
+	const q = `SELECT id, agent_id, m_advanced, commodity_id, m_returned, surplus_value, circuit_type, money_circuit_id, created_at
 		FROM capital_circuits WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	return scanCircuit(row)
 }
 
 func (m *MySQL) ListCircuits(ctx context.Context, agentID agent.ID) ([]agent.CapitalCircuit, error) {
-	const q = `SELECT id, agent_id, m_advanced, commodity_id, m_returned, surplus_value, circuit_type, created_at
+	const q = `SELECT id, agent_id, m_advanced, commodity_id, m_returned, surplus_value, circuit_type, money_circuit_id, created_at
 		FROM capital_circuits WHERE agent_id = ? ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q, string(agentID))
 	if err != nil {
@@ -430,7 +434,8 @@ func scanCircuit(row *sql.Row) (agent.CapitalCircuit, error) {
 	var c agent.CapitalCircuit
 	var id, agentID, circuitType string
 	var mAdv, mRet, sv int64
-	err := row.Scan(&id, &agentID, &mAdv, &c.CommodityID, &mRet, &sv, &circuitType, &c.CreatedAt)
+	var moneyCircuitID sql.NullString
+	err := row.Scan(&id, &agentID, &mAdv, &c.CommodityID, &mRet, &sv, &circuitType, &moneyCircuitID, &c.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.CapitalCircuit{}, ErrNotFound
 	}
@@ -443,6 +448,8 @@ func scanCircuit(row *sql.Row) (agent.CapitalCircuit, error) {
 	c.MReturned = agent.Pence(mRet)
 	c.SurplusValue = agent.Pence(sv)
 	c.CircuitType = agent.CircuitType(circuitType)
+	c.MoneyCircuitID = moneyCircuitID.String
+	c.SurplusOrigin = c.Origin()
 	return c, nil
 }
 
@@ -450,7 +457,8 @@ func scanCircuitRow(rows *sql.Rows) (agent.CapitalCircuit, error) {
 	var c agent.CapitalCircuit
 	var id, agentID, circuitType string
 	var mAdv, mRet, sv int64
-	if err := rows.Scan(&id, &agentID, &mAdv, &c.CommodityID, &mRet, &sv, &circuitType, &c.CreatedAt); err != nil {
+	var moneyCircuitID sql.NullString
+	if err := rows.Scan(&id, &agentID, &mAdv, &c.CommodityID, &mRet, &sv, &circuitType, &moneyCircuitID, &c.CreatedAt); err != nil {
 		return agent.CapitalCircuit{}, err
 	}
 	c.ID = agent.ID(id)
@@ -459,6 +467,8 @@ func scanCircuitRow(rows *sql.Rows) (agent.CapitalCircuit, error) {
 	c.MReturned = agent.Pence(mRet)
 	c.SurplusValue = agent.Pence(sv)
 	c.CircuitType = agent.CircuitType(circuitType)
+	c.MoneyCircuitID = moneyCircuitID.String
+	c.SurplusOrigin = c.Origin()
 	return c, nil
 }
 
@@ -658,12 +668,12 @@ func (m *MySQL) CreatePurchase(ctx context.Context, p agent.LabourPowerPurchase)
 		return agent.LabourPowerPurchase{}, err
 	}
 	const q = `INSERT INTO labour_power_purchases
-		(id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, wage_form_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, capacity_minutes_per_day, wage_form_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if _, err := tx.ExecContext(ctx, q,
 		string(p.ID), string(p.SellerID), string(p.BuyerID),
 		int64(p.WageMinutes), int64(p.SellerValueMinutes), p.ContractDays,
-		nullString(string(p.WageFormID)), p.CreatedAt,
+		int64(p.CapacityMinutesPerDay), nullString(string(p.WageFormID)), p.CreatedAt,
 	); err != nil {
 		return agent.LabourPowerPurchase{}, err
 	}
@@ -677,14 +687,14 @@ func (m *MySQL) CreatePurchase(ctx context.Context, p agent.LabourPowerPurchase)
 func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
 func (m *MySQL) GetPurchase(ctx context.Context, id agent.PurchaseID) (agent.LabourPowerPurchase, error) {
-	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, wage_form_id, created_at
+	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, capacity_minutes_per_day, wage_form_id, created_at
 		FROM labour_power_purchases WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	var p agent.LabourPowerPurchase
 	var pid, sellerID, buyerID string
 	var wage, sellerValue int64
 	var wfID sql.NullString
-	err := row.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &wfID, &p.CreatedAt)
+	err := row.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &p.CapacityMinutesPerDay, &wfID, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.LabourPowerPurchase{}, ErrNotFound
 	}
@@ -701,7 +711,7 @@ func (m *MySQL) GetPurchase(ctx context.Context, id agent.PurchaseID) (agent.Lab
 }
 
 func (m *MySQL) ListPurchases(ctx context.Context) ([]agent.LabourPowerPurchase, error) {
-	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, wage_form_id, created_at
+	const q = `SELECT id, seller_id, buyer_id, wage_minutes, seller_value_minutes, contract_days, capacity_minutes_per_day, wage_form_id, created_at
 		FROM labour_power_purchases ORDER BY created_at ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -714,7 +724,7 @@ func (m *MySQL) ListPurchases(ctx context.Context) ([]agent.LabourPowerPurchase,
 		var pid, sellerID, buyerID string
 		var wage, sellerValue int64
 		var wfID sql.NullString
-		if err := rows.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &wfID, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&pid, &sellerID, &buyerID, &wage, &sellerValue, &p.ContractDays, &p.CapacityMinutesPerDay, &wfID, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		p.ID = agent.PurchaseID(pid)

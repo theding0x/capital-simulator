@@ -65,7 +65,7 @@ func fixtureCrisis(t *testing.T) MoneyCapitalAccumulation {
 	}
 	supply := LoanableCapitalSupply{Amount: 500_000, Abundant: false}
 	idle := IdleIndustrialCapital{Amount: 0, Description: "no idle capital — all scrambling for means of payment"}
-	gap := AccumulationGap{MoneyGrowthBP: -500, RealGrowthBP: 300, Description: "productive capital outpaces loanable supply"}
+	gap := AccumulationGap{MoneyGrowthBP: -500, RealGrowthBP: -300, Description: "loanable money-capital contracts and real capital is depreciated"}
 	mca, err := NewMoneyCapitalAccumulation("Crisis Peak 1847", obs, supply, idle, gap, "acute demand; rate spikes to 10%")
 	if err != nil {
 		t.Fatalf("fixtureCrisis: %v", err)
@@ -128,8 +128,12 @@ func TestNewMoneyCapitalAccumulation_Crisis(t *testing.T) {
 	if mca.IdleCapital.Amount != 0 {
 		t.Errorf("IdleCapital.Amount: got %d, want 0", mca.IdleCapital.Amount)
 	}
-	if mca.Gap.GapBP != -800 {
-		t.Errorf("Gap.GapBP: got %d, want -800", mca.Gap.GapBP)
+	if mca.Gap.GapBP != -200 {
+		t.Errorf("Gap.GapBP: got %d, want -200", mca.Gap.GapBP)
+	}
+	// Spec fixture "Crisis peak 1847": RealCapitalExpanding=false (#601, R-8bdd76).
+	if mca.Gap.RealCapitalExpanding() {
+		t.Error("real capital must not be expanding at the crisis peak")
 	}
 }
 
