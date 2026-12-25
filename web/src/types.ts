@@ -4174,7 +4174,8 @@ export interface CrisisResponse {
 // CapitalConcentrationResponse mirrors tendency.CapitalConcentration (value object).
 export interface CapitalConcentrationResponse {
   initial_c: number; // LabourMinutes
-  surplus_value_rate: number; // basis points
+  profit_rate: number; // p′ on the whole capital, basis points
+  revenue_share: number; // share of profit consumed, basis points
   periods: number;
   final_c: number; // derived
   path: number[]; // per-period values including initial_c as [0]

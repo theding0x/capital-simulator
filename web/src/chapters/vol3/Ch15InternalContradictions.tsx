@@ -9,6 +9,13 @@ import type {
 import "./Ch15InternalContradictions.css";
 
 const BASIS_POINTS = 10000;
+const MAX_PERIODS = 500; // bounds the rows the concentration table draws
+
+// whole reads a typed magnitude as a non-negative integer no greater than max,
+// as the Go value object takes it.
+function whole(value: string, max = Number.MAX_SAFE_INTEGER): number {
+  return Math.min(max, Math.max(0, Math.trunc(Number(value) || 0)));
+}
 
 function pct(bp: number): string {
   return `${(bp / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}%`;
@@ -67,13 +74,27 @@ function profitRateAfterWritedown(w: number, c: number, v: number, s: number): n
 }
 
 // concentrationPath mirrors tendency.CapitalConcentration.Path / FinalC:
-// each period C ← C + ⌊C·s′/10000⌋, with C₀ included as element [0].
-function concentrationPath(initialC: number, sRate: number, periods: number): number[] {
-  const path: number[] = [initialC];
+// each period the capital adds its profit p′·C less the revenue consumed, both
+// truncated. Row 0 is the initial capital, before any profit.
+interface ConcentrationStep {
+  capital: number;
+  profit: number;
+  revenue: number;
+}
+
+function concentrationPath(
+  initialC: number,
+  profitRate: number,
+  revenueShare: number,
+  periods: number,
+): ConcentrationStep[] {
+  const path: ConcentrationStep[] = [{ capital: initialC, profit: 0, revenue: 0 }];
   let capital = initialC;
   for (let i = 0; i < periods; i++) {
-    capital += Math.floor((capital * sRate) / BASIS_POINTS);
-    path.push(capital);
+    const profit = Math.floor((capital * profitRate) / BASIS_POINTS);
+    const accumulated = Math.floor((profit * (BASIS_POINTS - revenueShare)) / BASIS_POINTS);
+    capital += accumulated;
+    path.push({ capital, profit, revenue: profit - accumulated });
   }
   return path;
 }
@@ -93,7 +114,8 @@ export function Ch15InternalContradictions() {
 
   // §IV concentration calculator (client-side; value object not persisted).
   const [initialC, setInitialC] = useState(1_000_000);
-  const [concSRate, setConcSRate] = useState(2000);
+  const [concProfitRate, setConcProfitRate] = useState(2000);
+  const [revenueShare, setRevenueShare] = useState(5000);
   const [periods, setPeriods] = useState(3);
 
   // §IV centralisation calculator (client-side).
@@ -147,8 +169,8 @@ export function Ch15InternalContradictions() {
 
   const previewPre = profitRateAfterWritedown(0, crisisC, crisisV, crisisS);
   const previewPost = profitRateAfterWritedown(writedown, crisisC, crisisV, crisisS);
-  const path = concentrationPath(initialC, concSRate, periods);
-  const finalC = path[path.length - 1];
+  const path = concentrationPath(initialC, concProfitRate, revenueShare, periods);
+  const finalC = path[path.length - 1].capital;
   const resultingCapital = absorbedCapitals * absorbedSize;
 
   return (
@@ -303,11 +325,14 @@ export function Ch15InternalContradictions() {
       </section>
 
       <section className="v3-ch15-section" aria-label="Concentration calculator">
-        <h4>§IV — Concentration: a single capital grows on its own surplus</h4>
+        <h4>§IV — Concentration: a single capital grows out of its own profit</h4>
         <p className="v3-ch15-subintro">
           Concentration <strong>creates</strong> new capital: each period the
-          capital accumulates a fraction <code>s′</code> of itself,{" "}
-          <code>C ← C + C·s′</code>, compounding period on period.
+          capital adds its profit <code>p′·C</code> less the revenue the
+          capitalist consumes. The rate of its increment depends on the rate of
+          profit <code>p′</code>, not on <code>s′</code>: as <code>p′</code>{" "}
+          falls, accumulation slows, though a larger capital may still
+          accumulate a larger mass.
         </p>
         <div className="v3-ch15-form">
           <label>
@@ -316,16 +341,26 @@ export function Ch15InternalContradictions() {
               type="number"
               min={0}
               value={initialC}
-              onChange={(e) => setInitialC(Number(e.target.value))}
+              onChange={(e) => setInitialC(whole(e.target.value))}
             />
           </label>
           <label>
-            Accumulation rate s′ (bp)
+            Rate of profit p′ (bp)
             <input
               type="number"
               min={0}
-              value={concSRate}
-              onChange={(e) => setConcSRate(Number(e.target.value))}
+              value={concProfitRate}
+              onChange={(e) => setConcProfitRate(whole(e.target.value))}
+            />
+          </label>
+          <label>
+            Consumed as revenue (bp of profit)
+            <input
+              type="number"
+              min={0}
+              max={10000}
+              value={revenueShare}
+              onChange={(e) => setRevenueShare(whole(e.target.value, BASIS_POINTS))}
             />
           </label>
           <label>
@@ -334,7 +369,7 @@ export function Ch15InternalContradictions() {
               type="number"
               min={1}
               value={periods}
-              onChange={(e) => setPeriods(Number(e.target.value))}
+              onChange={(e) => setPeriods(whole(e.target.value, MAX_PERIODS))}
             />
           </label>
           <div className="v3-ch15-preview">
@@ -346,14 +381,18 @@ export function Ch15InternalContradictions() {
           <thead>
             <tr>
               <th>Period</th>
+              <th>Profit</th>
+              <th>Revenue consumed</th>
               <th>Capital</th>
             </tr>
           </thead>
           <tbody>
-            {path.map((c, i) => (
+            {path.map((step, i) => (
               <tr key={i}>
                 <td>{i === 0 ? "initial" : i}</td>
-                <td className="v3-ch15-rate">{num(c)}</td>
+                <td>{i === 0 ? "—" : num(step.profit)}</td>
+                <td>{i === 0 ? "—" : num(step.revenue)}</td>
+                <td className="v3-ch15-rate">{num(step.capital)}</td>
               </tr>
             ))}
           </tbody>
