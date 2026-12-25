@@ -25,8 +25,8 @@ var (
 )
 
 // Named value types for the two segments of the working day.
-type NecessaryLabourMinutes int64
-type SurplusLabourMinutes int64
+type NecessaryLabourMinutes = value.NecessaryLabour
+type SurplusLabourMinutes = value.SurplusLabour
 type StatutoryLimitMinutes int64
 
 // WorkingDayID is a 96-bit hex identifier for stored WorkingDay records.
@@ -53,8 +53,8 @@ type WorkingDay struct {
 // Partition is the day as the shared L-P1 split (value.DayPartition).
 func (wd WorkingDay) Partition() value.DayPartition {
 	return value.DayPartition{
-		Necessary: value.LabourMinutes(wd.NecessaryLabourMinutes),
-		Surplus:   value.LabourMinutes(wd.SurplusLabourMinutes),
+		Necessary: wd.NecessaryLabourMinutes,
+		Surplus:   wd.SurplusLabourMinutes,
 	}
 }
 

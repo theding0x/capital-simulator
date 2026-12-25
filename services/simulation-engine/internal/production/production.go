@@ -19,8 +19,8 @@ type ProductivityFactor = labour.ProductivityFactor
 // Named LabourMinutes types for distinct domain roles (Ch. 12, §1).
 type AbsoluteSurplusValue LabourMinutes
 type RelativeSurplusValue LabourMinutes
-type NecessaryLabour LabourMinutes
-type SurplusLabour LabourMinutes
+type NecessaryLabour = value.NecessaryLabour
+type SurplusLabour = value.SurplusLabour
 type LabourPowerValue LabourMinutes
 type IndividualValue LabourMinutes
 type SocialValue LabourMinutes
@@ -46,8 +46,8 @@ type WorkingDay struct {
 // check; the surplus package and the HTTP layers use this type too.
 func (wd WorkingDay) Partitioned() bool {
 	return value.DayPartition{
-		Necessary: LabourMinutes(wd.NecessaryLabour),
-		Surplus:   LabourMinutes(wd.SurplusLabour),
+		Necessary: wd.NecessaryLabour,
+		Surplus:   wd.SurplusLabour,
 	}.Partitions(wd.Total)
 }
 

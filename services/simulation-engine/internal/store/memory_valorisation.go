@@ -10,6 +10,7 @@ import (
 // memoryValorisation is the in-memory backing store for Vol. II Ch. 16 types.
 type memoryValorisation struct {
 	mu              sync.RWMutex
+	links           map[val.VariableCapitalAdvanceID]val.WorkingPeriodAdvance
 	advances        map[val.VariableCapitalAdvanceID]val.VariableCapitalAdvance
 	perCircuitRates map[val.VariableCapitalAdvanceID]val.PerCircuitSurplusRate
 	annualRates     []val.AnnualSurplusRate
@@ -19,6 +20,7 @@ type memoryValorisation struct {
 func newMemoryValorisation() *memoryValorisation {
 	return &memoryValorisation{
 		advances:        make(map[val.VariableCapitalAdvanceID]val.VariableCapitalAdvance),
+		links:           make(map[val.VariableCapitalAdvanceID]val.WorkingPeriodAdvance),
 		perCircuitRates: make(map[val.VariableCapitalAdvanceID]val.PerCircuitSurplusRate),
 	}
 }
@@ -38,6 +40,33 @@ func (m *Memory) CreateAdvance(_ context.Context, a val.VariableCapitalAdvance) 
 	}
 	m.valorisation.advances[a.ID] = a
 	return a, nil
+}
+
+// CreateLinkedAdvance persists an advance with its working-period link.
+func (m *Memory) CreateLinkedAdvance(ctx context.Context, a val.VariableCapitalAdvance, link val.WorkingPeriodAdvance) (val.VariableCapitalAdvance, error) {
+	if a.ID == "" {
+		a.ID = val.NewVariableCapitalAdvanceID()
+	}
+	created, err := m.CreateAdvance(ctx, a)
+	if err != nil {
+		return val.VariableCapitalAdvance{}, err
+	}
+	link.VariableCapitalAdvanceID = created.ID
+	m.valorisation.mu.Lock()
+	defer m.valorisation.mu.Unlock()
+	m.valorisation.links[created.ID] = link
+	return created, nil
+}
+
+// GetWorkingPeriodAdvance returns an advance's working-period link.
+func (m *Memory) GetWorkingPeriodAdvance(_ context.Context, id val.VariableCapitalAdvanceID) (val.WorkingPeriodAdvance, error) {
+	m.valorisation.mu.RLock()
+	defer m.valorisation.mu.RUnlock()
+	l, ok := m.valorisation.links[id]
+	if !ok {
+		return val.WorkingPeriodAdvance{}, ErrNotFound
+	}
+	return l, nil
 }
 
 // GetAdvance returns a VariableCapitalAdvance by ID.

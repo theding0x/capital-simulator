@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -49,8 +50,8 @@ type variableCapitalAdvanceResponse struct {
 	Pence                       int64  `json:"pence"`
 	TurnoverPeriodMinutes       int64  `json:"turnover_period_minutes"`
 	TurnoversPerYearBasisPoints int64  `json:"turnovers_per_year_basis_points"`
-	// WorkingPeriodAdvance is returned on creation when working_period_id was
-	// given; it is checked, not stored.
+	// WorkingPeriodAdvance is the Ch. 12 working period the advance was made
+	// for, when one was named.
 	WorkingPeriodAdvance *val.WorkingPeriodAdvance `json:"working_period_advance,omitempty"`
 }
 
@@ -97,6 +98,20 @@ func advanceToResponse(a val.VariableCapitalAdvance) variableCapitalAdvanceRespo
 		TurnoverPeriodMinutes:       a.TurnoverPeriodMinutes,
 		TurnoversPerYearBasisPoints: a.TurnoversPerYearBasisPoints,
 	}
+}
+
+// advanceWithLink is the advance with its working period, if it has one.
+func (h *Handler) advanceWithLink(ctx context.Context, a val.VariableCapitalAdvance) (variableCapitalAdvanceResponse, error) {
+	resp := advanceToResponse(a)
+	link, err := h.AnnualSurplusRates.GetWorkingPeriodAdvance(ctx, a.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return resp, nil
+	}
+	if err != nil {
+		return resp, err
+	}
+	resp.WorkingPeriodAdvance = &link
+	return resp, nil
 }
 
 func perCircuitRateToResponse(r val.PerCircuitSurplusRate) perCircuitSurplusRateResponse {
@@ -189,7 +204,12 @@ func (h *Handler) CreateVariableCapitalAdvance(w http.ResponseWriter, r *http.Re
 		}
 		link = &l
 	}
-	created, err := h.AnnualSurplusRates.CreateAdvance(r.Context(), adv)
+	var created val.VariableCapitalAdvance
+	if link != nil {
+		created, err = h.AnnualSurplusRates.CreateLinkedAdvance(r.Context(), adv, *link)
+	} else {
+		created, err = h.AnnualSurplusRates.CreateAdvance(r.Context(), adv)
+	}
 	if err != nil {
 		if errors.Is(err, store.ErrAlreadyExists) {
 			writeError(w, http.StatusConflict, "advance already exists")
@@ -216,7 +236,12 @@ func (h *Handler) GetVariableCapitalAdvance(w http.ResponseWriter, r *http.Reque
 		h.writeServerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, advanceToResponse(adv))
+	resp, err := h.advanceWithLink(r.Context(), adv)
+	if err != nil {
+		h.writeServerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // ListVariableCapitalAdvances handles GET /v1/variable-capital-advances.
@@ -229,7 +254,12 @@ func (h *Handler) ListVariableCapitalAdvances(w http.ResponseWriter, r *http.Req
 	}
 	resp := make([]variableCapitalAdvanceResponse, len(advances))
 	for i, a := range advances {
-		resp[i] = advanceToResponse(a)
+		item, err := h.advanceWithLink(r.Context(), a)
+		if err != nil {
+			h.writeServerError(w, err)
+			return
+		}
+		resp[i] = item
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": resp})
 }

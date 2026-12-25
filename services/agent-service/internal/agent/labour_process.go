@@ -143,5 +143,5 @@ func ValueAdded(duration LabourMinutes) LabourMinutes { return duration }
 
 // SurplusLabour is the unpaid portion of the working day: wd - nl [§2].
 func SurplusLabour(workingDay, necessaryLabour LabourMinutes) LabourMinutes {
-	return value.SplitDay(workingDay, necessaryLabour).Surplus
+	return LabourMinutes(value.SplitDay(workingDay, necessaryLabour).Surplus)
 }

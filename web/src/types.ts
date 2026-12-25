@@ -3253,7 +3253,7 @@ export interface VariableCapitalAdvance {
   pence: number;
   turnover_period_minutes: number;
   turnovers_per_year_basis_points: number;
-  /** On creation only, when working_period_id was given. */
+  /** The Ch. 12 working period the advance was made for, when one was named. */
   working_period_advance?: {
     id: string;
     variable_capital_advance_id: string;

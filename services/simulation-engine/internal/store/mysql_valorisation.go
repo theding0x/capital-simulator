@@ -3,12 +3,56 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	val "github.com/theding0x/capital-simulator/services/simulation-engine/internal/valorisation"
 )
 
 // CreateAdvance inserts a new VariableCapitalAdvance.
 func (m *MySQL) CreateAdvance(ctx context.Context, a val.VariableCapitalAdvance) (val.VariableCapitalAdvance, error) {
+	return m.insertAdvance(ctx, m.db, a)
+}
+
+// CreateLinkedAdvance inserts an advance and its working-period link in one
+// transaction.
+func (m *MySQL) CreateLinkedAdvance(ctx context.Context, a val.VariableCapitalAdvance, link val.WorkingPeriodAdvance) (val.VariableCapitalAdvance, error) {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return val.VariableCapitalAdvance{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	created, err := m.insertAdvance(ctx, tx, a)
+	if err != nil {
+		return val.VariableCapitalAdvance{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO working_period_advances
+		(id, variable_capital_advance_id, working_period_id, advance_multiplier, created_at)
+		VALUES (?, ?, ?, ?, ?)`,
+		string(link.ID), string(created.ID), link.WorkingPeriodID, link.AdvanceMultiplier, m.now(),
+	); err != nil {
+		if isDuplicateKey(err) {
+			return val.VariableCapitalAdvance{}, ErrAlreadyExists
+		}
+		return val.VariableCapitalAdvance{}, err
+	}
+	return created, tx.Commit()
+}
+
+// GetWorkingPeriodAdvance returns an advance's working-period link.
+func (m *MySQL) GetWorkingPeriodAdvance(ctx context.Context, id val.VariableCapitalAdvanceID) (val.WorkingPeriodAdvance, error) {
+	var l val.WorkingPeriodAdvance
+	err := m.db.QueryRowContext(ctx, `SELECT id, variable_capital_advance_id, working_period_id, advance_multiplier
+		FROM working_period_advances WHERE variable_capital_advance_id = ?`, string(id),
+	).Scan(&l.ID, &l.VariableCapitalAdvanceID, &l.WorkingPeriodID, &l.AdvanceMultiplier)
+	if errors.Is(err, sql.ErrNoRows) {
+		return val.WorkingPeriodAdvance{}, ErrNotFound
+	}
+	return l, err
+}
+
+func (m *MySQL) insertAdvance(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, a val.VariableCapitalAdvance) (val.VariableCapitalAdvance, error) {
 	if err := a.Validate(); err != nil {
 		return val.VariableCapitalAdvance{}, err
 	}
@@ -19,7 +63,7 @@ func (m *MySQL) CreateAdvance(ctx context.Context, a val.VariableCapitalAdvance)
 		(id, industrial_capital_id, pence, turnover_period_minutes,
 		 turnovers_per_year_basis_points, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q,
+	_, err := db.ExecContext(ctx, q,
 		string(a.ID), a.IndustrialCapitalID,
 		int64(a.Pence), a.TurnoverPeriodMinutes,
 		a.TurnoversPerYearBasisPoints, m.now(),

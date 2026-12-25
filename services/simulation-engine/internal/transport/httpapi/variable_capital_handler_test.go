@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/transport/httpapi"
+	wp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/workperiod"
 )
 
 func newValHandler() *httpapi.Handler {
@@ -409,4 +411,33 @@ func TestGetVariableCapitalReproduction_YearFollowsAdvance(t *testing.T) {
 	// An advance past the bound is refused.
 	valCall(t, h.CreateVariableCapitalAdvance, http.MethodPost, "/v1/variable-capital-advances", "",
 		`{"industrial_capital_id": "ic-big", "pence": 1000000001, "turnover_period_minutes": 50400}`, http.StatusBadRequest)
+}
+
+// The working period an advance names is kept with it (Chs. 12/16, #598).
+func TestVariableCapitalAdvance_KeepsWorkingPeriodLink(t *testing.T) {
+	t.Parallel()
+	mem := store.NewMemory()
+	h := httpapi.New(nil, httpapi.Deps{AnnualSurplusRates: mem, WorkingPeriods: mem})
+	period, err := mem.CreateWorkingPeriod(context.Background(), wp.WorkingPeriod{
+		IndustrialCapitalID: "spinning-mill", CommodityID: "yarn", WorkingDayCount: 7,
+		Mode: wp.ModeDiscrete, WorkingDayLengthMinutes: 600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := valCall(t, h.CreateVariableCapitalAdvance, http.MethodPost, "/v1/variable-capital-advances", "",
+		fmt.Sprintf(`{"industrial_capital_id": "spinning-mill", "pence": 24000, "turnover_period_minutes": 10080, "working_period_id": %q}`, period.ID),
+		http.StatusCreated)
+	id, _ := created["id"].(string)
+
+	got := valCall(t, h.GetVariableCapitalAdvance, http.MethodGet, "/v1/variable-capital-advances/"+id, id, "", http.StatusOK)
+	link, ok := got["working_period_advance"].(map[string]any)
+	if !ok || link["working_period_id"] != string(period.ID) || valNum(t, link, "advance_multiplier") != 7 {
+		t.Errorf("working_period_advance = %v, want period %s with multiplier 7", got["working_period_advance"], period.ID)
+	}
+	list := valCall(t, h.ListVariableCapitalAdvances, http.MethodGet, "/v1/variable-capital-advances", "", "", http.StatusOK)
+	items, _ := list["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["working_period_advance"] == nil {
+		t.Errorf("listed advances = %v, want the link on the one advance", items)
+	}
 }
