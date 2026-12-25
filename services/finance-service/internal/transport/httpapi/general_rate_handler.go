@@ -1,20 +1,31 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/merchant"
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/store"
 )
 
 // generalRateRequest is the body for POST /v1/avgprofit/general-rate and
 // POST /v1/avgprofit/social-aggregate. The caller supplies a slice of spheres;
-// each sphere is computed server-side by ComputeProductionSphere.
+// each sphere is computed server-side. A sphere and merchant's capital may be
+// taken from stored records instead of stated (see resolveRateSources).
 type generalRateRequest struct {
 	Spheres []sphereInput `json:"spheres"`
 	// CommercialCapital is merchant's capital, which shares in ΣS without
 	// producing any (Ch. 17). Omitted means none.
 	CommercialCapital int64 `json:"commercial_capital"`
+	// CommercialCapitalIDs takes B from stored Ch. 16 advances, their sum.
+	CommercialCapitalIDs []string `json:"commercial_capital_ids"`
+	// MerchantTurnoverID takes the turnover number n from a stored Ch. 18
+	// record; B is then what AnnualPurchases needs at n turnovers a year.
+	MerchantTurnoverID string `json:"merchant_turnover_id"`
+	AnnualPurchases    int64  `json:"annual_purchases"`
 }
 
 // sphereInput carries the user-supplied fields for one production sphere.
@@ -26,6 +37,10 @@ type sphereInput struct {
 	// UsedUpC is the constant capital that passes into the product; omitted
 	// means all of it. Only the social aggregate, which sets prices, reads it.
 	UsedUpC *int64 `json:"used_up_c"`
+	// MoneyCircuitID takes c, v and s from a money circuit, in decimal pence;
+	// then c, v and s_rate may not be stated.
+	MoneyCircuitID string `json:"money_circuit_id"`
+	surplus        *int64 // s read from the circuit
 }
 
 // Limits on a set of spheres. Within them ΣS is at most 10¹⁴, so ΣS × 10,000 and
@@ -65,6 +80,15 @@ func (req generalRateRequest) outlays() ([]avgprofit.SphereOutlay, error) {
 			avgprofit.VariableCapital(inp.V),
 			avgprofit.RateOfSurplusValue(inp.SRate),
 		)
+		if inp.surplus != nil {
+			// Bounded like a stated rate, so that ΣS keeps within int64.
+			s := *inp.surplus
+			if s < 0 || (s > 0 && inp.V == 0) || s > inp.V*(maxSphereSRateBP/10000) {
+				return nil, fmt.Errorf("%s: the circuit's surplus-value is out of range for its variable capital", name)
+			}
+			sphere = avgprofit.ComputeProductionSphereFromSurplus(
+				inp.Name, avgprofit.TotalCapital(inp.C), avgprofit.VariableCapital(inp.V), avgprofit.SurplusValue(s))
+		}
 		outlay := avgprofit.SphereOutlay{Sphere: sphere, UsedUpConstant: sphere.ConstantCapital}
 		if inp.UsedUpC != nil {
 			outlay.UsedUpConstant = avgprofit.ConstantCapital(*inp.UsedUpC)
@@ -84,6 +108,9 @@ func (h *Handler) CreateGeneralProfitRate(w http.ResponseWriter, r *http.Request
 	var req generalRateRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !h.resolveRateSources(w, r, &req) {
 		return
 	}
 	outlays, err := req.outlays()
@@ -126,6 +153,9 @@ func (h *Handler) ComputeSocialAggregate(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !h.resolveRateSources(w, r, &req) {
+		return
+	}
 	outlays, err := req.outlays()
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
@@ -134,4 +164,97 @@ func (h *Handler) ComputeSocialAggregate(w http.ResponseWriter, r *http.Request)
 
 	agg := avgprofit.ComputeOutlayAggregateWithCommercial(outlays, avgprofit.TotalCapital(req.CommercialCapital))
 	writeJSON(w, http.StatusOK, agg)
+}
+
+// resolveRateSources fills the spheres and merchant's capital that name stored
+// records (#600, R-c82fc7, R-711772), writing the error response itself when it
+// cannot. A record may be counted once, and a figure may not be both named and
+// stated. Records are in decimal pence, so stated figures beside them must be.
+func (h *Handler) resolveRateSources(w http.ResponseWriter, r *http.Request, req *generalRateRequest) bool {
+	refuse := func(msg string) bool {
+		writeError(w, http.StatusUnprocessableEntity, msg)
+		return false
+	}
+	if len(req.Spheres) > maxSpheres || len(req.CommercialCapitalIDs) > maxSpheres {
+		return refuse(fmt.Sprintf("at most %d spheres and %d commercial_capital_ids are allowed", maxSpheres, maxSpheres))
+	}
+	sources := 0
+	for _, stated := range []bool{req.CommercialCapital != 0, len(req.CommercialCapitalIDs) > 0, req.MerchantTurnoverID != "" || req.AnnualPurchases != 0} {
+		if stated {
+			sources++
+		}
+	}
+	if sources > 1 {
+		return refuse("give one of commercial_capital, commercial_capital_ids, or merchant_turnover_id with annual_purchases")
+	}
+
+	seen := map[string]bool{}
+	for i := range req.Spheres {
+		sp := &req.Spheres[i]
+		id := strings.ToLower(sp.MoneyCircuitID)
+		if id == "" {
+			continue
+		}
+		// The database compares ids loosely (trailing spaces, width), so only
+		// plain ids can be told apart here.
+		if strings.ContainsFunc(id, func(c rune) bool { return c <= ' ' || c > '~' }) {
+			return refuse("money_circuit_id may hold only printable ASCII, without spaces")
+		}
+		if sp.C != 0 || sp.V != 0 || sp.SRate != 0 {
+			return refuse("give a sphere money_circuit_id or c, v and s_rate, not both")
+		}
+		if seen[id] {
+			return refuse("money circuit " + sp.MoneyCircuitID + " is named by two spheres")
+		}
+		seen[id] = true
+		c, ok := h.circuitCapital(w, r, sp.MoneyCircuitID)
+		if !ok {
+			return false
+		}
+		s := int64(circuitPence(c.S))
+		sp.V, sp.surplus = int64(circuitPence(c.V)), &s
+		sp.C = int64(circuitPence(c.C)) + sp.V
+	}
+
+	for _, id := range req.CommercialCapitalIDs {
+		cc, err := h.Store.GetCommercialCapital(r.Context(), merchant.CommercialCapitalID(id))
+		if err != nil {
+			return h.refuseRecord(w, "commercial capital "+id, err)
+		}
+		// Told apart by the stored id, however the caller spelt it.
+		key := "cc:" + string(cc.ID)
+		if seen[key] {
+			return refuse("commercial capital " + id + " is named twice")
+		}
+		seen[key] = true
+		// Each term and the running sum stay within the bound on B.
+		if int64(cc.MoneyAdvanced) > maxSphereCapital-req.CommercialCapital {
+			return refuse(fmt.Sprintf("commercial capital may be at most %d", maxSphereCapital))
+		}
+		req.CommercialCapital += int64(cc.MoneyAdvanced)
+	}
+
+	if req.MerchantTurnoverID == "" && req.AnnualPurchases == 0 {
+		return true
+	}
+	if req.MerchantTurnoverID == "" || req.AnnualPurchases <= 0 {
+		return refuse("merchant_turnover_id and a positive annual_purchases go together")
+	}
+	mt, err := h.Store.GetMerchantTurnover(r.Context(), merchant.MerchantTurnoverID(req.MerchantTurnoverID))
+	if err != nil {
+		return h.refuseRecord(w, "merchant turnover "+req.MerchantTurnoverID, err)
+	}
+	req.CommercialCapital = int64(avgprofit.MerchantCapitalRequired(req.AnnualPurchases, mt.TurnoverCount))
+	return true
+}
+
+// refuseRecord answers for a named record that could not be read: 422 when
+// there is none, as the request is then wrong rather than the address.
+func (h *Handler) refuseRecord(w http.ResponseWriter, what string, err error) bool {
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusUnprocessableEntity, what+" not found")
+		return false
+	}
+	writeStoreError(w, err)
+	return false
 }

@@ -2389,7 +2389,7 @@ export const financeApi = {
     http<import("./types").ProductionSphereResponse>("/v1/avgprofit/spheres", { method: "POST", body: JSON.stringify(input) }),
 
   // Vol. III Ch. 9 — Formation of a General Rate of Profit
-  computeGeneralProfitRate: (input: { spheres: { name: string; c: number; v: number; s_rate: number }[]; commercial_capital?: number }) =>
+  computeGeneralProfitRate: (input: import("./types").GeneralRateInput) =>
     http<import("./types").GeneralProfitRateResponse>("/v1/avgprofit/general-rate", {
       method: "POST",
       body: JSON.stringify(input),
@@ -2405,7 +2405,7 @@ export const financeApi = {
     http<{ items: import("./types").PriceOfProductionResponse[] }>("/v1/avgprofit/price-of-production").then((r) => r.items),
   getPriceOfProduction: (id: string) =>
     http<import("./types").PriceOfProductionResponse>(`/v1/avgprofit/price-of-production/${id}`),
-  computeSocialAggregate: (input: { spheres: { name: string; c: number; v: number; s_rate: number; used_up_c?: number }[]; commercial_capital?: number }) =>
+  computeSocialAggregate: (input: import("./types").GeneralRateInput) =>
     http<import("./types").GeneralRateAggregate>("/v1/avgprofit/social-aggregate", {
       method: "POST",
       body: JSON.stringify(input),
