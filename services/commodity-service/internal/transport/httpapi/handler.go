@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/theding0x/capital-simulator/services/commodity-service/internal/commodity"
@@ -236,6 +237,18 @@ func (h *Handler) ValueForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// quantity fixes one side of the equation: of the commodity whose value is
+	// expressed (simple, expanded) or of the equivalent (general, money).
+	qty := commodity.Quantity(1)
+	if raw := r.URL.Query().Get("quantity"); raw != "" {
+		f, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "quantity must be a number")
+			return
+		}
+		qty = commodity.Quantity(f)
+	}
+
 	switch kind {
 	case commodity.KindSimple:
 		quoteID := commodity.ID(r.URL.Query().Get("quote_id"))
@@ -248,7 +261,7 @@ func (h *Handler) ValueForm(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		sf, err := commodity.SimpleFormOf(subject, quote)
+		sf, err := commodity.SimpleFormOf(subject, quote, qty)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -256,7 +269,7 @@ func (h *Handler) ValueForm(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "form": sf})
 
 	case commodity.KindExpanded:
-		ef, err := commodity.ExpandedFormOf(subject, pop)
+		ef, err := commodity.ExpandedFormOf(subject, qty, pop)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -264,7 +277,7 @@ func (h *Handler) ValueForm(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "form": ef})
 
 	case commodity.KindGeneral:
-		gf, err := commodity.GeneralFormOf(subject, pop)
+		gf, err := commodity.GeneralFormOf(subject, qty, pop)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -281,7 +294,7 @@ func (h *Handler) ValueForm(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
-		mf, err := commodity.MoneyFormOf(money, pop)
+		mf, err := commodity.MoneyFormOf(money, qty, pop)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
