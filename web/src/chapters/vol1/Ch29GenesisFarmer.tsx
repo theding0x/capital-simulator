@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../../api";
+import { fmtPounds, PENCE_PER_POUND } from "../../format";
 import type {
   FarmTenure,
   FarmTenureInput,
@@ -70,9 +71,9 @@ function withMetayerRent(t: FarmTenureInput): FarmTenureInput {
   return { ...t, rent_pence: Math.round((t.revenue_pence * t.landlord_share_bp) / 10000) };
 }
 
+// Ch. 29 money fields are old pence, 240 to the pound.
 function fmtPence(p: number): string {
-  const pounds = p / 100;
-  return `£${pounds.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  return fmtPounds(p, PENCE_PER_POUND.PRE_DECIMAL);
 }
 
 function Stat({
@@ -401,7 +402,8 @@ function FarmTenuresPanel() {
         backend computes the surplus
         (<code>profit = revenue − rent − wages</code>); each new tenure
         appears as a card with its form and profit. The progression climbs as
-        the form shifts from bailiff to capitalist farmer.
+        the form shifts from bailiff to capitalist farmer. Money is entered in
+        old pence, 240 to the pound.
       </p>
 
       <div className="v1-ch29-presets">
