@@ -211,8 +211,8 @@ func (h *Handler) CreateCircuit(w http.ResponseWriter, r *http.Request) {
 		writeAppError(w, err)
 		return
 	}
-	if (a.Class == agent.WorkerClass || a.Class == agent.Owner) && req.CircuitType == agent.CircuitMCM {
-		writeError(w, http.StatusBadRequest, agent.ErrWrongClass.Error())
+	if err := a.MayRecordCircuit(req.CircuitType); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	c := agent.CapitalCircuit{
