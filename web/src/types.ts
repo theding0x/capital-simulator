@@ -2830,8 +2830,7 @@ export type KnownEconomistError =
   | "error_ricardo_durability_collapse"
   | "error_ricardo_conflation"
   | "error_ricardo_fixed_capital_price_explanation"
-  | "error_ricardo_no_aggregate_turnover"
-  | "error_ricardo_no_value_revolution"
+  | "error_ricardo_material_capital_omitted"
   // Ch. 19: former presentations of reproduction
   | "error_quesnay_productive_sterile_division"
   | "error_smith_revenue_dogma"
@@ -3191,6 +3190,7 @@ export interface InventoryRevaluation {
   old_unit_pence: number;
   new_unit_pence: number;
   delta_pence: number;
+  occurred_at?: string;
 }
 
 export interface SpeculativeHold {
@@ -3211,6 +3211,8 @@ export interface PriceRevolutionRecord {
   event: ValueRevolutionEventV2;
   revalued_capital?: RevaluedCapital;
   realised_delta?: RealisedValueDelta;
+  set_free?: MoneyCapitalSetFree;
+  tied_up?: MoneyCapitalTiedUp;
   inventory_revaluations: InventoryRevaluation[];
   fall_case?: string;
   rise_case?: string;
@@ -3233,6 +3235,7 @@ export interface CreatePriceRevolutionInput {
   occurred_at?: string;
   basis_points_change: number;
   old_advance_pence?: number;
+  affected_advance_pence?: number;
   expected_realisation_pence?: number;
   actual_realisation_pence?: number;
 }
@@ -3243,6 +3246,7 @@ export interface RecordInventoryRevaluationInput {
   quantity_held: number;
   old_unit_pence: number;
   new_unit_pence: number;
+  occurred_at?: string;
 }
 
 export interface RecordSpeculativeHoldInput {

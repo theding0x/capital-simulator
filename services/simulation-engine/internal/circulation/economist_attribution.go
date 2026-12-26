@@ -14,7 +14,8 @@ import (
 )
 
 // KnownEconomistError is an enumeration of documented theoretical errors in
-// pre-Marxian political economy identified and refuted in Ch. 10.
+// pre-Marxian political economy identified and refuted by Marx in Vol. II
+// Chs. 10, 11 and 19. EconomistErrorCitations says where each charge is made.
 type KnownEconomistError string
 
 const (
@@ -30,10 +31,11 @@ const (
 	// productive-capital distinction.
 	ErrorSmithCirculationCapitalConflation KnownEconomistError = "error_smith_circulation_capital_conflation"
 
-	// ErrorSmithRevenueInCapital: Smith imports revenue flows (wages, profit,
-	// rent) back into the capital circuit, treating them as portions of capital
-	// itself. This violates the RevenueCircuit invariant established in Ch. 2:
-	// revenue exits from C′—M′ and does not re-enter as M—C(Lp+Mp).
+	// ErrorSmithRevenueInCapital: having resolved the whole price into wages,
+	// profit and rent, Smith lets capital back in as "revenue" by
+	// distinguishing gross from net revenue. Ch. 19 §II.1: the eliminated thing
+	// "is brought back through a side door — the ambiguity of the word
+	// “revenue.”". Ch. 10 makes no such charge.
 	ErrorSmithRevenueInCapital KnownEconomistError = "error_smith_revenue_in_capital"
 
 	// ErrorRicardoDurabilityCollapse: Ricardo reduces the fixed/circulating
@@ -58,17 +60,10 @@ const (
 	// deferred to Vol. III Part Two.
 	ErrorRicardoFixedCapitalPriceExplanation KnownEconomistError = "error_ricardo_fixed_capital_price_explanation"
 
-	// ErrorRicardoNoAggregateTurnover: Ricardo lacks the Ch. 9
-	// aggregate-turnover formula. Without it he cannot derive the mean-average
-	// number of turnovers across heterogeneous capital components and
-	// therefore mis-states the periodicity of capital returns.
-	ErrorRicardoNoAggregateTurnover KnownEconomistError = "error_ricardo_no_aggregate_turnover"
-
-	// ErrorRicardoNoValueRevolution: Ricardo treats value as static within a
-	// single turnover. He cannot account for a ValueRevolutionEvent (Ch. 4) —
-	// a change in the value of means of production mid-turnover that alters
-	// MoneyCapitalTiedUp without altering the physical volume of production.
-	ErrorRicardoNoValueRevolution KnownEconomistError = "error_ricardo_no_value_revolution"
+	// ErrorRicardoMaterialCapitalOmitted: Ch. 11: "the part of the
+	// capital-value laid out in material of labour (raw and auxiliary materials)
+	// does not appear on either side in Ricardo. It disappears entirely".
+	ErrorRicardoMaterialCapitalOmitted KnownEconomistError = "error_ricardo_material_capital_omitted"
 
 	// Ch. 19 — Former Presentations of the Subject
 	// (Quesnay, Smith, and Ricardo on total social reproduction)
@@ -140,8 +135,7 @@ var AllKnownEconomistErrors = []KnownEconomistError{
 	ErrorRicardoDurabilityCollapse,
 	ErrorRicardoConflation,
 	ErrorRicardoFixedCapitalPriceExplanation,
-	ErrorRicardoNoAggregateTurnover,
-	ErrorRicardoNoValueRevolution,
+	ErrorRicardoMaterialCapitalOmitted,
 	// Ch. 19: former presentations of reproduction
 	ErrorQuesnayProductiveSterileDivision,
 	ErrorSmithRevenueDogma,
@@ -152,22 +146,21 @@ var AllKnownEconomistErrors = []KnownEconomistError{
 }
 
 // EconomistErrorCitations locates each documented error in Marx's text
-// (section and line of Vol. II, texts/10-*, 11-*, 19-35-former-presentations).
-// Tests assert every KnownEconomistError has a citation and a seeded row.
+// (Vol. II, texts/10-*, 11-*, 19-35-former-presentations). Chs. 10 and 11 have
+// no numbered sections.
 var EconomistErrorCitations = map[KnownEconomistError]string{
-	ErrorSmithConflation:                     "Vol. II Ch. 10 §II (Smith, fixed/circulating vs constant/variable)",
-	ErrorSmithCirculationCapitalConflation:   "Vol. II Ch. 10 §II (Smith, circulation-forms as circulating capital)",
-	ErrorSmithRevenueInCapital:               "Vol. II Ch. 10 §II (Smith, revenue in capital)",
+	ErrorSmithConflation:                     "Vol. II Ch. 10 (Smith, fixed/circulating vs constant/variable)",
+	ErrorSmithCirculationCapitalConflation:   "Vol. II Ch. 10 (Smith, circulation-forms as circulating capital)",
+	ErrorSmithRevenueInCapital:               "Vol. II Ch. 19 §II.1 (Smith, capital brought back as revenue)",
 	ErrorRicardoDurabilityCollapse:           "Vol. II Ch. 11 (Ricardo, durability)",
 	ErrorRicardoConflation:                   "Vol. II Ch. 11 (Ricardo, conflation)",
 	ErrorRicardoFixedCapitalPriceExplanation: "Vol. II Ch. 11 (Ricardo, fixed capital and prices)",
-	ErrorRicardoNoAggregateTurnover:          "Vol. II Ch. 11 (Ricardo, turnover)",
-	ErrorRicardoNoValueRevolution:            "Vol. II Ch. 11 (Ricardo, value revolution)",
-	ErrorQuesnayProductiveSterileDivision:    "Vol. II Ch. 19 §II (Quesnay, productive/sterile)",
-	ErrorSmithRevenueDogma:                   "Vol. II Ch. 19 §III (Smith, revenue dogma)",
-	ErrorSmithValueProductConfusion:          "Vol. II Ch. 19 §II, l.762-776 (value of product vs new value)",
-	ErrorSmithMissingConstantReplacement:     "Vol. II Ch. 19 §III (Smith, replacement of constant capital)",
-	ErrorSmithLabourRegress:                  "Vol. II Ch. 19 §III (Smith, regress)",
+	ErrorRicardoMaterialCapitalOmitted:       "Vol. II Ch. 11 (Ricardo, raw and auxiliary materials vanish)",
+	ErrorQuesnayProductiveSterileDivision:    "Vol. II Ch. 19 §I (Quesnay, productive/sterile)",
+	ErrorSmithRevenueDogma:                   "Vol. II Ch. 19 §II.2 (Smith, revenue dogma)",
+	ErrorSmithValueProductConfusion:          "Vol. II Ch. 19 §II.3, l.762-776 (value of product vs new value)",
+	ErrorSmithMissingConstantReplacement:     "Vol. II Ch. 19 §II.3 (Smith, replacement of constant capital)",
+	ErrorSmithLabourRegress:                  "Vol. II Ch. 19 §II.3 (Smith, regress)",
 	ErrorRicardoIncompleteReproduction:       "Vol. II Ch. 19 §III (Ricardo, Ramsay's criticism)",
 }
 

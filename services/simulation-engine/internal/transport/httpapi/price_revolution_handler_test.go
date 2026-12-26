@@ -276,3 +276,136 @@ func TestGetCompoundCapitalAdjustment_MissingParams(t *testing.T) {
 		t.Fatalf("expected 400, got %d", w.Code)
 	}
 }
+
+func postPriceRevolution(t *testing.T, h *httpapi.Handler, body string, wantCode int) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/price-revolutions", bytes.NewBufferString(body))
+	w := httptest.NewRecorder()
+	h.CreatePriceRevolution(w, req)
+	if w.Code != wantCode {
+		t.Fatalf("expected %d, got %d: %s", wantCode, w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+// §V: materials alone fall by one half on £900, "A sum of £360 is therefore
+// released"; a rise of one half on all £900 ties up £450.
+func TestCreatePriceRevolution_EmitsMoneyCapital(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, body, key, absent string
+		newAdvance, amount      float64
+	}{
+		{"materials fall", `{"industrial_capital_id":"ic","affecting":"means_of_production","direction_pence":-36000,
+			"basis_points_change":-5000,"old_advance_pence":90000,"affected_advance_pence":72000}`,
+			"set_free", "tied_up", 54000, 36000},
+		{"prices rise", `{"industrial_capital_id":"ic","affecting":"labour_power","direction_pence":45000,
+			"basis_points_change":5000,"old_advance_pence":90000}`,
+			"tied_up", "set_free", 135000, 45000},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPriceRevolutionHandler()
+			created := postPriceRevolution(t, h, tc.body, http.StatusCreated)
+
+			id := created["event"].(map[string]any)["id"].(string)
+			getReq := httptest.NewRequest(http.MethodGet, "/v1/price-revolutions/"+id, nil)
+			getReq.SetPathValue("id", id)
+			gw := httptest.NewRecorder()
+			h.GetPriceRevolution(gw, getReq)
+			var got map[string]any
+			if err := json.NewDecoder(gw.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, resp := range []map[string]any{created, got} {
+				money, ok := resp[tc.key].(map[string]any)
+				if !ok {
+					t.Fatalf("missing %s: %v", tc.key, resp)
+				}
+				if money["amount_pence"] != tc.amount || money["value_revolution_event_id"] != id {
+					t.Errorf("%s = %v", tc.key, money)
+				}
+				if resp[tc.absent] != nil {
+					t.Errorf("unexpected %s", tc.absent)
+				}
+				if adv := resp["revalued_capital"].(map[string]any)["new_advance_pence"]; adv != tc.newAdvance {
+					t.Errorf("new_advance_pence = %v, want %v", adv, tc.newAdvance)
+				}
+			}
+		})
+	}
+}
+
+func TestCreatePriceRevolution_BadRevaluation(t *testing.T) {
+	t.Parallel()
+	postPriceRevolution(t, newPriceRevolutionHandler(), `{"industrial_capital_id":"ic","affecting":"means_of_production",
+		"direction_pence":-1,"basis_points_change":-5000,"old_advance_pence":100,"affected_advance_pence":101}`,
+		http.StatusBadRequest)
+}
+
+func getCompound(t *testing.T, h *httpapi.Handler, period string, wantCode int) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet,
+		"/v1/price-revolutions/compound?industrial_capital_id=ic&period="+period, nil)
+	w := httptest.NewRecorder()
+	h.GetCompoundCapitalAdjustment(w, req)
+	if w.Code != wantCode {
+		t.Fatalf("expected %d, got %d: %s", wantCode, w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestGetCompoundCapitalAdjustment_FiltersByPeriod(t *testing.T) {
+	t.Parallel()
+	h := newPriceRevolutionHandler()
+	// A release of 36000 and a 5000 loss on output in 1871; a 2000 loss on
+	// stock in 1871; further movements in 1872 that 1871 must not see.
+	for _, body := range []string{
+		`{"industrial_capital_id":"ic","affecting":"means_of_production","direction_pence":-36000,
+			"basis_points_change":-5000,"old_advance_pence":90000,"affected_advance_pence":72000,"occurred_at":"1871-02-01T00:00:00Z"}`,
+		`{"industrial_capital_id":"ic","affecting":"output","direction_pence":-5000,"basis_points_change":-1000,
+			"expected_realisation_pence":50000,"actual_realisation_pence":45000,"occurred_at":"1871-05-01T00:00:00Z"}`,
+		`{"industrial_capital_id":"ic","affecting":"output","direction_pence":-700,"basis_points_change":-100,
+			"expected_realisation_pence":70000,"actual_realisation_pence":69300,"occurred_at":"1872-01-01T00:00:00Z"}`,
+	} {
+		postPriceRevolution(t, h, body, http.StatusCreated)
+	}
+	for _, when := range []string{"1871-03-01T00:00:00Z", "1872-03-01T00:00:00Z"} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/inventory-revaluations", bytes.NewBufferString(
+			`{"industrial_capital_id":"ic","commodity_id":"cotton","quantity_held":1000,"old_unit_pence":10,"new_unit_pence":8,"occurred_at":"`+when+`"}`))
+		w := httptest.NewRecorder()
+		h.RecordInventoryRevaluation(w, req)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("inventory: %d %s", w.Code, w.Body.String())
+		}
+	}
+
+	tests := []struct {
+		period                                     string
+		revaluation, realisation, inventory, netEf float64
+	}{
+		{"1871", -36000, -5000, -2000, -7000},
+		{"1871-Q1", -36000, 0, -2000, -2000},
+		{"1871-05", 0, -5000, 0, -5000},
+		{"1860", 0, 0, 0, 0},
+	}
+	for _, tc := range tests {
+		got := getCompound(t, h, tc.period, http.StatusOK)
+		if got["period"] != tc.period || got["revaluation_delta_pence"] != tc.revaluation ||
+			got["realisation_delta_pence"] != tc.realisation || got["inventory_delta_pence"] != tc.inventory ||
+			got["net_effect_pence"] != tc.netEf {
+			t.Errorf("%s: %v", tc.period, got)
+		}
+	}
+	getCompound(t, h, "lifetime", http.StatusBadRequest)
+}
