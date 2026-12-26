@@ -4669,9 +4669,10 @@ export interface CreateCooperativeFactoryInput {
 
 // ── Vol. III Ch. 28 — Medium of Circulation and Capital (Tooke and Fullarton) ─
 
-// ReserveFund mirrors credit.ReserveFund (Vol. III Ch. 28).
+// CreditReserveFund mirrors credit.ReserveFund (Vol. III Ch. 28). Named apart
+// from circulation's ReserveFund: TypeScript merges same-named interfaces.
 // amount >= 0 — cash reserve held against convertibility demands.
-export interface ReserveFund {
+export interface CreditReserveFund {
   amount: number;        // pence; >= 0
   description: string;
 }
@@ -4687,7 +4688,7 @@ export interface CurrencyObservation {
   total_currency_outstanding: number; // pence; > 0
   coin_function_amount: number;       // pence; revenue expenditure (coin function)
   capital_transfer_amount: number;    // pence; productive-capital transfers
-  reserve_fund: ReserveFund;
+  reserve_fund: CreditReserveFund;
   description: string;
   created_at: string;
 }
