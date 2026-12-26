@@ -26,27 +26,21 @@ const ERROR_DESC: Partial<
     refutation:
       "Refuted by Ch. 2–4: the circuit-form distinction (M, P, C′) is prior to and independent of the productive-capital distinction.",
   },
-  error_smith_revenue_in_capital: {
-    label: "Revenue Flows ≠ Capital",
-    desc: "Smith treats wages, profit, and rent (revenue flows exiting the circuit) as elements of 'circulating capital', importing them back into the capital circuit. Revenue exits at C′—M′ and is not re-advanced as M—C(Lp+Mp).",
-    refutation:
-      "Refuted by Ch. 2 RevenueCircuit invariant: revenue rows do not contribute to ConstantPence or VariablePence in the capital circuit.",
-  },
 };
 
 // Verbatim chapter-text quotes (Marx, Vol. II, Ch. 10).
 const QUOTES: { text: string; citation: string }[] = [
   {
-    text: "Quesnay's Tableau Économique shows how a definite net product circulates … he distinguishes avances primitives (capital invested once for several years, i.e. fixed capital) from avances annuelles (capital invested anew each year, i.e. circulating capital).",
-    citation: "Marx, Capital Vol. II, Ch. 10 (Quesnay's anticipation)",
+    text: "In Quesnay the distinction between fixed and circulating capital presents itself as avances primitives and avances annuelles. He correctly represents this distinction as one existing within productive capital, capital directly engaged in the process of production.",
+    citation: "Marx, Capital Vol. II, Ch. 10",
   },
   {
-    text: "Adam Smith … confuses the distinctions between fixed and circulating capital with the distinction between constant and variable capital, and thus begets endless confusion.",
-    citation: "Marx, Capital Vol. II, Ch. 10 (Smith's first error)",
+    text: "The only progress made by Adam Smith is the generalisation of the categories.",
+    citation: "Marx, Capital Vol. II, Ch. 10",
   },
   {
-    text: "According to Adam Smith, the circulating capital consists of money, provisions, materials, and finished work. … He thus mixes up the distinction between fixed and circulating capital with the distinction between capital and revenue.",
-    citation: "Marx, Capital Vol. II, Ch. 10 (Smith's third error)",
+    text: "Smith lumps together the distinction — valid and making sense only with regard to productive capital (capital in its productive form) — between the fixed and circulating components of the same, with the distinction between productive capital and those forms which pertain to capital in its process of circulation, viz., commodity-capital and money-capital.",
+    citation: "Marx, Capital Vol. II, Ch. 10",
   },
 ];
 

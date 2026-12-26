@@ -16,12 +16,15 @@ import (
 // --- request types ---
 
 type createPriceRevolutionRequest struct {
-	IndustrialCapitalID      string `json:"industrial_capital_id"`
-	Affecting                string `json:"affecting"`
-	DirectionPence           int64  `json:"direction_pence"`
-	OccurredAt               string `json:"occurred_at,omitempty"`
-	BasisPointsChange        int64  `json:"basis_points_change"`
-	OldAdvancePence          *int64 `json:"old_advance_pence,omitempty"`
+	IndustrialCapitalID string `json:"industrial_capital_id"`
+	Affecting           string `json:"affecting"`
+	DirectionPence      int64  `json:"direction_pence"`
+	OccurredAt          string `json:"occurred_at,omitempty"`
+	BasisPointsChange   int64  `json:"basis_points_change"`
+	OldAdvancePence     *int64 `json:"old_advance_pence,omitempty"`
+	// AffectedAdvancePence is the part of old_advance_pence laid out in the
+	// element whose price moved. Omitted, the whole advance is.
+	AffectedAdvancePence     *int64 `json:"affected_advance_pence,omitempty"`
 	ExpectedRealisationPence *int64 `json:"expected_realisation_pence,omitempty"`
 	ActualRealisationPence   *int64 `json:"actual_realisation_pence,omitempty"`
 }
@@ -37,6 +40,7 @@ type recordInventoryRevaluationRequest struct {
 	QuantityHeld        int64  `json:"quantity_held"`
 	OldUnitPence        int64  `json:"old_unit_pence"`
 	NewUnitPence        int64  `json:"new_unit_pence"`
+	OccurredAt          string `json:"occurred_at,omitempty"`
 }
 
 type recordSpeculativeHoldRequest struct {
@@ -84,6 +88,7 @@ type inventoryRevaluationResponse struct {
 	OldUnitPence        int64  `json:"old_unit_pence"`
 	NewUnitPence        int64  `json:"new_unit_pence"`
 	DeltaPence          int64  `json:"delta_pence"`
+	OccurredAt          string `json:"occurred_at,omitempty"`
 }
 
 type speculativeHoldResponse struct {
@@ -100,6 +105,13 @@ type priceCaseRecordResponse struct {
 	RiseCase               *string `json:"rise_case,omitempty"`
 }
 
+type moneyCapitalResponse struct {
+	ID                     string `json:"id"`
+	ValueRevolutionEventID string `json:"value_revolution_event_id"`
+	IndustrialCapitalID    string `json:"industrial_capital_id"`
+	AmountPence            int64  `json:"amount_pence"`
+}
+
 type compoundCapitalAdjustmentResponse struct {
 	ID                    string `json:"id"`
 	IndustrialCapitalID   string `json:"industrial_capital_id"`
@@ -114,6 +126,8 @@ type priceRevolutionRecordResponse struct {
 	Event           valueRevolutionEventV2Response `json:"event"`
 	RevaluedCapital *revaluedCapitalResponse       `json:"revalued_capital,omitempty"`
 	RealisedDelta   *realisedValueDeltaResponse    `json:"realised_delta,omitempty"`
+	SetFree         *moneyCapitalResponse          `json:"set_free,omitempty"`
+	TiedUp          *moneyCapitalResponse          `json:"tied_up,omitempty"`
 	Revaluations    []inventoryRevaluationResponse `json:"inventory_revaluations"`
 	FallCase        *string                        `json:"fall_case,omitempty"`
 	RiseCase        *string                        `json:"rise_case,omitempty"`
@@ -159,16 +173,24 @@ func toPriceRevolutionRecordResponse(rec circulation.PriceRevolutionRecord) pric
 		}
 		r.RealisedDelta = &resp
 	}
+	if m := rec.SetFree; m != nil {
+		r.SetFree = &moneyCapitalResponse{
+			ID:                     string(m.ID),
+			ValueRevolutionEventID: string(m.ValueRevolutionEventID),
+			IndustrialCapitalID:    string(m.IndustrialCapitalID),
+			AmountPence:            int64(m.AmountPence),
+		}
+	}
+	if m := rec.TiedUp; m != nil {
+		r.TiedUp = &moneyCapitalResponse{
+			ID:                     string(m.ID),
+			ValueRevolutionEventID: string(m.ValueRevolutionEventID),
+			IndustrialCapitalID:    string(m.IndustrialCapitalID),
+			AmountPence:            int64(m.AmountPence),
+		}
+	}
 	for _, inv := range rec.Revaluations {
-		r.Revaluations = append(r.Revaluations, inventoryRevaluationResponse{
-			ID:                  string(inv.ID),
-			IndustrialCapitalID: string(inv.IndustrialCapitalID),
-			CommodityID:         inv.CommodityID,
-			QuantityHeld:        inv.QuantityHeld,
-			OldUnitPence:        int64(inv.OldUnitPence),
-			NewUnitPence:        int64(inv.NewUnitPence),
-			DeltaPence:          int64(inv.DeltaPence),
-		})
+		r.Revaluations = append(r.Revaluations, toInventoryRevaluationResponse(inv))
 	}
 	if rec.FallCase != nil {
 		s := string(*rec.FallCase)
@@ -179,6 +201,22 @@ func toPriceRevolutionRecordResponse(rec circulation.PriceRevolutionRecord) pric
 		r.RiseCase = &s
 	}
 	return r
+}
+
+func toInventoryRevaluationResponse(inv circulation.InventoryRevaluation) inventoryRevaluationResponse {
+	resp := inventoryRevaluationResponse{
+		ID:                  string(inv.ID),
+		IndustrialCapitalID: string(inv.IndustrialCapitalID),
+		CommodityID:         inv.CommodityID,
+		QuantityHeld:        inv.QuantityHeld,
+		OldUnitPence:        int64(inv.OldUnitPence),
+		NewUnitPence:        int64(inv.NewUnitPence),
+		DeltaPence:          int64(inv.DeltaPence),
+	}
+	if !inv.OccurredAt.IsZero() {
+		resp.OccurredAt = inv.OccurredAt.UTC().Format(time.RFC3339)
+	}
+	return resp
 }
 
 // --- handlers ---
@@ -214,14 +252,26 @@ func (h *Handler) CreatePriceRevolution(w http.ResponseWriter, r *http.Request) 
 		evt.OccurredAt = t
 	}
 
+	// The id is set here so that the derived rows carry it.
+	evt.ID = circulation.NewValueRevolutionEventID()
 	rec := circulation.PriceRevolutionRecord{Event: evt}
 
 	// Derive RevaluedCapital for MP/LP events when old_advance_pence is provided.
 	affecting := circulation.ValueRevolutionAffecting(req.Affecting)
 	if req.OldAdvancePence != nil && *req.OldAdvancePence > 0 &&
 		(affecting == circulation.AffectingMeansOfProduction || affecting == circulation.AffectingLabourPower) {
-		rc := circulation.DeriveRevaluedCapital(evt, circulation.Pence(*req.OldAdvancePence))
+		affected := *req.OldAdvancePence
+		if req.AffectedAdvancePence != nil {
+			affected = *req.AffectedAdvancePence
+		}
+		rc, err := circulation.DeriveRevaluedCapital(evt,
+			circulation.Pence(*req.OldAdvancePence), circulation.Pence(affected))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		rec.RevaluedCapital = &rc
+		rec.SetFree, rec.TiedUp = rc.MoneyCapital()
 		rec.Event.RevaluedCapitalPence = rc.NewAdvancePence
 	}
 
@@ -229,6 +279,7 @@ func (h *Handler) CreatePriceRevolution(w http.ResponseWriter, r *http.Request) 
 	if affecting == circulation.AffectingOutput &&
 		req.ExpectedRealisationPence != nil && req.ActualRealisationPence != nil {
 		rvd := circulation.RealisedValueDelta{
+			ValueRevolutionEventID:   evt.ID,
 			IndustrialCapitalID:      evt.IndustrialCapitalID,
 			ExpectedRealisationPence: circulation.Pence(*req.ExpectedRealisationPence),
 			ActualRealisationPence:   circulation.Pence(*req.ActualRealisationPence),
@@ -379,6 +430,14 @@ func (h *Handler) RecordInventoryRevaluation(w http.ResponseWriter, r *http.Requ
 		NewUnitPence:        circulation.Pence(req.NewUnitPence),
 		DeltaPence:          circulation.Pence(req.QuantityHeld) * (circulation.Pence(req.NewUnitPence) - circulation.Pence(req.OldUnitPence)),
 	}
+	if req.OccurredAt != "" {
+		t, err := time.Parse(time.RFC3339, req.OccurredAt)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid occurred_at: "+err.Error())
+			return
+		}
+		inv.OccurredAt = t
+	}
 	if err := inv.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -388,15 +447,7 @@ func (h *Handler) RecordInventoryRevaluation(w http.ResponseWriter, r *http.Requ
 		h.writeServerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, inventoryRevaluationResponse{
-		ID:                  string(created.ID),
-		IndustrialCapitalID: string(created.IndustrialCapitalID),
-		CommodityID:         created.CommodityID,
-		QuantityHeld:        created.QuantityHeld,
-		OldUnitPence:        int64(created.OldUnitPence),
-		NewUnitPence:        int64(created.NewUnitPence),
-		DeltaPence:          int64(created.DeltaPence),
-	})
+	writeJSON(w, http.StatusCreated, toInventoryRevaluationResponse(created))
 }
 
 // RecordSpeculativeHold handles POST /v1/speculative-holds.
@@ -461,6 +512,10 @@ func (h *Handler) GetCompoundCapitalAdjustment(w http.ResponseWriter, r *http.Re
 	adj, err := h.PriceRevolutions.AggregateCompound(r.Context(),
 		circulation.IndustrialCapitalID(icID), period)
 	if err != nil {
+		if errors.Is(err, circulation.ErrInvalidPeriod) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		h.writeServerError(w, err)
 		return
 	}

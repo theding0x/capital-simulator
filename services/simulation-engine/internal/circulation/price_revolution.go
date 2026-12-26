@@ -1,30 +1,79 @@
-// Package circulation — Vol. II Ch. 15: Effects of a Change of Prices.
+// Package circulation — Vol. II Ch. 15 §V: The Effects of a Change of Prices.
 //
-// When prices of raw materials, labour-power, or output shift mid-turnover,
-// the capital advanced and surplus-value realised are both affected. This file
-// adds the validation logic for ValueRevolutionEvent extensions, derives
-// RevaluedCapital (new advance required to restart production),
-// RealisedValueDelta (gap between expected and actual realisation), and
-// InventoryRevaluation (paper gains/losses on stock held when prices move).
+// This file adds RevaluedCapital (the advance required to restart production
+// after the prices of the elements of production move), RealisedValueDelta (the
+// gap between expected and actual realisation) and InventoryRevaluation (gains
+// and losses on stock held when prices move).
 //
-// The canonical invariant: surplus is measured against the *original* advance,
-// not the revalued one.
-// §: "If the value (price) of raw and auxiliary materials falls, then in the
-// renewed process of production less money-capital is required to buy the same
-// amount of them; a portion of the money-capital previously employed is set free."
+// Marx's example: £900 of circulating capital, four-fifths materials. "If the
+// materials of production drop to half" the £900 "is therefore reduced to £360
+// plus £180, or £540. A sum of £360 is therefore released."
+//
+// Not modelled: §§I-IV of the chapter, on the additional capital needed to keep
+// production going through the circulation period and on the periodic release
+// of part of it. That is the chapter's main argument; only §V is here.
 package circulation
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"time"
 )
+
+// Bounds that keep the revaluation arithmetic inside int64.
+const (
+	MaxRevaluationPence       Pence = 1_000_000_000_000
+	MaxPriceChangeBasisPoints int64 = 1_000_000
+)
+
+var (
+	// ErrInvalidRevaluation is returned for an advance or price change that
+	// cannot be revalued.
+	ErrInvalidRevaluation = errors.New("circulation: invalid revaluation")
+	// ErrInvalidPeriod is returned for a period that is not YYYY, YYYY-Qn or
+	// YYYY-MM.
+	ErrInvalidPeriod = errors.New("circulation: period must be YYYY, YYYY-Qn or YYYY-MM")
+)
+
+var periodPattern = regexp.MustCompile(`^(\d{4})(?:-Q([1-4])|-(0[1-9]|1[0-2]))?$`)
+
+// ParsePeriod returns the half-open UTC interval [from, to) a period names.
+func ParsePeriod(period string) (from, to time.Time, err error) {
+	m := periodPattern.FindStringSubmatch(period)
+	if m == nil {
+		return time.Time{}, time.Time{}, ErrInvalidPeriod
+	}
+	year, err := strconv.Atoi(m[1])
+	if err != nil {
+		return time.Time{}, time.Time{}, ErrInvalidPeriod
+	}
+	month, months := 1, 12
+	switch {
+	case m[2] != "":
+		quarter, qerr := strconv.Atoi(m[2])
+		if qerr != nil {
+			return time.Time{}, time.Time{}, ErrInvalidPeriod
+		}
+		month, months = 3*quarter-2, 3
+	case m[3] != "":
+		if month, err = strconv.Atoi(m[3]); err != nil {
+			return time.Time{}, time.Time{}, ErrInvalidPeriod
+		}
+		months = 1
+	}
+	from = time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	return from, from.AddDate(0, months, 0), nil
+}
 
 // --- Enums ------------------------------------------------------------------
 
 // PriceFallCase names the three possible responses to a fall in input prices.
-// §: "He can (1) continue the same scale of production with less money-capital;
-// (2) extend the scale of production; (3) accumulate the released capital as
-// a hoard."
+// Vol. II Ch. 4: "When value (prices) fall three cases are possible: The
+// process of reproduction is continued on the same scale ... Or the process of
+// reproduction is carried on a more extensive scale ... Or, finally, a larger
+// stock of raw materials, etc., is laid in."
 type PriceFallCase string
 
 const (
@@ -39,8 +88,10 @@ const (
 )
 
 // PriceRiseCase names the three possible responses to a rise in input prices.
-// §: "(1) Contraction of the scale of production; (2) additional money-capital;
-// (3) accumulation fund is drawn upon."
+// Vol. II Ch. 4: "reproduction no longer takes place on its normal scale ...;
+// or additional money-capital must be employed in order to maintain the old
+// volume of work ...; or the money-fund for accumulation, when one exists, is
+// employed entirely or partially".
 type PriceRiseCase string
 
 const (
@@ -109,8 +160,9 @@ func NewCompoundCapitalAdjustmentID() CompoundCapitalAdjustmentID {
 // restart production after a price revolution on means of production or
 // labour-power. DeltaPence is signed: positive means more capital is needed
 // (price rose); negative means capital is set free (price fell).
-// §: "In the case of a fall in value of raw materials, the advance of capital
-// in the next process of reproduction is diminished."
+// §V: "A fall by half in the value, or price, of the elements of productive
+// capital would first have the effect of diminishing by half the capital-value
+// to be advanced for the continuation of Business X on the same scale".
 type RevaluedCapital struct {
 	ID                     RevaluedCapitalID      `json:"id"`
 	ValueRevolutionEventID ValueRevolutionEventID `json:"value_revolution_event_id"`
@@ -136,11 +188,26 @@ func (rc RevaluedCapital) Validate() error {
 	return nil
 }
 
-// DeriveRevaluedCapital constructs a RevaluedCapital from an event and the
-// old advance, applying the basis-points change:
-// NewAdvancePence = OldAdvancePence * (10000 + BasisPointsChange) / 10000.
-func DeriveRevaluedCapital(evt ValueRevolutionEvent, oldAdvancePence Pence) RevaluedCapital {
-	newAdv := Pence(int64(oldAdvancePence) * (10000 + evt.BasisPointsChange) / 10000)
+// DeriveRevaluedCapital applies the event's basis-points change to the part of
+// the old advance that is laid out in the affected element, rounding half up,
+// and leaves the rest of the advance unchanged:
+//
+//	New = Old - Affected + Affected * (10000 + BasisPointsChange) / 10000
+//
+// §V, materials only: £900 with £720 of materials halved gives £540.
+func DeriveRevaluedCapital(evt ValueRevolutionEvent, oldAdvancePence, affectedPence Pence) (RevaluedCapital, error) {
+	bp := evt.BasisPointsChange
+	if oldAdvancePence <= 0 || oldAdvancePence > MaxRevaluationPence ||
+		affectedPence <= 0 || affectedPence > oldAdvancePence ||
+		bp < -10000 || bp > MaxPriceChangeBasisPoints {
+		return RevaluedCapital{}, fmt.Errorf("%w: need 0 < affected <= old advance <= %d and -10000 <= basis points <= %d",
+			ErrInvalidRevaluation, MaxRevaluationPence, MaxPriceChangeBasisPoints)
+	}
+	revalued := Pence((int64(affectedPence)*(10000+bp) + 5000) / 10000)
+	newAdv := oldAdvancePence - affectedPence + revalued
+	if newAdv <= 0 {
+		return RevaluedCapital{}, fmt.Errorf("%w: nothing is left to advance", ErrInvalidRevaluation)
+	}
 	return RevaluedCapital{
 		ID:                     NewRevaluedCapitalID(),
 		ValueRevolutionEventID: evt.ID,
@@ -148,7 +215,29 @@ func DeriveRevaluedCapital(evt ValueRevolutionEvent, oldAdvancePence Pence) Reva
 		OldAdvancePence:        oldAdvancePence,
 		NewAdvancePence:        newAdv,
 		DeltaPence:             newAdv - oldAdvancePence,
+	}, nil
+}
+
+// MoneyCapital returns the money-capital the revaluation sets free or ties up.
+// At most one result is non-nil; both are nil when the advance is unchanged.
+func (rc RevaluedCapital) MoneyCapital() (*MoneyCapitalSetFree, *MoneyCapitalTiedUp) {
+	switch {
+	case rc.DeltaPence < 0:
+		return &MoneyCapitalSetFree{
+			ID:                     NewMoneyCapitalSetFreeID(),
+			ValueRevolutionEventID: rc.ValueRevolutionEventID,
+			IndustrialCapitalID:    rc.IndustrialCapitalID,
+			AmountPence:            -rc.DeltaPence,
+		}, nil
+	case rc.DeltaPence > 0:
+		return nil, &MoneyCapitalTiedUp{
+			ID:                     NewMoneyCapitalTiedUpID(),
+			ValueRevolutionEventID: rc.ValueRevolutionEventID,
+			IndustrialCapitalID:    rc.IndustrialCapitalID,
+			AmountPence:            rc.DeltaPence,
+		}
 	}
+	return nil, nil
 }
 
 // --- RealisedValueDelta -----------------------------------------------------
@@ -156,8 +245,8 @@ func DeriveRevaluedCapital(evt ValueRevolutionEvent, oldAdvancePence Pence) Reva
 // RealisedValueDelta records the gap between the expected and actual
 // realisation of commodity-capital when output prices shift.
 // AffectingOutput events change RealisedValueDelta, not RevaluedCapital.
-// §: "If the value of the commodities falls after they have been produced but
-// before they have been sold, the capitalist loses part of his surplus-value."
+// §V: "In the case of a fall in prices a portion of the capital is lost, and
+// must consequently be made good by a new advance of money-capital."
 type RealisedValueDelta struct {
 	ID                       RealisedValueDeltaID   `json:"id"`
 	ValueRevolutionEventID   ValueRevolutionEventID `json:"value_revolution_event_id"`
@@ -168,8 +257,8 @@ type RealisedValueDelta struct {
 }
 
 // SurplusAgainstOriginalAdvance returns the surplus measured against the
-// original advance, not the revalued capital. This is the canonical invariant
-// of Ch. 15: surplus = actual_realisation - old_advance_pence.
+// original advance, not the revalued capital: surplus = actual_realisation -
+// old_advance_pence. This is the spec's rule, not a sentence of the chapter.
 func (r RealisedValueDelta) SurplusAgainstOriginalAdvance(oldAdvancePence Pence) Pence {
 	return r.ActualRealisationPence - oldAdvancePence
 }
@@ -191,8 +280,8 @@ func (r RealisedValueDelta) Validate() error {
 
 // InventoryRevaluation records a paper gain or loss on commodity stock held
 // when prices move. The delta is unrealised until the inventory leaves stock.
-// §: "The owner of a stock of raw material … suffers a paper loss on his
-// existing stock corresponding to the fall in price."
+// §V: on a rise of value capitalist X "would realise a gain on his product
+// circulating as commodity-capital and on his available productive supply."
 type InventoryRevaluation struct {
 	ID                  InventoryRevaluationID `json:"id"`
 	IndustrialCapitalID IndustrialCapitalID    `json:"industrial_capital_id"`
@@ -201,6 +290,9 @@ type InventoryRevaluation struct {
 	OldUnitPence        Pence                  `json:"old_unit_pence"`
 	NewUnitPence        Pence                  `json:"new_unit_pence"`
 	DeltaPence          Pence                  `json:"delta_pence"`
+	// OccurredAt dates the price movement. A zero value means undated, and
+	// an undated row falls in no period.
+	OccurredAt time.Time `json:"occurred_at"`
 }
 
 // Validate checks that DeltaPence == QuantityHeld * (NewUnitPence - OldUnitPence).
@@ -225,10 +317,8 @@ func (inv InventoryRevaluation) Validate() error {
 // --- SpeculativeHold --------------------------------------------------------
 
 // SpeculativeHold registers that a capitalist is holding a commodity in
-// anticipation of a favourable price movement. The key Marxian point:
-// any monetary gain from speculation is appropriation of value already
-// produced by others, not creation of new surplus-value.
-// §: "This is a form of the concentration of wealth … not creation of value."
+// anticipation of a favourable price movement. A gain from it appropriates
+// value already produced; it creates no surplus-value.
 type SpeculativeHold struct {
 	ID                   SpeculativeHoldID   `json:"id"`
 	IndustrialCapitalID  IndustrialCapitalID `json:"industrial_capital_id"`
@@ -251,11 +341,14 @@ func (s SpeculativeHold) Validate() error {
 
 // --- CompoundCapitalAdjustment ----------------------------------------------
 
-// CompoundCapitalAdjustment aggregates the three delta streams — revaluation,
+// CompoundCapitalAdjustment collects the three delta streams — revaluation,
 // realisation, and inventory — for one industrial capital over one period.
-// Invariant: NetEffectPence == RevaluationDeltaPence + RealisationDeltaPence + InventoryDeltaPence.
-// §: "The effect of a revolution in value is different for different parts of the
-// industrial capital."
+//
+// NetEffectPence == RealisationDeltaPence + InventoryDeltaPence: the gains
+// (positive) and losses (negative). RevaluationDeltaPence is reported beside it
+// and is not added in, because it is a change in the advance required, not a
+// gain or loss: a fall in input prices releases capital (§V: "A sum of £360 is
+// therefore released"), while a fall in the product's price loses it.
 type CompoundCapitalAdjustment struct {
 	ID                    CompoundCapitalAdjustmentID `json:"id"`
 	IndustrialCapitalID   IndustrialCapitalID         `json:"industrial_capital_id"`
@@ -266,16 +359,16 @@ type CompoundCapitalAdjustment struct {
 	NetEffectPence        Pence                       `json:"net_effect_pence"`
 }
 
-// NetEffect returns the algebraic sum of the three delta streams.
+// NetEffect returns the sum of the gains and losses.
 func (c CompoundCapitalAdjustment) NetEffect() Pence {
-	return c.RevaluationDeltaPence + c.RealisationDeltaPence + c.InventoryDeltaPence
+	return c.RealisationDeltaPence + c.InventoryDeltaPence
 }
 
 // Validate checks the net-effect invariant.
 func (c CompoundCapitalAdjustment) Validate() error {
 	expected := c.NetEffect()
 	if c.NetEffectPence != expected {
-		return fmt.Errorf("circulation: net_effect_pence %d != sum of deltas %d",
+		return fmt.Errorf("circulation: net_effect_pence %d != realisation + inventory %d",
 			c.NetEffectPence, expected)
 	}
 	return nil
@@ -310,6 +403,8 @@ type PriceRevolutionRecord struct {
 	Event           ValueRevolutionEvent   `json:"event"`
 	RevaluedCapital *RevaluedCapital       `json:"revalued_capital,omitempty"`
 	RealisedDelta   *RealisedValueDelta    `json:"realised_delta,omitempty"`
+	SetFree         *MoneyCapitalSetFree   `json:"set_free,omitempty"`
+	TiedUp          *MoneyCapitalTiedUp    `json:"tied_up,omitempty"`
 	Revaluations    []InventoryRevaluation `json:"inventory_revaluations"`
 	FallCase        *PriceFallCase         `json:"fall_case,omitempty"`
 	RiseCase        *PriceRiseCase         `json:"rise_case,omitempty"`

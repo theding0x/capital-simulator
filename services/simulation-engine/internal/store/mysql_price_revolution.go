@@ -84,6 +84,29 @@ func (m *MySQL) CreatePriceRevolution(ctx context.Context, rec circulation.Price
 		rec.RealisedDelta = &rvd
 	}
 
+	if sf := rec.SetFree; sf != nil {
+		if _, err = tx.ExecContext(ctx,
+			`INSERT INTO money_capital_set_free
+			   (id, value_revolution_event_id, industrial_capital_id, amount_pence)
+			 VALUES (?, ?, ?, ?)`,
+			string(sf.ID), string(sf.ValueRevolutionEventID),
+			string(sf.IndustrialCapitalID), int64(sf.AmountPence),
+		); err != nil {
+			return circulation.PriceRevolutionRecord{}, err
+		}
+	}
+	if tu := rec.TiedUp; tu != nil {
+		if _, err = tx.ExecContext(ctx,
+			`INSERT INTO money_capital_tied_up
+			   (id, value_revolution_event_id, industrial_capital_id, amount_pence)
+			 VALUES (?, ?, ?, ?)`,
+			string(tu.ID), string(tu.ValueRevolutionEventID),
+			string(tu.IndustrialCapitalID), int64(tu.AmountPence),
+		); err != nil {
+			return circulation.PriceRevolutionRecord{}, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return circulation.PriceRevolutionRecord{}, err
 	}
@@ -152,10 +175,33 @@ func (m *MySQL) GetPriceRevolution(ctx context.Context, id circulation.ValueRevo
 		rec.RealisedDelta = &rvd
 	}
 
+	var sf circulation.MoneyCapitalSetFree
+	switch err := m.db.QueryRowContext(ctx,
+		`SELECT id, value_revolution_event_id, industrial_capital_id, amount_pence
+		 FROM money_capital_set_free WHERE value_revolution_event_id = ?`, string(id),
+	).Scan(&sf.ID, &sf.ValueRevolutionEventID, &sf.IndustrialCapitalID, &sf.AmountPence); err {
+	case nil:
+		rec.SetFree = &sf
+	case sql.ErrNoRows:
+	default:
+		return circulation.PriceRevolutionRecord{}, err
+	}
+	var tu circulation.MoneyCapitalTiedUp
+	switch err := m.db.QueryRowContext(ctx,
+		`SELECT id, value_revolution_event_id, industrial_capital_id, amount_pence
+		 FROM money_capital_tied_up WHERE value_revolution_event_id = ?`, string(id),
+	).Scan(&tu.ID, &tu.ValueRevolutionEventID, &tu.IndustrialCapitalID, &tu.AmountPence); err {
+	case nil:
+		rec.TiedUp = &tu
+	case sql.ErrNoRows:
+	default:
+		return circulation.PriceRevolutionRecord{}, err
+	}
+
 	// InventoryRevaluations
 	rows, err := m.db.QueryContext(ctx,
 		`SELECT id, industrial_capital_id, commodity_id,
-		        quantity_held, old_unit_pence, new_unit_pence, delta_pence
+		        quantity_held, old_unit_pence, new_unit_pence, delta_pence, occurred_at
 		 FROM inventory_revaluations WHERE industrial_capital_id = ?`,
 		string(evt.IndustrialCapitalID))
 	if err != nil {
@@ -165,15 +211,19 @@ func (m *MySQL) GetPriceRevolution(ctx context.Context, id circulation.ValueRevo
 	for rows.Next() {
 		var inv circulation.InventoryRevaluation
 		var invID, invIcID, commodityID string
+		var invAt sql.NullTime
 		if err := rows.Scan(&invID, &invIcID, &commodityID,
 			&inv.QuantityHeld,
 			(*int64)(&inv.OldUnitPence), (*int64)(&inv.NewUnitPence),
-			(*int64)(&inv.DeltaPence)); err != nil {
+			(*int64)(&inv.DeltaPence), &invAt); err != nil {
 			return circulation.PriceRevolutionRecord{}, err
 		}
 		inv.ID = circulation.InventoryRevaluationID(invID)
 		inv.IndustrialCapitalID = circulation.IndustrialCapitalID(invIcID)
 		inv.CommodityID = commodityID
+		if invAt.Valid {
+			inv.OccurredAt = invAt.Time.UTC()
+		}
 		rec.Revaluations = append(rec.Revaluations, inv)
 	}
 
@@ -228,14 +278,18 @@ func (m *MySQL) RecordInventoryRevaluation(ctx context.Context, inv circulation.
 	if inv.ID == "" {
 		inv.ID = circulation.NewInventoryRevaluationID()
 	}
+	if inv.OccurredAt.IsZero() {
+		inv.OccurredAt = m.now().UTC()
+	}
 	_, err := m.db.ExecContext(ctx,
 		`INSERT INTO inventory_revaluations
 		   (id, industrial_capital_id, commodity_id,
-		    quantity_held, old_unit_pence, new_unit_pence, delta_pence)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		    quantity_held, old_unit_pence, new_unit_pence, delta_pence, occurred_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(inv.ID), string(inv.IndustrialCapitalID), inv.CommodityID,
 		inv.QuantityHeld,
 		int64(inv.OldUnitPence), int64(inv.NewUnitPence), int64(inv.DeltaPence),
+		inv.OccurredAt,
 	)
 	if err != nil {
 		if isDuplicateKey(err) {
@@ -273,16 +327,20 @@ func (m *MySQL) RecordSpeculativeHold(ctx context.Context, sh circulation.Specul
 	return sh, nil
 }
 
-// AggregateCompound sums all delta streams for a capital+period.
-func (m *MySQL) AggregateCompound(ctx context.Context, icID circulation.IndustrialCapitalID, _ string) (circulation.CompoundCapitalAdjustment, error) {
+// AggregateCompound collects the delta streams dated within the period.
+func (m *MySQL) AggregateCompound(ctx context.Context, icID circulation.IndustrialCapitalID, period string) (circulation.CompoundCapitalAdjustment, error) {
+	from, to, err := circulation.ParsePeriod(period)
+	if err != nil {
+		return circulation.CompoundCapitalAdjustment{}, err
+	}
 	var revDelta, reaDelta, invDelta int64
 
 	row := m.db.QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(rc.delta_pence), 0)
 		 FROM revalued_capitals rc
 		 JOIN value_revolution_events vre ON vre.id = rc.value_revolution_event_id
-		 WHERE vre.industrial_capital_id = ?`,
-		string(icID))
+		 WHERE vre.industrial_capital_id = ? AND vre.occurred_at >= ? AND vre.occurred_at < ?`,
+		string(icID), from, to)
 	if err := row.Scan(&revDelta); err != nil {
 		return circulation.CompoundCapitalAdjustment{}, err
 	}
@@ -291,8 +349,8 @@ func (m *MySQL) AggregateCompound(ctx context.Context, icID circulation.Industri
 		`SELECT COALESCE(SUM(rvd.delta_pence), 0)
 		 FROM realised_value_deltas rvd
 		 JOIN value_revolution_events vre ON vre.id = rvd.value_revolution_event_id
-		 WHERE vre.industrial_capital_id = ?`,
-		string(icID))
+		 WHERE vre.industrial_capital_id = ? AND vre.occurred_at >= ? AND vre.occurred_at < ?`,
+		string(icID), from, to)
 	if err := row.Scan(&reaDelta); err != nil {
 		return circulation.CompoundCapitalAdjustment{}, err
 	}
@@ -300,19 +358,20 @@ func (m *MySQL) AggregateCompound(ctx context.Context, icID circulation.Industri
 	row = m.db.QueryRowContext(ctx,
 		`SELECT COALESCE(SUM(delta_pence), 0)
 		 FROM inventory_revaluations
-		 WHERE industrial_capital_id = ?`,
-		string(icID))
+		 WHERE industrial_capital_id = ? AND occurred_at >= ? AND occurred_at < ?`,
+		string(icID), from, to)
 	if err := row.Scan(&invDelta); err != nil {
 		return circulation.CompoundCapitalAdjustment{}, err
 	}
 
-	net := revDelta + reaDelta + invDelta
-	return circulation.CompoundCapitalAdjustment{
+	adj := circulation.CompoundCapitalAdjustment{
 		ID:                    circulation.NewCompoundCapitalAdjustmentID(),
 		IndustrialCapitalID:   icID,
+		Period:                period,
 		RevaluationDeltaPence: circulation.Pence(revDelta),
 		RealisationDeltaPence: circulation.Pence(reaDelta),
 		InventoryDeltaPence:   circulation.Pence(invDelta),
-		NetEffectPence:        circulation.Pence(net),
-	}, nil
+	}
+	adj.NetEffectPence = adj.NetEffect()
+	return adj, nil
 }

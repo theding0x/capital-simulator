@@ -14,6 +14,8 @@ type memoryPriceRevolution struct {
 	events        map[circulation.ValueRevolutionEventID]circulation.ValueRevolutionEvent
 	revaluedCap   map[circulation.ValueRevolutionEventID]circulation.RevaluedCapital
 	realisedDelta map[circulation.ValueRevolutionEventID]circulation.RealisedValueDelta
+	setFree       map[circulation.ValueRevolutionEventID]circulation.MoneyCapitalSetFree
+	tiedUp        map[circulation.ValueRevolutionEventID]circulation.MoneyCapitalTiedUp
 	cases         map[circulation.ValueRevolutionEventID]circulation.PriceCaseRecord
 	revaluations  map[circulation.IndustrialCapitalID][]circulation.InventoryRevaluation
 	speculative   map[circulation.SpeculativeHoldID]circulation.SpeculativeHold
@@ -24,6 +26,8 @@ func newMemoryPriceRevolution() *memoryPriceRevolution {
 		events:        make(map[circulation.ValueRevolutionEventID]circulation.ValueRevolutionEvent),
 		revaluedCap:   make(map[circulation.ValueRevolutionEventID]circulation.RevaluedCapital),
 		realisedDelta: make(map[circulation.ValueRevolutionEventID]circulation.RealisedValueDelta),
+		setFree:       make(map[circulation.ValueRevolutionEventID]circulation.MoneyCapitalSetFree),
+		tiedUp:        make(map[circulation.ValueRevolutionEventID]circulation.MoneyCapitalTiedUp),
 		cases:         make(map[circulation.ValueRevolutionEventID]circulation.PriceCaseRecord),
 		revaluations:  make(map[circulation.IndustrialCapitalID][]circulation.InventoryRevaluation),
 		speculative:   make(map[circulation.SpeculativeHoldID]circulation.SpeculativeHold),
@@ -66,6 +70,13 @@ func (m *Memory) CreatePriceRevolution(_ context.Context, rec circulation.PriceR
 		rec.RealisedDelta = &rvd
 	}
 
+	if rec.SetFree != nil {
+		m.priceRevolution.setFree[evt.ID] = *rec.SetFree
+	}
+	if rec.TiedUp != nil {
+		m.priceRevolution.tiedUp[evt.ID] = *rec.TiedUp
+	}
+
 	if rec.Revaluations == nil {
 		rec.Revaluations = []circulation.InventoryRevaluation{}
 	}
@@ -93,6 +104,12 @@ func (m *Memory) GetPriceRevolution(_ context.Context, id circulation.ValueRevol
 	if rvd, ok := m.priceRevolution.realisedDelta[id]; ok {
 		rvd2 := rvd
 		rec.RealisedDelta = &rvd2
+	}
+	if sf, ok := m.priceRevolution.setFree[id]; ok {
+		rec.SetFree = &sf
+	}
+	if tu, ok := m.priceRevolution.tiedUp[id]; ok {
+		rec.TiedUp = &tu
 	}
 	if pc, ok := m.priceRevolution.cases[id]; ok {
 		if pc.FallCase != nil {
@@ -145,6 +162,9 @@ func (m *Memory) RecordInventoryRevaluation(_ context.Context, inv circulation.I
 	if inv.ID == "" {
 		inv.ID = circulation.NewInventoryRevaluationID()
 	}
+	if inv.OccurredAt.IsZero() {
+		inv.OccurredAt = m.now().UTC()
+	}
 	m.priceRevolution.revaluations[inv.IndustrialCapitalID] = append(
 		m.priceRevolution.revaluations[inv.IndustrialCapitalID], inv)
 	return inv, nil
@@ -168,16 +188,21 @@ func (m *Memory) RecordSpeculativeHold(_ context.Context, sh circulation.Specula
 	return sh, nil
 }
 
-// AggregateCompound sums all delta streams for a capital+period and returns
-// a CompoundCapitalAdjustment. If no deltas exist, returns a zero adjustment.
+// AggregateCompound collects the delta streams dated within the period.
 func (m *Memory) AggregateCompound(_ context.Context, icID circulation.IndustrialCapitalID, period string) (circulation.CompoundCapitalAdjustment, error) {
+	from, to, err := circulation.ParsePeriod(period)
+	if err != nil {
+		return circulation.CompoundCapitalAdjustment{}, err
+	}
+	within := func(t time.Time) bool { return !t.Before(from) && t.Before(to) }
+
 	m.priceRevolution.mu.RLock()
 	defer m.priceRevolution.mu.RUnlock()
 
 	var revDelta, reaDelta, invDelta circulation.Pence
 
 	for _, evt := range m.priceRevolution.events {
-		if evt.IndustrialCapitalID != icID {
+		if evt.IndustrialCapitalID != icID || !within(evt.OccurredAt) {
 			continue
 		}
 		if rc, ok := m.priceRevolution.revaluedCap[evt.ID]; ok {
@@ -189,17 +214,19 @@ func (m *Memory) AggregateCompound(_ context.Context, icID circulation.Industria
 	}
 
 	for _, inv := range m.priceRevolution.revaluations[icID] {
-		invDelta += inv.DeltaPence
+		if within(inv.OccurredAt) {
+			invDelta += inv.DeltaPence
+		}
 	}
 
-	net := revDelta + reaDelta + invDelta
-	return circulation.CompoundCapitalAdjustment{
+	adj := circulation.CompoundCapitalAdjustment{
 		ID:                    circulation.NewCompoundCapitalAdjustmentID(),
 		IndustrialCapitalID:   icID,
 		Period:                period,
 		RevaluationDeltaPence: revDelta,
 		RealisationDeltaPence: reaDelta,
 		InventoryDeltaPence:   invDelta,
-		NetEffectPence:        net,
-	}, nil
+	}
+	adj.NetEffectPence = adj.NetEffect()
+	return adj, nil
 }

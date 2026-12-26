@@ -45,9 +45,10 @@ const ERROR_DESC: Partial<
     refutation: "Refuted by Ch. 2–4: circuit-form distinction is prior and independent.",
   },
   error_smith_revenue_in_capital: {
-    label: "Revenue Flows ≠ Capital",
-    desc: "Smith imports wages, profit, and rent (revenue exiting C′—M′) back into the capital circuit.",
-    refutation: "Refuted by Ch. 2 RevenueCircuit invariant.",
+    label: "Capital Brought Back as Revenue",
+    desc: "Having resolved the whole price into wages, profit and rent, Smith distinguishes gross from net revenue and so lets capital back in under the name of revenue. Marx: the thing eliminated “is brought back through a side door — the ambiguity of the word ‘revenue.’” But if capital is to come in as revenue, it must first have been expended.",
+    refutation:
+      "Refuted by keeping the value that replaces capital apart from the value that forms revenue (Chs. 20–21).",
   },
   error_ricardo_durability_collapse: {
     label: "Fixed/Circulating = Durability",
@@ -64,15 +65,10 @@ const ERROR_DESC: Partial<
     desc: "Ricardo locates the price effect in the fixed/circulating ratio, not the constant/variable ratio.",
     refutation: "Full resolution deferred to Vol. III (prices of production).",
   },
-  error_ricardo_no_aggregate_turnover: {
-    label: "No Aggregate-Turnover Formula",
-    desc: "Ricardo lacks Ch. 9's mean-average turnover and therefore mis-states periodicity of capital returns.",
-    refutation: "Refuted by Ch. 9 aggregate-turnover scheme.",
-  },
-  error_ricardo_no_value_revolution: {
-    label: "Value Treated as Static",
-    desc: "Ricardo cannot account for a mid-turnover change in the value of means of production.",
-    refutation: "Refuted by Ch. 4 ValueRevolutionEvent.",
+  error_ricardo_material_capital_omitted: {
+    label: "Raw and Auxiliary Materials Vanish",
+    desc: "Capital laid out in raw and auxiliary materials does not appear on either side of Ricardo's division.",
+    refutation: "Refuted by Ch. 8 KindForRole invariant.",
   },
   // Ch. 19 errors
   error_quesnay_productive_sterile_division: {
@@ -143,7 +139,7 @@ const GENEALOGY: GenealogyNode[] = [
     year: 1817,
     work: "Principles of Political Economy",
     anticipates: "Value magnitude as the prius of its revenue parts",
-    errorCount: 6,
+    errorCount: 5,
   },
   {
     theorist: "Marx",
@@ -196,6 +192,7 @@ function SmithRevenueDogmaView({
 }) {
   const smith = attributions.find((a) => a.theorist === "Smith");
   const ch19ErrorCodes: KnownEconomistError[] = [
+    "error_smith_revenue_in_capital",
     "error_smith_revenue_dogma",
     "error_smith_value_product_confusion",
     "error_smith_missing_constant_replacement",
