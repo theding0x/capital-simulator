@@ -240,7 +240,7 @@ function RailwaySubcomponentsDemo() {
               className="v2-ch08-railway-legend-swatch"
               style={{
                 background:
-                  p.name === "rails"
+                  p.name === "iron rails"
                     ? "var(--red)"
                     : p.name === "sleepers"
                     ? "var(--gold-bright)"

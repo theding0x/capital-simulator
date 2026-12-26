@@ -195,12 +195,12 @@ func (m *MySQL) SnapshotAggregate(ctx context.Context, period string) (repro.Soc
 
 // AnnualSurplusForPeriod sums advance x annual rate over the Ch. 16 records of
 // the period. An advance with several rates for the period counts once, at the
-// one with the highest id.
+// last one recorded.
 func (m *MySQL) AnnualSurplusForPeriod(ctx context.Context, period string) (repro.Pence, bool, error) {
 	const q = `SELECT vca.id, vca.pence, asr.annual_basis_points
 		FROM annual_surplus_rates asr
 		JOIN variable_capital_advances vca ON asr.variable_capital_advance_id = vca.id
-		WHERE asr.period = ? ORDER BY asr.id`
+		WHERE asr.period = ? ORDER BY asr.recorded_seq`
 	rows, err := m.db.QueryContext(ctx, q, period)
 	if err != nil {
 		return 0, false, err
