@@ -36,6 +36,10 @@ var (
 	// not yet recovered its advance in the starting form.
 	ErrCycleNotComplete = errors.New("turnover cycle is not complete: returned pence < advance pence")
 
+	// ErrCycleNotInStartingForm is returned when the value has come back in a
+	// form other than the one it was advanced in.
+	ErrCycleNotInStartingForm = errors.New("turnover cycle is not complete: capital is not back in its starting form")
+
 	// ErrNoCompletedCycles is returned when RecomputeNumber is called on a Turnover
 	// with no recorded cycles.
 	ErrNoCompletedCycles = errors.New("cannot recompute turnover number: no completed cycles recorded")
@@ -161,6 +165,17 @@ func (c TurnoverCycle) TotalMinutes() int64 {
 func (c TurnoverCycle) Validate() error {
 	if c.ReturnedPence < c.AdvancePence {
 		return ErrCycleNotComplete
+	}
+	return nil
+}
+
+// CheckReturnedForm enforces the second half of the close-condition: the
+// capital-value must be back "in the form in which it was advanced". Under
+// LensMoney that is the money-form, under LensProductive the elements of
+// production. An empty form states nothing and is read as the lens's own.
+func CheckReturnedForm(l CircuitLens, returned CircuitLens) error {
+	if returned != "" && returned != l {
+		return ErrCycleNotInStartingForm
 	}
 	return nil
 }

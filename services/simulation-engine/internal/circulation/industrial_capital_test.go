@@ -242,7 +242,10 @@ func TestSinkingFund_Tick_AccumulatesCorrectly(t *testing.T) {
 		AnnualPaymentPence: 40000,
 		AccumulatedPence:   0,
 	}
-	sf = sf.Tick()
+	sf, err := sf.Tick()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if sf.AccumulatedPence != 40000 {
 		t.Errorf("AccumulatedPence after 1 tick = %d, want 40000", sf.AccumulatedPence)
 	}

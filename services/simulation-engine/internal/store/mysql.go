@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -2815,6 +2816,7 @@ func (m *MySQL) GetIndustrialCapital(ctx context.Context, id circulation.Industr
 		}
 		ic.OpenBlocks = append(ic.OpenBlocks, b)
 	}
+	ic.Status = ic.StatusAt(ic.OpenBlocks, m.now().UTC())
 	return ic, sbRows.Err()
 }
 
@@ -2826,10 +2828,6 @@ func (m *MySQL) ListIndustrialCapitals(ctx context.Context, agentID, status, eco
 	if agentID != "" {
 		q += " AND agent_id = ?"
 		args = append(args, agentID)
-	}
-	if status != "" {
-		q += " AND status = ?"
-		args = append(args, status)
 	}
 	if economyMode != "" {
 		q += " AND economy_mode = ?"
@@ -2849,13 +2847,66 @@ func (m *MySQL) ListIndustrialCapitals(ctx context.Context, agentID, status, eco
 		}
 		out = append(out, ic)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Status is derived from the open blocks, so it is filtered here, not in SQL.
+	blocks, err := m.openBlocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := m.now().UTC()
+	kept := out[:0]
+	for _, ic := range out {
+		ic.Status = ic.StatusAt(blocks[ic.ID], now)
+		if status == "" || string(ic.Status) == status {
+			kept = append(kept, ic)
+		}
+	}
+	return kept, nil
+}
+
+// openBlocks returns every open StageBlock, grouped by industrial capital.
+func (m *MySQL) openBlocks(ctx context.Context) (map[circulation.IndustrialCapitalID][]circulation.StageBlock, error) {
+	rows, err := m.db.QueryContext(ctx, `SELECT id, industrial_capital_id, stage, reason, opened_at, closed_at
+		FROM stage_blocks WHERE closed_at IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[circulation.IndustrialCapitalID][]circulation.StageBlock{}
+	for rows.Next() {
+		b, err := scanStageBlock(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out[b.IndustrialCapitalID] = append(out[b.IndustrialCapitalID], b)
+	}
+	return out, rows.Err()
+}
+
+// capitalParts returns the parts recorded for one capital through q.
+func capitalParts(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, id circulation.IndustrialCapitalID) ([]circulation.CapitalPart, error) {
+	rows, err := q.QueryContext(ctx, `SELECT pence, stage FROM capital_parts WHERE industrial_capital_id = ?`, string(id))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []circulation.CapitalPart
+	for rows.Next() {
+		var pence int64
+		var stage string
+		if err := rows.Scan(&pence, &stage); err != nil {
+			return nil, err
+		}
+		out = append(out, circulation.CapitalPart{Pence: circulation.Pence(pence), Stage: circulation.CapitalStage(stage)})
+	}
 	return out, rows.Err()
 }
 
 func (m *MySQL) RecordCapitalPart(ctx context.Context, id circulation.IndustrialCapitalID, part circulation.CapitalPart) (circulation.CapitalPart, error) {
-	if _, err := m.GetIndustrialCapital(ctx, id); err != nil {
-		return circulation.CapitalPart{}, err
-	}
 	if part.ID.IsZero() {
 		part.ID = circulation.NewCapitalPartID()
 	}
@@ -2863,25 +2914,66 @@ func (m *MySQL) RecordCapitalPart(ctx context.Context, id circulation.Industrial
 	if part.EnteredStageAt.IsZero() {
 		part.EnteredStageAt = m.now().UTC()
 	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return circulation.CapitalPart{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Lock the capital so concurrent parts cannot together exceed its total.
+	var total int64
+	if err := tx.QueryRowContext(ctx, `SELECT total_pence FROM industrial_capitals WHERE id = ? FOR UPDATE`, string(id)).Scan(&total); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return circulation.CapitalPart{}, ErrNotFound
+		}
+		return circulation.CapitalPart{}, err
+	}
+	recorded, err := capitalParts(ctx, tx, id)
+	if err != nil {
+		return circulation.CapitalPart{}, err
+	}
+	var blocked int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM stage_blocks
+		WHERE industrial_capital_id = ? AND stage = ? AND closed_at IS NULL`, string(id), string(part.Stage)).Scan(&blocked); err != nil {
+		return circulation.CapitalPart{}, err
+	}
+	var blocks []circulation.StageBlock
+	if blocked > 0 {
+		blocks = []circulation.StageBlock{{Stage: part.Stage}}
+	}
+	ic := circulation.IndustrialCapital{TotalPence: circulation.Pence(total)}
+	if err := ic.AdmitPart(part, recorded, blocks); err != nil {
+		return circulation.CapitalPart{}, err
+	}
 	const q = `INSERT INTO capital_parts (id, industrial_capital_id, pence, stage, entered_stage_at)
 		VALUES (?, ?, ?, ?, ?)`
-	_, err := m.db.ExecContext(ctx, q,
+	if _, err := tx.ExecContext(ctx, q,
 		string(part.ID), string(id), int64(part.Pence),
 		string(part.Stage), part.EnteredStageAt,
-	)
-	if err != nil {
+	); err != nil {
 		if isDuplicateKey(err) {
 			return circulation.CapitalPart{}, ErrAlreadyExists
 		}
 		return circulation.CapitalPart{}, err
 	}
-	return part, nil
+	return part, tx.Commit()
 }
 
 func (m *MySQL) Snapshot(ctx context.Context, id circulation.IndustrialCapitalID, sd circulation.StageDistribution) (circulation.StageDistribution, error) {
 	ic, err := m.GetIndustrialCapital(ctx, id)
 	if err != nil {
 		return circulation.StageDistribution{}, err
+	}
+	if sd.Total() == 0 && sd.MoneyPence == 0 && sd.ProductionPence == 0 {
+		parts, err := capitalParts(ctx, m.db, id)
+		if err != nil {
+			return circulation.StageDistribution{}, err
+		}
+		computed, err := circulation.DistributionFromParts(parts, ic.TotalPence)
+		if err != nil {
+			return circulation.StageDistribution{}, err
+		}
+		computed.ID, computed.At = sd.ID, sd.At
+		sd = computed
 	}
 	if err := sd.Validate(ic.TotalPence); err != nil {
 		return circulation.StageDistribution{}, err
@@ -2907,8 +2999,7 @@ func (m *MySQL) Snapshot(ctx context.Context, id circulation.IndustrialCapitalID
 }
 
 func (m *MySQL) OpenBlock(ctx context.Context, id circulation.IndustrialCapitalID, b circulation.StageBlock) (circulation.StageBlock, error) {
-	ic, err := m.GetIndustrialCapital(ctx, id)
-	if err != nil {
+	if _, err := m.GetIndustrialCapital(ctx, id); err != nil {
 		return circulation.StageBlock{}, err
 	}
 	if b.ID.IsZero() {
@@ -2920,24 +3011,10 @@ func (m *MySQL) OpenBlock(ctx context.Context, id circulation.IndustrialCapitalI
 	}
 	const q = `INSERT INTO stage_blocks (id, industrial_capital_id, stage, reason, opened_at)
 		VALUES (?, ?, ?, ?, ?)`
-	_, err = m.db.ExecContext(ctx, q,
+	if _, err := m.db.ExecContext(ctx, q,
 		string(b.ID), string(id), string(b.Stage), string(b.Reason), b.OpenedAt,
-	)
-	if err != nil {
+	); err != nil {
 		return circulation.StageBlock{}, err
-	}
-	// Check if open block count exceeds tolerance → halt the capital.
-	const countQ = `SELECT COUNT(*) FROM stage_blocks
-		WHERE industrial_capital_id = ? AND closed_at IS NULL`
-	var openCount int64
-	if err := m.db.QueryRowContext(ctx, countQ, string(id)).Scan(&openCount); err != nil {
-		return b, nil // non-fatal — block was inserted
-	}
-	if ic.StagnationToleranceTicks > 0 && openCount > ic.StagnationToleranceTicks {
-		_, _ = m.db.ExecContext(ctx,
-			`UPDATE industrial_capitals SET status = ?, updated_at = ? WHERE id = ?`,
-			string(circulation.StatusHalted), m.now().UTC(), string(id),
-		)
 	}
 	return b, nil
 }
@@ -3033,6 +3110,15 @@ func (m *MySQL) RecordInterlock(ctx context.Context, id circulation.IndustrialCa
 		return circulation.MetamorphosisInterlock{}, err
 	}
 	if _, err := m.GetIndustrialCapital(ctx, id); err != nil {
+		return circulation.MetamorphosisInterlock{}, err
+	}
+	if strings.EqualFold(string(mi.SellerIndustrialCapitalID), string(id)) {
+		return circulation.MetamorphosisInterlock{}, circulation.ErrInterlockCounterparty
+	}
+	if _, err := m.GetIndustrialCapital(ctx, mi.SellerIndustrialCapitalID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return circulation.MetamorphosisInterlock{}, circulation.ErrInterlockCounterparty
+		}
 		return circulation.MetamorphosisInterlock{}, err
 	}
 	if mi.ID.IsZero() {
@@ -3174,23 +3260,27 @@ func (m *MySQL) TickSinkingFund(ctx context.Context, id circulation.IndustrialCa
 		}
 		return circulation.SinkingFund{}, err
 	}
-	accumulated += annual
-	const upQ = `UPDATE sinking_funds SET accumulated_pence = ? WHERE id = ?`
-	if _, err := tx.ExecContext(ctx, upQ, accumulated, rawID); err != nil {
-		_ = tx.Rollback()
-		return circulation.SinkingFund{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return circulation.SinkingFund{}, err
-	}
-	return circulation.SinkingFund{
+	sf, err := circulation.SinkingFund{
 		ID:                  circulation.SinkingFundID(rawID),
 		IndustrialCapitalID: circulation.IndustrialCapitalID(rawCap),
 		FixedCapitalPence:   circulation.Pence(fixed),
 		LifetimeYears:       lifetime,
 		AnnualPaymentPence:  circulation.Pence(annual),
 		AccumulatedPence:    circulation.Pence(accumulated),
-	}, nil
+	}.Tick()
+	if err != nil {
+		_ = tx.Rollback()
+		return circulation.SinkingFund{}, err
+	}
+	const upQ = `UPDATE sinking_funds SET accumulated_pence = ? WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, upQ, int64(sf.AccumulatedPence), rawID); err != nil {
+		_ = tx.Rollback()
+		return circulation.SinkingFund{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return circulation.SinkingFund{}, err
+	}
+	return sf, nil
 }
 
 // scan helpers for IndustrialCapital tables

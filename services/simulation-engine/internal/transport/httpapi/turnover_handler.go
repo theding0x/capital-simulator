@@ -25,6 +25,9 @@ type recordCycleRequest struct {
 	ReturnedPence      tv.Pence  `json:"returned_pence"`
 	ProductionMinutes  int64     `json:"production_minutes"`
 	CirculationMinutes int64     `json:"circulation_minutes"`
+	// ReturnedForm is the form the capital came back in, named as the lens
+	// that starts from it ("money" or "productive"). Optional.
+	ReturnedForm tv.CircuitLens `json:"returned_form,omitempty"`
 }
 
 // CreateTurnover handles POST /v1/turnovers.
@@ -86,6 +89,21 @@ func (h *Handler) RecordCycle(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.ReturnedForm != "" {
+		t, err := h.Turnovers.GetTurnover(r.Context(), id)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusNotFound, err.Error())
+				return
+			}
+			h.writeServerError(w, err)
+			return
+		}
+		if err := tv.CheckReturnedForm(t.Lens, req.ReturnedForm); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	c := tv.TurnoverCycle{
 		StartedAt:          req.StartedAt,

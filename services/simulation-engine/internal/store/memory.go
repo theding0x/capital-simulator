@@ -1357,6 +1357,7 @@ func (m *Memory) GetIndustrialCapital(_ context.Context, id circulation.Industri
 	if ic.OpenBlocks == nil {
 		ic.OpenBlocks = []circulation.StageBlock{}
 	}
+	ic.Status = ic.StatusAt(ic.OpenBlocks, m.now().UTC())
 	return ic, nil
 }
 
@@ -1368,6 +1369,7 @@ func (m *Memory) ListIndustrialCapitals(_ context.Context, agentID, status, econ
 		if agentID != "" && ic.AgentID != agentID {
 			continue
 		}
+		ic.Status = ic.StatusAt(m.stageBlocks[ic.ID], m.now().UTC())
 		if status != "" && string(ic.Status) != status {
 			continue
 		}
@@ -1382,8 +1384,12 @@ func (m *Memory) ListIndustrialCapitals(_ context.Context, agentID, status, econ
 func (m *Memory) RecordCapitalPart(_ context.Context, id circulation.IndustrialCapitalID, part circulation.CapitalPart) (circulation.CapitalPart, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.industrialCapitals[id]; !ok {
+	ic, ok := m.industrialCapitals[id]
+	if !ok {
 		return circulation.CapitalPart{}, ErrNotFound
+	}
+	if err := ic.AdmitPart(part, m.capitalParts[id], m.stageBlocks[id]); err != nil {
+		return circulation.CapitalPart{}, err
 	}
 	if part.ID.IsZero() {
 		part.ID = circulation.NewCapitalPartID()
@@ -1403,6 +1409,14 @@ func (m *Memory) Snapshot(_ context.Context, id circulation.IndustrialCapitalID,
 	if !ok {
 		return circulation.StageDistribution{}, ErrNotFound
 	}
+	if sd.Total() == 0 && sd.MoneyPence == 0 && sd.ProductionPence == 0 {
+		computed, err := circulation.DistributionFromParts(m.capitalParts[id], ic.TotalPence)
+		if err != nil {
+			return circulation.StageDistribution{}, err
+		}
+		computed.ID, computed.At = sd.ID, sd.At
+		sd = computed
+	}
 	if err := sd.Validate(ic.TotalPence); err != nil {
 		return circulation.StageDistribution{}, err
 	}
@@ -1420,8 +1434,7 @@ func (m *Memory) Snapshot(_ context.Context, id circulation.IndustrialCapitalID,
 func (m *Memory) OpenBlock(_ context.Context, id circulation.IndustrialCapitalID, b circulation.StageBlock) (circulation.StageBlock, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ic, ok := m.industrialCapitals[id]
-	if !ok {
+	if _, ok := m.industrialCapitals[id]; !ok {
 		return circulation.StageBlock{}, ErrNotFound
 	}
 	if b.ID.IsZero() {
@@ -1432,16 +1445,6 @@ func (m *Memory) OpenBlock(_ context.Context, id circulation.IndustrialCapitalID
 		b.OpenedAt = m.now().UTC()
 	}
 	m.stageBlocks[id] = append(m.stageBlocks[id], b)
-	openCount := int64(0)
-	for _, sb := range m.stageBlocks[id] {
-		if sb.IsOpen() {
-			openCount++
-		}
-	}
-	if ic.StagnationToleranceTicks > 0 && openCount > ic.StagnationToleranceTicks {
-		ic.Status = circulation.StatusHalted
-		m.industrialCapitals[id] = ic
-	}
 	return b, nil
 }
 
@@ -1491,6 +1494,9 @@ func (m *Memory) RecordInterlock(_ context.Context, id circulation.IndustrialCap
 	defer m.mu.Unlock()
 	if _, ok := m.industrialCapitals[id]; !ok {
 		return circulation.MetamorphosisInterlock{}, ErrNotFound
+	}
+	if _, ok := m.industrialCapitals[mi.SellerIndustrialCapitalID]; !ok || mi.SellerIndustrialCapitalID == id {
+		return circulation.MetamorphosisInterlock{}, circulation.ErrInterlockCounterparty
 	}
 	if mi.ID.IsZero() {
 		mi.ID = circulation.NewMetamorphosisInterlockID()
@@ -1567,7 +1573,10 @@ func (m *Memory) TickSinkingFund(_ context.Context, id circulation.IndustrialCap
 	if !ok {
 		return circulation.SinkingFund{}, ErrNotFound
 	}
-	sf = sf.Tick()
+	sf, err := sf.Tick()
+	if err != nil {
+		return circulation.SinkingFund{}, err
+	}
 	m.sinkingFunds[id] = sf
 	return sf, nil
 }
@@ -1582,7 +1591,7 @@ func (m *Memory) FieldSnapshot(_ context.Context) ([]circulation.FieldCapital, e
 			ID:             id,
 			TotalPence:     ic.TotalPence,
 			MoneyPence:     ic.TotalPence, // default when no distribution recorded
-			Status:         ic.Status,
+			Status:         ic.StatusAt(m.stageBlocks[id], m.now().UTC()),
 			TurnoverNumber: 1,
 		}
 		if sds := m.stageDistributions[id]; len(sds) > 0 {

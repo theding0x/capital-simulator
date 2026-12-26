@@ -11,6 +11,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
+	"math/bits"
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/surplusrate"
@@ -169,9 +171,27 @@ type ComponentTurnoverContribution struct {
 	DifferenceKind            TurnoverDifferenceKind          `json:"difference_kind"`
 }
 
-// ComputeAnnualReturn derives AnnualReturnPence from the other fields.
+// ComputeAnnualReturn derives AnnualReturnPence from the other fields, rounded
+// half-up (pkg/turnover's scale for n).
 func (c ComponentTurnoverContribution) ComputeAnnualReturn() Pence {
-	return Pence(int64(c.AdvancedPence) * c.TurnoverNumberBasisPoints / 10_000)
+	return Pence(mulDivHalfUp(int64(c.AdvancedPence), c.TurnoverNumberBasisPoints, 10_000))
+}
+
+// mulDivHalfUp returns a×b÷den rounded half-up through a wide intermediate. It
+// returns 0 for a negative operand or non-positive den, and saturates at the
+// largest int64.
+func mulDivHalfUp(a, b, den int64) int64 {
+	if a < 0 || b < 0 || den <= 0 {
+		return 0
+	}
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	lo, carry := bits.Add64(lo, uint64(den)/2, 0)
+	hi += carry
+	if hi >= uint64(den) {
+		return math.MaxInt64
+	}
+	q, _ := bits.Div64(hi, lo, uint64(den))
+	return int64(min(q, math.MaxInt64))
 }
 
 // LifetimeCycle is the long-run fixed-capital reproduction cycle whose duration
@@ -218,7 +238,7 @@ func RecomputeAggregate(a AggregateTurnover, contributions []ComponentTurnoverCo
 	a.AdvancedTotalPence = Pence(totalAdvanced)
 	a.AnnualTurnedOverPence = Pence(totalAnnual)
 	if totalAdvanced > 0 {
-		a.AggregateNumberBasisPoints = 10_000 * totalAnnual / totalAdvanced
+		a.AggregateNumberBasisPoints = mulDivHalfUp(10_000, totalAnnual, totalAdvanced)
 	}
 	a.Contributions = contributions
 	return a

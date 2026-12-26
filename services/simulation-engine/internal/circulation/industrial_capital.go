@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -27,6 +28,13 @@ var (
 	ErrCreditWithoutMoneyEconomy = errors.New("circulation: cannot transition to EconomyCredit without first establishing EconomyMoney")
 	ErrSinkingFundMismatch       = errors.New("circulation: annual_payment_pence * lifetime_years must equal fixed_capital_pence")
 	ErrNonZeroDirectionPence     = errors.New("circulation: direction_pence must be non-zero for a value-revolution event")
+	ErrUnknownAffecting          = errors.New("circulation: affecting must be means_of_production, labour_power or output")
+	ErrStageBlocked              = errors.New("circulation: the stage is blocked by an open stagnation block")
+	ErrPartsExceedCapital        = errors.New("circulation: capital parts would exceed the capital's total_pence")
+	ErrPartsIncomplete           = errors.New("circulation: recorded capital parts do not account for total_pence; state the distribution")
+	ErrInterlockCounterparty     = errors.New("circulation: interlock seller must be another recorded industrial capital")
+	ErrSinkingFundComplete       = errors.New("circulation: the sinking fund already holds the whole fixed capital")
+	ErrBadSupplyDemand           = errors.New("circulation: constant, variable and surplus pence must be non-negative, c + v positive and c + v + s within range")
 )
 
 // --- CapitalStage -----------------------------------------------------------
@@ -255,6 +263,90 @@ func (ic IndustrialCapital) Validate() error {
 	return nil
 }
 
+// --- Stagnation -------------------------------------------------------------
+
+// StagnationTick is the length of one stagnation tick: one day, the reading of
+// a tick the Vol. I Ch. 15 machinery seeds already use.
+const StagnationTick = 24 * time.Hour
+
+// StatusAt derives the capital's status at now from its stage blocks: it is
+// halted while any open block has lasted longer than StagnationToleranceTicks
+// ("If this lasts for some time, production is restricted and the entire
+// process brought to a halt"). Closing the block makes it active again. A
+// tolerance of zero sets no bound, so it never halts.
+func (ic IndustrialCapital) StatusAt(blocks []StageBlock, now time.Time) IndustrialCapitalStatus {
+	if ic.StagnationToleranceTicks <= 0 {
+		return StatusActive
+	}
+	for _, b := range blocks {
+		if !b.IsOpen() {
+			continue
+		}
+		d := now.Sub(b.OpenedAt)
+		ticks, rest := int64(d/StagnationTick), d%StagnationTick
+		if ticks > ic.StagnationToleranceTicks || (ticks == ic.StagnationToleranceTicks && rest > 0) {
+			return StatusHalted
+		}
+	}
+	return StatusActive
+}
+
+// AdmitPart checks a new CapitalPart against the capital: its stage must exist
+// and not be blocked, and the parts together may not exceed the whole capital.
+func (ic IndustrialCapital) AdmitPart(part CapitalPart, recorded []CapitalPart, blocks []StageBlock) error {
+	switch part.Stage {
+	case StageMoney, StageProduction, StageCommodity:
+	default:
+		return fmt.Errorf("circulation: unknown stage %q", part.Stage)
+	}
+	if part.Pence <= 0 {
+		return fmt.Errorf("circulation: part pence must be positive")
+	}
+	for _, b := range blocks {
+		if b.IsOpen() && b.Stage == part.Stage {
+			return ErrStageBlocked
+		}
+	}
+	room := ic.TotalPence
+	for _, p := range recorded {
+		room -= p.Pence
+		if room < 0 {
+			return ErrPartsExceedCapital
+		}
+	}
+	if part.Pence > room {
+		return ErrPartsExceedCapital
+	}
+	return nil
+}
+
+// DistributionFromParts sums the recorded parts by stage. It returns
+// ErrPartsIncomplete unless together they make up exactly total.
+func DistributionFromParts(parts []CapitalPart, total Pence) (StageDistribution, error) {
+	var sd StageDistribution
+	room := total
+	for _, p := range parts {
+		if p.Pence < 0 || p.Pence > room {
+			return StageDistribution{}, ErrPartsIncomplete
+		}
+		room -= p.Pence
+		switch p.Stage {
+		case StageMoney:
+			sd.MoneyPence += p.Pence
+		case StageProduction:
+			sd.ProductionPence += p.Pence
+		case StageCommodity:
+			sd.CommodityPence += p.Pence
+		default:
+			return StageDistribution{}, ErrPartsIncomplete
+		}
+	}
+	if room != 0 {
+		return StageDistribution{}, ErrPartsIncomplete
+	}
+	return sd, nil
+}
+
 // --- CapitalPart ------------------------------------------------------------
 
 // CapitalPart is a divided share of the industrial capital currently present
@@ -374,14 +466,24 @@ type ValueRevolutionResult struct {
 	TiedUp  *MoneyCapitalTiedUp  `json:"tied_up,omitempty"`
 }
 
-// ApplyValueRevolution creates the correct SetFree or TiedUp record from an
-// event and returns the result.
-// DirectionPence > 0 → TiedUp; DirectionPence < 0 → SetFree.
+// ApplyValueRevolution creates the SetFree or TiedUp record an event calls for.
+// Only a change in the value of the elements of productive capital (means of
+// production or labour-power) calls for one: DirectionPence > 0 ties
+// money-capital up, DirectionPence < 0 sets it free. A change in the value of
+// the output appreciates or depreciates the commodity-capital on hand, so the
+// event is recorded with neither.
 func ApplyValueRevolution(evt ValueRevolutionEvent) (ValueRevolutionResult, error) {
 	if err := evt.Validate(); err != nil {
 		return ValueRevolutionResult{}, err
 	}
 	res := ValueRevolutionResult{Event: evt}
+	switch evt.Affecting {
+	case AffectingOutput:
+		return res, nil
+	case AffectingMeansOfProduction, AffectingLabourPower:
+	default:
+		return ValueRevolutionResult{}, ErrUnknownAffecting
+	}
 	if evt.DirectionPence > 0 {
 		res.TiedUp = &MoneyCapitalTiedUp{
 			ID:                     NewMoneyCapitalTiedUpID(),
@@ -483,6 +585,21 @@ func ComputeSupplyDemandImbalance(ic IndustrialCapitalID, period string, oc Orga
 	}
 }
 
+// ValidateSupplyDemandInput rejects magnitudes under which supply could fall
+// short of demand, or wrap.
+//
+// Limit: nothing here ties s to the linked ProductiveCircuit's surplus-value.
+// A circuit records one turnover and carries no period, while c, v and s are
+// stated for a named period, so the two are not comparable.
+func ValidateSupplyDemandInput(oc OrganicComposition, surplusPence Pence) error {
+	c, v := oc.ConstantPence, oc.VariablePence
+	if c < 0 || v < 0 || surplusPence < 0 ||
+		c > math.MaxInt64-v || c+v <= 0 || surplusPence > math.MaxInt64-(c+v) {
+		return ErrBadSupplyDemand
+	}
+	return nil
+}
+
 // AggregateSupplyDemandImbalance is the class-level total across all capitals.
 type AggregateSupplyDemandImbalance struct {
 	Period      string `json:"period"`
@@ -505,7 +622,9 @@ type SinkingFund struct {
 	AccumulatedPence    Pence               `json:"accumulated_pence"`
 }
 
-// Validate checks the sinking-fund invariant.
+// Validate checks the sinking-fund invariant: the annual payment times the
+// lifetime is exactly the fixed capital, so a capital that does not divide into
+// whole pence over its years is refused.
 func (sf SinkingFund) Validate() error {
 	if sf.FixedCapitalPence <= 0 {
 		return fmt.Errorf("circulation: fixed_capital_pence must be positive")
@@ -513,15 +632,29 @@ func (sf SinkingFund) Validate() error {
 	if sf.LifetimeYears <= 0 {
 		return fmt.Errorf("circulation: lifetime_years must be positive")
 	}
-	expected := sf.FixedCapitalPence / Pence(sf.LifetimeYears)
-	if sf.AnnualPaymentPence != expected {
+	years := Pence(sf.LifetimeYears)
+	if sf.FixedCapitalPence%years != 0 || sf.AnnualPaymentPence != sf.FixedCapitalPence/years {
 		return ErrSinkingFundMismatch
+	}
+	if sf.AccumulatedPence < 0 || sf.AccumulatedPence > sf.FixedCapitalPence {
+		return fmt.Errorf("circulation: accumulated_pence must lie between zero and fixed_capital_pence")
 	}
 	return nil
 }
 
-// Tick books one annual payment. Returns the updated fund.
-func (sf SinkingFund) Tick() SinkingFund {
-	sf.AccumulatedPence += sf.AnnualPaymentPence
-	return sf
+// UndepreciatedPence is the value of the fixed capital not yet returned to the
+// fund: Marx's £3,600 beside £400 in money after the first year.
+func (sf SinkingFund) UndepreciatedPence() Pence {
+	return max(sf.FixedCapitalPence-sf.AccumulatedPence, 0)
+}
+
+// Tick books one annual payment, never past the fixed capital itself. A full
+// fund returns ErrSinkingFundComplete.
+func (sf SinkingFund) Tick() (SinkingFund, error) {
+	room := sf.UndepreciatedPence()
+	if room == 0 {
+		return sf, ErrSinkingFundComplete
+	}
+	sf.AccumulatedPence += min(sf.AnnualPaymentPence, room)
+	return sf, nil
 }

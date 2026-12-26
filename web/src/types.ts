@@ -2536,6 +2536,7 @@ export interface SinkingFund {
   lifetime_years: number;
   annual_payment_pence: number;
   accumulated_pence: number;
+  undepreciated_pence: number;
 }
 
 // Vol. II Ch. 6 — Costs of Circulation
@@ -2705,6 +2706,7 @@ export interface CapitalComponent {
   role: RoleInProcess;
   pence: number;
   entered_at: string;
+  transfers_value_piecemeal?: boolean;
 }
 
 export interface FixedCapitalItem {

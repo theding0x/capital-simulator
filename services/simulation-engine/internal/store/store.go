@@ -326,6 +326,9 @@ type CompositionStore interface {
 	RecordWear(ctx context.Context, w comp.WearAndTear) (comp.WearAndTear, error)
 	GetSinkingFund(ctx context.Context, itemID comp.FixedCapitalItemID) (comp.SinkingFundForItem, error)
 	RecordRepair(ctx context.Context, r comp.Repair) (comp.Repair, error)
+	// ListFixedItems returns the fixed items of one capital component.
+	ListFixedItems(ctx context.Context, componentID comp.CapitalComponentID) ([]comp.FixedCapitalItem, error)
+	ListSubcomponents(ctx context.Context, itemID comp.FixedCapitalItemID) ([]comp.FixedCapitalSubcomponent, error)
 	RecordCirculatingCycle(ctx context.Context, c comp.CirculatingCycle) (comp.CirculatingCycle, error)
 	RecordReinvestment(ctx context.Context, r comp.SinkingFundReinvestment) (comp.SinkingFundReinvestment, error)
 }

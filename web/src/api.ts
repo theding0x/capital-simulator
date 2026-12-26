@@ -1744,6 +1744,7 @@ export const turnoversApi = {
       returned_pence: number;
       production_minutes: number;
       circulation_minutes: number;
+      returned_form?: "money" | "productive";
     },
   ) =>
     http<import("./types").TurnoverCycle>(`/v1/turnovers/${id}/cycles`, {
@@ -1800,6 +1801,13 @@ export const compositionApi = {
       method: "POST",
       body: JSON.stringify(wear),
     }),
+
+  recordAutoWear: (itemId: string, periodMinutes: number, speedBP?: number) =>
+    http<import("./types").WearAndTear>(
+      `/v1/fixed-items/${itemId}/wear/auto?period_minutes=${periodMinutes}` +
+        (speedBP === undefined ? "" : `&speed_bp=${speedBP}`),
+      { method: "POST" },
+    ),
 
   getSinkingFund: (itemId: string) =>
     http<import("./types").SinkingFundForItem>(`/v1/fixed-items/${itemId}/sinking-fund`),
