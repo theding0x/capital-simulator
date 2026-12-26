@@ -309,3 +309,14 @@ func TestComputeOutlayAggregate_LabelsByCompositionNotDeviation(t *testing.T) {
 		}
 	}
 }
+
+// Ch. 15 §IV, in shillings: cost-price stays 20 and the rate 10%, so the price
+// of production "remains unaltered = 22s." though the commodity's value has
+// fallen to 21s.
+func TestComputePriceOfProduction_CheapenedCommodityHoldsItsPrice(t *testing.T) {
+	t.Parallel()
+	pop := ComputePriceOfProduction("with the new machine", 20, 20, 1000, 21)
+	if pop.Price != 22 || pop.Deviation != 1 {
+		t.Errorf("price, deviation = %d, %d; want 22, +1", pop.Price, pop.Deviation)
+	}
+}

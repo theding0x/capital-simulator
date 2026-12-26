@@ -2480,12 +2480,12 @@ export const financeApi = {
     ),
   getCompositionTrajectory: (id: string) =>
     http<import("./types").CompositionTrajectoryResponse>(`/v1/tendency/trajectory/${id}`),
-  computeRateMassContradiction: (input: {
-    old_c: number;
-    old_rate: number;
-    new_c: number;
-    new_rate: number;
-  }) =>
+  computeRateMassContradiction: (
+    input:
+      | { old_c: number; old_rate: number; new_c: number; new_rate: number }
+      // Both states read from a stored trajectory's first and last periods.
+      | { trajectory_id: string },
+  ) =>
     http<import("./types").RateMassContradictionResponse>("/v1/tendency/rate-mass", {
       method: "POST",
       body: JSON.stringify(input),
@@ -2535,7 +2535,7 @@ export const financeApi = {
     ),
   getCrisis: (id: string) =>
     http<import("./types").CrisisResponse>(`/v1/tendency/crisis/${id}`),
-  createContradiction: (body: { kind: string; note?: string }) =>
+  createContradiction: (body: { kind: string; note?: string; rate_mass_id?: string }) =>
     http<import("./types").InternalContradictionResponse>("/v1/tendency/contradiction", {
       method: "POST",
       body: JSON.stringify(body),

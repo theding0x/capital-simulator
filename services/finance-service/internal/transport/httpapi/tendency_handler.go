@@ -23,6 +23,9 @@ type rateMassRequest struct {
 	OldRate int64 `json:"old_rate"` // basis points
 	NewC    int64 `json:"new_c"`
 	NewRate int64 `json:"new_rate"` // basis points
+	// TrajectoryID, given instead of the four figures, reads both states from
+	// the first and last periods of a stored trajectory.
+	TrajectoryID string `json:"trajectory_id"`
 }
 
 // CreateCompositionTrajectory handles POST /v1/tendency/trajectory.
@@ -98,6 +101,21 @@ func (h *Handler) CreateRateMassContradiction(w http.ResponseWriter, r *http.Req
 	}
 
 	contradiction := tendency.ComputeRateMassContradiction(req.OldC, req.OldRate, req.NewC, req.NewRate)
+	if req.TrajectoryID != "" {
+		if req.OldC != 0 || req.OldRate != 0 || req.NewC != 0 || req.NewRate != 0 {
+			writeError(w, http.StatusUnprocessableEntity, "give either trajectory_id or the old and new figures")
+			return
+		}
+		tr, err := h.Store.GetCompositionTrajectory(r.Context(), tendency.CompositionTrajectoryID(req.TrajectoryID))
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if contradiction, err = tendency.RateMassFromTrajectory(tr); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+	}
 	saved, err := h.Store.CreateRateMassContradiction(r.Context(), contradiction)
 	if err != nil {
 		writeStoreError(w, err)
