@@ -32,7 +32,7 @@ const LondonWorkingPopulation = 2_500_000
 type AbodeState struct {
 	Period                int64 `json:"period"`
 	ConstantPence         Pence `json:"constant_pence"`          // c — dead labour
-	VariablePence         Pence `json:"variable_pence"`          // v — the wages bill
+	VariablePence         Pence `json:"variable_pence"`          // v — capital set aside for labour-power, at its value
 	BaseWagePence         int64 `json:"base_wage_pence"`         // value of labour-power, per worker
 	WorkerSupply          int64 `json:"worker_supply"`           // the labouring population
 	SurplusRateBaseBP     int64 `json:"surplus_rate_base_bp"`    // s′ at full employment (10000 = 100%)
@@ -77,7 +77,7 @@ type GeneralLawPeriod struct {
 // AbodeReadout is the instantaneous class state derived from an AbodeState — the
 // surface masks exactly this. Pence/minutes/basis-points integers throughout.
 type AbodeReadout struct {
-	TotalVariablePence     int64 // Σv — wages = paid labour
+	TotalVariablePence     int64 // Σv — the wages paid, EmployedCount × WagePence
 	TotalSurplusPence      int64 // Σs — unpaid labour
 	RateOfExploitationBP   int64 // s/v
 	NecessaryLabourMinutes int64
@@ -136,15 +136,25 @@ func (a AbodeState) Readout() AbodeReadout {
 		actualEmployed = a.WorkerSupply
 	}
 	pressure := reservePressureBP(reserve.Size, a.WorkerSupply)
-	effRate := a.SurplusRateBaseBP * (10000 + pressure) / 10000
-	surplus := int64(a.VariablePence) * effRate / 10000
+	wage := compressWage(a.BaseWagePence, pressure)
+	// The hands add the same new value whatever they are paid, so v is the wages
+	// actually paid and s the rest: a wage pressed below the value of
+	// labour-power turns the difference into "a fund for the accumulation of
+	// capital" (Vol. I Ch. 24 §4).
+	newValue := actualEmployed * a.BaseWagePence * (10000 + a.SurplusRateBaseBP) / 10000
+	wages := actualEmployed * wage
+	surplus := max(newValue-wages, 0)
+	effRate := a.SurplusRateBaseBP
+	if wages > 0 {
+		effRate = surplus * 10000 / wages
+	}
 	var ocBP int64
 	if a.VariablePence > 0 {
 		ocBP = 10000 * int64(a.ConstantPence) / int64(a.VariablePence)
 	}
 	necessary := int64(SocialWorkingDayMinutes) * 10000 / (10000 + effRate)
 	return AbodeReadout{
-		TotalVariablePence:     int64(a.VariablePence),
+		TotalVariablePence:     wages,
 		TotalSurplusPence:      surplus,
 		RateOfExploitationBP:   effRate,
 		NecessaryLabourMinutes: necessary,
@@ -153,7 +163,7 @@ func (a AbodeState) Readout() AbodeReadout {
 		ReserveArmyCount:       reserve.Size,
 		ReserveArmyPressureBP:  pressure,
 		EmployedCount:          actualEmployed,
-		WagePence:              compressWage(a.BaseWagePence, pressure),
+		WagePence:              wage,
 		TotalPopulation:        LondonWorkingPopulation,
 	}
 }
