@@ -25,6 +25,14 @@ const DefaultConnectTimeout = 60 * time.Second
 // turn a missing database into a service that hangs instead of exiting.
 const MaxConnectTimeout = 10 * time.Minute
 
+// DefaultMigrateTimeout bounds the start-up migration run. A fresh volume
+// applies every migration a service has, which on a busy host outlasts the
+// 30 s the services once allowed. Override with MYSQL_MIGRATE_TIMEOUT.
+const DefaultMigrateTimeout = 5 * time.Minute
+
+// MaxMigrateTimeout caps MYSQL_MIGRATE_TIMEOUT.
+const MaxMigrateTimeout = 30 * time.Minute
+
 const (
 	pingBackoffInitial = 250 * time.Millisecond
 	pingBackoffMax     = 5 * time.Second
@@ -34,6 +42,7 @@ const (
 type Config struct {
 	DSN            string        // e.g. root:capital@tcp(mysql:3306)/commodity?parseTime=true&loc=UTC
 	ConnectTimeout time.Duration // default DefaultConnectTimeout
+	MigrateTimeout time.Duration // default DefaultMigrateTimeout
 	AppName        string        // informational only
 }
 
@@ -48,9 +57,16 @@ func ConfigFromEnv(service string) Config {
 			timeout = min(d, MaxConnectTimeout)
 		}
 	}
+	migrate := DefaultMigrateTimeout
+	if v := os.Getenv("MYSQL_MIGRATE_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			migrate = min(d, MaxMigrateTimeout)
+		}
+	}
 	return Config{
 		DSN:            dsn,
 		ConnectTimeout: timeout,
+		MigrateTimeout: migrate,
 		AppName:        service,
 	}
 }

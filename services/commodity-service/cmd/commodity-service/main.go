@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/httpx"
 	applog "github.com/theding0x/capital-simulator/pkg/log"
@@ -80,7 +79,7 @@ func openStore(ctx context.Context, logger *slog.Logger) (commodityStore, *pmysq
 		return nil, nil, err
 	}
 
-	initCtx, initCancel := context.WithTimeout(ctx, 30*time.Second)
+	initCtx, initCancel := pmysql.MigrationContext(ctx, cfg)
 	defer initCancel()
 
 	mstore, err := store.NewMySQL(initCtx, cli.SQL)
