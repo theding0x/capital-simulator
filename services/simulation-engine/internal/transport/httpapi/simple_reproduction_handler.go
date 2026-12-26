@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	repro "github.com/theding0x/capital-simulator/services/simulation-engine/internal/reproduction"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
@@ -34,6 +35,9 @@ type recordExchangeRequest struct {
 	Description    string `json:"description"`
 }
 
+// recordMoneyLoopRequest names the period. IsClosed and NetFlowPence are still
+// accepted from older clients and ignored: the server derives both from the
+// recorded exchanges.
 type recordMoneyLoopRequest struct {
 	Period       string `json:"period"`
 	IsClosed     bool   `json:"is_closed"`
@@ -431,12 +435,28 @@ func (h *Handler) RecordMoneyClosedLoop(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "period is required")
 		return
 	}
-	loop := repro.MoneyClosedLoop{
-		ID:           repro.NewMoneyClosedLoopID(),
-		Period:       req.Period,
-		IsClosed:     req.IsClosed,
-		NetFlowPence: req.NetFlowPence,
+	if _, err := h.SimpleReproduction.GetSimpleReproductionScheme(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "scheme not found")
+			return
+		}
+		h.writeServerError(w, err)
+		return
 	}
+	exchanges, err := h.SimpleReproduction.ListInterDepartmentExchanges(r.Context(), id)
+	if err != nil {
+		h.writeServerError(w, err)
+		return
+	}
+	if !slices.ContainsFunc(exchanges, func(e repro.InterDepartmentExchange) bool {
+		return e.FromDepartment != e.ToDepartment
+	}) {
+		writeError(w, http.StatusUnprocessableEntity, "no exchange between the departments is recorded on this scheme")
+		return
+	}
+	loop := repro.ComputeMoneyClosedLoop(exchanges)
+	loop.ID = repro.NewMoneyClosedLoopID()
+	loop.Period = req.Period
 	created, err := h.SimpleReproduction.RecordMoneyClosedLoop(r.Context(), id, loop)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

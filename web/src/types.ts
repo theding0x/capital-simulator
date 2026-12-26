@@ -3389,12 +3389,14 @@ export interface WageRotationFund {
   period: string;
 }
 
+export type InterDepartmentPurpose = "i_v_plus_s_to_ii_c" | "ii_c_to_i_for_mp";
+
 export interface InterDepartmentSettlement {
   id: string;
   from_department: string;
   to_department: string;
   settled_pence: number;
-  settlement_purpose: string;
+  settlement_purpose: InterDepartmentPurpose;
   period: string;
 }
 

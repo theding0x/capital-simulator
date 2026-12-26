@@ -349,7 +349,7 @@ func TestIntraDepartmentIReplacementMismatchRejected(t *testing.T) {
 // exchanges sum to zero net flow, yielding IsClosed=true.
 //
 // Marx's three flows (Ch. 20 §III):
-//  1. Intra-Dept-I:   I→I  4 000 000 (intra; conventionally treated as zero net cross-flow)
+//  1. Intra-Dept-I:   I→I  4 000 000 (crosses no boundary, so it is not counted)
 //  2. I(v+s) → II:   I→II  2 000 000
 //  3. II(c) → I:     II→I  2 000 000
 //
@@ -362,9 +362,18 @@ func TestComputeMoneyClosedLoopClosed(t *testing.T) {
 			ID:             repro.NewInterDepartmentExchangeID(),
 			SchemeID:       sid,
 			FromDepartment: repro.DepartmentI,
+			ToDepartment:   repro.DepartmentI,
+			Pence:          4_000_000,
+			Kind:           repro.ExchangeGoodsForMoney,
+			Description:    "Intra-Dept-I replacement",
+		},
+		{
+			ID:             repro.NewInterDepartmentExchangeID(),
+			SchemeID:       sid,
+			FromDepartment: repro.DepartmentI,
 			ToDepartment:   repro.DepartmentII,
 			Pence:          2_000_000,
-			Kind:           repro.ExchangeGoodsForMoney,
+			Kind:           repro.ExchangeMoneyForGoods,
 			Description:    "I(v+s) → II",
 		},
 		{
@@ -417,5 +426,16 @@ func TestComputeMoneyClosedLoopNotClosed(t *testing.T) {
 	}
 	if loop.NetFlowPence == 0 {
 		t.Fatal("expected non-zero NetFlowPence for perturbed exchanges")
+	}
+}
+
+// With nothing crossing between the departments there is no circuit to close.
+func TestComputeMoneyClosedLoopNoCrossFlow(t *testing.T) {
+	t.Parallel()
+	loop := repro.ComputeMoneyClosedLoop([]repro.InterDepartmentExchange{
+		{FromDepartment: repro.DepartmentI, ToDepartment: repro.DepartmentI, Pence: 4_000_000},
+	})
+	if loop.IsClosed || loop.NetFlowPence != 0 {
+		t.Fatalf("got closed=%v net=%d, want open and 0", loop.IsClosed, loop.NetFlowPence)
 	}
 }

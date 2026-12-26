@@ -103,28 +103,29 @@ func NewMemory() *Memory {
 		extendedRepro:      newMemoryExtendedReproduction(),
 		reproduction: func() *memoryReproduction {
 			r := newMemoryReproduction()
-			// Seed the canonical Ch. 17 realisation puzzle and 100-spinning-mill fixture.
+			// Seed the canonical Ch. 17 realisation puzzle and Marx's figures:
+			// a capital of 5,000 pounds (4,000 in means of production, 1,000 in
+			// labour-power) and 1,000 pounds of surplus-value, at 240 pence
+			// (migrations 00135 and 00136).
 			seedID := repro.SurplusCirculationID("5eed0000000000001701")
 			r.circulations[seedID] = repro.SurplusCirculation{
 				ID:                     seedID,
 				Period:                 "1871",
-				TotalSurplusPence:      50000000,
-				RealisedSurplusPence:   50000000,
+				TotalSurplusPence:      240000,
+				RealisedSurplusPence:   240000,
 				UnrealisedSurplusPence: 0,
 				RealisationSources:     []repro.RealisationSourceEntry{},
 			}
 			r.createdAt[seedID] = time.Now().UTC()
 			r.realisationSources[seedID] = []repro.RealisationSourceEntry{
-				{SurplusCirculationID: seedID, Source: repro.SourceCapitalistConsumption, Pence: 40000000},
-				{SurplusCirculationID: seedID, Source: repro.SourceCapitalisedSurplus, Pence: 9500000},
-				{SurplusCirculationID: seedID, Source: repro.SourceGoldProduction, Pence: 500000},
+				{SurplusCirculationID: seedID, Source: repro.SourceCapitalistConsumption, Pence: 240000},
 			}
 			r.aggregates = []repro.SocialCapitalAggregate{
 				{
 					Period:                  "1871",
-					TotalAdvancedPence:      500000000,
-					TotalAnnualOutputPence:  550000000,
-					TotalAnnualSurplusPence: 50000000,
+					TotalAdvancedPence:      1200000,
+					TotalAnnualOutputPence:  1440000,
+					TotalAnnualSurplusPence: 240000,
 					DepartmentIShareBP:      0,
 					DepartmentIIShareBP:     0,
 				},
@@ -132,8 +133,8 @@ func NewMemory() *Memory {
 			r.realisationPuzzles = []repro.RealisationPuzzle{
 				{
 					SurplusCirculationID: seedID,
-					PuzzleStatement:      "Where does the money come from to realise the aggregate surplus-value of all capitalists? Each individual capitalist can identify buyers for their own output, but at the social level the total money required to purchase C' seems to exceed what was advanced as M. The puzzle dissolves only when we treat total social capital as a whole — formally resolved in the reproduction schemes of Chs. 20-21.",
-					ResolvedInChapter:    20,
+					PuzzleStatement:      "Where does the money come from to realise the surplus-value? Marx answers in Ch. 17: the money needed to circulate commodities does not depend on whether their value was produced capitalistically, so \"The problem itself therefore does not exist\"; and it is the capitalist class itself that throws into circulation the money which realises its surplus-value. Chs. 20-21 carry this into the reproduction schemes.",
+					ResolvedInChapter:    17,
 				},
 			}
 			return r

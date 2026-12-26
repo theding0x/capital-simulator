@@ -421,6 +421,10 @@ type SurplusCirculationStore interface {
 	// If no explicit aggregate row exists, it derives total_annual_surplus_pence
 	// by summing all SurplusCirculations whose period matches.
 	SnapshotAggregate(ctx context.Context, period string) (repro.SocialCapitalAggregate, error)
+	// AnnualSurplusForPeriod returns the surplus-value of a year from the Ch. 16
+	// records: each advance with an annual rate for the period, times that
+	// rate. found is false when the period has no annual rate.
+	AnnualSurplusForPeriod(ctx context.Context, period string) (total repro.Pence, found bool, err error)
 	// UpsertAggregateShares writes the Department I / II share split (basis
 	// points, summing to 10000) onto the SocialCapitalAggregate for the given
 	// period, creating the row if absent and leaving the other columns intact.

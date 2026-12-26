@@ -9,13 +9,16 @@
 // can be realised:
 //   - capitalist consumption (revenue expenditure)
 //   - capitalised surplus (re-investment)
-//   - gold production (the only source that adds to the social money-stock)
+//   - gold production (the only source of new money)
 //   - foreign trade (abstracted away in Vol. II)
 //   - credit (defers realisation; creates a matching claim)
 //
-// The puzzle (formally resolved in Chs. 20-21): ΣSurplus == ΣRealisation
-// requires that the sources sum correctly at the aggregate level, yet no
-// single capitalist can identify the source of their own surplus-value money.
+// Marx answers the question in Ch. 17 itself. The money needed to circulate
+// commodities does not depend on whether their value was produced
+// capitalistically ("The problem itself therefore does not exist"), and it is
+// the capitalist class itself that throws into circulation the money which
+// realises its surplus-value. Chs. 20-21 carry this into the reproduction
+// schemes.
 //
 // Monetary values are integer money units local to the reproduction package;
 // the £-scale is package-local, NOT uniform, and not interchangeable with other
@@ -30,6 +33,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 )
 
 // --- Sentinel errors --------------------------------------------------------
@@ -65,14 +69,10 @@ var (
 //   - Ch. 20/21 schemes: ×1000 per £ (£1000 = 1_000_000; migration 00058:4,
 //     extended_reproduction_test.go:21). The Ch. 21 seed 00060:23 is the
 //     exception: it stores Marx's figures unscaled (4000c = 4000).
-//   - Ch. 17 surplus circulation: 240 per £ (£208,333 = 50_000_000;
-//     migration 00053:6, surplus_circulation_test.go:10).
-//   - Ch. 18 money supply: contradicts itself (migration 00055:5 says 1 GBP =
-//     240 pence yet stores £1,000 as 10_000_000; money_supply_test.go:11 says
-//     £1000 = 1_000_000 yet line 191 reads 2_000_000 as £8,333).
+//   - Ch. 17 surplus circulation: 240 per £ (£1,000 = 240_000; migration 00135).
+//   - Ch. 18 money supply: 240 per £ (£10,000 = 2_400_000; migration 00137).
 //
-// A bridge needs a per-record-kind scale, chosen once the Ch. 18 seed is
-// resolved by a new migration (existing migrations are append-only).
+// A bridge needs a per-record-kind scale.
 type Pence int64
 
 // --- ID types ---------------------------------------------------------------
@@ -108,7 +108,10 @@ const (
 	SourceForeignTrade RealisationSource = "foreign_trade"
 
 	// SourceGoldProduction — production of gold (the money commodity) is the
-	// only mechanism that expands the social money-stock directly.
+	// only source of new money. It does not follow that the social money-stock
+	// grows by what is produced: in Marx's simple-reproduction case the annual
+	// gold "merely replaces the money worn out during the year". No type here
+	// holds a money stock.
 	SourceGoldProduction RealisationSource = "gold_production"
 
 	// SourceCredit — credit-money advances payment; creates a deferred
@@ -248,9 +251,33 @@ func ComputeDepartmentSharesBP(deptIAdvancedPence, deptIIAdvancedPence int64) (d
 	if total <= 0 {
 		return 0, 0
 	}
-	deptIShareBP = (deptIAdvancedPence*10000 + total/2) / total
+	deptIShareBP = mulDivHalfUp(deptIAdvancedPence, 10000, total)
 	deptIIShareBP = 10000 - deptIShareBP
 	return deptIShareBP, deptIIShareBP
+}
+
+// --- Annual surplus-value ---------------------------------------------------
+
+// AnnualAdvance is one variable capital and its annual rate of surplus-value
+// (Ch. 16), in basis points.
+type AnnualAdvance struct {
+	VariablePence Pence
+	AnnualBP      int64
+}
+
+// SumAnnualSurplus returns the surplus-value the advances produce in a year:
+// the sum of advance × annual rate, each rounded half up. It returns
+// ErrCapitalOverflow if a term or the sum does not fit.
+func SumAnnualSurplus(advances []AnnualAdvance) (Pence, error) {
+	var total int64
+	for _, a := range advances {
+		s := mulDivHalfUp(int64(a.VariablePence), a.AnnualBP, 10000)
+		total = satAdd(total, s)
+		if total == math.MaxInt64 {
+			return 0, ErrCapitalOverflow
+		}
+	}
+	return Pence(total), nil
 }
 
 // --- RealisationPuzzle ------------------------------------------------------

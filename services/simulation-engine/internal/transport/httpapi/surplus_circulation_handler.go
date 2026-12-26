@@ -12,9 +12,12 @@ import (
 
 // --- request types ---
 
+// createSurplusCirculationRequest names the period. When total_surplus_pence
+// is omitted the server takes the total from the Ch. 16 annual rates recorded
+// for the period.
 type createSurplusCirculationRequest struct {
 	Period            string `json:"period"`
-	TotalSurplusPence int64  `json:"total_surplus_pence"`
+	TotalSurplusPence *int64 `json:"total_surplus_pence"`
 }
 
 type recordRealisationSourceRequest struct {
@@ -90,13 +93,32 @@ func (h *Handler) CreateSurplusCirculation(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "period is required")
 		return
 	}
-	if req.TotalSurplusPence < 0 {
-		writeError(w, http.StatusBadRequest, "total_surplus_pence cannot be negative")
-		return
+	var total repro.Pence
+	if req.TotalSurplusPence != nil {
+		if *req.TotalSurplusPence < 0 {
+			writeError(w, http.StatusBadRequest, "total_surplus_pence cannot be negative")
+			return
+		}
+		total = repro.Pence(*req.TotalSurplusPence)
+	} else {
+		annual, found, err := h.SurplusCirculations.AnnualSurplusForPeriod(r.Context(), req.Period)
+		if errors.Is(err, repro.ErrCapitalOverflow) {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if err != nil {
+			h.writeServerError(w, err)
+			return
+		}
+		if !found {
+			writeError(w, http.StatusUnprocessableEntity, "no annual rate of surplus-value is recorded for the period; record one (Ch. 16) or give total_surplus_pence")
+			return
+		}
+		total = annual
 	}
 	sc := repro.SurplusCirculation{
 		Period:            req.Period,
-		TotalSurplusPence: repro.Pence(req.TotalSurplusPence),
+		TotalSurplusPence: total,
 	}
 	created, err := h.SurplusCirculations.CreateSurplusCirculation(r.Context(), sc)
 	if err != nil {

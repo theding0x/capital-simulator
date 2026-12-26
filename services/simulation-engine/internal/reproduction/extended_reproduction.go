@@ -54,6 +54,10 @@ var (
 	// ErrAccumulationRateExceeds100Pct is returned when an accumulation rate
 	// exceeds 10000 bps (100%).
 	ErrAccumulationRateExceeds100Pct = errors.New("reproduction: accumulation rate exceeds 100% (10000 bps)")
+
+	// ErrCapitalOverflow is returned when a year of accumulation would take a
+	// magnitude beyond int64.
+	ErrCapitalOverflow = errors.New("reproduction: capital exceeds the representable range")
 )
 
 // --- ID types ---------------------------------------------------------------
@@ -305,8 +309,9 @@ func ComputeAccumulationRateBps(r Reinvestment) int64 {
 // on the departments before accumulation plus one increment. Both stores use
 // this function, so that they cannot differ.
 //
-// Returns ErrExtendedImbalance if a department is missing, and the errors of
-// ComputeReinvestment for an invalid rate of Dept I.
+// Returns ErrExtendedImbalance if a department is missing, the errors of
+// ComputeReinvestment for an invalid rate of Dept I, and ErrCapitalOverflow if
+// the two advanced departments together would not fit in int64.
 func AdvanceExtendedYear(s ExtendedReproductionScheme) (ExtendedYear, error) {
 	if s.DepartmentI == nil || s.DepartmentII == nil {
 		return ExtendedYear{}, ErrExtendedImbalance
@@ -323,6 +328,11 @@ func AdvanceExtendedYear(s ExtendedReproductionScheme) (ExtendedYear, error) {
 
 	nextI := ComputeNextPeriodCapital(*s.DepartmentI, rI)
 	nextII := ComputeNextPeriodCapital(*s.DepartmentII, rII)
+	// ComputeNextPeriodCapital saturates at math.MaxInt64. Refuse the year
+	// rather than store a capital that is no longer the accumulated one.
+	if satAdd(nextI.TotalPence, nextII.TotalPence) == math.MaxInt64 {
+		return ExtendedYear{}, ErrCapitalOverflow
+	}
 
 	next := s
 	next.DepartmentI = &nextI
@@ -341,16 +351,13 @@ func AdvanceExtendedYear(s ExtendedReproductionScheme) (ExtendedYear, error) {
 //	  NewSurplus = NewVariable * surplus_rate_bps / 10000
 //	New total = NewConstant + NewVariable + NewSurplus
 //
-// The ID and SchemeID are preserved from dept.
+// The ID and SchemeID are preserved from dept. A magnitude beyond int64 becomes
+// math.MaxInt64.
 func ComputeNextPeriodCapital(dept DepartmentalCapital, r Reinvestment) DepartmentalCapital {
-	newC := dept.ConstantPence + r.DeltaConstantPence
-	newV := dept.VariablePence + r.DeltaVariablePence
-	var surplusRateBps int64
-	if dept.VariablePence > 0 {
-		surplusRateBps = dept.SurplusPence * 10000 / dept.VariablePence
-	}
-	newS := newV * surplusRateBps / 10000
-	newTotal := newC + newV + newS
+	newC := satAdd(dept.ConstantPence, r.DeltaConstantPence)
+	newV := satAdd(dept.VariablePence, r.DeltaVariablePence)
+	surplusRateBps := mulDivFloor(dept.SurplusPence, 10000, dept.VariablePence)
+	newS := mulDivFloor(newV, surplusRateBps, 10000)
 	return DepartmentalCapital{
 		ID:               dept.ID,
 		SchemeID:         dept.SchemeID,
@@ -358,7 +365,7 @@ func ComputeNextPeriodCapital(dept DepartmentalCapital, r Reinvestment) Departme
 		ConstantPence:    newC,
 		VariablePence:    newV,
 		SurplusPence:     newS,
-		TotalPence:       newTotal,
+		TotalPence:       satAdd(satAdd(newC, newV), newS),
 		TurnoverNumberBP: dept.TurnoverNumberBP,
 	}
 }
@@ -366,19 +373,30 @@ func ComputeNextPeriodCapital(dept DepartmentalCapital, r Reinvestment) Departme
 // ComputeCompositionBps returns the organic composition c/v in basis points.
 // Returns 0 if VariablePence == 0.
 func ComputeCompositionBps(dept DepartmentalCapital) int64 {
-	if dept.VariablePence == 0 {
-		return 0
+	return mulDivFloor(dept.ConstantPence, 10000, dept.VariablePence)
+}
+
+// ComputeSocialCompositionBps returns the composition of the social capital,
+// Σc / Σv, in basis points: each department counts by the capital it holds. A
+// nil department contributes nothing.
+func ComputeSocialCompositionBps(deptI, deptII *DepartmentalCapital) int64 {
+	var social DepartmentalCapital
+	for _, d := range []*DepartmentalCapital{deptI, deptII} {
+		if d != nil {
+			social.ConstantPence = satAdd(social.ConstantPence, d.ConstantPence)
+			social.VariablePence = satAdd(social.VariablePence, d.VariablePence)
+		}
 	}
-	return dept.ConstantPence * 10000 / dept.VariablePence
+	return ComputeCompositionBps(social)
 }
 
 // ComputeGrowthBps returns (curr.TotalPence - prev.TotalPence) * 10000 / prev.TotalPence
-// in basis points. Returns 0 if prev.TotalPence == 0.
+// in basis points, truncated toward zero. Returns 0 if prev.TotalPence == 0.
 func ComputeGrowthBps(prev, curr DepartmentalCapital) int64 {
-	if prev.TotalPence == 0 {
-		return 0
+	if curr.TotalPence < prev.TotalPence {
+		return -mulDivFloor(prev.TotalPence-curr.TotalPence, 10000, prev.TotalPence)
 	}
-	return (curr.TotalPence - prev.TotalPence) * 10000 / prev.TotalPence
+	return mulDivFloor(curr.TotalPence-prev.TotalPence, 10000, prev.TotalPence)
 }
 
 // ComputeGrowthLead compares the growth of the two departments from prev to
@@ -401,24 +419,34 @@ func ComputeGrowthLead(prev, curr ExtendedReproductionScheme) DepartmentIGrowthL
 }
 
 // ComputeExtendedMoneyRequirement computes the money-stock needed to circulate
-// the commodity mass in an accumulation cycle.
+// the commodity mass after the next year of accumulation, at an unchanged
+// velocity. baseMoneyPence is the stock that circulates the product of both
+// departments as it stands, and the stock grows in the same proportion as the
+// product, rounded half up:
 //
-//	AdditionalMoney = (DeptI.TotalPence + DeptII.TotalPence) * (AccumulationRateIBps + AccumulationRateIIBps) / 20000
+//	AdditionalMoney = baseMoneyPence * (nextProduct - product) / product
 //	TotalMoney = baseMoneyPence + AdditionalMoney
 //
-// Returns ErrExtendedImbalance if s.DepartmentI or s.DepartmentII is nil.
+// Returns the errors of AdvanceExtendedYear, and ErrCapitalOverflow if the
+// total does not fit.
 func ComputeExtendedMoneyRequirement(s ExtendedReproductionScheme, baseMoneyPence int64) (ExtendedMoneyRequirement, error) {
-	if s.DepartmentI == nil || s.DepartmentII == nil {
-		return ExtendedMoneyRequirement{}, ErrExtendedImbalance
+	year, err := AdvanceExtendedYear(s)
+	if err != nil {
+		return ExtendedMoneyRequirement{}, err
 	}
-	totalCapital := s.DepartmentI.TotalPence + s.DepartmentII.TotalPence
-	additionalMoney := totalCapital * (s.AccumulationRateIBps + s.AccumulationRateIIBps) / 20000
+	product := satAdd(s.DepartmentI.TotalPence, s.DepartmentII.TotalPence)
+	next := year.Next.DepartmentI.TotalPence + year.Next.DepartmentII.TotalPence
+	additional := mulDivHalfUp(baseMoneyPence, next-product, product)
+	total := satAdd(baseMoneyPence, additional)
+	if total == math.MaxInt64 {
+		return ExtendedMoneyRequirement{}, ErrCapitalOverflow
+	}
 	return ExtendedMoneyRequirement{
 		ID:                   NewExtendedMoneyRequirementID(),
 		SchemeID:             s.ID,
 		BaseMoneyPence:       baseMoneyPence,
-		AdditionalMoneyPence: additionalMoney,
-		TotalMoneyPence:      baseMoneyPence + additionalMoney,
+		AdditionalMoneyPence: additional,
+		TotalMoneyPence:      total,
 	}, nil
 }
 
@@ -447,6 +475,33 @@ func mulDivHalfUp(a, b, d int64) int64 {
 	hi, lo := bits.Mul64(uint64(a), uint64(b))
 	lo, carry := bits.Add64(lo, uint64(d)/2, 0)
 	hi += carry
+	if hi >= uint64(d) {
+		return math.MaxInt64
+	}
+	q, _ := bits.Div64(hi, lo, uint64(d))
+	if q > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(q)
+}
+
+// satAdd returns a+b for non-negative operands, or math.MaxInt64 if the sum does
+// not fit.
+func satAdd(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
+// mulDivFloor returns a*b/d truncated, with the product held in 128 bits; a
+// quotient beyond int64 becomes math.MaxInt64. Returns 0 unless all three are
+// positive.
+func mulDivFloor(a, b, d int64) int64 {
+	if a <= 0 || b <= 0 || d <= 0 {
+		return 0
+	}
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
 	if hi >= uint64(d) {
 		return math.MaxInt64
 	}

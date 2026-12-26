@@ -1,45 +1,54 @@
 package reproduction_test
 
 import (
+	"errors"
+	"math"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/reproduction"
 )
 
-// Canonical fixture from the issue: 100-spinning-mill aggregate.
-// Total surplus: 50_000_000 pence (≈£208,333).
-// Realisation mix: 80% consumption, 19% capitalised, 1% gold (sums to 100%).
-const (
-	fixtureTotalPence    = reproduction.Pence(50_000_000)
-	fixtureConsumptionBP = int64(8000) // 80%
-	fixtureCapitalisedBP = int64(1900) // 19%
-	fixtureGoldBP        = int64(100)  // 1%
-)
+// Marx's figures (Vol. II Ch. 17): a capital of £5,000 (£4,000 in means of
+// production, £1,000 in labour-power) with £1,000 of surplus-value, which the
+// capitalist class itself realises out of the money it spends on consumption.
+// Money is in pence at 240 to the pound.
+const fixtureTotalPence = reproduction.Pence(240_000)
 
-func fixtureConsumptionPence() reproduction.Pence {
-	return fixtureTotalPence * reproduction.Pence(fixtureConsumptionBP) / 10000
-}
-func fixtureCapitalisedPence() reproduction.Pence {
-	return fixtureTotalPence * reproduction.Pence(fixtureCapitalisedBP) / 10000
-}
-func fixtureGoldPence() reproduction.Pence {
-	return fixtureTotalPence * reproduction.Pence(fixtureGoldBP) / 10000
-}
+// Parts used to exercise a mix of sources. The split is illustrative.
+func fixtureConsumptionPence() reproduction.Pence { return fixtureTotalPence * 8 / 10 }
+func fixtureCapitalisedPence() reproduction.Pence { return fixtureTotalPence * 2 / 10 }
 
 // newFixtureSC builds a SurplusCirculation matching the seed fixture.
 func newFixtureSC() reproduction.SurplusCirculation {
-	realised := fixtureConsumptionPence() + fixtureCapitalisedPence() + fixtureGoldPence()
 	return reproduction.SurplusCirculation{
-		ID:                     reproduction.NewSurplusCirculationID(),
-		Period:                 "1871",
-		TotalSurplusPence:      fixtureTotalPence,
-		RealisedSurplusPence:   realised,
-		UnrealisedSurplusPence: fixtureTotalPence - realised,
+		ID:                   reproduction.NewSurplusCirculationID(),
+		Period:               "1871",
+		TotalSurplusPence:    fixtureTotalPence,
+		RealisedSurplusPence: fixtureTotalPence,
 		RealisationSources: []reproduction.RealisationSourceEntry{
-			{Source: reproduction.SourceCapitalistConsumption, Pence: fixtureConsumptionPence()},
-			{Source: reproduction.SourceCapitalisedSurplus, Pence: fixtureCapitalisedPence()},
-			{Source: reproduction.SourceGoldProduction, Pence: fixtureGoldPence()},
+			{Source: reproduction.SourceCapitalistConsumption, Pence: fixtureTotalPence},
 		},
+	}
+}
+
+// TestSumAnnualSurplus uses Capitals A and B of Ch. 16: £500 turned over ten
+// times a year and £5,000 turned over once, both at 100 % per turnover, each
+// produce £5,000 of surplus-value a year.
+func TestSumAnnualSurplus(t *testing.T) {
+	t.Parallel()
+	got, err := reproduction.SumAnnualSurplus([]reproduction.AnnualAdvance{
+		{VariablePence: 120_000, AnnualBP: 100_000},
+		{VariablePence: 1_200_000, AnnualBP: 10_000},
+	})
+	if err != nil || got != 2_400_000 {
+		t.Fatalf("got %d, %v; want 2400000", got, err)
+	}
+	if got, err := reproduction.SumAnnualSurplus([]reproduction.AnnualAdvance{{VariablePence: 1, AnnualBP: 5000}}); err != nil || got != 1 {
+		t.Fatalf("half up: got %d, %v; want 1", got, err)
+	}
+	_, err = reproduction.SumAnnualSurplus([]reproduction.AnnualAdvance{{VariablePence: math.MaxInt64, AnnualBP: 20_000}})
+	if !errors.Is(err, reproduction.ErrCapitalOverflow) {
+		t.Fatalf("got %v, want ErrCapitalOverflow", err)
 	}
 }
 
@@ -133,9 +142,10 @@ func TestAddRealisationSource_ConsumptionAndCapitalised(t *testing.T) {
 	}
 }
 
-// TestAddRealisationSource_GoldExpandsMoneyStock verifies that after adding
-// gold-production pence, UnrealisedSurplusPence decreases by that amount.
-func TestAddRealisationSource_GoldExpandsMoneyStock(t *testing.T) {
+// TestAddRealisationSource_GoldRealisesSurplus verifies that after adding
+// gold-production pence, UnrealisedSurplusPence decreases by that amount. It says
+// nothing of the money-stock: annual gold may only replace worn money.
+func TestAddRealisationSource_GoldRealisesSurplus(t *testing.T) {
 	t.Parallel()
 	sc := reproduction.SurplusCirculation{
 		ID:                     reproduction.NewSurplusCirculationID(),

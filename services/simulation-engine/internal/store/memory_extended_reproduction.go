@@ -218,32 +218,21 @@ func (m *Memory) CreateMultiPeriodScheme(_ context.Context, mp repro.MultiPeriod
 		curr := schemes[i]
 		cycle := int64(i)
 
-		var deptICompPrev, deptICompCurr, deptIICompPrev, deptIICompCurr int64
-		if prev.DepartmentI != nil {
-			deptICompPrev = repro.ComputeCompositionBps(*prev.DepartmentI)
-		}
+		var deptIComp, deptIIComp int64
 		if curr.DepartmentI != nil {
-			deptICompCurr = repro.ComputeCompositionBps(*curr.DepartmentI)
-		}
-		if prev.DepartmentII != nil {
-			deptIICompPrev = repro.ComputeCompositionBps(*prev.DepartmentII)
+			deptIComp = repro.ComputeCompositionBps(*curr.DepartmentI)
 		}
 		if curr.DepartmentII != nil {
-			deptIICompCurr = repro.ComputeCompositionBps(*curr.DepartmentII)
+			deptIIComp = repro.ComputeCompositionBps(*curr.DepartmentII)
 		}
-
-		// Social composition: average of dept I and dept II compositions in the current period.
-		socialComp := (deptICompCurr + deptIICompCurr) / 2
-		_ = deptICompPrev
-		_ = deptIICompPrev
 
 		cs := repro.CompositionShift{
 			ID:                   repro.NewCompositionShiftID(),
 			MultiPeriodID:        mp.ID,
 			CycleNumber:          cycle,
-			DeptICompositionBps:  deptICompCurr,
-			DeptIICompositionBps: deptIICompCurr,
-			SocialCompositionBps: socialComp,
+			DeptICompositionBps:  deptIComp,
+			DeptIICompositionBps: deptIIComp,
+			SocialCompositionBps: repro.ComputeSocialCompositionBps(curr.DepartmentI, curr.DepartmentII),
 		}
 		m.extendedRepro.compShifts[mp.ID] = append(m.extendedRepro.compShifts[mp.ID], cs)
 
