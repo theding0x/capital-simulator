@@ -3361,7 +3361,7 @@ func scanStageBlock(scan func(...any) error) (circulation.StageBlock, error) {
 // FieldSnapshot implements IndustrialCapitalStore for the Atlas Observatory.
 func (m *MySQL) FieldSnapshot(ctx context.Context) ([]circulation.FieldCapital, error) {
 	const q = `
-SELECT ic.id, ic.total_pence, ic.status, ic.turnover_number,
+SELECT ic.id, ic.total_pence, ic.stagnation_tolerance_ticks, ic.turnover_number,
        sd.money_pence, sd.production_pence, sd.commodity_pence,
        sdi.demand_pence, sdi.excess_pence
 FROM industrial_capitals ic
@@ -3382,6 +3382,12 @@ LEFT JOIN (
     ) lp ON lp.industrial_capital_id = d.industrial_capital_id AND lp.mp = d.period
 ) sdi ON sdi.industrial_capital_id = ic.id
 ORDER BY ic.id`
+	// Status is derived from the open blocks, not read from the row.
+	blocks, err := m.openBlocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := m.now().UTC()
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -3390,18 +3396,20 @@ ORDER BY ic.id`
 	out := []circulation.FieldCapital{}
 	for rows.Next() {
 		var (
-			id, status        string
+			id                string
+			tolerance         int64
 			total, turnover   int64
 			money, prod, comm sql.NullInt64
 			demand, excess    sql.NullInt64
 		)
-		if err := rows.Scan(&id, &total, &status, &turnover, &money, &prod, &comm, &demand, &excess); err != nil {
+		if err := rows.Scan(&id, &total, &tolerance, &turnover, &money, &prod, &comm, &demand, &excess); err != nil {
 			return nil, err
 		}
 		fc := circulation.FieldCapital{
-			ID:             circulation.IndustrialCapitalID(id),
-			TotalPence:     circulation.Pence(total),
-			Status:         circulation.IndustrialCapitalStatus(status),
+			ID:         circulation.IndustrialCapitalID(id),
+			TotalPence: circulation.Pence(total),
+			Status: circulation.IndustrialCapital{StagnationToleranceTicks: tolerance}.
+				StatusAt(blocks[circulation.IndustrialCapitalID(id)], now),
 			MoneyPence:     circulation.Pence(total), // default when no distribution
 			TurnoverNumber: turnover,
 		}
