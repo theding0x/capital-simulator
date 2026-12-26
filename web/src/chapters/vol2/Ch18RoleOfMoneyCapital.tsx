@@ -61,7 +61,8 @@ function ApportionmentPie() {
         Money-Stock Apportionment — {appt.period}
       </p>
       <p className="ch18-widget-subtitle">
-        Total M = {penceToPounds(total)} distributed across departments and funds
+        Total M = {penceToPounds(total)} distributed across departments and funds.
+        Illustrative figures: Ch. 18 gives no apportionment.
       </p>
       <div className="ch18-bars">
         {bars.map((b) => {
@@ -198,7 +199,7 @@ function TwoDeptFlowDiagram() {
 
   const flowLabel = settlement
     ? penceToPounds(settlement.settled_pence)
-    : "£208";
+    : "£2.0k";
 
   return (
     <div className="ch18-widget">
@@ -235,7 +236,7 @@ function TwoDeptFlowDiagram() {
       <p className="ch18-note">
         {settlement
           ? `Period ${settlement.period}: I(v+s)→IIc = ${flowLabel}; IIc→I = ${flowLabel}. Equal flows — simple reproduction.`
-          : "Seed fixtures (1865): I(v+s)→IIc = £208; IIc→I = £208. Equal flows — simple reproduction."}
+          : "Illustrative seed (1865): I(v+s)→IIc = £2,000; IIc→I = £2,000. Equal flows — simple reproduction."}
       </p>
     </div>
   );

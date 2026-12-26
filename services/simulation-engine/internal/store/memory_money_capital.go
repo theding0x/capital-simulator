@@ -201,13 +201,7 @@ func (m *Memory) ListWageRotationFunds(_ context.Context) ([]repro.WageRotationF
 // --- InterDepartmentSettlement ----------------------------------------------
 
 func (m *Memory) CreateInterDepartmentSettlement(_ context.Context, s repro.InterDepartmentSettlement) (repro.InterDepartmentSettlement, error) {
-	if err := s.FromDepartment.Validate(); err != nil {
-		return repro.InterDepartmentSettlement{}, err
-	}
-	if err := s.ToDepartment.Validate(); err != nil {
-		return repro.InterDepartmentSettlement{}, err
-	}
-	if err := s.SettlementPurpose.Validate(); err != nil {
+	if err := s.Validate(); err != nil {
 		return repro.InterDepartmentSettlement{}, err
 	}
 	if s.ID == "" {

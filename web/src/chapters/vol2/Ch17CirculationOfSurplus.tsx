@@ -5,17 +5,15 @@ import "./Ch17CirculationOfSurplus.css";
 
 // Vol. II Ch. 17 — The Circulation of Surplus-Value.
 //
-// The central puzzle: the capitalist class collectively spends money to
-// realise surplus-value as M'. But where does that money come from?
-// Marx identifies five sources — none of which create new value, each of
-// which merely recirculates existing money or defers realisation to a
-// future period.
+// The question: the capitalist class throws into circulation only what it lays
+// out on means of production and labour-power, so where does the money come
+// from that realises its surplus-value? Marx answers it in this chapter: the
+// capitalist class itself throws that money into circulation.
 //
-// Seed fixtures (00053_v2_ch17_seed.sql):
-//   Marx 1871 — 5eed0000000000001701: total surplus £5,000,000 p.a.
-//     - revenue_expenditure: £4,000,000 (80% consumed)
-//     - accumulated_capital:  £950,000  (19% re-capitalised)
-//     - gold_replacement:      £50,000  ( 1% gold reproduction)
+// Seed fixtures (00053, restated by 00135 and 00136), at 240 pence to the pound:
+//   5eed0000000000001701: a capital of £5,000 (£4,000 in means of production,
+//   £1,000 in labour-power) and £1,000 of surplus-value, all realised out of
+//   the capitalists' spending on their own consumption.
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -31,11 +29,11 @@ function basisPointsPct(bp: number): string {
 }
 
 const SOURCES: { key: string; label: string }[] = [
-  { key: "revenue_expenditure",  label: "Revenue expenditure (capitalists consume)" },
-  { key: "accumulated_capital",  label: "Accumulated capital (re-capitalised)" },
-  { key: "gold_replacement",     label: "Gold reproduction (money-commodity)" },
-  { key: "credit_deferred",      label: "Credit / deferred realisation" },
-  { key: "foreign_trade",        label: "Foreign trade (external market)" },
+  { key: "capitalist_consumption", label: "Capitalists' own consumption" },
+  { key: "capitalised_surplus",    label: "Capitalised surplus (accumulation)" },
+  { key: "gold_production",        label: "Gold production" },
+  { key: "credit",                 label: "Credit / deferred realisation" },
+  { key: "foreign_trade",          label: "Foreign trade (external market)" },
 ];
 
 // ── Widget 1 — Realisation puzzle ────────────────────────────────────────────
@@ -45,8 +43,11 @@ function PuzzleBox({ puzzles }: { puzzles: RealisationPuzzle[] }) {
     <div className="ch17-puzzle-box">
       <p className="ch17-section-title">The Realisation Puzzle</p>
       <blockquote className="ch17-quote">
-        "Where does the money come from to realise the aggregate surplus-value?
-        The capitalists cannot conjure it out of nothing."
+        "The general reply has already been given: If a mass of commodities worth
+        x times £1,000 has to circulate, it changes absolutely nothing in the
+        quantity of the money required for this circulation whether the value of
+        this mass of commodities has been produced capitalistically or not. The
+        problem itself therefore does not exist."
         <cite>— Capital, Vol. II, Ch. 17</cite>
       </blockquote>
       {puzzles.length > 0 && (
@@ -56,7 +57,7 @@ function PuzzleBox({ puzzles }: { puzzles: RealisationPuzzle[] }) {
               <span className="ch17-puzzle-statement">{p.puzzle_statement}</span>
               {p.resolved_in_chapter > 0 && (
                 <span className="ch17-puzzle-resolution">
-                  → Resolved in Ch. {p.resolved_in_chapter}
+                  → Answered in Ch. {p.resolved_in_chapter}
                 </span>
               )}
               {p.resolved_in_chapter === 0 && (
@@ -70,22 +71,20 @@ function PuzzleBox({ puzzles }: { puzzles: RealisationPuzzle[] }) {
   );
 }
 
-// ── Widget 2 — Five sources flow ─────────────────────────────────────────────
+// ── Widget 2 — Marx's figures ────────────────────────────────────────────────
 
-const FLOW_BARS: { label: string; pct: number; css: string }[] = [
-  { label: "Revenue expenditure",     pct: 80, css: "bar-revenue" },
-  { label: "Re-capitalised (acc.)",   pct: 19, css: "bar-capital" },
-  { label: "Gold reproduction",       pct:  1, css: "bar-gold"    },
+const FLOW_BARS: { label: string; amount: string; pct: number; css: string }[] = [
+  { label: "Means of production", amount: "£4,000", pct: 80, css: "bar-capital" },
+  { label: "Labour-power",        amount: "£1,000", pct: 20, css: "bar-revenue" },
+  { label: "Surplus-value",       amount: "£1,000", pct: 20, css: "bar-gold"    },
 ];
 
 function FlowDiagram() {
   return (
     <div className="ch17-flow-box">
-      <p className="ch17-section-title">
-        Surplus-Value Flow — Marx's 1871 Illustration
-      </p>
+      <p className="ch17-section-title">Where the Money Comes From — Marx's Figures</p>
       <p className="ch17-flow-subtitle">
-        £5 m surplus-value decomposed by realisation source
+        A capital of £5,000 and £1,000 of surplus-value, as shares of the £5,000
       </p>
       <div className="ch17-bars">
         {FLOW_BARS.map((b) => (
@@ -97,13 +96,14 @@ function FlowDiagram() {
                 style={{ width: `${b.pct}%` }}
               />
             </div>
-            <span className="ch17-bar-pct">{b.pct}%</span>
+            <span className="ch17-bar-pct">{b.amount}</span>
           </div>
         ))}
       </div>
       <p className="ch17-flow-note">
-        Credit and foreign trade defer rather than originate the money-fund.
-        Chapters 20–21 resolve the aggregate reproduction puzzle formally.
+        The capitalists throw into circulation both the £5,000 and the money they
+        spend on their own consumption, and it is with the latter that the £1,000
+        of surplus-value is realised.
       </p>
     </div>
   );
@@ -237,8 +237,8 @@ function SocialAggregateWidget() {
         </div>
       </div>
       <p className="ch17-agg-note">
-        Dept I / II breakdown is the seed placeholder from the 1871 illustration;
-        the full two-department model is formalised in Chs. 20–21.
+        The Dept I / II shares stay unallocated until a Ch. 20 or Ch. 21
+        reproduction tick projects them onto the period.
       </p>
     </div>
   );

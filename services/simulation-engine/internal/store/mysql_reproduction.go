@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"maps"
+	"slices"
 
 	repro "github.com/theding0x/capital-simulator/services/simulation-engine/internal/reproduction"
 )
@@ -148,28 +150,37 @@ func (m *MySQL) RecordRealisationSource(ctx context.Context, id repro.SurplusCir
 	return entry, nil
 }
 
-// SnapshotAggregate returns a SocialCapitalAggregate for the given period.
-// If an explicit aggregate row exists it is returned; otherwise
-// TotalAnnualSurplusPence is derived by summing all SurplusCirculation rows
-// whose period matches.
+// SnapshotAggregate returns a SocialCapitalAggregate for the given period. A
+// stored row with a surplus total is returned as it is. Otherwise the total is
+// taken from the Ch. 16 annual rates of the period, or, when there are none,
+// summed from the period's SurplusCirculation rows.
 func (m *MySQL) SnapshotAggregate(ctx context.Context, period string) (repro.SocialCapitalAggregate, error) {
-	const aggQ = `SELECT period, total_advanced_pence, total_annual_output_pence,
+	const aggQ = `SELECT total_advanced_pence, total_annual_output_pence,
 		total_annual_surplus_pence, department_i_share_bp, department_ii_share_bp
 		FROM social_capital_aggregates WHERE period = ? LIMIT 1`
-	var agg repro.SocialCapitalAggregate
+	agg := repro.SocialCapitalAggregate{Period: period}
 	var totalAdv, totalOut, totalSurp int64
 	err := m.db.QueryRowContext(ctx, aggQ, period).Scan(
-		&agg.Period, &totalAdv, &totalOut, &totalSurp,
+		&totalAdv, &totalOut, &totalSurp,
 		&agg.DepartmentIShareBP, &agg.DepartmentIIShareBP,
 	)
-	if err == nil {
-		agg.TotalAdvancedPence = repro.Pence(totalAdv)
-		agg.TotalAnnualOutputPence = repro.Pence(totalOut)
-		agg.TotalAnnualSurplusPence = repro.Pence(totalSurp)
+	if err != nil && err != sql.ErrNoRows {
+		return repro.SocialCapitalAggregate{}, err
+	}
+	agg.TotalAdvancedPence = repro.Pence(totalAdv)
+	agg.TotalAnnualOutputPence = repro.Pence(totalOut)
+	agg.TotalAnnualSurplusPence = repro.Pence(totalSurp)
+	if totalSurp != 0 {
 		return agg, nil
 	}
-	if err != sql.ErrNoRows {
+
+	annual, found, err := m.AnnualSurplusForPeriod(ctx, period)
+	if err != nil {
 		return repro.SocialCapitalAggregate{}, err
+	}
+	if found {
+		agg.TotalAnnualSurplusPence = annual
+		return agg, nil
 	}
 
 	const deriveQ = `SELECT COALESCE(SUM(total_surplus_pence), 0)
@@ -178,10 +189,41 @@ func (m *MySQL) SnapshotAggregate(ctx context.Context, period string) (repro.Soc
 	if err := m.db.QueryRowContext(ctx, deriveQ, period).Scan(&sumPence); err != nil {
 		return repro.SocialCapitalAggregate{}, err
 	}
-	return repro.SocialCapitalAggregate{
-		Period:                  period,
-		TotalAnnualSurplusPence: repro.Pence(sumPence),
-	}, nil
+	agg.TotalAnnualSurplusPence = repro.Pence(sumPence)
+	return agg, nil
+}
+
+// AnnualSurplusForPeriod sums advance x annual rate over the Ch. 16 records of
+// the period. An advance with several rates for the period counts once, at the
+// one with the highest id.
+func (m *MySQL) AnnualSurplusForPeriod(ctx context.Context, period string) (repro.Pence, bool, error) {
+	const q = `SELECT vca.id, vca.pence, asr.annual_basis_points
+		FROM annual_surplus_rates asr
+		JOIN variable_capital_advances vca ON asr.variable_capital_advance_id = vca.id
+		WHERE asr.period = ? ORDER BY asr.id`
+	rows, err := m.db.QueryContext(ctx, q, period)
+	if err != nil {
+		return 0, false, err
+	}
+	defer rows.Close()
+
+	byAdvance := make(map[string]repro.AnnualAdvance)
+	for rows.Next() {
+		var id string
+		var pence, annualBP int64
+		if err := rows.Scan(&id, &pence, &annualBP); err != nil {
+			return 0, false, err
+		}
+		byAdvance[id] = repro.AnnualAdvance{VariablePence: repro.Pence(pence), AnnualBP: annualBP}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, false, err
+	}
+	total, err := repro.SumAnnualSurplus(slices.Collect(maps.Values(byAdvance)))
+	if err != nil {
+		return 0, false, err
+	}
+	return total, len(byAdvance) > 0, nil
 }
 
 // UpsertAggregateShares writes the Department I/II share split onto the

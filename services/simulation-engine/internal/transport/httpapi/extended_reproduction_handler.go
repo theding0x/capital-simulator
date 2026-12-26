@@ -274,7 +274,8 @@ func (h *Handler) handleTickExtendedScheme(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusNotFound, "scheme not found or departments missing")
 		case errors.Is(err, repro.ErrNegativeAccumulationRate),
 			errors.Is(err, repro.ErrAccumulationRateExceeds100Pct),
-			errors.Is(err, repro.ErrExtendedImbalance):
+			errors.Is(err, repro.ErrExtendedImbalance),
+			errors.Is(err, repro.ErrCapitalOverflow):
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 		default:
 			h.writeServerError(w, err)
@@ -308,7 +309,10 @@ func (h *Handler) handleGetExtendedMoneyRequirement(w http.ResponseWriter, r *ht
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			writeError(w, http.StatusNotFound, "scheme not found")
-		case errors.Is(err, repro.ErrExtendedImbalance):
+		case errors.Is(err, repro.ErrNegativeAccumulationRate),
+			errors.Is(err, repro.ErrAccumulationRateExceeds100Pct),
+			errors.Is(err, repro.ErrExtendedImbalance),
+			errors.Is(err, repro.ErrCapitalOverflow):
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 		default:
 			h.writeServerError(w, err)

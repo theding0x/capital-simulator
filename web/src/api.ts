@@ -2088,7 +2088,7 @@ export const moneyCapitalApi = {
 
 // Vol. II Ch. 17 — The Circulation of Surplus-Value
 export const surplusCirculationApi = {
-  create: (input: { period: string; total_surplus_pence: number }) =>
+  create: (input: { period: string; total_surplus_pence?: number }) =>
     http<import("./types").SurplusCirculation>("/v1/reproduction/surplus-circulations", {
       method: "POST",
       body: JSON.stringify(input),
@@ -2153,7 +2153,7 @@ export const simpleReproductionApi = {
       method: "POST", body: JSON.stringify(input),
     }),
 
-  recordMoneyLoop: (id: string, input: { period: string; is_closed: boolean; net_flow_pence: number }) =>
+  recordMoneyLoop: (id: string, input: { period: string }) =>
     http<import("./types").MoneyClosedLoop>(`/v1/reproduction/simple/schemes/${id}/money-loop`, {
       method: "POST", body: JSON.stringify(input),
     }),

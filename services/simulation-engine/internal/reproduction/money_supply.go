@@ -146,9 +146,8 @@ const (
 	// dominant flow in Marx's two-department scheme: I(v+s) → II(c).
 	PurposeIVplusStoIIC InterDepartmentPurpose = "i_v_plus_s_to_ii_c"
 
-	// PurposeIICtoIForMP — Dept II's constant-capital portion (c) flows back
-	// to Dept I to purchase the means of production it needs. This is the
-	// return flow: II(c) → I.
+	// PurposeIICtoIForMP — Dept II pays Dept I for the means of production
+	// that replace its constant capital (c). This is the return flow: II(c) → I.
 	PurposeIICtoIForMP InterDepartmentPurpose = "ii_c_to_i_for_mp"
 )
 
@@ -315,8 +314,48 @@ type InterDepartmentSettlement struct {
 	FromDepartment    CapitalDepartment           `json:"from_department"`
 	ToDepartment      CapitalDepartment           `json:"to_department"`
 	SettledPence      int64                       `json:"settled_pence"`
-	SettlementPurpose ReservePurpose              `json:"settlement_purpose"`
+	SettlementPurpose InterDepartmentPurpose      `json:"settlement_purpose"`
 	Period            string                      `json:"period"`
+}
+
+// Validate checks the departments, the purpose and that the money flows in the
+// purpose's direction: I -> II for articles of consumption, II -> I for means
+// of production.
+func (s InterDepartmentSettlement) Validate() error {
+	if err := s.FromDepartment.Validate(); err != nil {
+		return err
+	}
+	if err := s.ToDepartment.Validate(); err != nil {
+		return err
+	}
+	if err := s.SettlementPurpose.Validate(); err != nil {
+		return err
+	}
+	from, to := DepartmentI, DepartmentII
+	if s.SettlementPurpose == PurposeIICtoIForMP {
+		from, to = DepartmentII, DepartmentI
+	}
+	if s.FromDepartment != from || s.ToDepartment != to {
+		return ErrInvalidInterDeptPurpose
+	}
+	return nil
+}
+
+// SettlementPurposeFor returns the purpose of a flow between the departments in
+// the given direction. It maps the ReservePurpose values that settlements were
+// recorded with before InterDepartmentPurpose came into use. Any other value is
+// returned unchanged.
+func SettlementPurposeFor(from, to CapitalDepartment, purpose string) InterDepartmentPurpose {
+	switch ReservePurpose(purpose) {
+	case PurposeMeansOfProduction, PurposeArticlesOfConsumption:
+		switch {
+		case from == DepartmentI && to == DepartmentII:
+			return PurposeIVplusStoIIC
+		case from == DepartmentII && to == DepartmentI:
+			return PurposeIICtoIForMP
+		}
+	}
+	return InterDepartmentPurpose(purpose)
 }
 
 // --- helpers ----------------------------------------------------------------

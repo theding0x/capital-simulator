@@ -231,7 +231,7 @@ func TestHandleCreateInterDepartmentSettlement(t *testing.T) {
 			"period": "1865",
 			"from_department": "department_i",
 			"to_department": "department_ii",
-			"settled_pence": 2000000,
+			"settled_pence": 480000,
 			"settlement_purpose": "means_of_production"
 		}`
 		req := httptest.NewRequest(http.MethodPost, "/v1/reproduction/inter-department-settlements", bytes.NewBufferString(body))
