@@ -404,13 +404,13 @@ func (m *MySQL) CreateGeneralLawScenario(ctx context.Context, s simulation.Gener
 	s.CreatedAt = m.now().UTC()
 	const q = `INSERT INTO general_law_scenarios
 		(id, name, constant_capital, variable_capital, surplus_rate, accumulation_rate,
-		 productivity_growth, wage_pence, worker_supply, periods, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 productivity_growth, wage_pence, worker_supply, supply_growth_bp, periods, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(s.ID), s.Name,
 		int64(s.ConstantCapital), int64(s.VariableCapital),
 		s.SurplusRate, s.AccumulationRate, s.ProductivityGrowth,
-		s.WagePence, s.WorkerSupply, s.Periods,
+		s.WagePence, s.WorkerSupply, s.SupplyGrowthBP, s.Periods,
 		s.CreatedAt,
 	)
 	if err != nil {
@@ -421,7 +421,7 @@ func (m *MySQL) CreateGeneralLawScenario(ctx context.Context, s simulation.Gener
 
 func (m *MySQL) GetGeneralLawScenario(ctx context.Context, id simulation.GeneralLawScenarioID) (simulation.GeneralLawScenario, error) {
 	const q = `SELECT id, name, constant_capital, variable_capital, surplus_rate,
-		accumulation_rate, productivity_growth, wage_pence, worker_supply, periods, created_at
+		accumulation_rate, productivity_growth, wage_pence, worker_supply, supply_growth_bp, periods, created_at
 		FROM general_law_scenarios WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	return scanGeneralLawScenario(row.Scan)
@@ -553,7 +553,7 @@ func scanGeneralLawScenario(scan scanFn) (simulation.GeneralLawScenario, error) 
 	var constant, variable int64
 	err := scan(&id, &s.Name, &constant, &variable,
 		&s.SurplusRate, &s.AccumulationRate, &s.ProductivityGrowth,
-		&s.WagePence, &s.WorkerSupply, &s.Periods, &s.CreatedAt)
+		&s.WagePence, &s.WorkerSupply, &s.SupplyGrowthBP, &s.Periods, &s.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return simulation.GeneralLawScenario{}, ErrNotFound
 	}

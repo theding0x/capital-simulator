@@ -1564,6 +1564,7 @@ export interface GeneralLawSnapshot {
   worker_supply: number;
   reserve_army_size: number;
   relative_proportion: number;
+  wage_pence: number;
 }
 
 export interface GeneralLawScenarioInput {
@@ -1575,6 +1576,8 @@ export interface GeneralLawScenarioInput {
   productivity_growth: number;
   wage_pence: number;
   worker_supply: number;
+  /** population growth as a share of capital growth; omitted or 0 means 10000 */
+  supply_growth_bp?: number;
   periods: number;
 }
 
@@ -1588,6 +1591,7 @@ export interface GeneralLawScenarioResult {
   productivity_growth: number;
   wage_pence: number;
   worker_supply: number;
+  supply_growth_bp: number;
   periods: number;
   created_at: string;
   series: GeneralLawSnapshot[];
