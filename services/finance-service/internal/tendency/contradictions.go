@@ -28,6 +28,7 @@ var (
 	ErrInvalidWritedown         = errors.New("tendency: constant_capital_writedown must be between 1 and 99 inclusive")
 	ErrNoCapitalAdvanced        = errors.New("tendency: constant_capital + variable_capital must be positive")
 	ErrInvalidPeriods           = errors.New("tendency: periods must be at least 1")
+	ErrInvalidRevenueShare      = errors.New("tendency: revenue_share must be between 0 and 10000 basis points")
 )
 
 // ContradictionKind enumerates the four faces of the law's internal
@@ -200,21 +201,24 @@ func ComputeOveraccumulation(excessCapital, averageProfitRate, actualProfitRate 
 }
 
 // CapitalConcentration is the §IV value object for the concentration of capital:
-// a single capital grows by accumulating a fraction of itself each period. Each
-// period C ← C + C·SurplusValueRate/10000 (integer arithmetic, truncation per
-// step). Computed on demand, not persisted.
+// a single capital grows out of its own profit. Each period it adds the profit
+// p′·C less the revenue the capitalist consumes, "being equal to the profit
+// minus the revenue consumed by the capitalists". The rate that bounds its
+// growth is the rate of profit on the whole capital, not the rate of
+// surplus-value: the two are equal only if c = 0. Computed on demand, not
+// persisted.
 type CapitalConcentration struct {
-	InitialC         int64 `json:"initial_c"`          // LabourMinutes
-	SurplusValueRate int64 `json:"surplus_value_rate"` // s' in basis points; fraction accumulated each period
-	Periods          int64 `json:"periods"`            // number of accumulation periods
+	InitialC     int64 `json:"initial_c"`     // LabourMinutes
+	ProfitRate   int64 `json:"profit_rate"`   // p′ on the whole capital, in basis points
+	RevenueShare int64 `json:"revenue_share"` // share of profit consumed as revenue, in basis points
+	Periods      int64 `json:"periods"`       // number of accumulation periods
 }
 
-// FinalC is the capital after every accumulation period, growing geometrically
-// at SurplusValueRate per period.
+// FinalC is the capital after every accumulation period.
 func (c CapitalConcentration) FinalC() int64 {
 	capital := c.InitialC
 	for i := int64(0); i < c.Periods; i++ {
-		capital += capital * c.SurplusValueRate / basisPoints
+		capital += c.accumulated(capital)
 	}
 	return capital
 }
@@ -226,17 +230,28 @@ func (c CapitalConcentration) Path() []int64 {
 	capital := c.InitialC
 	path = append(path, capital)
 	for i := int64(0); i < c.Periods; i++ {
-		capital += capital * c.SurplusValueRate / basisPoints
+		capital += c.accumulated(capital)
 		path = append(path, capital)
 	}
 	return path
 }
 
-// Validate returns ErrNegativeMagnitude if any field is negative, and
+// accumulated is the part of one period's profit on capital that is reconverted
+// into capital. Profit and accumulation are each truncated.
+func (c CapitalConcentration) accumulated(capital int64) int64 {
+	profit := capital * c.ProfitRate / basisPoints
+	return profit * (basisPoints - c.RevenueShare) / basisPoints
+}
+
+// Validate returns ErrNegativeMagnitude if any field is negative,
+// ErrInvalidRevenueShare if more than the whole profit is consumed, and
 // ErrInvalidPeriods if Periods < 1.
 func (c CapitalConcentration) Validate() error {
-	if c.InitialC < 0 || c.SurplusValueRate < 0 || c.Periods < 0 {
+	if c.InitialC < 0 || c.ProfitRate < 0 || c.RevenueShare < 0 || c.Periods < 0 {
 		return ErrNegativeMagnitude
+	}
+	if c.RevenueShare > basisPoints {
+		return ErrInvalidRevenueShare
 	}
 	if c.Periods < 1 {
 		return ErrInvalidPeriods
@@ -245,11 +260,12 @@ func (c CapitalConcentration) Validate() error {
 }
 
 // ComputeCapitalConcentration builds and validates a CapitalConcentration.
-func ComputeCapitalConcentration(initialC, surplusValueRate, periods int64) (CapitalConcentration, error) {
+func ComputeCapitalConcentration(initialC, profitRate, revenueShare, periods int64) (CapitalConcentration, error) {
 	c := CapitalConcentration{
-		InitialC:         initialC,
-		SurplusValueRate: surplusValueRate,
-		Periods:          periods,
+		InitialC:     initialC,
+		ProfitRate:   profitRate,
+		RevenueShare: revenueShare,
+		Periods:      periods,
 	}
 	if err := c.Validate(); err != nil {
 		return CapitalConcentration{}, err

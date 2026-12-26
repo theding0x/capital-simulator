@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -228,70 +229,80 @@ func TestOveraccumulation_Validate(t *testing.T) {
 
 // --- §IV CapitalConcentration ---
 
-// TestCapitalConcentration_FinalCAndPath covers §IV: 1,000,000 accumulating 20%
-// of itself each period for 3 periods reaches 1,728,000, with the per-period
-// path [1000000, 1200000, 1440000, 1728000]. FinalC must exceed InitialC.
+// TestCapitalConcentration_FinalCAndPath covers §IV: a capital grows by its
+// profit less the revenue consumed, p′·C − revenue, and by nothing more.
 func TestCapitalConcentration_FinalCAndPath(t *testing.T) {
 	t.Parallel()
-	c := CapitalConcentration{InitialC: 1000000, SurplusValueRate: 2000, Periods: 3}
 
-	if got := c.FinalC(); got != 1728000 {
-		t.Errorf("FinalC() = %d, want 1728000", got)
+	tests := []struct {
+		name string
+		c    CapitalConcentration
+		want []int64
+	}{
+		{
+			"half the profit consumed",
+			CapitalConcentration{InitialC: 1000000, ProfitRate: 2000, RevenueShare: 5000, Periods: 3},
+			[]int64{1000000, 1100000, 1210000, 1331000},
+		},
+		// Ch. 15: "If the mass of the capital = 1,000 and the added labour =
+		// 100, the reproduced capital = 1,100. If the mass = 100 and the added
+		// labour = 20, the reproduced capital = 120 ... yet more can be
+		// accumulated out of 100 than out of 20."
+		{"1,000 at p′ 10%", CapitalConcentration{InitialC: 1000, ProfitRate: 1000, Periods: 1}, []int64{1000, 1100}},
+		{"100 at p′ 20%", CapitalConcentration{InitialC: 100, ProfitRate: 2000, Periods: 1}, []int64{100, 120}},
+		{
+			"whole profit consumed is simple reproduction",
+			CapitalConcentration{InitialC: 1000, ProfitRate: 2000, RevenueShare: 10000, Periods: 2},
+			[]int64{1000, 1000, 1000},
+		},
+		{"no profit", CapitalConcentration{InitialC: 1000, Periods: 1}, []int64{1000, 1000}},
+		{
+			"profit and accumulation truncate",
+			CapitalConcentration{InitialC: 999, ProfitRate: 1000, RevenueShare: 5000, Periods: 1},
+			[]int64{999, 1048},
+		},
 	}
-	if c.FinalC() <= c.InitialC {
-		t.Errorf("FinalC %d must exceed InitialC %d", c.FinalC(), c.InitialC)
-	}
-
-	wantPath := []int64{1000000, 1200000, 1440000, 1728000}
-	path := c.Path()
-	if len(path) != len(wantPath) {
-		t.Fatalf("Path() len = %d, want %d", len(path), len(wantPath))
-	}
-	for i, w := range wantPath {
-		if path[i] != w {
-			t.Errorf("Path()[%d] = %d, want %d", i, path[i], w)
-		}
-	}
-	// Path's last element equals FinalC.
-	if path[len(path)-1] != c.FinalC() {
-		t.Errorf("Path() tail = %d, want FinalC %d", path[len(path)-1], c.FinalC())
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := tc.c.Path()
+			if !slices.Equal(path, tc.want) {
+				t.Errorf("Path() = %v, want %v", path, tc.want)
+			}
+			if got := tc.c.FinalC(); got != tc.want[len(tc.want)-1] {
+				t.Errorf("FinalC() = %d, want %d", got, tc.want[len(tc.want)-1])
+			}
+		})
 	}
 }
 
-// TestCapitalConcentration_Validate covers the happy path, the negative-magnitude
-// boundary, and the Periods<1 invariant via both Validate and the constructor.
+// TestCapitalConcentration_Validate covers the happy path, the magnitude and
+// revenue-share boundaries, and the Periods<1 invariant.
 func TestCapitalConcentration_Validate(t *testing.T) {
 	t.Parallel()
 
-	ok := CapitalConcentration{InitialC: 1000000, SurplusValueRate: 2000, Periods: 3}
-	if err := ok.Validate(); err != nil {
-		t.Errorf("valid concentration: err = %v, want nil", err)
+	tests := []struct {
+		name                           string
+		initialC, rate, share, periods int64
+		want                           error
+	}{
+		{"valid", 1000000, 2000, 5000, 3, nil},
+		{"all consumed", 1000000, 2000, 10000, 3, nil},
+		{"negative capital", -1, 2000, 5000, 3, ErrNegativeMagnitude},
+		{"negative rate", 1000000, -1, 5000, 3, ErrNegativeMagnitude},
+		{"negative share", 1000000, 2000, -1, 3, ErrNegativeMagnitude},
+		{"negative periods", 1000000, 2000, 5000, -1, ErrNegativeMagnitude},
+		{"share beyond the profit", 1000000, 2000, 10001, 3, ErrInvalidRevenueShare},
+		{"zero periods", 1000000, 2000, 5000, 0, ErrInvalidPeriods},
 	}
-
-	for _, neg := range []CapitalConcentration{
-		{InitialC: -1, SurplusValueRate: 2000, Periods: 3},
-		{InitialC: 1000000, SurplusValueRate: -1, Periods: 3},
-		{InitialC: 1000000, SurplusValueRate: 2000, Periods: -1},
-	} {
-		if err := neg.Validate(); !errors.Is(err, ErrNegativeMagnitude) {
-			t.Errorf("%+v: err = %v, want ErrNegativeMagnitude", neg, err)
-		}
-	}
-
-	zeroPeriods := CapitalConcentration{InitialC: 1000000, SurplusValueRate: 2000, Periods: 0}
-	if err := zeroPeriods.Validate(); !errors.Is(err, ErrInvalidPeriods) {
-		t.Errorf("zero periods: err = %v, want ErrInvalidPeriods", err)
-	}
-
-	if _, err := ComputeCapitalConcentration(1000000, 2000, 0); !errors.Is(err, ErrInvalidPeriods) {
-		t.Errorf("ComputeCapitalConcentration(periods=0): err = %v, want ErrInvalidPeriods", err)
-	}
-	c, err := ComputeCapitalConcentration(1000000, 2000, 3)
-	if err != nil {
-		t.Fatalf("ComputeCapitalConcentration: %v", err)
-	}
-	if c.FinalC() != 1728000 {
-		t.Errorf("FinalC() = %d, want 1728000", c.FinalC())
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ComputeCapitalConcentration(tc.initialC, tc.rate, tc.share, tc.periods)
+			if !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 
