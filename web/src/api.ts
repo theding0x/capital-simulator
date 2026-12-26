@@ -2397,7 +2397,7 @@ export const financeApi = {
     }),
   getGeneralProfitRate: (id: string) =>
     http<import("./types").GeneralProfitRateResponse>(`/v1/avgprofit/general-rate/${id}`),
-  createPriceOfProduction: (input: { sphere_name: string; cost_price: number; capital_advanced?: number; general_rate: number; commodity_value: number }) =>
+  createPriceOfProduction: (input: { sphere_name: string; cost_price: number; capital_advanced?: number; general_rate: number; commodity_value: number; variable_capital?: number; social_variable_capital?: number; social_total_capital?: number }) =>
     http<import("./types").PriceOfProductionResponse>("/v1/avgprofit/price-of-production", {
       method: "POST",
       body: JSON.stringify(input),

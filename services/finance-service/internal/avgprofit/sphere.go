@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
@@ -51,8 +52,8 @@ type RateOfSurplusValue int64
 // by the profit-form.
 type SphereProfitRate int64
 
-// LabourPowerIndex is the living labour-minutes set in motion per £100 of total
-// capital. It makes visible the sole origin of surplus-value: the branch with
+// LabourPowerIndex is the living labour-minutes (necessary plus surplus) set in
+// motion per £100 of total capital. It makes visible the sole origin of surplus-value: the branch with
 // the higher v/C index sets more living labour in motion and thus generates more
 // surplus-value per pound of capital advanced.
 type LabourPowerIndex int64
@@ -80,7 +81,12 @@ func NewProductionSphereID() ProductionSphereID {
 // IsZero reports whether id is the empty ProductionSphereID.
 func (id ProductionSphereID) IsZero() bool { return id == "" }
 
-// ProductionSphere is the persisted entity: a branch of production. Inputs are
+// ProductionSphere is the persisted entity: a branch of production. It carries
+// no period of turnover, Ch. 8's second source of unequal rates: s and p′ are
+// those of a single turnover, so spheres compare as annual rates only where
+// their capitals turn over equally often. profit.ComputeAnnualProfitRate (Ch. 4)
+// makes the correction.
+// Inputs are
 // Name, C (total capital), V (variable capital), and SRate (s′ in basis points).
 // The derived fields — ConstantCapital, SurplusValue, IndividualProfitRate,
 // VariablePercent, LabourPowerIndex — are filled by ComputeProductionSphere.
@@ -137,13 +143,25 @@ func variablePercent(v VariableCapital, c TotalCapital) int64 {
 	return int64(v) * 100 / int64(c)
 }
 
-// labourPowerIndex computes (v·money.LabourMinutesPerPound)·100 / C.
-// It measures the living labour-minutes set in motion per £100 of total capital.
-func labourPowerIndex(v VariableCapital, c TotalCapital) LabourPowerIndex {
-	if c <= 0 {
+// LabourPowerIndexOf computes (v+s)·money.LabourMinutesPerPound·100 / C,
+// half-up. Ch. 8 distinguishes variable capital's value as "a certain amount of
+// materialised labour" from its value as an index of the living labour it sets
+// in motion, which "is always greater than the labour which it incorporates":
+// the labour that replaces the wage plus the surplus-labour, v + s. It
+// saturates at MaxInt64 rather than wrapping.
+func LabourPowerIndexOf(v VariableCapital, s SurplusValue, c TotalCapital) LabourPowerIndex {
+	if c <= 0 || v < 0 || s < 0 {
 		return 0
 	}
-	return LabourPowerIndex(int64(v) * money.LabourMinutesPerPound * 100 / int64(c))
+	living, ok := addNonNeg(int64(v), int64(s))
+	if !ok {
+		return math.MaxInt64
+	}
+	idx, ok := mulDivHalfUp(living, money.LabourMinutesPerPound*100, int64(c))
+	if !ok {
+		return math.MaxInt64
+	}
+	return LabourPowerIndex(idx)
 }
 
 // ComputeProductionSphere derives all fields from the user-supplied inputs.
@@ -160,7 +178,7 @@ func ComputeProductionSphere(name string, c TotalCapital, v VariableCapital, sRa
 		SurplusValue:         s,
 		IndividualProfitRate: individualProfitRate(s, c),
 		VariablePercent:      variablePercent(v, c),
-		LabourPowerIndex:     labourPowerIndex(v, c),
+		LabourPowerIndex:     LabourPowerIndexOf(v, s, c),
 	}
 }
 
@@ -176,5 +194,6 @@ func ComputeProductionSphereFromSurplus(name string, c TotalCapital, v VariableC
 	sphere := ComputeProductionSphere(name, c, v, rate)
 	sphere.SurplusValue = s
 	sphere.IndividualProfitRate = individualProfitRate(s, c)
+	sphere.LabourPowerIndex = LabourPowerIndexOf(v, s, c)
 	return sphere
 }

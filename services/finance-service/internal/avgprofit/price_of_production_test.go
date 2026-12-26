@@ -253,3 +253,59 @@ func TestComputePriceOfProduction_ProfitOnCapitalAdvanced(t *testing.T) {
 		t.Errorf("profit, price = %d, %d; want 50, 460", pop.AverageProfit, pop.Price)
 	}
 }
+
+// A capital of exactly the average composition (the four spheres of Ch. 9
+// taken together: C = 5500, v = 720, s' = 100%) sells at its value. The rate
+// is carried rounded at 1309 bp, so p̄'·C is 719.95 and must round to 720.
+func TestComputePriceOfProduction_AverageSphereRounds(t *testing.T) {
+	t.Parallel()
+	pop := ComputePriceOfProduction("social capital", 5500, 5500, 1309, 6220)
+	if pop.AverageProfit != 720 || pop.Deviation != 0 || pop.Composition != KindAverage {
+		t.Errorf("profit, deviation, kind = %d, %d, %q; want 720, 0, average",
+			pop.AverageProfit, pop.Deviation, pop.Composition)
+	}
+}
+
+func TestClassifyByCapital_ComparesProportionsExactly(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		v    VariableCapital
+		c    TotalCapital
+		want CompositionKind
+		avgV int64
+		avgC int64
+	}{
+		{"five spheres I 80c+20v", 20, 100, KindHigher, 110, 500},
+		{"five spheres III 60c+40v", 40, 100, KindLower, 110, 500},
+		{"equal to average 78c+22v", 22, 100, KindAverage, 110, 500},
+		// 720/5500 = 13.09%: a sphere at 13% is not average, though both
+		// truncate to the integer percentage 13.
+		{"13v in 100 against 720/5500", 13, 100, KindHigher, 720, 5500},
+		{"no capital", 0, 0, "", 110, 500},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := ClassifyByCapital(tc.v, tc.c, VariableCapital(tc.avgV), TotalCapital(tc.avgC)); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// With unequal rates of surplus-value the sign of price − value no longer
+// tracks composition; the aggregate must label by c and v. Both capitals here
+// are 80c+20v, so both are of average composition.
+func TestComputeOutlayAggregate_LabelsByCompositionNotDeviation(t *testing.T) {
+	t.Parallel()
+	agg := ComputeSocialCapitalAggregate([]ProductionSphere{
+		ComputeProductionSphere("s' 100%", 100, 20, 10000),
+		ComputeProductionSphere("s' 50%", 100, 20, 5000),
+	})
+	for _, p := range agg.PricesOfProduction {
+		if p.Composition != KindAverage {
+			t.Errorf("deviation %d labelled %q, want average", p.Deviation, p.Composition)
+		}
+	}
+}

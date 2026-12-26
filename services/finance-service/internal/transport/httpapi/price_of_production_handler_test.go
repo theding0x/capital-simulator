@@ -270,3 +270,46 @@ func TestCreatePriceOfProduction_CapitalAdvanced(t *testing.T) {
 		t.Errorf("status = %d, want 422", bad.StatusCode)
 	}
 }
+
+// Given c:v, the record is labelled by composition against the social average
+// (Ch. 9), whatever the deviation: here 80c+20v against 22v in 100, with a
+// commodity value below the price for an unrelated reason.
+func TestCreatePriceOfProduction_CompositionFromCapital(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	body := `{"sphere_name":"s' 150%","cost_price":100,"general_rate":2200,"commodity_value":130,` +
+		`"variable_capital":20,"social_variable_capital":110,"social_total_capital":500}`
+	res, err := http.Post(ts.URL+"/v1/avgprofit/price-of-production", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer res.Body.Close()
+	var pop avgprofit.PriceOfProduction
+	if err := json.NewDecoder(res.Body).Decode(&pop); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if res.StatusCode != http.StatusCreated || pop.Deviation != -8 || pop.Composition != avgprofit.KindHigher {
+		t.Errorf("status, deviation, composition = %d, %d, %q; want 201, -8, higher", res.StatusCode, pop.Deviation, pop.Composition)
+	}
+}
+
+func TestCreatePriceOfProduction_CompositionInputsRejected(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	for name, extra := range map[string]string{
+		"partial":           `"variable_capital":20`,
+		"v exceeds capital": `"variable_capital":200,"social_variable_capital":110,"social_total_capital":500`,
+		"zero social":       `"variable_capital":20,"social_variable_capital":0,"social_total_capital":0`,
+	} {
+		body := `{"sphere_name":"x","cost_price":100,"general_rate":2200,"commodity_value":120,` + extra + `}`
+		res, err := http.Post(ts.URL+"/v1/avgprofit/price-of-production", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status = %d, want 422", name, res.StatusCode)
+		}
+	}
+}

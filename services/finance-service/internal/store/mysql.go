@@ -829,7 +829,7 @@ func scanMagnitudeChange(s rowScanner) (profit.MagnitudeChangeAnalysis, error) {
 func scanProductionSphere(s rowScanner) (avgprofit.ProductionSphere, error) {
 	var (
 		id, name                              string
-		c, v, sRate, cc, sv, ipr, varPct, lpi int64
+		c, v, sRate, cc, sv, ipr, varPct, lpi int64 // lpi is recomputed below
 		createdAt                             time.Time
 	)
 	err := s.Scan(&id, &name, &c, &v, &sRate, &cc, &sv, &ipr, &varPct, &lpi, &createdAt)
@@ -849,7 +849,9 @@ func scanProductionSphere(s rowScanner) (avgprofit.ProductionSphere, error) {
 		SurplusValue:         avgprofit.SurplusValue(sv),
 		IndividualProfitRate: avgprofit.SphereProfitRate(ipr),
 		VariablePercent:      varPct,
-		LabourPowerIndex:     avgprofit.LabourPowerIndex(lpi),
+		// Derived from the row itself, so that spheres recorded before the
+		// index counted surplus-labour (#611) read consistently.
+		LabourPowerIndex: avgprofit.LabourPowerIndexOf(avgprofit.VariableCapital(v), avgprofit.SurplusValue(sv), avgprofit.TotalCapital(c)),
 		CreatedAt:            createdAt,
 	}, nil
 }
