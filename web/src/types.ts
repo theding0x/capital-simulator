@@ -1460,6 +1460,10 @@ export interface AccumulationPeriod {
   new_constant: number;
   new_variable: number;
   revenue: number;
+  /** the youngest layer of the capital: the original, then what it begot */
+  layer_constant_capital: number;
+  layer_variable_capital: number;
+  layer_surplus: number;
 }
 
 export interface ExtendedReproductionInput {

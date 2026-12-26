@@ -152,12 +152,12 @@ export function Ch24AccumulationOfCapital() {
 
       {result && (
         <section className="ch-section">
-          <h2 className="ch-section-title">Results — Accumulated Capital Genealogy</h2>
+          <h2 className="ch-section-title">Results — The Accumulating Capital</h2>
           <p className="ch-description">
-            Each row shows the capital layer entering that period, the surplus it
-            produces, and how that surplus is divided. The next period&apos;s capital is
-            the &ldquo;new capital&rdquo; column — the portion of surplus converted back
-            into means of production and labour-power.
+            Each row shows the whole capital entering that period, the surplus it
+            produces, and how that surplus is divided. The &ldquo;new capital&rdquo; is
+            added to the capital already functioning. The last two columns follow the
+            youngest layer alone: the original capital, then what its surplus begot.
           </p>
 
           <table className="ch-table">
@@ -171,6 +171,8 @@ export function Ch24AccumulationOfCapital() {
                 <th>New v</th>
                 <th>New capital</th>
                 <th>Revenue consumed</th>
+                <th>Youngest layer</th>
+                <th>Its surplus</th>
               </tr>
             </thead>
             <tbody>
@@ -184,6 +186,8 @@ export function Ch24AccumulationOfCapital() {
                   <td>{fmt(c.new_variable)}</td>
                   <td>{fmt(totalNewCapital(c))}</td>
                   <td>{fmt(c.revenue)}</td>
+                  <td>{fmt(c.layer_constant_capital + c.layer_variable_capital)}</td>
+                  <td>{fmt(c.layer_surplus)}</td>
                 </tr>
               ))}
             </tbody>
@@ -192,8 +196,7 @@ export function Ch24AccumulationOfCapital() {
           {result.accum_rate === 1.0 && (
             <p className="ch-description" style={{ marginTop: "1rem" }}>
               Under full accumulation the entire surplus-value is converted to capital
-              — revenue = 0 each period. Capital grows by compounding the accumulated
-              fraction, not the total stock.
+              — revenue = 0 each period.
             </p>
           )}
         </section>
