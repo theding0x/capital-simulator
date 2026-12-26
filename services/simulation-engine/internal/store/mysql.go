@@ -3366,6 +3366,25 @@ func (m *MySQL) AccumulateCapital(ctx context.Context, id circulation.Industrial
 		money = newTotal
 	}
 
+	// The latest c+v and s grow with the capital, as in the memory store.
+	var sdiID string
+	var demand, excess int64
+	err = tx.QueryRowContext(ctx,
+		`SELECT id, demand_pence, excess_pence FROM supply_demand_imbalances
+		 WHERE industrial_capital_id = ? ORDER BY period DESC LIMIT 1 FOR UPDATE`, string(id)).Scan(&sdiID, &demand, &excess)
+	if err != nil && err != sql.ErrNoRows {
+		return circulation.IndustrialCapital{}, err
+	}
+	if err == nil && oldTotal > 0 {
+		d := enlarge(circulation.Pence(demand), circulation.Pence(newTotal), circulation.Pence(oldTotal))
+		e := enlarge(circulation.Pence(excess), circulation.Pence(newTotal), circulation.Pence(oldTotal))
+		if _, err = tx.ExecContext(ctx,
+			`UPDATE supply_demand_imbalances SET demand_pence = ?, supply_pence = ?, excess_pence = ? WHERE id = ?`,
+			int64(d), int64(d+e), int64(e), sdiID); err != nil {
+			return circulation.IndustrialCapital{}, err
+		}
+	}
+
 	now := time.Now().UTC()
 	if _, err = tx.ExecContext(ctx,
 		`UPDATE industrial_capitals SET total_pence = ?, updated_at = ? WHERE id = ?`,
