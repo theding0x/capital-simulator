@@ -23,6 +23,9 @@ type crisisRequest struct {
 type contradictionRequest struct {
 	Kind string `json:"kind"`
 	Note string `json:"note"`
+	// RateMassID, for falling_rate_rising_mass only, derives IsCoexistent from
+	// a stored rate-mass comparison.
+	RateMassID string `json:"rate_mass_id"`
 }
 
 // CreateCrisis handles POST /v1/tendency/crisis. Returns 400 on bad JSON, 422 on
@@ -91,6 +94,19 @@ func (h *Handler) CreateInternalContradiction(w http.ResponseWriter, r *http.Req
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+
+	if req.RateMassID != "" {
+		if contradiction.Kind != tendency.KindFallingRateRisingMass {
+			writeError(w, http.StatusUnprocessableEntity, "rate_mass_id applies only to falling_rate_rising_mass")
+			return
+		}
+		rm, err := h.Store.GetRateMassContradiction(r.Context(), tendency.RateMassContradictionID(req.RateMassID))
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		contradiction = tendency.NewRateMassInternalContradiction(rm, req.Note)
 	}
 
 	saved, err := h.Store.CreateInternalContradiction(r.Context(), contradiction)

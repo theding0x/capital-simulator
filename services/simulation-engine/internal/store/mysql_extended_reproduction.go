@@ -409,7 +409,7 @@ func (m *MySQL) CreateMultiPeriodScheme(ctx context.Context, mp repro.MultiPerio
 		if curr.DepartmentII != nil {
 			deptIIComp = repro.ComputeCompositionBps(*curr.DepartmentII)
 		}
-		socialComp := (deptIComp + deptIIComp) / 2
+		socialComp := repro.ComputeSocialCompositionBps(curr.DepartmentI, curr.DepartmentII)
 
 		csID := repro.NewCompositionShiftID()
 		if _, err := tx.ExecContext(ctx,

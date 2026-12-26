@@ -262,6 +262,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("GET /v1/fixed-items/{id}", h.GetFixedItem)
 	s.HandleFunc("POST /v1/fixed-items/{id}/subcomponents", h.RecordSubcomponent)
 	s.HandleFunc("POST /v1/fixed-items/{id}/wear", h.RecordWear)
+	s.HandleFunc("POST /v1/fixed-items/{id}/wear/auto", h.RecordAutoWear)
 	s.HandleFunc("GET /v1/fixed-items/{id}/sinking-fund", h.GetSinkingFund)
 	s.HandleFunc("POST /v1/fixed-items/{id}/repairs", h.RecordRepair)
 	s.HandleFunc("POST /v1/fixed-items/{id}/reinvestments", h.RecordReinvestment)

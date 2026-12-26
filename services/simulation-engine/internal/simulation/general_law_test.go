@@ -514,3 +514,57 @@ func TestCentralisation_NegativeFirmsAbsorbed(t *testing.T) {
 		t.Errorf("err = %v, want ErrCentralisationNegative", err)
 	}
 }
+
+// §1, composition unchanged: "the requirements of accumulating capital may
+// exceed the increase of labour power or of the number of labourers; the demand
+// for labourers may exceed the supply, and, therefore, wages may rise." Seed
+// …2501: the population grows at 80% of the pace of capital (a calibration), so
+// the reserve is absorbed and the wage is then bid up.
+func TestRunGeneralLaw_UnchangedCompositionAbsorbsReserve(t *testing.T) {
+	t.Parallel()
+	s := simulation.GeneralLawScenario{
+		ConstantCapital:  8000,
+		VariableCapital:  2000,
+		SurplusRate:      1.0,
+		AccumulationRate: 1.0,
+		WagePence:        200,
+		WorkerSupply:     11,
+		SupplyGrowthBP:   8000,
+		Periods:          8,
+	}
+	snaps := simulation.RunGeneralLaw(s)
+	first, last := snaps[0], snaps[len(snaps)-1]
+	if first.ReserveArmySize != 1 || first.WagePence != 200 {
+		t.Fatalf("opening: reserve %d, wage %d; want 1 and 200", first.ReserveArmySize, first.WagePence)
+	}
+	if last.ReserveArmySize != 0 || last.WagePence <= 200 {
+		t.Errorf("last: reserve %d, wage %d; want 0 and a wage above 200", last.ReserveArmySize, last.WagePence)
+	}
+	for _, sn := range snaps {
+		if math.Abs(sn.OrganicComposition-first.OrganicComposition) > 0.0001 { // whole-pence rounding
+			t.Errorf("period %d: composition %v changed", sn.Period, sn.OrganicComposition)
+		}
+		if sn.Workers > sn.WorkerSupply || sn.ReserveArmySize != sn.WorkerSupply-sn.Workers {
+			t.Errorf("period %d: workers %d, supply %d, reserve %d", sn.Period, sn.Workers, sn.WorkerSupply, sn.ReserveArmySize)
+		}
+	}
+}
+
+// "A larger part" of the new value going to wages leaves less surplus to
+// accumulate: once the wage is bid up, capital grows more slowly than it would
+// at the old wage.
+func TestRunGeneralLaw_RisingWageSlowsAccumulation(t *testing.T) {
+	t.Parallel()
+	s := simulation.GeneralLawScenario{
+		ConstantCapital: 8000, VariableCapital: 2000, SurplusRate: 1.0, AccumulationRate: 1.0,
+		WagePence: 200, WorkerSupply: 10, SupplyGrowthBP: 1, Periods: 3,
+	}
+	snaps := simulation.RunGeneralLaw(s)
+	growth := func(i int) float64 {
+		return float64(snaps[i+1].ConstantCapital+snaps[i+1].VariableCapital) /
+			float64(snaps[i].ConstantCapital+snaps[i].VariableCapital)
+	}
+	if growth(1) >= growth(0) {
+		t.Errorf("growth %v → %v, want slower after the wage rises", growth(0), growth(1))
+	}
+}

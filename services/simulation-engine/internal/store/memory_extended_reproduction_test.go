@@ -201,8 +201,8 @@ func TestMemoryExtendedReproduction_CreateReinvestment_AndList(t *testing.T) {
 	r := repro.Reinvestment{
 		SchemeID:             s.ID,
 		Department:           repro.DepartmentI,
-		DeltaConstantPence:   333_333,
-		DeltaVariablePence:   166_667,
+		DeltaConstantPence:   400_000,
+		DeltaVariablePence:   100_000,
 		ConsumedSurplusPence: 500_000,
 		CycleNumber:          1,
 	}
@@ -224,8 +224,8 @@ func TestMemoryExtendedReproduction_CreateReinvestment_AndList(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("expected 1 reinvestment, got %d", len(list))
 	}
-	if list[0].DeltaConstantPence != 333_333 {
-		t.Fatalf("DeltaConstantPence: want 333_333, got %d", list[0].DeltaConstantPence)
+	if list[0].DeltaConstantPence != 400_000 {
+		t.Fatalf("DeltaConstantPence: want 400_000, got %d", list[0].DeltaConstantPence)
 	}
 }
 
@@ -398,10 +398,9 @@ func TestMemoryExtendedReproduction_CreateMultiPeriodScheme(t *testing.T) {
 	// Build s1: Marx's Year I baseline (4000c+1000v+1000s, 1500c+750v+750s).
 	s1 := buildExtendedSchemeWithDepts(t, mem, 5000, 3000)
 
-	// Build s2: Year II with larger capitals (representing growth from accumulation).
-	// Dept I grows from 6_000_000 to ~6_500_000 (≈8.3% growth).
-	// Dept II grows from 3_000_000 to ~3_225_000 (≈7.5% growth).
-	// Dept I grows faster in this pair (8.3% > 7.5%).
+	// Build s2: the capital after year 1 of the first illustration, I
+	// 4,400c + 1,100v + 1,100s and II 1,600c + 800v + 800s. I grows by 10 % and
+	// II by 6.66 %.
 	s2, err := mem.CreateExtendedReproductionScheme(ctx, repro.ExtendedReproductionScheme{
 		ID:                    repro.NewExtendedReproductionSchemeID(),
 		Period:                "Year II",
@@ -411,24 +410,22 @@ func TestMemoryExtendedReproduction_CreateMultiPeriodScheme(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateExtendedReproductionScheme(s2): %v", err)
 	}
-	// Year II Dept I: 4333333c + 1166667v + 1166667s ≈ 6666667 total (c/v≈4)
 	dIS2 := repro.DepartmentalCapital{
 		Department:    repro.DepartmentI,
-		ConstantPence: 4_333_333,
-		VariablePence: 1_166_667,
-		SurplusPence:  1_166_667,
-		TotalPence:    6_666_667,
+		ConstantPence: 4_400_000,
+		VariablePence: 1_100_000,
+		SurplusPence:  1_100_000,
+		TotalPence:    6_600_000,
 	}
 	if _, err := mem.AddExtendedDepartmentToScheme(ctx, s2.ID, dIS2); err != nil {
 		t.Fatalf("AddExtendedDepartmentToScheme(s2, I): %v", err)
 	}
-	// Year II Dept II: 1575000c + 787500v + 787500s = 3_150_000 total
 	dIIS2 := repro.DepartmentalCapital{
 		Department:    repro.DepartmentII,
-		ConstantPence: 1_575_000,
-		VariablePence: 787_500,
-		SurplusPence:  787_500,
-		TotalPence:    3_150_000,
+		ConstantPence: 1_600_000,
+		VariablePence: 800_000,
+		SurplusPence:  800_000,
+		TotalPence:    3_200_000,
 	}
 	if _, err := mem.AddExtendedDepartmentToScheme(ctx, s2.ID, dIIS2); err != nil {
 		t.Fatalf("AddExtendedDepartmentToScheme(s2, II): %v", err)
@@ -472,8 +469,13 @@ func TestMemoryExtendedReproduction_CreateMultiPeriodScheme(t *testing.T) {
 	if len(leads) != 1 {
 		t.Fatalf("expected 1 DepartmentIGrowthLead for two schemes, got %d", len(leads))
 	}
-	// Dept I: 6_000_000 → 6_666_667 ≈ +11.1%; Dept II: 3_000_000 → 3_150_000 = +5%.
-	// Dept I growth > Dept II growth → LeadConfirmed=true.
+	if leads[0].DeptIGrowthBps != 1000 || leads[0].DeptIIGrowthBps != 666 {
+		t.Fatalf("growth: got %d and %d bps, want 1000 and 666", leads[0].DeptIGrowthBps, leads[0].DeptIIGrowthBps)
+	}
+	// The social composition is that of the whole capital, 6,000c / 1,900v.
+	if got := shifts[0].SocialCompositionBps; got != 31578 {
+		t.Fatalf("SocialCompositionBps: want 31578, got %d", got)
+	}
 	if !leads[0].LeadConfirmed {
 		t.Fatalf("expected LeadConfirmed=true: DeptI=%d bps, DeptII=%d bps",
 			leads[0].DeptIGrowthBps, leads[0].DeptIIGrowthBps)

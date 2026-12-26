@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"math"
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/revenue"
@@ -60,6 +61,9 @@ type createAnnualRevenueAccountRequest struct {
 	ConstantCapitalLM    int64 `json:"constant_capital_lm"`
 	WagesShareLM         int64 `json:"wages_share_lm"`
 	ProfitAndRentShareLM int64 `json:"profit_and_rent_share_lm"`
+	// NewValueCreatedLM, when given, is the value being divided: profit and rent
+	// are what wages leave of it. A stated share must then agree.
+	NewValueCreatedLM *int64 `json:"new_value_created_lm"`
 }
 
 // CreateAnnualRevenueAccount handles POST /v1/revenue/annual-accounts. It computes the
@@ -72,6 +76,23 @@ func (h *Handler) CreateAnnualRevenueAccount(w http.ResponseWriter, r *http.Requ
 	}
 	if req.ConstantCapitalLM < 0 || req.WagesShareLM < 0 || req.ProfitAndRentShareLM < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "c, wages, and profit&rent must be >= 0")
+		return
+	}
+	if req.NewValueCreatedLM != nil {
+		rest, err := revenue.DivideNewValue(*req.NewValueCreatedLM, req.WagesShareLM)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if req.ProfitAndRentShareLM != 0 && req.ProfitAndRentShareLM != rest {
+			writeError(w, http.StatusUnprocessableEntity, "wages plus profit and rent must equal new_value_created_lm")
+			return
+		}
+		req.ProfitAndRentShareLM = rest
+	}
+	if req.WagesShareLM > math.MaxInt64-req.ProfitAndRentShareLM ||
+		req.ConstantCapitalLM > math.MaxInt64-req.WagesShareLM-req.ProfitAndRentShareLM {
+		writeError(w, http.StatusUnprocessableEntity, "magnitudes too large")
 		return
 	}
 	newValue := revenue.ComputeNewValueCreated(req.WagesShareLM, req.ProfitAndRentShareLM)

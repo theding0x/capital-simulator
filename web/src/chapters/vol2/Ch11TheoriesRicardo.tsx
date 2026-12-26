@@ -47,17 +47,11 @@ const ERROR_DESC: Record<
     refutation:
       "Partially anticipated by Ch. 8 (constant/variable distinction) and Ch. 9 (aggregate turnover). Full resolution deferred to Vol. III Part Two: prices of production, average rate of profit.",
   },
-  error_ricardo_no_aggregate_turnover: {
-    label: "No Aggregate-Turnover Formula",
-    desc: "Ricardo lacks the Ch. 9 aggregate-turnover formula. Without the mean-average turnover number across heterogeneous capital components, he cannot state the periodicity of capital returns and so cannot distinguish how fixed vs. circulating portions of the same capital contribute to the annual rate of profit.",
+  error_ricardo_material_capital_omitted: {
+    label: "Raw and Auxiliary Materials Vanish",
+    desc: "Capital laid out in raw and auxiliary materials does not appear on either side of Ricardo's division. It cannot be classed with fixed capital, since it circulates as wages do, and placing it beside wages would undo the identification of fixed/circulating with constant/variable.",
     refutation:
-      "Refuted constructively by Ch. 9 AggregateTurnover: AnnualTurnedOverPence may exceed AdvancedTotalPence once the mean-average turnover exceeds unity — a result Ricardo's framework cannot produce.",
-  },
-  error_ricardo_no_value_revolution: {
-    label: "Value Is Not Static within a Turnover",
-    desc: "Ricardo treats the value of means of production as fixed for the duration of a turnover. He cannot account for a change in the value of raw materials mid-turnover that alters MoneyCapitalTiedUp without altering the physical volume of output.",
-    refutation:
-      "Refuted by Ch. 4 ValueRevolutionEvent: a DirectionPence > 0 event on a Means-of-Production component increases MoneyCapitalTiedUp independently of the labour-process — invisible to Ricardo's static value assumption.",
+      "Refuted by Ch. 8 KindForRole invariant: raw and auxiliary materials are circulating capital by their manner of circulation and constant capital in value-formation.",
   },
   // Ch. 19 errors — displayed in the Ch. 19 panel; listed here as undefined so
   // this Record stays exhaustive when the KnownEconomistError union is widened.

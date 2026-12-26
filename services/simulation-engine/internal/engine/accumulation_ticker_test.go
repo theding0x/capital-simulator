@@ -45,10 +45,16 @@ func TestAccumulationTickerGrowsCapital(t *testing.T) {
 		t.Errorf("total after one pass = %d, want 540000", got.TotalPence)
 	}
 
-	// A second pass grows it again (linear in Slice 1).
+	// The enlarged capital advances more and yields more: c+v and s grow with it.
+	field, _ := m.FieldSnapshot(ctx)
+	if field[0].CostPricePence != 432000 || field[0].SurplusPence != 86400 {
+		t.Errorf("c+v = %d, s = %d, want 432000 and 86400", field[0].CostPricePence, field[0].SurplusPence)
+	}
+
+	// So the second pass accumulates from the larger surplus.
 	_, _ = tk.Tick(ctx)
 	got, _ = m.GetIndustrialCapital(ctx, ic.ID)
-	if got.TotalPence != 580000 {
-		t.Errorf("total after two passes = %d, want 580000", got.TotalPence)
+	if got.TotalPence != 583200 {
+		t.Errorf("total after two passes = %d, want 583200", got.TotalPence)
 	}
 }

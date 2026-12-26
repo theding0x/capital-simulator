@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	comp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/composition"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
@@ -16,6 +17,10 @@ func (h *Handler) CreateComponent(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &c); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// The server derives the kind; a kind the client does send must agree.
+	if c.Kind == "" {
+		c.Kind = comp.KindFor(c.Role, c.TransfersValuePiecemeal)
 	}
 	created, err := h.Composition.CreateComponent(r.Context(), c)
 	if err != nil {
@@ -123,6 +128,50 @@ func (h *Handler) RecordWear(w http.ResponseWriter, r *http.Request) {
 	recorded, err := h.Composition.RecordWear(r.Context(), wear)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, recorded)
+}
+
+// RecordAutoWear handles POST /v1/fixed-items/{id}/wear/auto?period_minutes=&speed_bp=.
+// It computes the period's wear from the item (or its subcomponents) and records
+// it. speed_bp defaults to the baseline, 10000.
+func (h *Handler) RecordAutoWear(w http.ResponseWriter, r *http.Request) {
+	id := comp.FixedCapitalItemID(r.PathValue("id"))
+	period, err := strconv.ParseInt(r.URL.Query().Get("period_minutes"), 10, 64)
+	if err != nil || period <= 0 {
+		writeError(w, http.StatusBadRequest, "period_minutes must be a positive integer")
+		return
+	}
+	speed := comp.BaselineSpeedBP
+	if raw := r.URL.Query().Get("speed_bp"); raw != "" {
+		if speed, err = strconv.ParseInt(raw, 10, 64); err != nil || speed < 0 {
+			writeError(w, http.StatusBadRequest, "speed_bp must be a non-negative integer")
+			return
+		}
+	}
+	item, err := h.Composition.GetFixedItem(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "fixed item not found")
+			return
+		}
+		h.writeServerError(w, err)
+		return
+	}
+	subs, err := h.Composition.ListSubcomponents(r.Context(), id)
+	if err != nil {
+		h.writeServerError(w, err)
+		return
+	}
+	wear, err := comp.ComputeItemWear(item, subs, period, speed, comp.WearUse)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	recorded, err := h.Composition.RecordWear(r.Context(), wear)
+	if err != nil {
+		h.writeServerError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, recorded)

@@ -330,6 +330,9 @@ func (e InterDepartmentExchange) Validate() error {
 	if err := e.Kind.Validate(); err != nil {
 		return err
 	}
+	if e.Pence < 0 {
+		return ErrNegativePence
+	}
 	return nil
 }
 
@@ -437,25 +440,28 @@ func ComputeDeficit(deptI, deptII DepartmentalCapital) int64 {
 	return deptI.VplusSPence() - deptII.ConstantPence
 }
 
-// ComputeMoneyClosedLoop derives the net money flow from a set of recorded
-// inter-department exchanges and determines whether the loop is closed.
+// ComputeMoneyClosedLoop derives the net money flow between the departments
+// from a set of recorded exchanges. Each row's From -> To is the direction of
+// the money.
 //
-// Convention: flows from Dept I to Dept II (FromDepartment == DepartmentI)
-// are treated as positive outflows from I; flows from Dept II to Dept I are
-// negative (money returning to I). IsClosed is true when NetFlowPence == 0,
-// confirming money advanced by Dept II returns to its origin within the cycle.
+// Money passing from Dept I to Dept II counts as positive, money passing from
+// Dept II to Dept I as negative. Exchanges within one department, such as
+// Dept I replacing its own constant capital, cross no boundary and are not
+// counted. IsClosed is true when money crossed the boundary and NetFlowPence
+// is 0.
 func ComputeMoneyClosedLoop(exchanges []InterDepartmentExchange) MoneyClosedLoop {
-	var net int64
+	var iToII, iiToI int64
 	for _, ex := range exchanges {
-		if ex.FromDepartment == DepartmentI {
-			net += ex.Pence
-		} else {
-			net -= ex.Pence
+		switch {
+		case ex.FromDepartment == DepartmentI && ex.ToDepartment == DepartmentII:
+			iToII = satAdd(iToII, ex.Pence)
+		case ex.FromDepartment == DepartmentII && ex.ToDepartment == DepartmentI:
+			iiToI = satAdd(iiToI, ex.Pence)
 		}
 	}
 	return MoneyClosedLoop{
-		NetFlowPence: net,
-		IsClosed:     net == 0,
+		NetFlowPence: iToII - iiToI,
+		IsClosed:     iToII == iiToI && iToII > 0,
 	}
 }
 

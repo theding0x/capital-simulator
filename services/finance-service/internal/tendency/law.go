@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"time"
 )
@@ -45,6 +46,7 @@ var (
 	ErrNegativeMagnitude = errors.New("tendency: magnitude must be non-negative")
 	ErrEmptyTrajectory   = errors.New("tendency: trajectory must have at least one period")
 	ErrRateOutOfRange    = errors.New("tendency: rate of profit exceeds the basis-point range")
+	ErrNeedTwoPeriods    = errors.New("tendency: a rate-mass comparison needs a trajectory of at least two periods")
 )
 
 // profitRateBP computes p′ = s/(c+v) in basis points, rounded half-up. Rounding
@@ -243,11 +245,15 @@ func (r RateMassContradiction) Validate() error {
 }
 
 // ComputeRateMassContradiction derives the masses and their signed change from
-// the two (C, rate) states. Mass = C·rate/10000 (integer division). It assigns
-// no ID or timestamp — the store does that on persistence.
+// the two (C, rate) states. Mass = C·rate/10000, half-up, saturating at
+// MaxInt64. It assigns no ID or timestamp — the store does that on persistence.
+//
+// The rate may rise or the mass fall: Ch. 13 calls the bare product of rate and
+// capital "mere tautology" and says each combination is possible. The law is
+// that one rise in composition does both; see RateMassFromTrajectory.
 func ComputeRateMassContradiction(oldC, oldRate, newC, newRate int64) RateMassContradiction {
-	oldMass := oldC * oldRate / basisPoints
-	newMass := newC * newRate / basisPoints
+	oldMass := massOf(oldC, oldRate)
+	newMass := massOf(newC, newRate)
 	return RateMassContradiction{
 		OldC:       oldC,
 		OldRate:    oldRate,
@@ -257,6 +263,45 @@ func ComputeRateMassContradiction(oldC, oldRate, newC, newRate int64) RateMassCo
 		NewMass:    newMass,
 		MassChange: newMass - oldMass,
 	}
+}
+
+func massOf(c, rate int64) int64 {
+	n := new(big.Int).Mul(big.NewInt(c), big.NewInt(rate))
+	n.Add(n, big.NewInt(basisPoints/2))
+	n.Quo(n, big.NewInt(basisPoints))
+	if !n.IsInt64() {
+		return math.MaxInt64
+	}
+	return n.Int64()
+}
+
+// RateFellMassRose reports the contradiction proper: a lower rate of profit
+// together with a greater mass of it.
+func (r RateMassContradiction) RateFellMassRose() bool {
+	return r.NewRate < r.OldRate && r.NewMass > r.OldMass
+}
+
+// RateMassFromTrajectory reads the contradiction out of one change in c and v:
+// the trajectory's first and last periods, C = c + v, the rate of each, and as
+// the mass the surplus-value itself (not C times a rounded rate). It returns
+// ErrNeedTwoPeriods for a trajectory with fewer than two periods.
+func RateMassFromTrajectory(t CompositionTrajectory) (RateMassContradiction, error) {
+	if len(t.Periods) < 2 {
+		return RateMassContradiction{}, ErrNeedTwoPeriods
+	}
+	if err := t.Validate(); err != nil {
+		return RateMassContradiction{}, err
+	}
+	old, cur := t.Periods[0], t.Periods[len(t.Periods)-1]
+	return RateMassContradiction{
+		OldC:       old.ConstantCapital + old.VariableCapital,
+		OldRate:    old.ProfitRate,
+		NewC:       cur.ConstantCapital + cur.VariableCapital,
+		NewRate:    cur.ProfitRate,
+		OldMass:    old.SurplusValue,
+		NewMass:    cur.SurplusValue,
+		MassChange: cur.SurplusValue - old.SurplusValue,
+	}, nil
 }
 
 // AbsoluteOveraccumulation is the limit-case value object: a fresh increment of

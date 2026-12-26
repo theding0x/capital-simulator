@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	comp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/composition"
@@ -20,11 +21,11 @@ func (m *MySQL) CreateComponent(ctx context.Context, c comp.CapitalComponent) (c
 		c.EnteredAt = m.now().UTC()
 	}
 	const q = `INSERT INTO capital_components
-		(id, industrial_capital_id, kind, role, pence, entered_at)
-		VALUES (?, ?, ?, ?, ?, ?)`
+		(id, industrial_capital_id, kind, role, pence, entered_at, transfers_value_piecemeal)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(c.ID), c.IndustrialCapitalID, string(c.Kind), string(c.Role),
-		int64(c.Pence), c.EnteredAt,
+		int64(c.Pence), c.EnteredAt, c.TransfersValuePiecemeal,
 	)
 	if err != nil {
 		if isDuplicateKey(err) {
@@ -37,7 +38,7 @@ func (m *MySQL) CreateComponent(ctx context.Context, c comp.CapitalComponent) (c
 
 // GetComponent retrieves a single capital_component by ID.
 func (m *MySQL) GetComponent(ctx context.Context, id comp.CapitalComponentID) (comp.CapitalComponent, error) {
-	const q = `SELECT id, industrial_capital_id, kind, role, pence, entered_at
+	const q = `SELECT id, industrial_capital_id, kind, role, pence, entered_at, transfers_value_piecemeal
 		FROM capital_components WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	return scanComponent(row.Scan)
@@ -45,7 +46,7 @@ func (m *MySQL) GetComponent(ctx context.Context, id comp.CapitalComponentID) (c
 
 // ListComponents returns capital_components filtered by optional industrialCapitalID, kind, and role.
 func (m *MySQL) ListComponents(ctx context.Context, industrialCapitalID string, kind comp.CapitalKind, role comp.RoleInProcess) ([]comp.CapitalComponent, error) {
-	q := `SELECT id, industrial_capital_id, kind, role, pence, entered_at
+	q := `SELECT id, industrial_capital_id, kind, role, pence, entered_at, transfers_value_piecemeal
 		FROM capital_components WHERE 1=1`
 	var args []any
 	if industrialCapitalID != "" {
@@ -83,7 +84,8 @@ func scanComponent(scan func(...any) error) (comp.CapitalComponent, error) {
 	var id, icID, kind, role string
 	var pence int64
 	var enteredAt time.Time
-	if err := scan(&id, &icID, &kind, &role, &pence, &enteredAt); err != nil {
+	var piecemeal bool
+	if err := scan(&id, &icID, &kind, &role, &pence, &enteredAt, &piecemeal); err != nil {
 		if err == sql.ErrNoRows {
 			return comp.CapitalComponent{}, ErrNotFound
 		}
@@ -95,6 +97,7 @@ func scanComponent(scan func(...any) error) (comp.CapitalComponent, error) {
 	c.Role = comp.RoleInProcess(role)
 	c.Pence = comp.Pence(pence)
 	c.EnteredAt = enteredAt.UTC()
+	c.TransfersValuePiecemeal = piecemeal
 	return c, nil
 }
 
@@ -287,15 +290,81 @@ func (m *MySQL) RecordRepair(ctx context.Context, r comp.Repair) (comp.Repair, e
 	}
 
 	if r.Kind == comp.RepairLarge {
-		const qExt = `UPDATE fixed_capital_items
-			SET service_life_minutes = service_life_minutes + ?
-			WHERE id = ?`
-		if _, err = tx.ExecContext(ctx, qExt, r.ServiceLifeExtensionMinutes, string(r.FixedCapitalItemID)); err != nil {
+		item := comp.FixedCapitalItem{}
+		var pence int64
+		err := tx.QueryRowContext(ctx, `SELECT pence_purchased, service_life_minutes
+			FROM fixed_capital_items WHERE id = ? FOR UPDATE`, string(r.FixedCapitalItemID)).
+			Scan(&pence, &item.ServiceLifeMinutes)
+		switch {
+		case errors.Is(err, sql.ErrNoRows): // no such item: the repair row alone is kept
+		case err != nil:
 			return comp.Repair{}, err
+		default:
+			item.PencePurchased = comp.Pence(pence)
+			repaired, err := comp.CapitaliseRepair(item, r)
+			if err != nil {
+				return comp.Repair{}, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE fixed_capital_items
+				SET pence_purchased = ?, service_life_minutes = ? WHERE id = ?`,
+				int64(repaired.PencePurchased), repaired.ServiceLifeMinutes, string(r.FixedCapitalItemID)); err != nil {
+				return comp.Repair{}, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE sinking_funds_for_items SET target_pence = ?
+				WHERE fixed_capital_item_id = ?`,
+				int64(repaired.PencePurchased), string(r.FixedCapitalItemID)); err != nil {
+				return comp.Repair{}, err
+			}
 		}
 	}
 
 	return r, tx.Commit()
+}
+
+// ListFixedItems returns the fixed items of one capital component.
+func (m *MySQL) ListFixedItems(ctx context.Context, componentID comp.CapitalComponentID) ([]comp.FixedCapitalItem, error) {
+	rows, err := m.db.QueryContext(ctx, `SELECT id, capital_component_id, description, pence_purchased,
+		service_life_minutes, wear_model, purchased_at, retired_at
+		FROM fixed_capital_items WHERE capital_component_id = ?`, string(componentID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []comp.FixedCapitalItem{}
+	for rows.Next() {
+		item, err := scanFixedItem(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// ListSubcomponents returns the subcomponents of one fixed item.
+func (m *MySQL) ListSubcomponents(ctx context.Context, itemID comp.FixedCapitalItemID) ([]comp.FixedCapitalSubcomponent, error) {
+	rows, err := m.db.QueryContext(ctx, `SELECT id, fixed_capital_item_id, name, pence,
+		service_life_minutes, wear_model, last_replaced_at
+		FROM fixed_capital_subcomponents WHERE fixed_capital_item_id = ? ORDER BY id`, string(itemID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []comp.FixedCapitalSubcomponent{}
+	for rows.Next() {
+		var sub comp.FixedCapitalSubcomponent
+		var id, item, model string
+		var pence int64
+		if err := rows.Scan(&id, &item, &sub.Name, &pence, &sub.ServiceLifeMinutes, &model, &sub.LastReplacedAt); err != nil {
+			return nil, err
+		}
+		sub.ID = comp.FixedCapitalSubcomponentID(id)
+		sub.FixedCapitalItemID = comp.FixedCapitalItemID(item)
+		sub.Pence = comp.Pence(pence)
+		sub.WearModel = comp.WearModel(model)
+		out = append(out, sub)
+	}
+	return out, rows.Err()
 }
 
 // RecordCirculatingCycle inserts a circulating_cycles row.

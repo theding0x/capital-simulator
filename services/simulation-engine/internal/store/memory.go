@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"math/big"
 	"sort"
 	"strings"
 	"sync"
@@ -103,28 +104,29 @@ func NewMemory() *Memory {
 		extendedRepro:      newMemoryExtendedReproduction(),
 		reproduction: func() *memoryReproduction {
 			r := newMemoryReproduction()
-			// Seed the canonical Ch. 17 realisation puzzle and 100-spinning-mill fixture.
+			// Seed the canonical Ch. 17 realisation puzzle and Marx's figures:
+			// a capital of 5,000 pounds (4,000 in means of production, 1,000 in
+			// labour-power) and 1,000 pounds of surplus-value, at 240 pence
+			// (migrations 00135 and 00136).
 			seedID := repro.SurplusCirculationID("5eed0000000000001701")
 			r.circulations[seedID] = repro.SurplusCirculation{
 				ID:                     seedID,
 				Period:                 "1871",
-				TotalSurplusPence:      50000000,
-				RealisedSurplusPence:   50000000,
+				TotalSurplusPence:      240000,
+				RealisedSurplusPence:   240000,
 				UnrealisedSurplusPence: 0,
 				RealisationSources:     []repro.RealisationSourceEntry{},
 			}
 			r.createdAt[seedID] = time.Now().UTC()
 			r.realisationSources[seedID] = []repro.RealisationSourceEntry{
-				{SurplusCirculationID: seedID, Source: repro.SourceCapitalistConsumption, Pence: 40000000},
-				{SurplusCirculationID: seedID, Source: repro.SourceCapitalisedSurplus, Pence: 9500000},
-				{SurplusCirculationID: seedID, Source: repro.SourceGoldProduction, Pence: 500000},
+				{SurplusCirculationID: seedID, Source: repro.SourceCapitalistConsumption, Pence: 240000},
 			}
 			r.aggregates = []repro.SocialCapitalAggregate{
 				{
 					Period:                  "1871",
-					TotalAdvancedPence:      500000000,
-					TotalAnnualOutputPence:  550000000,
-					TotalAnnualSurplusPence: 50000000,
+					TotalAdvancedPence:      1200000,
+					TotalAnnualOutputPence:  1440000,
+					TotalAnnualSurplusPence: 240000,
 					DepartmentIShareBP:      0,
 					DepartmentIIShareBP:     0,
 				},
@@ -132,8 +134,8 @@ func NewMemory() *Memory {
 			r.realisationPuzzles = []repro.RealisationPuzzle{
 				{
 					SurplusCirculationID: seedID,
-					PuzzleStatement:      "Where does the money come from to realise the aggregate surplus-value of all capitalists? Each individual capitalist can identify buyers for their own output, but at the social level the total money required to purchase C' seems to exceed what was advanced as M. The puzzle dissolves only when we treat total social capital as a whole — formally resolved in the reproduction schemes of Chs. 20-21.",
-					ResolvedInChapter:    20,
+					PuzzleStatement:      "Where does the money come from to realise the surplus-value? Marx answers in Ch. 17: the money needed to circulate commodities does not depend on whether their value was produced capitalistically, so \"The problem itself therefore does not exist\"; and it is the capitalist class itself that throws into circulation the money which realises its surplus-value. Chs. 20-21 carry this into the reproduction schemes.",
+					ResolvedInChapter:    17,
 				},
 			}
 			return r
@@ -1357,6 +1359,7 @@ func (m *Memory) GetIndustrialCapital(_ context.Context, id circulation.Industri
 	if ic.OpenBlocks == nil {
 		ic.OpenBlocks = []circulation.StageBlock{}
 	}
+	ic.Status = ic.StatusAt(ic.OpenBlocks, m.now().UTC())
 	return ic, nil
 }
 
@@ -1368,6 +1371,7 @@ func (m *Memory) ListIndustrialCapitals(_ context.Context, agentID, status, econ
 		if agentID != "" && ic.AgentID != agentID {
 			continue
 		}
+		ic.Status = ic.StatusAt(m.stageBlocks[ic.ID], m.now().UTC())
 		if status != "" && string(ic.Status) != status {
 			continue
 		}
@@ -1382,8 +1386,12 @@ func (m *Memory) ListIndustrialCapitals(_ context.Context, agentID, status, econ
 func (m *Memory) RecordCapitalPart(_ context.Context, id circulation.IndustrialCapitalID, part circulation.CapitalPart) (circulation.CapitalPart, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.industrialCapitals[id]; !ok {
+	ic, ok := m.industrialCapitals[id]
+	if !ok {
 		return circulation.CapitalPart{}, ErrNotFound
+	}
+	if err := ic.AdmitPart(part, m.capitalParts[id], m.stageBlocks[id]); err != nil {
+		return circulation.CapitalPart{}, err
 	}
 	if part.ID.IsZero() {
 		part.ID = circulation.NewCapitalPartID()
@@ -1403,6 +1411,14 @@ func (m *Memory) Snapshot(_ context.Context, id circulation.IndustrialCapitalID,
 	if !ok {
 		return circulation.StageDistribution{}, ErrNotFound
 	}
+	if sd.Total() == 0 && sd.MoneyPence == 0 && sd.ProductionPence == 0 {
+		computed, err := circulation.DistributionFromParts(m.capitalParts[id], ic.TotalPence)
+		if err != nil {
+			return circulation.StageDistribution{}, err
+		}
+		computed.ID, computed.At = sd.ID, sd.At
+		sd = computed
+	}
 	if err := sd.Validate(ic.TotalPence); err != nil {
 		return circulation.StageDistribution{}, err
 	}
@@ -1420,8 +1436,7 @@ func (m *Memory) Snapshot(_ context.Context, id circulation.IndustrialCapitalID,
 func (m *Memory) OpenBlock(_ context.Context, id circulation.IndustrialCapitalID, b circulation.StageBlock) (circulation.StageBlock, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ic, ok := m.industrialCapitals[id]
-	if !ok {
+	if _, ok := m.industrialCapitals[id]; !ok {
 		return circulation.StageBlock{}, ErrNotFound
 	}
 	if b.ID.IsZero() {
@@ -1432,16 +1447,6 @@ func (m *Memory) OpenBlock(_ context.Context, id circulation.IndustrialCapitalID
 		b.OpenedAt = m.now().UTC()
 	}
 	m.stageBlocks[id] = append(m.stageBlocks[id], b)
-	openCount := int64(0)
-	for _, sb := range m.stageBlocks[id] {
-		if sb.IsOpen() {
-			openCount++
-		}
-	}
-	if ic.StagnationToleranceTicks > 0 && openCount > ic.StagnationToleranceTicks {
-		ic.Status = circulation.StatusHalted
-		m.industrialCapitals[id] = ic
-	}
 	return b, nil
 }
 
@@ -1491,6 +1496,9 @@ func (m *Memory) RecordInterlock(_ context.Context, id circulation.IndustrialCap
 	defer m.mu.Unlock()
 	if _, ok := m.industrialCapitals[id]; !ok {
 		return circulation.MetamorphosisInterlock{}, ErrNotFound
+	}
+	if _, ok := m.industrialCapitals[mi.SellerIndustrialCapitalID]; !ok || mi.SellerIndustrialCapitalID == id {
+		return circulation.MetamorphosisInterlock{}, circulation.ErrInterlockCounterparty
 	}
 	if mi.ID.IsZero() {
 		mi.ID = circulation.NewMetamorphosisInterlockID()
@@ -1567,7 +1575,10 @@ func (m *Memory) TickSinkingFund(_ context.Context, id circulation.IndustrialCap
 	if !ok {
 		return circulation.SinkingFund{}, ErrNotFound
 	}
-	sf = sf.Tick()
+	sf, err := sf.Tick()
+	if err != nil {
+		return circulation.SinkingFund{}, err
+	}
 	m.sinkingFunds[id] = sf
 	return sf, nil
 }
@@ -1582,7 +1593,7 @@ func (m *Memory) FieldSnapshot(_ context.Context) ([]circulation.FieldCapital, e
 			ID:             id,
 			TotalPence:     ic.TotalPence,
 			MoneyPence:     ic.TotalPence, // default when no distribution recorded
-			Status:         ic.Status,
+			Status:         ic.StatusAt(m.stageBlocks[id], m.now().UTC()),
 			TurnoverNumber: 1,
 		}
 		if sds := m.stageDistributions[id]; len(sds) > 0 {
@@ -1599,6 +1610,14 @@ func (m *Memory) FieldSnapshot(_ context.Context) ([]circulation.FieldCapital, e
 		out = append(out, fc)
 	}
 	return out, nil
+}
+
+// enlarge returns x × newTotal / oldTotal, rounded half up, for non-negative
+// x and positive totals.
+func enlarge(x, newTotal, oldTotal circulation.Pence) circulation.Pence {
+	n := new(big.Int).Mul(big.NewInt(int64(x)), big.NewInt(int64(newTotal)))
+	n.Add(n, big.NewInt(int64(oldTotal)/2))
+	return circulation.Pence(n.Quo(n, big.NewInt(int64(oldTotal))).Int64())
 }
 
 // AccumulateCapital implements IndustrialCapitalStore (the spiral of accumulation).
@@ -1623,6 +1642,15 @@ func (m *Memory) AccumulateCapital(_ context.Context, id circulation.IndustrialC
 		comm = newTotal - money - prod // absorb integer rounding so the sum == newTotal
 	} else {
 		money = newTotal // default: all value sits as money
+	}
+
+	// The enlarged capital advances more and yields more: its latest c+v and s
+	// grow in the same proportion (Vol. I Ch. 24 §1).
+	if sdis := m.supplyDemand[id]; len(sdis) > 0 && oldTotal > 0 {
+		last := &sdis[len(sdis)-1]
+		last.DemandPence = enlarge(last.DemandPence, newTotal, oldTotal)
+		last.ExcessPence = enlarge(last.ExcessPence, newTotal, oldTotal)
+		last.SupplyPence = last.DemandPence + last.ExcessPence
 	}
 
 	ic.TotalPence = newTotal

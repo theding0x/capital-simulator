@@ -315,23 +315,17 @@ func (h *Handler) CreateInterDepartmentSettlement(w http.ResponseWriter, r *http
 		writeError(w, http.StatusBadRequest, "period is required")
 		return
 	}
+	from := repro.CapitalDepartment(req.FromDepartment)
+	to := repro.CapitalDepartment(req.ToDepartment)
 	s := repro.InterDepartmentSettlement{
 		ID:                repro.NewInterDepartmentSettlementID(),
-		FromDepartment:    repro.CapitalDepartment(req.FromDepartment),
-		ToDepartment:      repro.CapitalDepartment(req.ToDepartment),
+		FromDepartment:    from,
+		ToDepartment:      to,
 		SettledPence:      req.SettledPence,
-		SettlementPurpose: repro.ReservePurpose(req.SettlementPurpose),
+		SettlementPurpose: repro.SettlementPurposeFor(from, to, req.SettlementPurpose),
 		Period:            req.Period,
 	}
-	if err := s.FromDepartment.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.ToDepartment.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.SettlementPurpose.Validate(); err != nil {
+	if err := s.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

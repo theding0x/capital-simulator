@@ -174,14 +174,37 @@ func (m *Memory) RecordRepair(_ context.Context, r comp.Repair) (comp.Repair, er
 	}
 	m.composition.mu.Lock()
 	defer m.composition.mu.Unlock()
-	if r.Kind == comp.RepairLarge {
-		if item, ok := m.composition.fixedItems[r.FixedCapitalItemID]; ok {
-			item.ServiceLifeMinutes += r.ServiceLifeExtensionMinutes
-			m.composition.fixedItems[r.FixedCapitalItemID] = item
+	if item, ok := m.composition.fixedItems[r.FixedCapitalItemID]; ok {
+		repaired, err := comp.CapitaliseRepair(item, r)
+		if err != nil {
+			return comp.Repair{}, err
+		}
+		m.composition.fixedItems[r.FixedCapitalItemID] = repaired
+		if sf, ok := m.composition.sinkingFunds[r.FixedCapitalItemID]; ok && r.Kind == comp.RepairLarge {
+			sf.TargetPence = repaired.PencePurchased
+			m.composition.sinkingFunds[r.FixedCapitalItemID] = sf
 		}
 	}
 	m.composition.repairs[r.FixedCapitalItemID] = append(m.composition.repairs[r.FixedCapitalItemID], r)
 	return r, nil
+}
+
+func (m *Memory) ListFixedItems(_ context.Context, componentID comp.CapitalComponentID) ([]comp.FixedCapitalItem, error) {
+	m.composition.mu.RLock()
+	defer m.composition.mu.RUnlock()
+	out := []comp.FixedCapitalItem{}
+	for _, item := range m.composition.fixedItems {
+		if item.CapitalComponentID == componentID {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func (m *Memory) ListSubcomponents(_ context.Context, itemID comp.FixedCapitalItemID) ([]comp.FixedCapitalSubcomponent, error) {
+	m.composition.mu.RLock()
+	defer m.composition.mu.RUnlock()
+	return append([]comp.FixedCapitalSubcomponent{}, m.composition.subcomponents[itemID]...), nil
 }
 
 func (m *Memory) RecordCirculatingCycle(_ context.Context, c comp.CirculatingCycle) (comp.CirculatingCycle, error) {

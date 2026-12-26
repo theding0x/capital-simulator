@@ -111,8 +111,9 @@ type InternalContradiction struct {
 // an optional note. It returns ErrInvalidContradictionKind if kind is not one of
 // the four named kinds, and sets IsCoexistent = true for every valid kind: the
 // falling rate and rising mass are coexistent by §I, and the others are
-// coexistent manifestations of the same tendency. It assigns no ID or
-// timestamp — the store does that on persistence.
+// coexistent manifestations of the same tendency. That is taken on the
+// chapter's word; NewRateMassInternalContradiction tests it against figures. It
+// assigns no ID or timestamp — the store does that on persistence.
 func NewInternalContradiction(kind ContradictionKind, note string) (InternalContradiction, error) {
 	if !kind.IsValid() {
 		return InternalContradiction{}, ErrInvalidContradictionKind
@@ -122,6 +123,16 @@ func NewInternalContradiction(kind ContradictionKind, note string) (InternalCont
 		IsCoexistent: true,
 		Note:         note,
 	}, nil
+}
+
+// NewRateMassInternalContradiction is the §I contradiction read from figures:
+// IsCoexistent only if the rate fell while the mass rose.
+func NewRateMassInternalContradiction(rm RateMassContradiction, note string) InternalContradiction {
+	return InternalContradiction{
+		Kind:         KindFallingRateRisingMass,
+		IsCoexistent: rm.RateFellMassRose(),
+		Note:         note,
+	}
 }
 
 // Overproduction is the §II value object: the mass of commodities outruns the
@@ -325,6 +336,12 @@ func NewCrisisID() CrisisID {
 // IsZero reports whether id is the empty CrisisID.
 func (id CrisisID) IsZero() bool { return id == "" }
 
+// Limit: nothing derives a Crisis from Overproduction, Overaccumulation or the
+// §IV values. Ch. 15 makes unrealised commodities and excess capital the source
+// of crisis ("Hence the crises"), but here they are computed on their own and
+// the caller states the writedown. The path from contradiction to crisis is not
+// simulated.
+//
 // Crisis is the persisted entity exhibiting the violent resolution of the law's
 // contradiction (Vol. III Ch. 15): a crisis devalues (writes down) a percentage
 // of constant capital, which shrinks c in p′ = s/(c+v) and so tends to raise the

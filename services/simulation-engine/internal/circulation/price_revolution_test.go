@@ -1,10 +1,12 @@
 package circulation_test
 
 // Vol. II Ch. 15 — Effects of a Change of Prices.
-// All fixtures are drawn from Marx's Spinning Mill 1871 example and the
-// 1857-depression-year compound-adjustment example from Ch. 15.
+// Marx's own figures are the £900 of circulating capital of §V (£720 materials,
+// £180 wages). The £370 cotton, yarn-stock and 1857 figures below are
+// illustrative and are not in the chapter.
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -29,7 +31,7 @@ func TestDeriveRevaluedCapital_MPFall20Pct(t *testing.T) {
 		BasisPointsChange:   -2000,
 		OccurredAt:          time.Date(1871, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
-	rc := circulation.DeriveRevaluedCapital(evt, 37000)
+	rc := derive(t, evt, 37000, 37000)
 
 	if rc.OldAdvancePence != 37000 {
 		t.Errorf("OldAdvancePence = %d, want 37000", rc.OldAdvancePence)
@@ -64,7 +66,7 @@ func TestDeriveRevaluedCapital_MPRise20Pct(t *testing.T) {
 		BasisPointsChange:   2000,
 		OccurredAt:          time.Date(1871, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
-	rc := circulation.DeriveRevaluedCapital(evt, 37000)
+	rc := derive(t, evt, 37000, 37000)
 
 	if rc.NewAdvancePence != 44400 {
 		t.Errorf("NewAdvancePence = %d, want 44400", rc.NewAdvancePence)
@@ -102,6 +104,118 @@ func TestRevaluedCapital_Validate_ZeroOldAdvance(t *testing.T) {
 	if err := rc.Validate(); err == nil {
 		t.Error("Validate() should fail for OldAdvancePence == 0")
 	}
+}
+
+// §V, pence at 100 to the pound.
+func TestDeriveRevaluedCapital_Marx900(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name               string
+		bp                 int64
+		affected, wantNew  circulation.Pence
+		wantFree, wantTied circulation.Pence
+	}{
+		// "£450 instead of £900"
+		{"materials and wages fall by one half", -5000, 90000, 45000, 45000, 0},
+		// "£1,350 instead of £900"
+		{"prices rise by one half", 5000, 90000, 135000, 0, 45000},
+		// "reduced to £360 plus £180, or £540. A sum of £360 is therefore released."
+		{"materials alone fall by one half", -5000, 72000, 54000, 36000, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			evt := circulation.ValueRevolutionEvent{
+				ID:                  circulation.NewValueRevolutionEventID(),
+				IndustrialCapitalID: circulation.NewIndustrialCapitalID(),
+				Affecting:           circulation.AffectingMeansOfProduction,
+				BasisPointsChange:   tc.bp,
+			}
+			rc := derive(t, evt, 90000, tc.affected)
+			if rc.NewAdvancePence != tc.wantNew {
+				t.Errorf("NewAdvancePence = %d, want %d", rc.NewAdvancePence, tc.wantNew)
+			}
+			free, tied := rc.MoneyCapital()
+			var gotFree, gotTied circulation.Pence
+			if free != nil {
+				gotFree = free.AmountPence
+			}
+			if tied != nil {
+				gotTied = tied.AmountPence
+			}
+			if gotFree != tc.wantFree || gotTied != tc.wantTied {
+				t.Errorf("set free/tied up = %d/%d, want %d/%d", gotFree, gotTied, tc.wantFree, tc.wantTied)
+			}
+		})
+	}
+}
+
+func TestDeriveRevaluedCapital_RoundsHalfUp(t *testing.T) {
+	t.Parallel()
+	evt := circulation.ValueRevolutionEvent{BasisPointsChange: -5000}
+	if rc := derive(t, evt, 101, 101); rc.NewAdvancePence != 51 {
+		t.Errorf("NewAdvancePence = %d, want 51", rc.NewAdvancePence)
+	}
+}
+
+func TestDeriveRevaluedCapital_Rejects(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		bp            int64
+		old, affected circulation.Pence
+	}{
+		{"affected exceeds advance", -5000, 100, 101},
+		{"zero affected", -5000, 100, 0},
+		{"zero advance", -5000, 0, 0},
+		{"fall beyond the whole price", -10001, 100, 100},
+		{"nothing left to advance", -10000, 100, 100},
+		{"overflowing rise", circulation.MaxPriceChangeBasisPoints + 1, 100, 100},
+		{"overflowing advance", 100, circulation.MaxRevaluationPence + 1, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			evt := circulation.ValueRevolutionEvent{BasisPointsChange: tc.bp}
+			if _, err := circulation.DeriveRevaluedCapital(evt, tc.old, tc.affected); !errors.Is(err, circulation.ErrInvalidRevaluation) {
+				t.Errorf("err = %v, want ErrInvalidRevaluation", err)
+			}
+		})
+	}
+}
+
+func TestParsePeriod(t *testing.T) {
+	t.Parallel()
+	day := func(y int, m time.Month) time.Time { return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC) }
+	tests := []struct {
+		period   string
+		from, to time.Time
+	}{
+		{"1857", day(1857, 1), day(1858, 1)},
+		{"1871-Q1", day(1871, 1), day(1871, 4)},
+		{"1871-Q4", day(1871, 10), day(1872, 1)},
+		{"1871-12", day(1871, 12), day(1872, 1)},
+	}
+	for _, tc := range tests {
+		from, to, err := circulation.ParsePeriod(tc.period)
+		if err != nil || !from.Equal(tc.from) || !to.Equal(tc.to) {
+			t.Errorf("ParsePeriod(%q) = %v, %v, %v", tc.period, from, to, err)
+		}
+	}
+	for _, bad := range []string{"", "all", "1871-Q5", "1871-13", "71", "1871-1"} {
+		if _, _, err := circulation.ParsePeriod(bad); !errors.Is(err, circulation.ErrInvalidPeriod) {
+			t.Errorf("ParsePeriod(%q) err = %v, want ErrInvalidPeriod", bad, err)
+		}
+	}
+}
+
+func derive(t *testing.T, evt circulation.ValueRevolutionEvent, old, affected circulation.Pence) circulation.RevaluedCapital {
+	t.Helper()
+	rc, err := circulation.DeriveRevaluedCapital(evt, old, affected)
+	if err != nil {
+		t.Fatalf("DeriveRevaluedCapital: %v", err)
+	}
+	return rc
 }
 
 // --- RealisedValueDelta -----------------------------------------------------
@@ -292,11 +406,11 @@ func TestSpeculativeHold_Validate_MissingCommodityID(t *testing.T) {
 
 func TestCompoundCapitalAdjustment_Validate_1857Depression(t *testing.T) {
 	t.Parallel()
-	// 1857 depression year: three simultaneous shocks to the Spinning Mill.
+	// Illustrative: three shocks to one mill.
 	// revaluation delta: -7400 (cotton fell, capital freed)
 	// realisation delta: -5000 (output prices also fell)
 	// inventory delta: -2000 (cotton stock paper loss)
-	// net: -14400
+	// net: -7000. Only the losses add; the released advance is not one.
 	cca := circulation.CompoundCapitalAdjustment{
 		ID:                    circulation.NewCompoundCapitalAdjustmentID(),
 		IndustrialCapitalID:   circulation.NewIndustrialCapitalID(),
@@ -304,13 +418,13 @@ func TestCompoundCapitalAdjustment_Validate_1857Depression(t *testing.T) {
 		RevaluationDeltaPence: -7400,
 		RealisationDeltaPence: -5000,
 		InventoryDeltaPence:   -2000,
-		NetEffectPence:        -14400,
+		NetEffectPence:        -7000,
 	}
 	if err := cca.Validate(); err != nil {
 		t.Errorf("Validate() = %v, want nil", err)
 	}
-	if cca.NetEffect() != -14400 {
-		t.Errorf("NetEffect() = %d, want -14400", cca.NetEffect())
+	if cca.NetEffect() != -7000 {
+		t.Errorf("NetEffect() = %d, want -7000", cca.NetEffect())
 	}
 }
 
@@ -320,7 +434,7 @@ func TestCompoundCapitalAdjustment_Validate_NetMismatch(t *testing.T) {
 		RevaluationDeltaPence: -7400,
 		RealisationDeltaPence: -5000,
 		InventoryDeltaPence:   -2000,
-		NetEffectPence:        9999, // wrong: should be -14400
+		NetEffectPence:        9999, // wrong: should be -7000
 	}
 	if err := cca.Validate(); err == nil {
 		t.Error("Validate() should fail when NetEffectPence != sum of deltas")

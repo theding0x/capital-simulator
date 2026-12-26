@@ -100,8 +100,11 @@ func TestSplitSurplus_CompoundSecondCycle(t *testing.T) {
 	}
 }
 
-// § Abraham begat Isaac §1: £10,000 → £2,000 surplus → £400 new surplus → £80 further surplus.
-// First three iterations of RunExtendedReproduction(CapitalStock{8000,2000}, 1.0, 1.0, 0.8, 3).
+// § Abraham begat Isaac §1: "The original capital of £10,000 brings in a
+// surplus-value of £2,000 ... The new capital of £2,000 brings in a
+// surplus-value of £400 ... a further surplus-value of £80." Each layer is the
+// genealogy; "by the side of the newly-formed capital, the original capital
+// continues to reproduce itself", so the total capital and its surplus grow.
 func TestRunExtendedReproduction_AbrahamBegatsIsaac(t *testing.T) {
 	t.Parallel()
 	initial := simulation.CapitalStock{ConstantCapital: 8000, VariableCapital: 2000}
@@ -111,14 +114,37 @@ func TestRunExtendedReproduction_AbrahamBegatsIsaac(t *testing.T) {
 		t.Fatalf("len = %d, want 3", len(cycles))
 	}
 
-	wantSurplus := []simulation.Pence{2000, 400, 80}
+	want := []struct{ layerCapital, layerSurplus, total, surplus simulation.Pence }{
+		{10000, 2000, 10000, 2000},
+		{2000, 400, 12000, 2400},
+		{400, 80, 14400, 2880},
+	}
 	for i, c := range cycles {
 		if c.Period != int64(i+1) {
 			t.Errorf("period[%d] = %d, want %d", i, c.Period, i+1)
 		}
-		if c.SurplusProduced != wantSurplus[i] {
-			t.Errorf("surplus[%d] = %d, want %d", i, c.SurplusProduced, wantSurplus[i])
+		layer := c.LayerCapital.ConstantCapital + c.LayerCapital.VariableCapital
+		total := c.CapitalStock.ConstantCapital + c.CapitalStock.VariableCapital
+		if layer != want[i].layerCapital || c.LayerSurplus != want[i].layerSurplus {
+			t.Errorf("layer %d: capital %d surplus %d, want %d and %d", i+1, layer, c.LayerSurplus, want[i].layerCapital, want[i].layerSurplus)
 		}
+		if total != want[i].total || c.SurplusProduced != want[i].surplus {
+			t.Errorf("period %d: capital %d surplus %d, want %d and %d", i+1, total, c.SurplusProduced, want[i].total, want[i].surplus)
+		}
+	}
+}
+
+// A run that compounds past the representable bound ends early rather than
+// overflowing.
+func TestRunExtendedReproduction_StopsBeforeOverflow(t *testing.T) {
+	t.Parallel()
+	initial := simulation.CapitalStock{ConstantCapital: 0, VariableCapital: simulation.MaxCapitalStock}
+	cycles := simulation.RunExtendedReproduction(initial, simulation.MaxSurplusRate, 1.0, 0, 200)
+	if len(cycles) != 1 {
+		t.Fatalf("len = %d, want 1", len(cycles))
+	}
+	if cycles[0].SurplusProduced <= 0 {
+		t.Errorf("surplus = %d, want positive", cycles[0].SurplusProduced)
 	}
 }
 
@@ -180,29 +206,21 @@ func TestRunExtendedReproduction_ZeroPeriods(t *testing.T) {
 	}
 }
 
-// Ch. 24 (L-W3, cumulative growth): the Abraham-begat-Isaac genealogy's per-period
-// additional capital shrinks (each layer smaller than its parent), but the
-// *cumulative* capital reinvested grows monotonically while any surplus is
-// accumulated (accumRate > 0). Sum the reinvested capital across periods and assert
-// the running total strictly increases — the growth the per-period genealogy hides.
+// Ch. 24 (L-W3): capital grows by the accumulated part, so each period's
+// capital is the one before plus what was accumulated.
 func TestRunExtendedReproduction_CumulativeCapitalGrows(t *testing.T) {
 	t.Parallel()
 	initial := simulation.CapitalStock{ConstantCapital: 8000, VariableCapital: 2000}
-	cycles := simulation.RunExtendedReproduction(initial, 1.0, 1.0, 0.8, 3)
-	if len(cycles) != 3 {
-		t.Fatalf("len = %d, want 3", len(cycles))
+	cycles := simulation.RunExtendedReproduction(initial, 1.0, 0.5, 0.8, 4)
+	if len(cycles) != 4 {
+		t.Fatalf("len = %d, want 4", len(cycles))
 	}
-	var cumulative int64
-	prev := int64(-1)
-	for _, c := range cycles {
-		reinvested := int64(c.NewConstant) + int64(c.NewVariable)
-		if reinvested <= 0 {
-			t.Fatalf("period %d reinvested %d, want > 0 while accumulating", c.Period, reinvested)
+	for i := 1; i < len(cycles); i++ {
+		prev, cur := cycles[i-1], cycles[i]
+		if cur.CapitalStock.ConstantCapital != prev.CapitalStock.ConstantCapital+prev.NewConstant ||
+			cur.CapitalStock.VariableCapital != prev.CapitalStock.VariableCapital+prev.NewVariable ||
+			prev.NewConstant+prev.NewVariable <= 0 {
+			t.Errorf("period %d: stock %+v does not follow %+v", cur.Period, cur.CapitalStock, prev.CapitalStock)
 		}
-		cumulative += reinvested
-		if cumulative <= prev {
-			t.Errorf("period %d: cumulative capital %d did not grow past %d", c.Period, cumulative, prev)
-		}
-		prev = cumulative
 	}
 }

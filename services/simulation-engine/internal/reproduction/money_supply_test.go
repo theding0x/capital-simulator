@@ -1,27 +1,22 @@
 package reproduction_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/reproduction"
 )
 
-// Canonical fixture: "Marxian model economy 1865" as described in Vol. II Ch. 18.
-// All monetary values are in pence (£1 = 240p in pre-decimal sterling).
-// Total social money: £1000 = 1,000,000 pence.
-// Department I reserve (means of production): £400 = 400,000 pence.
-// Department II reserve (articles of consumption): £350 = 350,000 pence.
-// Wage rotation fund: £200 = 200,000 pence.
-// Idle hoard: £50 = 50,000 pence.
-// Money stock: £500 = 500,000 pence; velocity = 2 turnovers/year (20,000 bp).
-// Effective circulation: £1000 = 1,000,000 pence.
+// ILLUSTRATIVE fixture. Vol. II Ch. 18 gives no apportionment, no velocity and
+// no model economy: the £10,000 stock and its 40/35/20/5 split are the spec's.
+// Money is in pence at 240 to the pound, as in seed migration 00137.
 const (
-	fixtureTotalMoneyPence   = 1_000_000
-	fixtureDepIReservePence  = 400_000
-	fixtureDepIIReservePence = 350_000
-	fixtureWageReservePence  = 200_000
-	fixtureIdleHoardPence    = 50_000
-	fixtureMoneyStockPence   = 500_000
+	fixtureTotalMoneyPence   = 2_400_000 // £10,000
+	fixtureDepIReservePence  = 960_000   // £4,000
+	fixtureDepIIReservePence = 840_000   // £3,500
+	fixtureWageReservePence  = 480_000   // £2,000
+	fixtureIdleHoardPence    = 120_000   // £500
+	fixtureMoneyStockPence   = 2_400_000
 	fixtureVelocityBP        = 20_000 // 2 turnovers/year in basis points (1 turnover = 10,000 bp)
 )
 
@@ -65,13 +60,13 @@ func TestValidateApportionment(t *testing.T) {
 
 	t.Run("sum mismatch returns ErrApportionmentMismatch", func(t *testing.T) {
 		t.Parallel()
-		// I=400000 + II=300000 + Wage=200000 + Idle=50000 = 950000 ≠ 1000000
+		// Dept II reduced to £3,000: the parts sum to £9,500, not £10,000.
 		a := reproduction.MoneySupplyApportionment{
 			ID:                    reproduction.NewMoneySupplyApportionmentID(),
 			Period:                "1865",
 			TotalSocialMoneyPence: fixtureTotalMoneyPence,
 			DeptIReservePence:     fixtureDepIReservePence,
-			DeptIIReservePence:    300_000, // deliberately reduced
+			DeptIIReservePence:    720_000, // deliberately reduced
 			WageRotationPence:     fixtureWageReservePence,
 			IdleHoardPence:        fixtureIdleHoardPence,
 		}
@@ -97,7 +92,7 @@ func TestValidateApportionment(t *testing.T) {
 	})
 }
 
-// TestComputeEffectiveCirculatingValue verifies Marx's quantity-theory identity:
+// TestComputeEffectiveCirculatingValue verifies the identity
 // effective_circulation = money_stock × velocity.
 // Velocity is expressed in basis points where 10,000 bp = 1 turnover/year.
 func TestComputeEffectiveCirculatingValue(t *testing.T) {
@@ -145,8 +140,8 @@ func TestCirculatingMoneyMassEffectiveValue(t *testing.T) {
 	if mass.EffectiveCirculatingValuePence != want {
 		t.Fatalf("EffectiveCirculatingValuePence: want %d, got %d", want, mass.EffectiveCirculatingValuePence)
 	}
-	if want != 1_000_000 {
-		t.Fatalf("expected effective value 1000000 for 500000 stock at 2x velocity, got %d", want)
+	if want != 4_800_000 {
+		t.Fatalf("expected effective value 4800000 (£20,000) for 2400000 stock at 2x velocity, got %d", want)
 	}
 }
 
@@ -182,32 +177,51 @@ func TestWageRotationFundFrequency(t *testing.T) {
 	})
 }
 
-// TestInterDepartmentSettlementBalance is a documentation test verifying the
-// balanced-reproduction steady-state: Department I and II settle equal amounts.
-func TestInterDepartmentSettlementBalance(t *testing.T) {
+// TestInterDepartmentSettlementValidate checks that a settlement's money flows
+// in the direction of its purpose: I(v+s) buys articles of consumption from II,
+// and II buys means of production from I for IIc.
+func TestInterDepartmentSettlementValidate(t *testing.T) {
 	t.Parallel()
-	// Under simple reproduction, I→II and II→I exchanges net to zero.
-	// Marx models the aggregate as a self-cancelling inter-department flow.
-	const settlementAmount = int64(2_000_000) // £8,333 ≈ annual inter-dept flow in the 1865 model
-	iToII := reproduction.InterDepartmentSettlement{
-		ID:              reproduction.NewInterDepartmentSettlementID(),
-		Period:          "1865",
-		FromDepartment:  reproduction.DepartmentI,
-		ToDepartment:    reproduction.DepartmentII,
-		SettledPence:    settlementAmount,
-		SettlementPurpose: reproduction.PurposeMeansOfProduction,
+	const (
+		i  = reproduction.DepartmentI
+		ii = reproduction.DepartmentII
+	)
+	cases := []struct {
+		name     string
+		from, to reproduction.CapitalDepartment
+		purpose  reproduction.InterDepartmentPurpose
+		want     error
+	}{
+		{"I(v+s) to II", i, ii, reproduction.PurposeIVplusStoIIC, nil},
+		{"II(c) to I", ii, i, reproduction.PurposeIICtoIForMP, nil},
+		{"I to II buying means of production", i, ii, reproduction.PurposeIICtoIForMP, reproduction.ErrInvalidInterDeptPurpose},
+		{"II to I buying consumption goods", ii, i, reproduction.PurposeIVplusStoIIC, reproduction.ErrInvalidInterDeptPurpose},
+		{"reserve purpose", i, ii, "means_of_production", reproduction.ErrInvalidInterDeptPurpose},
 	}
-	iiToI := reproduction.InterDepartmentSettlement{
-		ID:              reproduction.NewInterDepartmentSettlementID(),
-		Period:          "1865",
-		FromDepartment:  reproduction.DepartmentII,
-		ToDepartment:    reproduction.DepartmentI,
-		SettledPence:    settlementAmount,
-		SettlementPurpose: reproduction.PurposeArticlesOfConsumption,
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := reproduction.InterDepartmentSettlement{FromDepartment: c.from, ToDepartment: c.to, SettlementPurpose: c.purpose}
+			if err := s.Validate(); !errors.Is(err, c.want) {
+				t.Fatalf("Validate: got %v, want %v", err, c.want)
+			}
+		})
 	}
-	if iToII.SettledPence != iiToI.SettledPence {
-		t.Fatalf("expected balanced settlement: I→II %d == II→I %d",
-			iToII.SettledPence, iiToI.SettledPence)
+}
+
+func TestSettlementPurposeFor(t *testing.T) {
+	t.Parallel()
+	got := reproduction.SettlementPurposeFor(reproduction.DepartmentI, reproduction.DepartmentII, "means_of_production")
+	if got != reproduction.PurposeIVplusStoIIC {
+		t.Fatalf("legacy I->II: got %q", got)
+	}
+	got = reproduction.SettlementPurposeFor(reproduction.DepartmentII, reproduction.DepartmentI, "articles_of_consumption")
+	if got != reproduction.PurposeIICtoIForMP {
+		t.Fatalf("legacy II->I: got %q", got)
+	}
+	got = reproduction.SettlementPurposeFor(reproduction.DepartmentI, reproduction.DepartmentII, "wage_payment")
+	if got != "wage_payment" {
+		t.Fatalf("other values stay as given, got %q", got)
 	}
 }
 

@@ -83,30 +83,6 @@ func TestMeanTerm_ScropeThreeComponentExample(t *testing.T) {
 	}
 }
 
-// TestMeanTermWithProfit_ShorterThanWithout verifies the Marx §5 observation that
-// the profit-inclusive mean term is shorter than the profit-discounted term.
-func TestMeanTermWithProfit_ShorterThanWithout(t *testing.T) {
-	t.Parallel()
-
-	at := turnover.AggregateTurnover{
-		Lens:                  turnover.LensMoney,
-		AdvancedTotalPence:    5_000_000,
-		AnnualTurnedOverPence: 3_375_000,
-	}
-	surplusValue := turnover.Pence(500_000)
-
-	withoutProfit := at.MeanTerm()
-	withProfit := at.MeanTermWithProfit(surplusValue)
-
-	// 5000000 × 525600 / 3875000 = 678,193.55 → 678,194.
-	if withProfit != 678_194 {
-		t.Errorf("MeanTermWithProfit = %d, want 678194 (half-up)", withProfit)
-	}
-	if withProfit >= withoutProfit {
-		t.Errorf("profit-inclusive mean term (%d) should be shorter than profit-discounted (%d)", withProfit, withoutProfit)
-	}
-}
-
 // TestValidate_LensEnforcement verifies ErrLensNotHomogeneous is returned for
 // non-money lenses. Only LensMoney is admissible for aggregate turnover.
 func TestValidate_LensEnforcement(t *testing.T) {
@@ -212,5 +188,31 @@ func TestRecomputeAggregate_AnnualTurnoverExceedsAdvance(t *testing.T) {
 	if result.AnnualTurnedOverPence <= result.AdvancedTotalPence {
 		t.Errorf("annual turnover (%d) must exceed advanced total (%d) when circulating capital turns > 1×",
 			result.AnnualTurnedOverPence, result.AdvancedTotalPence)
+	}
+}
+
+// TestMeanTermWithProfit_SixteenMonths is §5's own figure: the "mean term of
+// turnover (16 months)" counts a profit of 7.5 per cent on $50,000, $3,750.
+func TestMeanTermWithProfit_SixteenMonths(t *testing.T) {
+	t.Parallel()
+	at := turnover.AggregateTurnover{AdvancedTotalPence: 5_000_000, AnnualTurnedOverPence: 3_375_000}
+	want := 16 * turnover.YearReferenceMinutes / 12 // 700,800
+	if got := at.MeanTermWithProfit(375_000); got != want {
+		t.Errorf("MeanTermWithProfit = %d, want %d (16 months)", got, want)
+	}
+}
+
+// Annual return and aggregate n round half-up, like every scaled magnitude.
+func TestRecomputeAggregate_RoundsHalfUp(t *testing.T) {
+	t.Parallel()
+	c := turnover.ComponentTurnoverContribution{AdvancedPence: 3, TurnoverNumberBasisPoints: 5_000}
+	if got := c.ComputeAnnualReturn(); got != 2 { // 1.5
+		t.Errorf("ComputeAnnualReturn = %d, want 2", got)
+	}
+	got := turnover.RecomputeAggregate(turnover.AggregateTurnover{}, []turnover.ComponentTurnoverContribution{
+		{AdvancedPence: 3, AnnualReturnPence: 2}, // 6666.67 bp
+	})
+	if got.AggregateNumberBasisPoints != 6_667 {
+		t.Errorf("AggregateNumberBasisPoints = %d, want 6667", got.AggregateNumberBasisPoints)
 	}
 }

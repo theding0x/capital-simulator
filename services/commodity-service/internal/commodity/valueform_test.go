@@ -1,6 +1,9 @@
 package commodity
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func makeIron() Commodity {
 	return Commodity{
@@ -8,7 +11,7 @@ func makeIron() Commodity {
 		Name:           "iron",
 		UseValue:       UseValue{Description: "pig iron for tools", Unit: "cwt"},
 		ConcreteLabour: ConcreteLabour{Kind: "smelting"},
-		SNLTPerUnit:    120, // 2h per cwt
+		SNLTPerUnit:    60, // ½ ton (10 cwt) = 20 yards of linen
 	}
 }
 
@@ -18,7 +21,7 @@ func makeCorn() Commodity {
 		Name:           "corn",
 		UseValue:       UseValue{Description: "corn for food", Unit: "qtr"},
 		ConcreteLabour: ConcreteLabour{Kind: "agriculture"},
-		SNLTPerUnit:    240, // 4h per qtr
+		SNLTPerUnit:    600, // 1 quarter = 20 yards of linen
 	}
 }
 
@@ -28,7 +31,81 @@ func makeGold() Commodity {
 		Name:           "gold",
 		UseValue:       UseValue{Description: "gold as universal equivalent", Unit: "oz"},
 		ConcreteLabour: ConcreteLabour{Kind: "mining"},
-		SNLTPerUnit:    60, // 1h per oz
+		SNLTPerUnit:    300, // 2 oz = 20 yards of linen
+	}
+}
+
+func makeTea() Commodity {
+	return Commodity{ID: "tea-id", Name: "tea", UseValue: UseValue{Description: "tea", Unit: "lb"},
+		ConcreteLabour: ConcreteLabour{Kind: "tea growing"}, SNLTPerUnit: 60} // 10 lbs = 20 yards
+}
+
+func makeCoffee() Commodity {
+	return Commodity{ID: "coffee-id", Name: "coffee", UseValue: UseValue{Description: "coffee", Unit: "lb"},
+		ConcreteLabour: ConcreteLabour{Kind: "coffee growing"}, SNLTPerUnit: 15} // 40 lbs = 20 yards
+}
+
+// marxWorld is the population of Marx's equations in §3, linen included.
+func marxWorld() []Commodity {
+	linen, coat := makeLinen(), makeCoat()
+	linen.ID, coat.ID = "linen-id", "coat-id"
+	return []Commodity{linen, coat, makeTea(), makeCoffee(), makeCorn(), makeGold(), makeIron()}
+}
+
+// Marx's quantities in each commodity's own unit: 1 coat, 10 lbs of tea, 40 lbs
+// of coffee, 1 quarter of corn, 2 ounces of gold, half a ton (10 cwt) of iron.
+var marxQuantities = map[string]Quantity{"coat": 1, "tea": 10, "coffee": 40, "corn": 1, "gold": 2, "iron": 10}
+
+// §3 A–B: "20 yards of linen = 1 coat or = 10 lbs tea or = 40 lbs. coffee or
+// = 1 quarter corn or = 2 ounces gold or = ½ ton iron".
+func TestExpandedFormOf_TwentyYardsOfLinen(t *testing.T) {
+	t.Parallel()
+	world := marxWorld()
+	ef, err := ExpandedFormOf(world[0], 20, world)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ef.RelativeQty != 20 || ef.CommonValue != 600 || len(ef.Equivalents) != len(marxQuantities) {
+		t.Fatalf("qty %v, value %d, %d equivalents", ef.RelativeQty, ef.CommonValue, len(ef.Equivalents))
+	}
+	for _, sf := range ef.Equivalents {
+		if want := marxQuantities[sf.Equivalent.Name]; sf.EquivalentQty != want || sf.CommonValue != 600 {
+			t.Errorf("%s: qty %v value %d, want %v and 600", sf.Equivalent.Name, sf.EquivalentQty, sf.CommonValue, want)
+		}
+	}
+}
+
+// §3 C: every commodity of the list "= 20 yards of linen".
+func TestGeneralFormOf_EqualsTwentyYardsOfLinen(t *testing.T) {
+	t.Parallel()
+	world := marxWorld()
+	gf, err := GeneralFormOf(world[0], 20, world)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gf.Relatives) != len(marxQuantities) {
+		t.Fatalf("%d relatives", len(gf.Relatives))
+	}
+	for _, sf := range gf.Relatives {
+		if want := marxQuantities[sf.Relative.Name]; sf.RelativeQty != want || sf.EquivalentQty != 20 || sf.CommonValue != 600 {
+			t.Errorf("%s: %v = %v linen (value %d), want %v = 20", sf.Relative.Name, sf.RelativeQty, sf.EquivalentQty, sf.CommonValue, want)
+		}
+	}
+}
+
+func TestValueForms_RejectBadQuantity(t *testing.T) {
+	t.Parallel()
+	world := marxWorld()
+	for _, q := range []Quantity{0, -1, Quantity(math.NaN()), Quantity(math.Inf(1)), MaxFormQuantity * 2} {
+		if _, err := SimpleFormOf(world[0], world[1], q); err == nil {
+			t.Errorf("SimpleFormOf(%v): want error", q)
+		}
+		if _, err := ExpandedFormOf(world[0], q, world); err == nil {
+			t.Errorf("ExpandedFormOf(%v): want error", q)
+		}
+		if _, err := GeneralFormOf(world[0], q, world); err == nil {
+			t.Errorf("GeneralFormOf(%v): want error", q)
+		}
 	}
 }
 
@@ -39,22 +116,19 @@ func TestSimpleFormOf(t *testing.T) {
 	coat := makeCoat()
 	coat.ID = "coat-id"
 
-	sf, err := SimpleFormOf(linen, coat)
+	sf, err := SimpleFormOf(linen, coat, 20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if sf.Relative.ID != "linen-id" || sf.Equivalent.ID != "coat-id" {
 		t.Errorf("relative/equivalent mis-assigned: %+v", sf)
 	}
-	// 1 yard linen (30m) = 1/20 coat (600m * 1/20 = 30m)
-	if sf.RelativeQty != 1 {
-		t.Errorf("RelativeQty = %v, want 1", sf.RelativeQty)
+	// §3 A: "20 yards of linen = 1 coat".
+	if sf.RelativeQty != 20 || sf.EquivalentQty != 1 {
+		t.Errorf("%v linen = %v coat, want 20 = 1", sf.RelativeQty, sf.EquivalentQty)
 	}
-	if sf.EquivalentQty != 0.05 {
-		t.Errorf("EquivalentQty = %v, want 0.05", sf.EquivalentQty)
-	}
-	if sf.CommonValue != 30 {
-		t.Errorf("CommonValue = %d, want 30", sf.CommonValue)
+	if sf.CommonValue != linen.Value(20) {
+		t.Errorf("CommonValue = %d, want %d", sf.CommonValue, linen.Value(20))
 	}
 }
 
@@ -68,7 +142,7 @@ func TestExpandedFormOf(t *testing.T) {
 	corn := makeCorn()
 
 	pop := []Commodity{linen, coat, iron, corn}
-	ef, err := ExpandedFormOf(linen, pop)
+	ef, err := ExpandedFormOf(linen, 1, pop)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -102,7 +176,7 @@ func TestExpandedFormOf_SkipsZeroValueCommodities(t *testing.T) {
 	free := makeIron()
 	free.SNLTPerUnit = 0
 
-	ef, err := ExpandedFormOf(linen, []Commodity{linen, coat, free})
+	ef, err := ExpandedFormOf(linen, 1, []Commodity{linen, coat, free})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -120,7 +194,7 @@ func TestGeneralFormOf(t *testing.T) {
 	coat.ID = "coat-id"
 	iron := makeIron()
 
-	gf, err := GeneralFormOf(gold, []Commodity{gold, linen, coat, iron})
+	gf, err := GeneralFormOf(gold, 2, []Commodity{gold, linen, coat, iron})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -142,7 +216,7 @@ func TestGeneralFormOf_RejectsZeroValueEquivalent(t *testing.T) {
 	t.Parallel()
 	dud := makeGold()
 	dud.SNLTPerUnit = 0
-	_, err := GeneralFormOf(dud, []Commodity{makeLinen(), makeCoat()})
+	_, err := GeneralFormOf(dud, 1, []Commodity{makeLinen(), makeCoat()})
 	if err == nil {
 		t.Fatal("expected error when equivalent has no value, got nil")
 	}
@@ -154,7 +228,7 @@ func TestMoneyFormOf(t *testing.T) {
 	linen := makeLinen()
 	coat := makeCoat()
 
-	mf, err := MoneyFormOf(gold, []Commodity{gold, linen, coat})
+	mf, err := MoneyFormOf(gold, 2, []Commodity{gold, linen, coat})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -164,13 +238,13 @@ func TestMoneyFormOf(t *testing.T) {
 	if mf.Equivalent.ID != mf.MoneyCommodity.ID {
 		t.Errorf("MoneyForm.Equivalent should be the money-commodity")
 	}
-	// 1 yard linen (30m) priced in gold (60m/oz) = 0.5 oz
+	// §3 D: "20 yards of linen = 2 ounces of gold", and 1 coat likewise 2 ounces.
 	for _, sf := range mf.Relatives {
-		if sf.Relative.Name == "linen" && sf.EquivalentQty != 0.5 {
-			t.Errorf("1 yard linen in gold = %v oz, want 0.5", sf.EquivalentQty)
+		if sf.Relative.Name == "linen" && sf.RelativeQty != 20 {
+			t.Errorf("linen for 2 oz gold = %v yards, want 20", sf.RelativeQty)
 		}
-		if sf.Relative.Name == "coat" && sf.EquivalentQty != 10 {
-			t.Errorf("1 coat in gold = %v oz, want 10", sf.EquivalentQty)
+		if sf.Relative.Name == "coat" && sf.RelativeQty != 1 {
+			t.Errorf("coats for 2 oz gold = %v, want 1", sf.RelativeQty)
 		}
 	}
 }

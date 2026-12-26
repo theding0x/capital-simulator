@@ -256,13 +256,7 @@ func (m *MySQL) ListWageRotationFunds(ctx context.Context) ([]repro.WageRotation
 // --- InterDepartmentSettlement ----------------------------------------------
 
 func (m *MySQL) CreateInterDepartmentSettlement(ctx context.Context, s repro.InterDepartmentSettlement) (repro.InterDepartmentSettlement, error) {
-	if err := s.FromDepartment.Validate(); err != nil {
-		return repro.InterDepartmentSettlement{}, err
-	}
-	if err := s.ToDepartment.Validate(); err != nil {
-		return repro.InterDepartmentSettlement{}, err
-	}
-	if err := s.SettlementPurpose.Validate(); err != nil {
+	if err := s.Validate(); err != nil {
 		return repro.InterDepartmentSettlement{}, err
 	}
 	if s.ID == "" {
@@ -396,6 +390,6 @@ func scanInterDepartmentSettlement(scan func(...any) error) (repro.InterDepartme
 	s.ID = repro.InterDepartmentSettlementID(id)
 	s.FromDepartment = repro.CapitalDepartment(fromDept)
 	s.ToDepartment = repro.CapitalDepartment(toDept)
-	s.SettlementPurpose = repro.ReservePurpose(settlementPurpose)
+	s.SettlementPurpose = repro.InterDepartmentPurpose(settlementPurpose)
 	return s, nil
 }

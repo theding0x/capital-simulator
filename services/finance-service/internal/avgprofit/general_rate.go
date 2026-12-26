@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"math/bits"
 	"slices"
 	"time"
@@ -150,12 +151,21 @@ type AverageProfit struct {
 }
 
 // ComputeAverageProfit returns the average profit for a capital advanced at
-// the general rate: Amount = c * rate / 10000 (integer truncation).
+// the general rate: Amount = c * rate / 10000, rounded half-up. The rate is
+// itself rounded, so truncating here would lose a unit on the social capital.
+// A product too large for int64 saturates.
 func ComputeAverageProfit(c TotalCapital, rate SphereProfitRate) AverageProfit {
+	var amount int64
+	if c > 0 && rate > 0 {
+		var ok bool
+		if amount, ok = mulDivHalfUp(int64(c), int64(rate), basisPoints); !ok {
+			amount = math.MaxInt64
+		}
+	}
 	return AverageProfit{
 		CapitalAdvanced: c,
 		GeneralRate:     rate,
-		Amount:          Profit(int64(c) * int64(rate) / basisPoints),
+		Amount:          Profit(amount),
 	}
 }
 
@@ -280,6 +290,11 @@ func ComputeOutlayAggregateWithCommercial(outlays []SphereOutlay, commercial Tot
 	profits := allotProfits(g.SumSurplusValues, append(capitals, commercial))
 	merchantProfit := profits[len(outlays)]
 
+	var sumV int64
+	for _, sp := range spheres {
+		sumV += int64(sp.V)
+	}
+
 	pops := make([]PriceOfProduction, 0, len(spheres))
 	var totalValues CommodityValue
 	var totalPrices ProductionPrice
@@ -289,6 +304,9 @@ func ComputeOutlayAggregateWithCommercial(outlays []SphereOutlay, commercial Tot
 		k := CostPrice(int64(o.UsedUpConstant) + int64(o.Sphere.V))
 		value := CommodityValue(int64(k) + int64(o.Sphere.SurplusValue))
 		pop := priceAtProfit("", k, o.Sphere.C, rate, profits[i], value)
+		// Higher and lower composition are a matter of c and v against the
+		// social average, not of which way price departs from value.
+		pop.Composition = ClassifyByCapital(o.Sphere.V, o.Sphere.C, VariableCapital(sumV), g.SumTotalCapitals)
 		pops = append(pops, pop)
 		totalValues += value
 		totalPrices += pop.Price

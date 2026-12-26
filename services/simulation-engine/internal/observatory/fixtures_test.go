@@ -6,7 +6,7 @@ import (
 )
 
 // seedField is the field of 14 capitals exactly as the Atlas loads it at boot
-// (store migrations 00034, 00064, 00069 and 00106).
+// (store migrations 00034, 00064, 00069, 00106 and 00115).
 func seedField() []circulation.FieldCapital {
 	return append(seedTowns(), circulation.FieldCapital{ID: farmID, TotalPence: 400000, MoneyPence: 80000, ProductionPence: 240000, CommodityPence: 80000, CostPricePence: 320000, SurplusPence: 80000, Status: "active", TurnoverNumber: 1})
 }

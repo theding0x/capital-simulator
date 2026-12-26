@@ -1,6 +1,9 @@
 package revenue
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestComputeCostPriceAndActualValue(t *testing.T) {
 	t.Parallel()
@@ -75,5 +78,25 @@ func TestCh50IDsUniqueAndHex(t *testing.T) {
 			}
 			seen[id] = true
 		}
+	}
+}
+
+// Ch. 50: "400c + 100v + 150s = 650"; wages raised to 150 leave "the newly
+// produced value" at 250 and the product at 650, and s falls to 100. The value
+// is given first and divided; it is not the sum of independent revenues.
+func TestDivideNewValue_WageRiseLeavesValueUnchanged(t *testing.T) {
+	t.Parallel()
+	const c, newValue = int64(400), int64(250)
+	for _, tc := range []struct{ wages, wantS int64 }{{100, 150}, {150, 100}} {
+		s, err := DivideNewValue(newValue, tc.wages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s != tc.wantS || ComputeTotalSocialProduct(c, ComputeNewValueCreated(tc.wages, s)) != 650 {
+			t.Errorf("wages %d: s = %d, want %d with product 650", tc.wages, s, tc.wantS)
+		}
+	}
+	if _, err := DivideNewValue(newValue, 251); !errors.Is(err, ErrWagesExceedNewValue) {
+		t.Errorf("err = %v, want ErrWagesExceedNewValue", err)
 	}
 }

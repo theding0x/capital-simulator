@@ -11,7 +11,7 @@ import (
 )
 
 // § spinner example §1: £10,000 capital, s'=100%, full accumulation, 3 periods.
-// Abraham sequence: surplus 2000 → 400 → 80.
+// Abraham sequence: the layers yield 2000 → 400 → 80, the whole 2000 → 2400 → 2880.
 func TestRunExtendedReproduction_AbrahamSequence(t *testing.T) {
 	t.Parallel()
 	body := `{"constant_capital":8000,"variable_capital":2000,"surplus_rate":1.0,"accum_rate":1.0,"composition_ratio":0.8,"periods":3}`
@@ -29,6 +29,7 @@ func TestRunExtendedReproduction_AbrahamSequence(t *testing.T) {
 	var resp struct {
 		Cycles []struct {
 			SurplusProduced int64 `json:"surplus_produced"`
+			LayerSurplus    int64 `json:"layer_surplus"`
 			Revenue         int64 `json:"revenue"`
 		} `json:"cycles"`
 	}
@@ -39,8 +40,11 @@ func TestRunExtendedReproduction_AbrahamSequence(t *testing.T) {
 		t.Fatalf("want 3 cycles, got %d", len(resp.Cycles))
 	}
 
-	wantSurplus := []int64{2000, 400, 80}
+	wantSurplus, wantLayer := []int64{2000, 2400, 2880}, []int64{2000, 400, 80}
 	for i, c := range resp.Cycles {
+		if c.LayerSurplus != wantLayer[i] {
+			t.Errorf("cycle %d: layer_surplus = %d, want %d", i+1, c.LayerSurplus, wantLayer[i])
+		}
 		if c.SurplusProduced != wantSurplus[i] {
 			t.Errorf("cycle %d: surplus_produced = %d, want %d", i+1, c.SurplusProduced, wantSurplus[i])
 		}
@@ -222,5 +226,22 @@ func TestSplitSurplusValue_BadRequest_NegativeSurplus(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d", w.Code)
+	}
+}
+
+func TestRunExtendedReproduction_BadRequest_OutOfBounds(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{
+		`{"variable_capital":2000,"surplus_rate":1,"periods":201}`,
+		`{"variable_capital":2000,"surplus_rate":101,"periods":1}`,
+		`{"variable_capital":2000000000000000,"surplus_rate":1,"periods":1}`,
+		`{"constant_capital":1000000000000000,"variable_capital":1,"surplus_rate":1,"periods":1}`,
+	} {
+		w := httptest.NewRecorder()
+		h := httpapi.New(nil, httpapi.Deps{})
+		h.RunExtendedReproduction(w, httptest.NewRequest(http.MethodPost, "/v1/reproductions/extended", bytes.NewBufferString(body)))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", body, w.Code)
+		}
 	}
 }

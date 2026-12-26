@@ -12,6 +12,14 @@ package avgprofit
 // sets less living labour in motion per pound of total capital — and therefore
 // generates less surplus-value and shows a lower individual rate of profit.
 
+import (
+	"errors"
+	"math/bits"
+)
+
+// ErrCompositionOverflow marks a value composition too large to represent.
+var ErrCompositionOverflow = errors.New("avgprofit: value composition overflows int64")
+
 // CompositionKind names the relation of a branch's organic composition to the
 // social average. HIGHER organic composition means MORE constant capital, i.e. a
 // LOWER variable percent — the branch sets less living labour in motion per £100
@@ -42,6 +50,45 @@ func (t TechnicalComposition) MpPerWorker() int64 {
 		return 0
 	}
 	return t.MeansOfProduction / t.Workers
+}
+
+// ValueComposition expresses a technical composition in value: c is the means
+// of production at unitValue each, v the workers at wage each. The same
+// technique gives a different value composition when the means of production
+// are dearer (Ch. 8's copper and iron). Persisted spheres do not store a
+// technical composition; this is the step from the one to the other.
+func (t TechnicalComposition) ValueComposition(unitValue, wage int64) (OrganicComposition, error) {
+	if t.MeansOfProduction < 0 || t.Workers < 0 || unitValue < 0 || wage < 0 {
+		return OrganicComposition{}, ErrNegativeMagnitude
+	}
+	c, okC := mulNonNeg(t.MeansOfProduction, unitValue)
+	v, okV := mulNonNeg(t.Workers, wage)
+	if !okC || !okV {
+		return OrganicComposition{}, ErrCompositionOverflow
+	}
+	if _, ok := addNonNeg(c, v); !ok {
+		return OrganicComposition{}, ErrCompositionOverflow
+	}
+	return OrganicComposition{Constant: ConstantCapital(c), Variable: VariableCapital(v)}, nil
+}
+
+// ClassifyByCapital compares a capital's variable share v/c with the social
+// average's avgV/avgC exactly, by cross-multiplying. It returns "" when either
+// total is not positive or a part is negative.
+func ClassifyByCapital(v VariableCapital, c TotalCapital, avgV VariableCapital, avgC TotalCapital) CompositionKind {
+	if v < 0 || c <= 0 || avgV < 0 || avgC <= 0 {
+		return ""
+	}
+	hi, lo := bits.Mul64(uint64(v), uint64(avgC))
+	avgHi, avgLo := bits.Mul64(uint64(avgV), uint64(c))
+	switch {
+	case hi < avgHi || (hi == avgHi && lo < avgLo):
+		return KindHigher
+	case hi > avgHi || (hi == avgHi && lo > avgLo):
+		return KindLower
+	default:
+		return KindAverage
+	}
 }
 
 // OrganicComposition is the value-ratio c/(c+v), expressed as the absolute

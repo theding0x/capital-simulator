@@ -195,7 +195,7 @@ func TestListRealisationPuzzles_SeedReturned(t *testing.T) {
 		t.Fatal("expected at least one realisation puzzle in seed")
 	}
 	puzzle := items[0].(map[string]any)
-	if puzzle["resolved_in_chapter"] != float64(20) {
+	if puzzle["resolved_in_chapter"] != float64(17) {
 		t.Fatalf("resolved_in_chapter: got %v", puzzle["resolved_in_chapter"])
 	}
 }

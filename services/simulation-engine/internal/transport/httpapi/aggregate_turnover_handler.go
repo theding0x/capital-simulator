@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	comp "github.com/theding0x/capital-simulator/services/simulation-engine/internal/composition"
@@ -147,8 +149,28 @@ func (h *Handler) RecordAggregateTurnoverLifetimeCycle(w http.ResponseWriter, r 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.DurationMinutes <= 0 {
-		writeError(w, http.StatusBadRequest, "duration_minutes must be positive")
+	if req.DurationMinutes < 0 {
+		writeError(w, http.StatusBadRequest, "duration_minutes must not be negative")
+		return
+	}
+	longest, err := h.longestFixedLife(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "aggregate turnover not found")
+			return
+		}
+		h.writeServerError(w, err)
+		return
+	}
+	switch {
+	case longest > 0 && req.DurationMinutes == 0:
+		req.DurationMinutes = longest
+	case longest > 0 && req.DurationMinutes != longest:
+		writeError(w, http.StatusBadRequest, fmt.Sprintf(
+			"duration_minutes must equal the longest fixed-capital service life, %d", longest))
+		return
+	case req.DurationMinutes == 0:
+		writeError(w, http.StatusBadRequest, "duration_minutes must be positive: no fixed item is registered to derive it from")
 		return
 	}
 	lc := tv.LifetimeCycle{DurationMinutes: req.DurationMinutes}
@@ -162,6 +184,35 @@ func (h *Handler) RecordAggregateTurnoverLifetimeCycle(w http.ResponseWriter, r 
 		return
 	}
 	writeJSON(w, http.StatusCreated, result)
+}
+
+// longestFixedLife is the life that sets the lifetime cycle: the longest among
+// the fixed items of the aggregate's industrial capital. It returns 0 when none
+// is registered, and the client's duration then stands.
+func (h *Handler) longestFixedLife(ctx context.Context, id tv.AggregateTurnoverID) (int64, error) {
+	at, err := h.AggregateTurnovers.GetAggregateTurnover(ctx, id)
+	if err != nil || h.Composition == nil || at.IndustrialCapitalID == "" {
+		return 0, err
+	}
+	components, err := h.Composition.ListComponents(ctx, at.IndustrialCapitalID, comp.KindFixed, "")
+	if err != nil {
+		return 0, err
+	}
+	var longest int64
+	for _, c := range components {
+		items, err := h.Composition.ListFixedItems(ctx, c.ID)
+		if err != nil {
+			return 0, err
+		}
+		for _, item := range items {
+			subs, err := h.Composition.ListSubcomponents(ctx, item.ID)
+			if err != nil {
+				return 0, err
+			}
+			longest = max(longest, comp.LongestServiceLife(item, subs))
+		}
+	}
+	return longest, nil
 }
 
 // RecordCrisisPhase handles POST /v1/aggregate-turnovers/{id}/crisis-phase.

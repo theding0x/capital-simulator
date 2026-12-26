@@ -298,14 +298,14 @@ func TestMemoryCreateGetInterDepartmentSettlement(t *testing.T) {
 	mem := newCh18Store(t)
 	ctx := context.Background()
 
-	// Balanced steady reproduction: I→II means-of-production flow.
+	// Balanced steady reproduction: I→II, I(v+s) buying articles of consumption (illustrative £2,000).
 	input := repro.InterDepartmentSettlement{
 		ID:                repro.NewInterDepartmentSettlementID(),
 		Period:            "1865",
 		FromDepartment:    repro.DepartmentI,
 		ToDepartment:      repro.DepartmentII,
-		SettledPence:      2_000_000,
-		SettlementPurpose: repro.PurposeMeansOfProduction,
+		SettledPence:      480_000,
+		SettlementPurpose: repro.PurposeIVplusStoIIC,
 	}
 
 	created, err := mem.CreateInterDepartmentSettlement(ctx, input)
@@ -323,8 +323,8 @@ func TestMemoryCreateGetInterDepartmentSettlement(t *testing.T) {
 	if got.ToDepartment != repro.DepartmentII {
 		t.Fatalf("ToDepartment: want %q, got %q", repro.DepartmentII, got.ToDepartment)
 	}
-	if got.SettledPence != 2_000_000 {
-		t.Fatalf("SettledPence: want 2000000, got %d", got.SettledPence)
+	if got.SettledPence != 480_000 {
+		t.Fatalf("SettledPence: want 480000, got %d", got.SettledPence)
 	}
 
 	_, err = mem.GetInterDepartmentSettlement(ctx, "missing-settlement-id")

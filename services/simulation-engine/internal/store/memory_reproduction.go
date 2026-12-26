@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
 
 	repro "github.com/theding0x/capital-simulator/services/simulation-engine/internal/reproduction"
+	val "github.com/theding0x/capital-simulator/services/simulation-engine/internal/valorisation"
 )
 
 // memoryReproduction is the in-memory backing store for Vol. II Ch. 17 types.
@@ -124,27 +127,61 @@ func (m *Memory) RecordRealisationSource(_ context.Context, id repro.SurplusCirc
 	return entry, nil
 }
 
-// SnapshotAggregate returns the SocialCapitalAggregate for the given period.
-// If an explicit aggregate row exists (inserted by the seed migration), it is
-// returned; otherwise TotalAnnualSurplusPence is derived by summing all
-// SurplusCirculation rows whose period matches.
-func (m *Memory) SnapshotAggregate(_ context.Context, period string) (repro.SocialCapitalAggregate, error) {
+// SnapshotAggregate returns the SocialCapitalAggregate for the given period. A
+// stored row with a surplus total is returned as it is. Otherwise the total is
+// taken from the Ch. 16 annual rates of the period, or, when there are none,
+// summed from the period's SurplusCirculation rows.
+func (m *Memory) SnapshotAggregate(ctx context.Context, period string) (repro.SocialCapitalAggregate, error) {
+	annual, found, err := m.AnnualSurplusForPeriod(ctx, period)
+	if err != nil {
+		return repro.SocialCapitalAggregate{}, err
+	}
+
 	m.reproduction.mu.RLock()
 	defer m.reproduction.mu.RUnlock()
 
-	for _, agg := range m.reproduction.aggregates {
-		if agg.Period == period {
-			return agg, nil
+	agg := repro.SocialCapitalAggregate{Period: period}
+	for _, row := range m.reproduction.aggregates {
+		if row.Period == period {
+			agg = row
+			break
 		}
 	}
-
-	agg := repro.SocialCapitalAggregate{Period: period}
+	if agg.TotalAnnualSurplusPence != 0 {
+		return agg, nil
+	}
+	if found {
+		agg.TotalAnnualSurplusPence = annual
+		return agg, nil
+	}
 	for _, sc := range m.reproduction.circulations {
 		if sc.Period == period {
 			agg.TotalAnnualSurplusPence += sc.TotalSurplusPence
 		}
 	}
 	return agg, nil
+}
+
+// AnnualSurplusForPeriod sums advance x annual rate over the Ch. 16 records of
+// the period. An advance with several rates for the period counts once, at the
+// last one recorded.
+func (m *Memory) AnnualSurplusForPeriod(_ context.Context, period string) (repro.Pence, bool, error) {
+	m.valorisation.mu.RLock()
+	defer m.valorisation.mu.RUnlock()
+
+	byAdvance := make(map[val.VariableCapitalAdvanceID]repro.AnnualAdvance)
+	for _, r := range m.valorisation.annualRates {
+		a, ok := m.valorisation.advances[r.VariableCapitalAdvanceID]
+		if r.Period != period || !ok {
+			continue
+		}
+		byAdvance[a.ID] = repro.AnnualAdvance{VariablePence: repro.Pence(a.Pence), AnnualBP: r.AnnualBasisPoints}
+	}
+	total, err := repro.SumAnnualSurplus(slices.Collect(maps.Values(byAdvance)))
+	if err != nil {
+		return 0, false, err
+	}
+	return total, len(byAdvance) > 0, nil
 }
 
 // UpsertAggregateShares sets the Department I/II share split on the aggregate

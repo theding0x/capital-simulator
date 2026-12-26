@@ -117,6 +117,7 @@ type sinkingFundDTO struct {
 	LifetimeYears       int64  `json:"lifetime_years"`
 	AnnualPaymentPence  int64  `json:"annual_payment_pence"`
 	AccumulatedPence    int64  `json:"accumulated_pence"`
+	UndepreciatedPence  int64  `json:"undepreciated_pence"`
 }
 
 // ----- to-DTO converters -----------------------------------------------------
@@ -209,6 +210,7 @@ func toSinkingFundDTO(sf circulation.SinkingFund) sinkingFundDTO {
 		LifetimeYears:       sf.LifetimeYears,
 		AnnualPaymentPence:  int64(sf.AnnualPaymentPence),
 		AccumulatedPence:    int64(sf.AccumulatedPence),
+		UndepreciatedPence:  int64(sf.UndepreciatedPence()),
 	}
 }
 
@@ -323,6 +325,14 @@ func (h *Handler) RecordCapitalPart(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := h.IndustrialCapitals.RecordCapitalPart(r.Context(), id, part)
 	if err != nil {
+		if errors.Is(err, circulation.ErrStageBlocked) || errors.Is(err, circulation.ErrPartsExceedCapital) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if isValidationError(err) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "industrial capital not found")
 			return
@@ -507,7 +517,7 @@ func (h *Handler) RecordInterlock(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "industrial capital not found")
 			return
 		}
-		if errors.Is(err, circulation.ErrNonCapitalCounterparty) {
+		if errors.Is(err, circulation.ErrNonCapitalCounterparty) || errors.Is(err, circulation.ErrInterlockCounterparty) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -544,6 +554,10 @@ func (h *Handler) ComputeAndRecordSupplyDemand(w http.ResponseWriter, r *http.Re
 	oc := circulation.OrganicComposition{
 		ConstantPence: circulation.Pence(req.ConstantPence),
 		VariablePence: circulation.Pence(req.VariablePence),
+	}
+	if err := circulation.ValidateSupplyDemandInput(oc, circulation.Pence(req.SurplusPence)); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	sdi := circulation.ComputeSupplyDemandImbalance(id, req.Period, oc, circulation.Pence(req.SurplusPence))
 	saved, err := h.IndustrialCapitals.RecordSupplyDemand(r.Context(), sdi)
@@ -654,6 +668,10 @@ func (h *Handler) TickSinkingFund(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "sinking fund not found")
+			return
+		}
+		if errors.Is(err, circulation.ErrSinkingFundComplete) {
+			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
 		h.writeServerError(w, err)

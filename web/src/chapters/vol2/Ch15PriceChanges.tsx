@@ -14,18 +14,19 @@ import "./Ch15PriceChanges.css";
 //   §2 — Price change on inventory held → paper gain/loss (unrealised).
 //   §3 — Price fall after production but before sale → loss of surplus-value.
 //
-// Seed fixtures (00049_v2_ch15_seed.sql):
+// Seed fixtures (00049 and 00128; 00128 is Marx's §V £900 example):
 //   A — Spinning Mill 1871: cotton −15% → capital freed £72 (7200p).
 //   B — Manchester Spinner 1857 crisis: output −10% → loss of £60 (6000p).
 //   C — Cotton stock: 5000 lbs × (10p−12p) = −£100 paper loss.
 //   D — Speculative hold: manchester-cotton-1857, anticipated price rise.
 
 function pence(p: number): string {
-  if (Math.abs(p) >= 240) {
-    const pounds = p / 240;
+  // Ch. 15 money is pence at 100 to the pound.
+  if (Math.abs(p) >= 100) {
+    const pounds = p / 100;
     return `£${pounds % 1 === 0 ? pounds : pounds.toFixed(2)}`;
   }
-  return `${p}d`;
+  return `${p}p`;
 }
 
 function signedPence(p: number): string {
@@ -73,6 +74,19 @@ function EventCard({ rec }: { rec: PriceRevolutionRecord }) {
             &nbsp;→&nbsp;
             <strong>{pence(rec.revalued_capital.new_advance_pence)}</strong>
           </span>
+        </div>
+      )}
+
+      {rec.set_free && (
+        <div className="ch15-detail-row">
+          <span>Money-capital set free:</span>
+          <strong>{pence(rec.set_free.amount_pence)}</strong>
+        </div>
+      )}
+      {rec.tied_up && (
+        <div className="ch15-detail-row">
+          <span>Money-capital tied up:</span>
+          <strong>{pence(rec.tied_up.amount_pence)}</strong>
         </div>
       )}
 
@@ -131,6 +145,7 @@ type FormState = {
   direction_pence: string;
   basis_points_change: string;
   old_advance_pence: string;
+  affected_advance_pence: string;
   expected_realisation_pence: string;
   actual_realisation_pence: string;
 };
@@ -141,6 +156,7 @@ const BLANK: FormState = {
   direction_pence: "",
   basis_points_change: "",
   old_advance_pence: "",
+  affected_advance_pence: "",
   expected_realisation_pence: "",
   actual_realisation_pence: "",
 };
@@ -152,6 +168,7 @@ const FIXTURE_A: FormState = {
   direction_pence: "-7200",
   basis_points_change: "-1500",
   old_advance_pence: "48000",
+  affected_advance_pence: "",
   expected_realisation_pence: "",
   actual_realisation_pence: "",
 };
@@ -160,10 +177,23 @@ const FIXTURE_B: FormState = {
   industrial_capital_id: "5eed0000000000001504",
   affecting: "output",
   direction_pence: "-6000",
-  basis_points_change: "0",
+  basis_points_change: "-1000",
   old_advance_pence: "",
+  affected_advance_pence: "",
   expected_realisation_pence: "60000",
   actual_realisation_pence: "54000",
+};
+
+// §V: £900 advanced, £720 of it materials, which fall by one half.
+const FIXTURE_MARX: FormState = {
+  industrial_capital_id: "5eed0000000000001520",
+  affecting: "means_of_production",
+  direction_pence: "-36000",
+  basis_points_change: "-5000",
+  old_advance_pence: "90000",
+  affected_advance_pence: "72000",
+  expected_realisation_pence: "",
+  actual_realisation_pence: "",
 };
 
 function CreateForm({
@@ -193,6 +223,9 @@ function CreateForm({
         old_advance_pence: form.old_advance_pence
           ? parseInt(form.old_advance_pence, 10)
           : undefined,
+        affected_advance_pence: form.affected_advance_pence
+          ? parseInt(form.affected_advance_pence, 10)
+          : undefined,
         expected_realisation_pence: form.expected_realisation_pence
           ? parseInt(form.expected_realisation_pence, 10)
           : undefined,
@@ -212,6 +245,13 @@ function CreateForm({
   return (
     <form className="ch15-form" onSubmit={submit}>
       <div className="ch15-fixture-row">
+        <button
+          type="button"
+          className="ch15-fixture-btn"
+          onClick={() => setForm(FIXTURE_MARX)}
+        >
+          § Marx — £900, materials halve
+        </button>
         <button
           type="button"
           className="ch15-fixture-btn"
@@ -269,6 +309,7 @@ function CreateForm({
 
       {(form.affecting === "means_of_production" ||
         form.affecting === "labour_power") && (
+        <>
         <label>
           Old advance (pence) — derives revalued capital
           <input
@@ -278,6 +319,16 @@ function CreateForm({
             placeholder="e.g. 48000"
           />
         </label>
+        <label>
+          Of which in the element that changed price (pence; blank = all)
+          <input
+            type="number"
+            value={form.affected_advance_pence}
+            onChange={set("affected_advance_pence")}
+            placeholder="e.g. 72000"
+          />
+        </label>
+        </>
       )}
 
       {form.affecting === "output" && (
@@ -323,9 +374,10 @@ export function Ch15PriceChanges() {
   return (
     <div className="ch15-root">
       <blockquote className="ch15-quote">
-        "If the value of the elements of production rises in price, a part of
-        the capital previously employed as money-capital cannot be replaced after
-        the circuit is completed; hence it disappears from the circuit."
+        "A fall by half in the value, or price, of the elements of productive
+        capital would first have the effect of diminishing by half the
+        capital-value to be advanced for the continuation of Business X on the
+        same scale as before."
         <cite> — Marx, Capital Vol. II, Ch. 15</cite>
       </blockquote>
 
@@ -359,7 +411,7 @@ export function Ch15PriceChanges() {
       </div>
 
       <section className="ch15-cases">
-        <h3>Marx's Classification of Price Cases</h3>
+        <h3>Marx's Classification of Price Cases (Vol. II Ch. 4)</h3>
         <div className="ch15-cases-grid">
           <div className="ch15-case-block ch15-case-fall-block">
             <h4>Price Fall on MP / LP</h4>
@@ -367,43 +419,32 @@ export function Ch15PriceChanges() {
               <dt>
                 <code>same_scale</code>
               </dt>
-              <dd>
-                Production continues at same scale. Freed capital hoarded as
-                money.
-              </dd>
+              <dd>Same scale; part of the money-capital is set free.</dd>
               <dt>
                 <code>expanded_scale</code>
               </dt>
-              <dd>
-                Freed capital re-employed — expanded reproduction at lower
-                cost.
-              </dd>
+              <dd>Reproduction on a more extensive scale.</dd>
               <dt>
-                <code>additional_stock</code>
+                <code>larger_stock</code>
               </dt>
-              <dd>
-                Capital held as surplus inventory ("reserve capital").
-              </dd>
+              <dd>A larger stock of raw materials is laid in.</dd>
             </dl>
           </div>
           <div className="ch15-case-block ch15-case-rise-block">
             <h4>Price Rise on MP / LP</h4>
             <dl>
               <dt>
-                <code>partial_replacement</code>
+                <code>contracted_scale</code>
               </dt>
-              <dd>
-                Capital advanced cannot fully replace consumed elements —
-                contraction.
-              </dd>
+              <dd>Reproduction no longer takes place on its normal scale.</dd>
               <dt>
-                <code>reduced_scale</code>
+                <code>additional_capital</code>
               </dt>
-              <dd>Production shrinks to match the reduced real capital.</dd>
+              <dd>Additional money-capital is employed to keep the old volume.</dd>
               <dt>
-                <code>credit_bridge</code>
+                <code>accumulation_drained</code>
               </dt>
-              <dd>Additional money-capital borrowed to bridge the gap.</dd>
+              <dd>The accumulation fund is employed to keep the old scale.</dd>
             </dl>
           </div>
         </div>

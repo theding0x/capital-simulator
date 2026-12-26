@@ -203,20 +203,21 @@ interface RailwayPart {
 }
 
 const RAILWAY_PARTS: RailwayPart[] = [
-  { name: "rails", years: 2, cls: "v2-ch08-railway-seg--rails" },
-  { name: "sleepers", years: 8, cls: "v2-ch08-railway-seg--sleepers" },
-  { name: "earthworks", years: 80, cls: "v2-ch08-railway-seg--earthworks" },
+  { name: "iron rails", years: 20, cls: "v2-ch08-railway-seg--rails" },
+  { name: "sleepers", years: 12.5, cls: "v2-ch08-railway-seg--sleepers" },
+  { name: "earthworks", years: 100, cls: "v2-ch08-railway-seg--earthworks" },
 ];
 
 function RailwaySubcomponentsDemo() {
   const total = RAILWAY_PARTS.reduce((acc, p) => acc + p.years, 0);
   return (
     <section className="v2-ch08-railway">
-      <h3 className="v2-ch08-railway-h3">A single fixed item, three service lives</h3>
+      <h3 className="v2-ch08-railway-h3">A single fixed item, unequal service lives</h3>
       <p className="v2-ch08-railway-prose">
         A railway is one instrument of labour but its subcomponents wear at
-        wildly different rates: rails replace every ~2 years, sleepers ~8,
-        earthworks ~80. The bar widths are proportional to the part's service
+        different rates: iron rails last no more than about 20 years on
+        average, sleepers 12 to 15, while earthworks were long expected to
+        stand a century. The bar widths are proportional to the part's service
         life — long-life subcomponents dwarf short-life ones over the asset's
         full life cycle.
       </p>
@@ -239,7 +240,7 @@ function RailwaySubcomponentsDemo() {
               className="v2-ch08-railway-legend-swatch"
               style={{
                 background:
-                  p.name === "rails"
+                  p.name === "iron rails"
                     ? "var(--red)"
                     : p.name === "sleepers"
                     ? "var(--gold-bright)"

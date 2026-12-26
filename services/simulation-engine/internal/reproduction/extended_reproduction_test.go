@@ -70,17 +70,13 @@ func TestComputeExtendedBalance_Balanced(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ComputeReinvestment(Dept I, 50%%): %v", err)
 	}
-	// For balance: lhs = dI.v + rI.ΔvI + rI.consumed = dI.v + rI.surplus
-	// rhs = dII.c + rII.ΔcII
-	// We need rII.ΔcII = lhs - dII.c
-	lhs := dI.VariablePence + rI.DeltaVariablePence + rI.ConsumedSurplusPence
-	rhs := dII.ConstantPence
+	// Marx's year 1: II adds 100c and 50v, and consumes 600.
 	rII := Reinvestment{
 		SchemeID:             sid,
 		Department:           DepartmentII,
-		DeltaConstantPence:   lhs - rhs, // sets rII.ΔcII so equation is satisfied
-		DeltaVariablePence:   0,
-		ConsumedSurplusPence: dII.SurplusPence - (lhs - rhs),
+		DeltaConstantPence:   100_000,
+		DeltaVariablePence:   50_000,
+		ConsumedSurplusPence: 600_000,
 	}
 
 	if !ComputeExtendedBalance(dI, dII, rI, rII) {
@@ -375,49 +371,24 @@ func TestComputeGrowthBps_NoGrowth(t *testing.T) {
 
 // --- ComputeExtendedMoneyRequirement ----------------------------------------
 
-// TestComputeExtendedMoneyRequirement_HappyPath verifies the money requirement
-// calculation with Marx's fixture.
-//
-//	totalCapital = 6_000_000 + 3_000_000 = 9_000_000
-//	additionalMoney = 9_000_000 * (5000 + 3000) / 20000 = 3_600_000
-//	totalMoney = 1_000_000 + 3_600_000 = 4_600_000
+// TestComputeExtendedMoneyRequirement_HappyPath: in year 1 of Marx's first
+// illustration the product of both departments grows from 9,000 to 9,800, so
+// at an unchanged velocity a money-stock of £1,000 (illustrative) must grow by
+// 800/9000 of itself.
 func TestComputeExtendedMoneyRequirement_HappyPath(t *testing.T) {
 	t.Parallel()
-	sid := NewExtendedReproductionSchemeID()
-	dI := newExtDeptI(sid)
-	dII := newExtDeptII(sid)
+	s := illustration(4_000_000, 1_000_000, 1_500_000, 750_000)
 
-	scheme := ExtendedReproductionScheme{
-		ID:                    sid,
-		Period:                "1871",
-		AccumulationRateIBps:  5000,
-		AccumulationRateIIBps: 3000,
-		DepartmentI:           &dI,
-		DepartmentII:          &dII,
-	}
-
-	baseMoney := int64(1_000_000)
-	req, err := ComputeExtendedMoneyRequirement(scheme, baseMoney)
+	req, err := ComputeExtendedMoneyRequirement(s, 1_000_000)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if req.BaseMoneyPence != baseMoney {
-		t.Fatalf("BaseMoneyPence: want %d, got %d", baseMoney, req.BaseMoneyPence)
-	}
-	if req.TotalMoneyPence != req.BaseMoneyPence+req.AdditionalMoneyPence {
-		t.Fatalf("TotalMoney invariant: Base(%d) + Additional(%d) != Total(%d)",
+	if req.BaseMoneyPence != 1_000_000 || req.AdditionalMoneyPence != 88_889 || req.TotalMoneyPence != 1_088_889 {
+		t.Fatalf("got %d + %d = %d, want 1000000 + 88889 = 1088889",
 			req.BaseMoneyPence, req.AdditionalMoneyPence, req.TotalMoneyPence)
 	}
-	if req.AdditionalMoneyPence < 0 {
-		t.Fatalf("AdditionalMoneyPence must be >= 0, got %d", req.AdditionalMoneyPence)
-	}
-	// Computed: 9_000_000 * 8000 / 20000 = 3_600_000
-	wantAdditional := int64(3_600_000)
-	if req.AdditionalMoneyPence != wantAdditional {
-		t.Fatalf("AdditionalMoneyPence: want %d, got %d", wantAdditional, req.AdditionalMoneyPence)
-	}
-	if req.SchemeID != sid {
-		t.Fatalf("SchemeID: want %q, got %q", sid, req.SchemeID)
+	if req.SchemeID != s.ID {
+		t.Fatalf("SchemeID: want %q, got %q", s.ID, req.SchemeID)
 	}
 }
 
@@ -468,18 +439,10 @@ func TestComputeExtendedMoneyRequirement_OnlyDeptI(t *testing.T) {
 // rates produce zero additional money.
 func TestComputeExtendedMoneyRequirement_ZeroRates(t *testing.T) {
 	t.Parallel()
-	sid := NewExtendedReproductionSchemeID()
-	dI := newExtDeptI(sid)
-	dII := newExtDeptII(sid)
-
-	scheme := ExtendedReproductionScheme{
-		ID:                    sid,
-		Period:                "1871",
-		AccumulationRateIBps:  0,
-		AccumulationRateIIBps: 0,
-		DepartmentI:           &dI,
-		DepartmentII:          &dII,
-	}
+	// Ch. 20's balanced scheme with no accumulation: the product does not grow.
+	// (With I(v + s) above IIc, Dept II would still accumulate.)
+	scheme := illustration(4_000_000, 1_000_000, 2_000_000, 500_000)
+	scheme.AccumulationRateIBps = 0
 
 	req, err := ComputeExtendedMoneyRequirement(scheme, 1_000_000)
 	if err != nil {
@@ -837,5 +800,47 @@ func TestMulDivHalfUp(t *testing.T) {
 		if got := mulDivHalfUp(tc[0], tc[1], tc[2]); got != tc[3] {
 			t.Errorf("mulDivHalfUp(%d, %d, %d) = %d, want %d", tc[0], tc[1], tc[2], got, tc[3])
 		}
+	}
+}
+
+// A year that would carry the capital past int64 is refused. The ticker repeats
+// years without limit, so the case is reached in the end.
+func TestAdvanceExtendedYear_Overflow(t *testing.T) {
+	t.Parallel()
+	s := illustration(4_000_000, 1_000_000, 1_500_000, 750_000)
+	for year := 1; year < 1000; year++ {
+		y, err := AdvanceExtendedYear(s)
+		if errors.Is(err, ErrCapitalOverflow) {
+			// Both departments fitted, and the last year is still Marx's: the
+			// composition of I has stayed 4 : 1.
+			if comp := ComputeCompositionBps(*s.DepartmentI); comp < 39999 || comp > 40001 {
+				t.Fatalf("composition %d bps after %d years", comp, year)
+			}
+			if got := ComputeSocialCompositionBps(s.DepartmentI, s.DepartmentII); got <= 0 {
+				t.Fatalf("social composition %d", got)
+			}
+			return
+		}
+		if err != nil {
+			t.Fatalf("year %d: %v", year, err)
+		}
+		next := y.Next
+		if next.DepartmentI.TotalPence < s.DepartmentI.TotalPence || next.DepartmentII.TotalPence < s.DepartmentII.TotalPence {
+			t.Fatalf("year %d: capital fell to %d and %d", year, next.DepartmentI.TotalPence, next.DepartmentII.TotalPence)
+		}
+		if g := ComputeGrowthBps(*s.DepartmentI, *next.DepartmentI); g < 999 || g > 1001 {
+			t.Fatalf("year %d: Dept I grew %d bps", year, g)
+		}
+		s = next
+	}
+	t.Fatal("no overflow reported in 1000 years")
+}
+
+// Marx's two departments together hold 5,500c + 1,750v.
+func TestComputeSocialCompositionBps(t *testing.T) {
+	t.Parallel()
+	s := illustration(4000, 1000, 1500, 750)
+	if got := ComputeSocialCompositionBps(s.DepartmentI, s.DepartmentII); got != 31428 {
+		t.Fatalf("got %d bps, want 31428", got)
 	}
 }

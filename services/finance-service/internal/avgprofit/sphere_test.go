@@ -2,7 +2,10 @@ package avgprofit
 
 import (
 	"errors"
+	"math"
 	"testing"
+
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/profit"
 )
 
 // --- ComputeProductionSphere fixture tests ---
@@ -101,30 +104,60 @@ func TestComputeProductionSphere_HighComposition(t *testing.T) {
 
 // --- LabourPowerIndex exact value tests ---
 
-// Sphere A: v=100, C=700 → labourPowerIndex = 100*2400*100/700 = 34285
-// (pkg/money: £1 = 2,400 labour-minutes).
-func TestLabourPowerIndex_SphereA(t *testing.T) {
+// The index is of the living labour set in motion, which "is always greater
+// than the labour which it incorporates" (Ch. 8): v + s at the money scale.
+// A: (100+100)·2400·100/700 = 68571.4; B: (600+600)·2400·100/700 = 411428.6.
+func TestLabourPowerIndex_SphereAAndB(t *testing.T) {
 	t.Parallel()
-	sp := ComputeProductionSphere("Sphere A", 700, 100, 10000)
-	if sp.LabourPowerIndex != 34285 {
-		t.Errorf("LabourPowerIndex = %d, want 34285", sp.LabourPowerIndex)
+	a := ComputeProductionSphere("Sphere A", 700, 100, 10000)
+	b := ComputeProductionSphere("Sphere B", 700, 600, 10000)
+	if a.LabourPowerIndex != 68571 || b.LabourPowerIndex != 411429 {
+		t.Errorf("A, B = %d, %d; want 68571, 411429", a.LabourPowerIndex, b.LabourPowerIndex)
 	}
 }
 
-// Sphere B: v=600, C=700 → labourPowerIndex = 600*2400*100/700 = 205714.
-// B carries 6× Sphere A's variable capital at the same total capital, so its
-// index is 6× A's up to integer truncation: A's truncated 34285 loses < 1, which
-// the ×6 amplifies to < 6, so B and 6·A differ by less than 6.
-func TestLabourPowerIndex_SphereB(t *testing.T) {
+// The international pair: s' of 100% against 25% changes the living labour a
+// given wage sets in motion, so the index must follow s'.
+func TestLabourPowerIndex_InternationalPair(t *testing.T) {
 	t.Parallel()
-	sp := ComputeProductionSphere("Sphere B", 700, 600, 10000)
-	if sp.LabourPowerIndex != 205714 {
-		t.Errorf("LabourPowerIndex = %d, want 205714", sp.LabourPowerIndex)
+	eu := ComputeProductionSphere("European", 100, 16, 10000)
+	as := ComputeProductionSphere("Asian", 100, 84, 2500)
+	if eu.LabourPowerIndex != 76800 || as.LabourPowerIndex != 252000 {
+		t.Errorf("European, Asian = %d, %d; want 76800, 252000", eu.LabourPowerIndex, as.LabourPowerIndex)
 	}
-	spA := ComputeProductionSphere("Sphere A", 700, 100, 10000)
-	if diff := int64(sp.LabourPowerIndex) - 6*int64(spA.LabourPowerIndex); diff < 0 || diff >= 6 {
-		t.Errorf("B.LabourPowerIndex = %d, want 6×A = %d within truncation (<6), diff %d",
-			sp.LabourPowerIndex, 6*int64(spA.LabourPowerIndex), diff)
+}
+
+// A measured s counts as it stands, not as s'·v rounded.
+func TestLabourPowerIndex_FromSurplus(t *testing.T) {
+	t.Parallel()
+	sp := ComputeProductionSphereFromSurplus("measured", 100, 3, 1)
+	if sp.LabourPowerIndex != 9600 {
+		t.Errorf("LabourPowerIndex = %d, want 9600", sp.LabourPowerIndex)
+	}
+}
+
+func TestLabourPowerIndex_SaturatesInsteadOfWrapping(t *testing.T) {
+	t.Parallel()
+	got := LabourPowerIndexOf(math.MaxInt64/2, math.MaxInt64/2, 1)
+	if got != math.MaxInt64 {
+		t.Errorf("index = %d, want MaxInt64", got)
+	}
+}
+
+// Engels's note to Ch. 8: A = 90c+10v turned over twice, B = 80c+20v once,
+// both at s' = 100%: "the annual rate of profit is the same for both, namely
+// 20%". The persisted sphere carries no turnover; Ch. 4's computation does.
+func TestEngelsNote_TurnoverEqualisesAnnualRate(t *testing.T) {
+	t.Parallel()
+	a := ComputeProductionSphere("A", 100, 10, 10000)
+	b := ComputeProductionSphere("B", 100, 20, 10000)
+	if a.IndividualProfitRate != 1000 || b.IndividualProfitRate != 2000 {
+		t.Fatalf("one-turnover rates = %d, %d; want 1000, 2000", a.IndividualProfitRate, b.IndividualProfitRate)
+	}
+	annualA := profit.ComputeAnnualProfitRate(10000, profit.WholeTurnovers(2), 10, 100)
+	annualB := profit.ComputeAnnualProfitRate(10000, profit.WholeTurnovers(1), 20, 100)
+	if annualA.BasisPoints != 2000 || annualB.BasisPoints != 2000 {
+		t.Errorf("annual rates = %d, %d; want 2000 both", annualA.BasisPoints, annualB.BasisPoints)
 	}
 }
 
@@ -307,5 +340,16 @@ func TestValidate_VariableExceedsTotal(t *testing.T) {
 	sp := ProductionSphere{C: 100, V: 200, SRate: 10000}
 	if err := sp.Validate(); !errors.Is(err, ErrVariableExceedsTotal) {
 		t.Errorf("Validate() = %v, want ErrVariableExceedsTotal", err)
+	}
+}
+
+// Ch. 50: on 400c the wage rises from 100v to 150v and s falls from 150 to 100;
+// the rate of profit "falls from 150/500 to 100/550, or from 30% to 18 2/11%".
+func TestCh50_WageRiseLowersRateOfProfit(t *testing.T) {
+	t.Parallel()
+	before := ComputeProductionSphereFromSurplus("before", 500, 100, 150)
+	after := ComputeProductionSphereFromSurplus("after", 550, 150, 100)
+	if before.IndividualProfitRate != 3000 || after.IndividualProfitRate != 1818 {
+		t.Errorf("p' = %d, %d; want 3000, 1818", before.IndividualProfitRate, after.IndividualProfitRate)
 	}
 }

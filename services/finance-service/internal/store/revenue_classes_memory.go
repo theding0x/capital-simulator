@@ -58,6 +58,9 @@ func (m *Memory) ListSocialClasses(_ context.Context) ([]revenue.SocialClass, er
 
 // CreateClassIncomeSource stores s, assigning an ID and timestamp when absent (Vol. III Ch. 52).
 func (m *Memory) CreateClassIncomeSource(_ context.Context, s revenue.ClassIncomeSource) (revenue.ClassIncomeSource, error) {
+	if err := s.Validate(); err != nil {
+		return revenue.ClassIncomeSource{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -94,6 +97,9 @@ func (m *Memory) ListClassIncomeSources(_ context.Context) ([]revenue.ClassIncom
 
 // CreateClassTendency stores t, assigning an ID and timestamp when absent (Vol. III Ch. 52).
 func (m *Memory) CreateClassTendency(_ context.Context, t revenue.ClassTendency) (revenue.ClassTendency, error) {
+	if !revenue.ValidClassTendencyDirection(t.Direction) {
+		return revenue.ClassTendency{}, revenue.ErrUnknownTendencyDirection
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

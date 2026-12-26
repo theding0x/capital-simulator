@@ -1460,6 +1460,10 @@ export interface AccumulationPeriod {
   new_constant: number;
   new_variable: number;
   revenue: number;
+  /** the youngest layer of the capital: the original, then what it begot */
+  layer_constant_capital: number;
+  layer_variable_capital: number;
+  layer_surplus: number;
 }
 
 export interface ExtendedReproductionInput {
@@ -1560,6 +1564,7 @@ export interface GeneralLawSnapshot {
   worker_supply: number;
   reserve_army_size: number;
   relative_proportion: number;
+  wage_pence: number;
 }
 
 export interface GeneralLawScenarioInput {
@@ -1571,6 +1576,8 @@ export interface GeneralLawScenarioInput {
   productivity_growth: number;
   wage_pence: number;
   worker_supply: number;
+  /** population growth as a share of capital growth; omitted or 0 means 10000 */
+  supply_growth_bp?: number;
   periods: number;
 }
 
@@ -1584,6 +1591,7 @@ export interface GeneralLawScenarioResult {
   productivity_growth: number;
   wage_pence: number;
   worker_supply: number;
+  supply_growth_bp: number;
   periods: number;
   created_at: string;
   series: GeneralLawSnapshot[];
@@ -2536,6 +2544,7 @@ export interface SinkingFund {
   lifetime_years: number;
   annual_payment_pence: number;
   accumulated_pence: number;
+  undepreciated_pence: number;
 }
 
 // Vol. II Ch. 6 — Costs of Circulation
@@ -2705,6 +2714,7 @@ export interface CapitalComponent {
   role: RoleInProcess;
   pence: number;
   entered_at: string;
+  transfers_value_piecemeal?: boolean;
 }
 
 export interface FixedCapitalItem {
@@ -2830,8 +2840,7 @@ export type KnownEconomistError =
   | "error_ricardo_durability_collapse"
   | "error_ricardo_conflation"
   | "error_ricardo_fixed_capital_price_explanation"
-  | "error_ricardo_no_aggregate_turnover"
-  | "error_ricardo_no_value_revolution"
+  | "error_ricardo_material_capital_omitted"
   // Ch. 19: former presentations of reproduction
   | "error_quesnay_productive_sterile_division"
   | "error_smith_revenue_dogma"
@@ -3191,6 +3200,7 @@ export interface InventoryRevaluation {
   old_unit_pence: number;
   new_unit_pence: number;
   delta_pence: number;
+  occurred_at?: string;
 }
 
 export interface SpeculativeHold {
@@ -3211,6 +3221,8 @@ export interface PriceRevolutionRecord {
   event: ValueRevolutionEventV2;
   revalued_capital?: RevaluedCapital;
   realised_delta?: RealisedValueDelta;
+  set_free?: MoneyCapitalSetFree;
+  tied_up?: MoneyCapitalTiedUp;
   inventory_revaluations: InventoryRevaluation[];
   fall_case?: string;
   rise_case?: string;
@@ -3233,6 +3245,7 @@ export interface CreatePriceRevolutionInput {
   occurred_at?: string;
   basis_points_change: number;
   old_advance_pence?: number;
+  affected_advance_pence?: number;
   expected_realisation_pence?: number;
   actual_realisation_pence?: number;
 }
@@ -3243,6 +3256,7 @@ export interface RecordInventoryRevaluationInput {
   quantity_held: number;
   old_unit_pence: number;
   new_unit_pence: number;
+  occurred_at?: string;
 }
 
 export interface RecordSpeculativeHoldInput {
@@ -3383,12 +3397,14 @@ export interface WageRotationFund {
   period: string;
 }
 
+export type InterDepartmentPurpose = "i_v_plus_s_to_ii_c" | "ii_c_to_i_for_mp";
+
 export interface InterDepartmentSettlement {
   id: string;
   from_department: string;
   to_department: string;
   settled_pence: number;
-  settlement_purpose: string;
+  settlement_purpose: InterDepartmentPurpose;
   period: string;
 }
 
@@ -4669,9 +4685,10 @@ export interface CreateCooperativeFactoryInput {
 
 // ── Vol. III Ch. 28 — Medium of Circulation and Capital (Tooke and Fullarton) ─
 
-// ReserveFund mirrors credit.ReserveFund (Vol. III Ch. 28).
+// CreditReserveFund mirrors credit.ReserveFund (Vol. III Ch. 28). Named apart
+// from circulation's ReserveFund: TypeScript merges same-named interfaces.
 // amount >= 0 — cash reserve held against convertibility demands.
-export interface ReserveFund {
+export interface CreditReserveFund {
   amount: number;        // pence; >= 0
   description: string;
 }
@@ -4687,7 +4704,7 @@ export interface CurrencyObservation {
   total_currency_outstanding: number; // pence; > 0
   coin_function_amount: number;       // pence; revenue expenditure (coin function)
   capital_transfer_amount: number;    // pence; productive-capital transfers
-  reserve_fund: ReserveFund;
+  reserve_fund: CreditReserveFund;
   description: string;
   created_at: string;
 }
@@ -5524,7 +5541,7 @@ export interface CompetitionIllusion { id: string; name: string; surface_appeara
 export interface CostPriceFetish { id: string; constant_capital_bp: number; variable_capital_bp: number; cost_price_bp: number; profit_bp: number; actual_value_bp: number; created_at: string; }
 export interface CreateCostPriceFetishInput { constant_capital_bp: number; variable_capital_bp: number; profit_bp: number; }
 export interface AnnualRevenueAccount { id: string; new_value_created_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; constant_capital_lm: number; total_social_product_lm: number; created_at: string; }
-export interface CreateAnnualRevenueAccountInput { constant_capital_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; }
+export interface CreateAnnualRevenueAccountInput { constant_capital_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; new_value_created_lm?: number; }
 export interface ValueAppearanceContrast { id: string; illusion_id: string; surface: string; reality: string; created_at: string; }
 
 // Vol. III Ch. 51 — Distribution Relations and Production Relations

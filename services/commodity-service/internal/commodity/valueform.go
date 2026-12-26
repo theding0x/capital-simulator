@@ -23,17 +23,35 @@ import (
 // SimpleForm is "x of A = y of B": one commodity (the relative) has its
 // value expressed in another (the equivalent).
 type SimpleForm struct {
-	Relative   Commodity `json:"relative"`
-	Equivalent Commodity `json:"equivalent"`
-	RelativeQty Quantity `json:"relative_qty"`
-	EquivalentQty Quantity `json:"equivalent_qty"`
-	CommonValue LabourMinutes `json:"common_value"`
+	Relative      Commodity     `json:"relative"`
+	Equivalent    Commodity     `json:"equivalent"`
+	RelativeQty   Quantity      `json:"relative_qty"`
+	EquivalentQty Quantity      `json:"equivalent_qty"`
+	CommonValue   LabourMinutes `json:"common_value"`
 }
 
-// SimpleFormOf builds the simple value-form for one unit of relative,
-// expressed in equivalent.
-func SimpleFormOf(relative, equivalent Commodity) (SimpleForm, error) {
-	r, err := ExchangeRatioBetween(relative, equivalent, 1)
+// MaxFormQuantity bounds the quantity a value-form is stated for, so that the
+// labour-time of a form stays inside int64.
+const MaxFormQuantity Quantity = 1e9
+
+// ErrFormQuantity is returned for a quantity that is not a positive number up
+// to MaxFormQuantity.
+var ErrFormQuantity = errors.New("commodity: quantity must be positive and at most 1e9")
+
+func checkFormQuantity(q Quantity) error {
+	if !(q > 0 && q <= MaxFormQuantity) { // also rejects NaN
+		return ErrFormQuantity
+	}
+	return nil
+}
+
+// SimpleFormOf builds the simple value-form "relativeQty of relative = y of
+// equivalent": Marx's "20 yards of linen = 1 coat".
+func SimpleFormOf(relative, equivalent Commodity, relativeQty Quantity) (SimpleForm, error) {
+	if err := checkFormQuantity(relativeQty); err != nil {
+		return SimpleForm{}, err
+	}
+	r, err := ExchangeRatioBetween(relative, equivalent, relativeQty)
 	if err != nil {
 		return SimpleForm{}, err
 	}
@@ -59,14 +77,16 @@ type ExpandedForm struct {
 	CommonValue LabourMinutes `json:"common_value"`
 }
 
-// ExpandedFormOf builds the expanded value-form for one unit of relative
+// ExpandedFormOf builds the expanded value-form for relativeQty of relative
 // against every other commodity in the population.
-func ExpandedFormOf(relative Commodity, population []Commodity) (ExpandedForm, error) {
-	common := relative.Value(1)
+func ExpandedFormOf(relative Commodity, relativeQty Quantity, population []Commodity) (ExpandedForm, error) {
+	if err := checkFormQuantity(relativeQty); err != nil {
+		return ExpandedForm{}, err
+	}
 	out := ExpandedForm{
 		Relative:    relative,
-		RelativeQty: 1,
-		CommonValue: common,
+		RelativeQty: relativeQty,
+		CommonValue: relative.Value(relativeQty),
 	}
 	for _, c := range population {
 		if c.ID == relative.ID || c.ID.IsZero() && c.Name == relative.Name {
@@ -75,7 +95,7 @@ func ExpandedFormOf(relative Commodity, population []Commodity) (ExpandedForm, e
 		if c.SNLTPerUnit <= 0 {
 			continue
 		}
-		sf, err := SimpleFormOf(relative, c)
+		sf, err := SimpleFormOf(relative, c, relativeQty)
 		if err != nil {
 			return ExpandedForm{}, err
 		}
@@ -90,13 +110,18 @@ func ExpandedFormOf(relative Commodity, population []Commodity) (ExpandedForm, e
 // same commodity. This form of value is elementary and the same for all,
 // therefore general."
 type GeneralForm struct {
-	Equivalent Commodity     `json:"equivalent"`
-	Relatives  []SimpleForm  `json:"relatives"`
+	Equivalent Commodity    `json:"equivalent"`
+	Relatives  []SimpleForm `json:"relatives"`
 }
 
-// GeneralFormOf builds the general value-form, expressing the value of every
-// other commodity in the population in terms of the chosen general equivalent.
-func GeneralFormOf(equivalent Commodity, population []Commodity) (GeneralForm, error) {
+// GeneralFormOf builds the general value-form: for every other commodity in the
+// population, the quantity of it that equals equivalentQty of the general
+// equivalent, so that all express one magnitude of value in one commodity
+// ("1 coat, 10 lbs of tea, ... = 20 yards of linen").
+func GeneralFormOf(equivalent Commodity, equivalentQty Quantity, population []Commodity) (GeneralForm, error) {
+	if err := checkFormQuantity(equivalentQty); err != nil {
+		return GeneralForm{}, err
+	}
 	if equivalent.SNLTPerUnit <= 0 {
 		return GeneralForm{}, fmt.Errorf("commodity: equivalent %q has no value", equivalent.Name)
 	}
@@ -108,11 +133,14 @@ func GeneralFormOf(equivalent Commodity, population []Commodity) (GeneralForm, e
 		if c.SNLTPerUnit <= 0 {
 			continue
 		}
-		sf, err := SimpleFormOf(c, equivalent)
-		if err != nil {
-			return GeneralForm{}, err
-		}
-		out.Relatives = append(out.Relatives, sf)
+		common := equivalent.Value(equivalentQty)
+		out.Relatives = append(out.Relatives, SimpleForm{
+			Relative:      c,
+			Equivalent:    equivalent,
+			RelativeQty:   Quantity(float64(common) / float64(c.SNLTPerUnit)),
+			EquivalentQty: equivalentQty,
+			CommonValue:   common,
+		})
 	}
 	return out, nil
 }
@@ -132,8 +160,8 @@ type MoneyForm struct {
 
 // MoneyFormOf builds the money-form: pick a commodity from the population to
 // serve as money, and express every other commodity's value in it.
-func MoneyFormOf(money Commodity, population []Commodity) (MoneyForm, error) {
-	g, err := GeneralFormOf(money, population)
+func MoneyFormOf(money Commodity, moneyQty Quantity, population []Commodity) (MoneyForm, error) {
+	g, err := GeneralFormOf(money, moneyQty, population)
 	if err != nil {
 		return MoneyForm{}, err
 	}

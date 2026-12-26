@@ -3,6 +3,7 @@ package tendency
 import (
 	"encoding/hex"
 	"errors"
+	"math"
 	"testing"
 )
 
@@ -140,40 +141,66 @@ func TestProfitRate_DivideByZeroGuard(t *testing.T) {
 	}
 }
 
-// TestComputeRateMassContradiction_MassPreserved is the §rate-mass fixture where
-// the rate halves (20% → 10%) but the capital doubles, so the mass of profit is
-// exactly preserved and MassChange == 0.
+// Ch. 13: "A capital of 1,000,000 at 40% produces 400,000, and a capital of
+// 5,000,000 at 8% likewise produces 400,000."
 func TestComputeRateMassContradiction_MassPreserved(t *testing.T) {
 	t.Parallel()
-	rm := ComputeRateMassContradiction(1_000_000, 2000, 2_000_000, 1000)
-	if rm.OldMass != 200000 {
-		t.Errorf("OldMass = %d, want 200000", rm.OldMass)
-	}
-	if rm.NewMass != 200000 {
-		t.Errorf("NewMass = %d, want 200000", rm.NewMass)
-	}
-	if rm.MassChange != 0 {
-		t.Errorf("MassChange = %d, want 0 (mass preserved while rate fell)", rm.MassChange)
+	rm := ComputeRateMassContradiction(1_000_000, 4000, 5_000_000, 800)
+	if rm.OldMass != 400_000 || rm.NewMass != 400_000 || rm.MassChange != 0 {
+		t.Errorf("masses = %d, %d (change %d); want 400000 both", rm.OldMass, rm.NewMass, rm.MassChange)
 	}
 }
 
-// TestComputeRateMassContradiction_MassRoseWhileRateFell is the §rate-mass case
-// where the rate halves but the capital triples: the mass of profit grows even
-// as the rate falls — the law's internal contradiction.
+// Ch. 13: the rate halves from 40% to 20% and the capital rises to 2,200,000,
+// so the profit goes "from 400,000 to 440,000".
 func TestComputeRateMassContradiction_MassRoseWhileRateFell(t *testing.T) {
 	t.Parallel()
-	rm := ComputeRateMassContradiction(1_000_000, 2000, 3_000_000, 1000)
-	if rm.OldMass != 200000 {
-		t.Errorf("OldMass = %d, want 200000", rm.OldMass)
+	rm := ComputeRateMassContradiction(1_000_000, 4000, 2_200_000, 2000)
+	if rm.OldMass != 400_000 || rm.NewMass != 440_000 || rm.MassChange != 40_000 {
+		t.Errorf("masses = %d, %d (change %d); want 400000, 440000", rm.OldMass, rm.NewMass, rm.MassChange)
 	}
-	if rm.NewMass != 300000 {
-		t.Errorf("NewMass = %d, want 300000", rm.NewMass)
+	if !rm.RateFellMassRose() {
+		t.Error("RateFellMassRose = false, want true")
 	}
-	if rm.MassChange <= 0 {
-		t.Errorf("MassChange = %d, want > 0 (mass rose while rate fell)", rm.MassChange)
+}
+
+func TestComputeRateMassContradiction_MassRoundsHalfUp(t *testing.T) {
+	t.Parallel()
+	// Ch. 15 §III: 1,500 at 6.67% still yields 100.
+	rm := ComputeRateMassContradiction(1_000, 1000, 1_500, 667)
+	if rm.OldMass != 100 || rm.NewMass != 100 || rm.RateFellMassRose() {
+		t.Errorf("masses = %d, %d; want 100 both and no rise", rm.OldMass, rm.NewMass)
 	}
-	if rm.NewRate >= rm.OldRate {
-		t.Errorf("NewRate %d should be below OldRate %d", rm.NewRate, rm.OldRate)
+	if got := ComputeRateMassContradiction(math.MaxInt64, 20_000, 1, 0).OldMass; got != math.MaxInt64 {
+		t.Errorf("oversized mass = %d, want saturation", got)
+	}
+}
+
+// One change of c and v gives both movements. Ch. 13, in millions:
+// I. 4c + 2v + 2s; C = 6, p' = 33⅓%. II. 15c + 3v + 3s; C = 18, p' = 16⅔%.
+func TestRateMassFromTrajectory_OneChangeBothMovements(t *testing.T) {
+	t.Parallel()
+	tr := BuildCompositionTrajectory("I to II", 10000, [][2]int64{
+		{4_000_000, 2_000_000}, {15_000_000, 3_000_000},
+	})
+	rm, err := RateMassFromTrajectory(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rm.OldC != 6_000_000 || rm.NewC != 18_000_000 || rm.OldRate != 3333 || rm.NewRate != 1667 {
+		t.Errorf("C %d→%d, p' %d→%d", rm.OldC, rm.NewC, rm.OldRate, rm.NewRate)
+	}
+	// The masses are s itself, not C times a rounded rate.
+	if rm.OldMass != 2_000_000 || rm.NewMass != 3_000_000 || !rm.RateFellMassRose() {
+		t.Errorf("masses = %d, %d; want 2000000, 3000000", rm.OldMass, rm.NewMass)
+	}
+}
+
+func TestRateMassFromTrajectory_NeedsTwoPeriods(t *testing.T) {
+	t.Parallel()
+	_, err := RateMassFromTrajectory(BuildCompositionTrajectory("one", 10000, [][2]int64{{1, 1}}))
+	if !errors.Is(err, ErrNeedTwoPeriods) {
+		t.Errorf("err = %v, want ErrNeedTwoPeriods", err)
 	}
 }
 
@@ -182,9 +209,8 @@ func TestComputeRateMassContradiction_MassRoseWhileRateFell(t *testing.T) {
 func TestComputeRateMassContradiction_MassFormula(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ oldC, oldRate, newC, newRate int64 }{
-		{1_000_000, 2000, 2_000_000, 1000},
-		{1_000_000, 2000, 3_000_000, 1000},
-		{500_000, 1500, 750_000, 1200},
+		{1_000_000, 4000, 2_200_000, 2000},
+		{1_000_000, 4000, 5_000_000, 800},
 		{0, 0, 0, 0},
 	}
 	for _, c := range cases {

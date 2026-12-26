@@ -46,6 +46,10 @@ const FALLBACK = {
   dII: { c: 1500, v: 750,  s: 750,  total: 3000 },
 };
 
+// The money-stock that circulates the product as it stands. Illustrative: the
+// chapter's schemes give none.
+const BASE_MONEY = 500;
+
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 function fmt(n: number): string {
@@ -391,7 +395,7 @@ function CompositionWidget({ scheme }: SchemeProps) {
               <th>Year</th>
               <th>Dept I c/v (bps)</th>
               <th>Dept II c/v (bps)</th>
-              <th>Mean of both (bps)</th>
+              <th>Social capital c/v (bps)</th>
             </tr>
           </thead>
           <tbody>
@@ -403,7 +407,7 @@ function CompositionWidget({ scheme }: SchemeProps) {
                   <td className="cycle-col">{y.year}</td>
                   <td className="num">{compI.toLocaleString()}</td>
                   <td className="num">{compII.toLocaleString()}</td>
-                  <td className="num">{Math.round((compI + compII) / 2).toLocaleString()}</td>
+                  <td className="num">{compositionBps({ c: y.dI.c + y.dII.c, v: y.dI.v + y.dII.v, s: 0, total: 0 }).toLocaleString()}</td>
                 </tr>
               );
             })}
@@ -429,9 +433,11 @@ function MoneyRequirementWidget({ scheme, moneyReq }: MoneyRequirementProps) {
   const year = advanceExtendedYear(dI, dII, scheme.accumulation_rate_i_bps);
 
   // Use backend values when available; otherwise compute locally.
-  const baseMoneyPence  = moneyReq?.base_money_pence      ?? 500;
+  const product         = dI.total + dII.total;
+  const nextProduct     = year.nextI.total + year.nextII.total;
+  const baseMoneyPence  = moneyReq?.base_money_pence ?? BASE_MONEY;
   const additionalMoney = moneyReq?.additional_money_pence
-    ?? Math.floor((dI.total + dII.total) * (scheme.accumulation_rate_i_bps + year.splitII.rateBps) / 20000);
+    ?? (product > 0 ? Math.round((baseMoneyPence * (nextProduct - product)) / product) : 0);
   const totalMoney      = moneyReq?.total_money_pence ?? baseMoneyPence + additionalMoney;
 
   return (
@@ -445,7 +451,7 @@ function MoneyRequirementWidget({ scheme, moneyReq }: MoneyRequirementProps) {
       </p>
       <div className="ch21-money-table">
         <div className="ch21-money-row">
-          <span className="ch21-money-label">Base money stock (circulating before acc.)</span>
+          <span className="ch21-money-label">Base money stock (illustrative)</span>
           <span className="ch21-money-val base">{fmt(baseMoneyPence)}</span>
         </div>
         <div className="ch21-money-row">
@@ -458,10 +464,10 @@ function MoneyRequirementWidget({ scheme, moneyReq }: MoneyRequirementProps) {
         </div>
       </div>
       <p className="ch21-note">
-        Formula: AdditionalMoney = (I.total + II.total) × (rateI_bps + rateII_bps) / 20000.
-        The backend takes the rate of Department II from the year last reckoned.
-        Linked to Ch. 17 realisation sources: gold production is the primary
-        money-supply supplement; credit and velocity changes provide the remainder.
+        At an unchanged velocity the money-stock grows in the same proportion as
+        the product of both departments over the coming year: AdditionalMoney =
+        base × (next product − product) ÷ product. Linked to Ch. 17: gold
+        production is the source of new money.
       </p>
     </div>
   );
@@ -524,7 +530,7 @@ export function Ch21ExtendedReproduction() {
     if (!schemeId) return;
     let current = true;
     extendedReproductionApi
-      .getMoneyRequirement(schemeId)
+      .getMoneyRequirement(schemeId, BASE_MONEY)
       .then((req) => { if (current) setMoneyReq(req); })
       .catch(() => null);
     return () => { current = false; };

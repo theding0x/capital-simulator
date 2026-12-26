@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
@@ -19,13 +20,16 @@ type extendedReproductionRequest struct {
 }
 
 type accumulationPeriodResponse struct {
-	Period          int64   `json:"period"`
-	ConstantCapital int64   `json:"constant_capital"`
-	VariableCapital int64   `json:"variable_capital"`
-	SurplusProduced int64   `json:"surplus_produced"`
-	NewConstant     int64   `json:"new_constant"`
-	NewVariable     int64   `json:"new_variable"`
-	Revenue         int64   `json:"revenue"`
+	Period          int64 `json:"period"`
+	ConstantCapital int64 `json:"constant_capital"`
+	VariableCapital int64 `json:"variable_capital"`
+	SurplusProduced int64 `json:"surplus_produced"`
+	NewConstant     int64 `json:"new_constant"`
+	NewVariable     int64 `json:"new_variable"`
+	Revenue         int64 `json:"revenue"`
+	LayerConstant   int64 `json:"layer_constant_capital"`
+	LayerVariable   int64 `json:"layer_variable_capital"`
+	LayerSurplus    int64 `json:"layer_surplus"`
 }
 
 type extendedReproductionResponse struct {
@@ -80,8 +84,17 @@ func (h *Handler) RunExtendedReproduction(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "composition_ratio must be between 0 and 1")
 		return
 	}
-	if req.Periods <= 0 {
-		writeError(w, http.StatusBadRequest, "periods must be positive")
+	if req.Periods <= 0 || req.Periods > simulation.MaxAccumulations {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("periods must be between 1 and %d", simulation.MaxAccumulations))
+		return
+	}
+	limit := int64(simulation.MaxCapitalStock)
+	if req.VariableCapital > limit || req.ConstantCapital > limit-req.VariableCapital {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("constant_capital + variable_capital cannot exceed %d", limit))
+		return
+	}
+	if req.SurplusRate > simulation.MaxSurplusRate {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("surplus_rate cannot exceed %g", simulation.MaxSurplusRate))
 		return
 	}
 
@@ -101,6 +114,9 @@ func (h *Handler) RunExtendedReproduction(w http.ResponseWriter, r *http.Request
 			NewConstant:     int64(c.NewConstant),
 			NewVariable:     int64(c.NewVariable),
 			Revenue:         int64(c.Revenue),
+			LayerConstant:   int64(c.LayerCapital.ConstantCapital),
+			LayerVariable:   int64(c.LayerCapital.VariableCapital),
+			LayerSurplus:    int64(c.LayerSurplus),
 		}
 	}
 

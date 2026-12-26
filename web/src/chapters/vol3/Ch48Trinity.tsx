@@ -98,7 +98,7 @@ export function Ch48Trinity() {
           <strong>variable capital</strong> (v), not surplus-value.
         </p>
         <p className="v3-ch48-note">
-          Magnitudes in basis points (bp). The seed fixture: surplus-value&nbsp;s&nbsp;=&nbsp;20,
+          Magnitudes of value on 100 of new value. The seed fixture: surplus-value&nbsp;s&nbsp;=&nbsp;20,
           of which ground-rent&nbsp;3 goes to the landlord and profit&nbsp;17 (profit of
           enterprise&nbsp;12 + interest&nbsp;5) to capital; wages&nbsp;80 = variable
           capital&nbsp;v. Marx takes capital&apos;s revenue after rent: &ldquo;the deduction of
@@ -121,7 +121,7 @@ export function Ch48Trinity() {
         </p>
         <div className="v3-ch48-form">
           <label>
-            Surplus-value s (bp)
+            Surplus-value s
             <input
               type="number"
               min={0}
@@ -130,7 +130,7 @@ export function Ch48Trinity() {
             />
           </label>
           <label>
-            Capital — apparent, profit after rent (bp)
+            Capital — apparent, profit after rent
             <input
               type="number"
               min={0}
@@ -139,7 +139,7 @@ export function Ch48Trinity() {
             />
           </label>
           <label>
-            Capital — actual s (bp)
+            Capital — actual s
             <input
               type="number"
               min={0}
@@ -148,7 +148,7 @@ export function Ch48Trinity() {
             />
           </label>
           <label>
-            Land — apparent (bp)
+            Land — apparent
             <input
               type="number"
               min={0}
@@ -157,7 +157,7 @@ export function Ch48Trinity() {
             />
           </label>
           <label>
-            Land — actual s (bp)
+            Land — actual s
             <input
               type="number"
               min={0}
@@ -166,7 +166,7 @@ export function Ch48Trinity() {
             />
           </label>
           <label>
-            Labour — wages / apparent (bp)
+            Labour — wages / apparent
             <input
               type="number"
               min={0}
@@ -177,9 +177,9 @@ export function Ch48Trinity() {
           </label>
         </div>
         <p className="v3-ch48-totals">
-          profit after rent&nbsp;+&nbsp;rent&nbsp;= <strong>{sumSurplus}</strong>&nbsp;bp (must
+          profit after rent&nbsp;+&nbsp;rent&nbsp;= <strong>{sumSurplus}</strong> (must
           be s&nbsp;= {surplusValue})&nbsp;·&nbsp; apparent revenue&nbsp;={" "}
-          <strong>{sumApparent}</strong>&nbsp;bp (must be v&nbsp;+&nbsp;s&nbsp;= {newValue})
+          <strong>{sumApparent}</strong> (must be v&nbsp;+&nbsp;s&nbsp;= {newValue})
         </p>
         <button className="v3-ch48-btn" onClick={handleCreate}>
           Bind trinity formula
@@ -189,8 +189,8 @@ export function Ch48Trinity() {
           <>
             <div className="v3-ch48-preview">
               <strong>
-                Bound — apparent revenue {result.formula.total_apparent_revenue_bp}&nbsp;bp,
-                surplus-value {result.formula.total_surplus_value_bp}&nbsp;bp
+                Bound — apparent revenue {result.formula.total_apparent_revenue_bp},
+                surplus-value {result.formula.total_surplus_value_bp}
               </strong>
               <span className="v3-ch48-hint">Formula ID: {result.formula.id}</span>
             </div>
@@ -199,8 +199,8 @@ export function Ch48Trinity() {
                 <thead>
                   <tr>
                     <th>Source</th>
-                    <th>Apparent revenue (bp)</th>
-                    <th>Actual surplus-value (bp)</th>
+                    <th>Apparent revenue</th>
+                    <th>Actual surplus-value</th>
                     <th>Fetishised</th>
                   </tr>
                 </thead>

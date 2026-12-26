@@ -20,16 +20,17 @@ export function Ch50Illusions() {
   const [fetishResult, setFetishResult] = useState<CostPriceFetish | null>(null);
   const [fetishError, setFetishError] = useState<string | null>(null);
 
-  // Annual revenue account builder (society-wide; defaults = seed).
-  const [accC, setAccC] = useState(6000);
-  const [wages, setWages] = useState(1500);
-  const [profitRent, setProfitRent] = useState(1500);
+  // Annual revenue account builder. Defaults are Ch. 50's own figures
+  // (400c + 100v + 150s = 650); the new value is given and then divided.
+  const [accC, setAccC] = useState(400);
+  const [newValue, setNewValue] = useState(250);
+  const [wages, setWages] = useState(100);
   const [accResult, setAccResult] = useState<AnnualRevenueAccount | null>(null);
   const [accError, setAccError] = useState<string | null>(null);
 
   const costPrice = c + v;
   const actualValue = costPrice + profit;
-  const newValue = wages + profitRent;
+  const profitRent = Math.max(0, newValue - wages);
   const totalProduct = accC + newValue;
 
   async function refreshLists() {
@@ -72,6 +73,7 @@ export function Ch50Illusions() {
         constant_capital_lm: accC,
         wages_share_lm: wages,
         profit_and_rent_share_lm: profitRent,
+        new_value_created_lm: newValue,
       });
       setAccResult(r);
     } catch (e) {
@@ -101,7 +103,7 @@ export function Ch50Illusions() {
           labour created it.
         </p>
         <p className="v3-ch50-note">
-          Cost-price amounts in basis points; social aggregates in labour-minutes.
+          Cost-price amounts are magnitudes of value (the chapter's pounds); social aggregates in labour-minutes.
         </p>
       </section>
 
@@ -147,21 +149,21 @@ export function Ch50Illusions() {
         </p>
         <div className="v3-ch50-form">
           <label>
-            Constant capital c (bp)
+            Constant capital c (£)
             <input type="number" min={0} value={c} onChange={(e) => setC(Math.max(0, Number(e.target.value)))} />
           </label>
           <label>
-            Variable capital v (bp)
+            Variable capital v (£)
             <input type="number" min={0} value={v} onChange={(e) => setV(Math.max(0, Number(e.target.value)))} />
           </label>
           <label>
-            Profit (bp)
+            Profit (£)
             <input type="number" min={0} value={profit} onChange={(e) => setProfit(Math.max(0, Number(e.target.value)))} />
           </label>
         </div>
         <p className="v3-ch50-totals">
-          cost-price (c+v) = <strong>{costPrice}</strong>&nbsp;bp&nbsp;·&nbsp; actual value
-          (c+v+s) = <strong>{actualValue}</strong>&nbsp;bp
+          cost-price (c+v) = £<strong>{costPrice}</strong>&nbsp;·&nbsp; actual value
+          (c+v+s) = £<strong>{actualValue}</strong>
         </p>
         <button className="v3-ch50-btn" onClick={handleCreateFetish}>
           Record cost-price fetish
@@ -170,8 +172,8 @@ export function Ch50Illusions() {
         {fetishResult && (
           <div className="v3-ch50-preview">
             <strong>
-              Saved — cost-price {fetishResult.cost_price_bp}&nbsp;bp, actual value{" "}
-              {fetishResult.actual_value_bp}&nbsp;bp
+              Saved — cost-price £{fetishResult.cost_price_bp}, actual value{" "}
+              £{fetishResult.actual_value_bp}
             </strong>
             <span className="v3-ch50-hint">ID: {fetishResult.id}</span>
           </div>
@@ -182,8 +184,8 @@ export function Ch50Illusions() {
         <h4>3. Annual revenue account (society-wide)</h4>
         <p className="v3-ch50-subintro">
           New value (v&nbsp;+&nbsp;s) is the total distributable revenue; the constant capital c is
-          reproduced, not distributed. The server computes new value and total social product (c +
-          new value).
+          reproduced, not distributed. The new value comes first: what wages take, profit and rent
+          do not get, and a rise in wages leaves the value of the product unchanged.
         </p>
         <div className="v3-ch50-form">
           <label>
@@ -191,16 +193,16 @@ export function Ch50Illusions() {
             <input type="number" min={0} value={accC} onChange={(e) => setAccC(Math.max(0, Number(e.target.value)))} />
           </label>
           <label>
-            Wages share v (lm)
-            <input type="number" min={0} value={wages} onChange={(e) => setWages(Math.max(0, Number(e.target.value)))} />
+            Newly created value (lm)
+            <input type="number" min={0} value={newValue} onChange={(e) => setNewValue(Math.max(0, Number(e.target.value)))} />
           </label>
           <label>
-            Profit &amp; rent share s (lm)
-            <input type="number" min={0} value={profitRent} onChange={(e) => setProfitRent(Math.max(0, Number(e.target.value)))} />
+            Wages share v (lm)
+            <input type="number" min={0} max={newValue} value={wages} onChange={(e) => setWages(Math.max(0, Number(e.target.value)))} />
           </label>
         </div>
         <p className="v3-ch50-totals">
-          new value (v+s) = <strong>{newValue}</strong>&nbsp;lm&nbsp;·&nbsp; total social product
+          profit &amp; rent (new value − v) = <strong>{profitRent}</strong>&nbsp;lm&nbsp;·&nbsp; total social product
           (c + new) = <strong>{totalProduct}</strong>&nbsp;lm
         </p>
         <button className="v3-ch50-btn" onClick={handleCreateAccount}>

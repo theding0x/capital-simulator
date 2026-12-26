@@ -245,6 +245,7 @@ type IndustrialCapitalStore interface {
 	// and a new StageDistribution is appended, rescaled to the new total while
 	// preserving the latest M/P/C proportions (the spiral of accumulation). A
 	// non-positive delta is a no-op. ErrNotFound if the capital does not exist.
+	// The capital's latest c+v and s grow in the same proportion.
 	AccumulateCapital(ctx context.Context, id circulation.IndustrialCapitalID, deltaPence circulation.Pence) (circulation.IndustrialCapital, error)
 }
 
@@ -326,6 +327,9 @@ type CompositionStore interface {
 	RecordWear(ctx context.Context, w comp.WearAndTear) (comp.WearAndTear, error)
 	GetSinkingFund(ctx context.Context, itemID comp.FixedCapitalItemID) (comp.SinkingFundForItem, error)
 	RecordRepair(ctx context.Context, r comp.Repair) (comp.Repair, error)
+	// ListFixedItems returns the fixed items of one capital component.
+	ListFixedItems(ctx context.Context, componentID comp.CapitalComponentID) ([]comp.FixedCapitalItem, error)
+	ListSubcomponents(ctx context.Context, itemID comp.FixedCapitalItemID) ([]comp.FixedCapitalSubcomponent, error)
 	RecordCirculatingCycle(ctx context.Context, c comp.CirculatingCycle) (comp.CirculatingCycle, error)
 	RecordReinvestment(ctx context.Context, r comp.SinkingFundReinvestment) (comp.SinkingFundReinvestment, error)
 }
@@ -418,6 +422,10 @@ type SurplusCirculationStore interface {
 	// If no explicit aggregate row exists, it derives total_annual_surplus_pence
 	// by summing all SurplusCirculations whose period matches.
 	SnapshotAggregate(ctx context.Context, period string) (repro.SocialCapitalAggregate, error)
+	// AnnualSurplusForPeriod returns the surplus-value of a year from the Ch. 16
+	// records: each advance with an annual rate for the period, times that
+	// rate. found is false when the period has no annual rate.
+	AnnualSurplusForPeriod(ctx context.Context, period string) (total repro.Pence, found bool, err error)
 	// UpsertAggregateShares writes the Department I / II share split (basis
 	// points, summing to 10000) onto the SocialCapitalAggregate for the given
 	// period, creating the row if absent and leaving the other columns intact.

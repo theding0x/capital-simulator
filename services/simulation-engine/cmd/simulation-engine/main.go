@@ -197,7 +197,7 @@ func openStore(ctx context.Context, logger *slog.Logger) (machineryStore, *pmysq
 		}
 		return nil, nil, err
 	}
-	initCtx, initCancel := context.WithTimeout(ctx, 30*time.Second)
+	initCtx, initCancel := pmysql.MigrationContext(ctx, cfg)
 	defer initCancel()
 	mstore, err := store.NewMySQL(initCtx, cli.SQL)
 	if err != nil {

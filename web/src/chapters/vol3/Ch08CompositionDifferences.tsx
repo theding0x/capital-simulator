@@ -24,10 +24,10 @@ function clientProfitRate(s: number, c: number): number {
 function clientVariablePercent(v: number, c: number): number {
   return c > 0 ? Math.floor((v * 100) / c) : 0;
 }
-// Mirrors the server's avgprofit.labourPowerIndex, sharing the canonical
-// money.LabourMinutesPerPound = 480 (£1 = one working day); see issue #411.
-function clientLabourPowerIndex(v: number, c: number): number {
-  return c > 0 ? Math.floor((v * 480 * 100) / c) : 0;
+// Mirrors the server's avgprofit.LabourPowerIndexOf: the living labour set in
+// motion (v + s) per £100 of C, half-up, at money.LabourMinutesPerPound = 2400.
+function clientLabourPowerIndex(v: number, s: number, c: number): number {
+  return c > 0 ? Math.round(((v + s) * 2400 * 100) / c) : 0;
 }
 
 // Marx's international comparison presets.
@@ -51,7 +51,7 @@ export function Ch08CompositionDifferences() {
   const s = clientSurplusValue(sRate, v);
   const profitRate = clientProfitRate(s, c);
   const varPct = clientVariablePercent(v, c);
-  const lpi = clientLabourPowerIndex(v, c);
+  const lpi = clientLabourPowerIndex(v, s, c);
   const constCapital = c - v;
 
   async function refresh() {
@@ -176,7 +176,7 @@ export function Ch08CompositionDifferences() {
             <span className="v3-ch08-stat-value">{varPct}%</span>
           </div>
           <div className="v3-ch08-stat">
-            <span className="v3-ch08-stat-label">Labour-power index</span>
+            <span className="v3-ch08-stat-label">Living labour per £100 (minutes)</span>
             <span className="v3-ch08-stat-value">{lpi.toLocaleString("en-GB")}</span>
           </div>
         </div>
