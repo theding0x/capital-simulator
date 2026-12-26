@@ -88,6 +88,9 @@ func (m *MySQL) ListSocialClasses(ctx context.Context) ([]revenue.SocialClass, e
 
 // CreateClassIncomeSource inserts s, assigning an ID and timestamp when absent (Vol. III Ch. 52).
 func (m *MySQL) CreateClassIncomeSource(ctx context.Context, s revenue.ClassIncomeSource) (revenue.ClassIncomeSource, error) {
+	if err := s.Validate(); err != nil {
+		return revenue.ClassIncomeSource{}, err
+	}
 	if s.ID == "" {
 		s.ID = revenue.NewClassIncomeSourceID()
 	}
@@ -140,6 +143,9 @@ func (m *MySQL) ListClassIncomeSources(ctx context.Context) ([]revenue.ClassInco
 
 // CreateClassTendency inserts t, assigning an ID and timestamp when absent (Vol. III Ch. 52).
 func (m *MySQL) CreateClassTendency(ctx context.Context, t revenue.ClassTendency) (revenue.ClassTendency, error) {
+	if !revenue.ValidClassTendencyDirection(t.Direction) {
+		return revenue.ClassTendency{}, revenue.ErrUnknownTendencyDirection
+	}
 	if t.ID == "" {
 		t.ID = revenue.NewClassTendencyID()
 	}

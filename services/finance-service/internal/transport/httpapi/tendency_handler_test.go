@@ -264,3 +264,56 @@ func TestCreateThenGetRateMassContradiction(t *testing.T) {
 		t.Errorf("fetched NewMass=%d MassChange=%d, want 300000 and >0", fetched.NewMass, fetched.MassChange)
 	}
 }
+
+// A stored trajectory yields the contradiction from its own c and v (Ch. 13,
+// 4c+2v+2s → 15c+3v+3s), and the Ch. 15 record then tests its coexistence.
+func TestRateMassFromTrajectory_ThenContradiction(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+
+	post := func(path, body string, out any) int {
+		t.Helper()
+		res, err := http.Post(ts.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		defer res.Body.Close()
+		if out != nil {
+			if err := json.NewDecoder(res.Body).Decode(out); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+		}
+		return res.StatusCode
+	}
+
+	var tr tendency.CompositionTrajectory
+	post("/v1/tendency/trajectory", `{"label":"I-II","surplus_value_rate":10000,"steps":[[400,200],[1500,300]]}`, &tr)
+
+	var rm tendency.RateMassContradiction
+	if code := post("/v1/tendency/rate-mass", `{"trajectory_id":"`+string(tr.ID)+`"}`, &rm); code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", code)
+	}
+	if rm.OldMass != 200 || rm.NewMass != 300 || rm.NewRate >= rm.OldRate {
+		t.Errorf("record = %+v", rm)
+	}
+
+	var c tendency.InternalContradiction
+	if code := post("/v1/tendency/contradiction", `{"kind":"falling_rate_rising_mass","rate_mass_id":"`+string(rm.ID)+`"}`, &c); code != http.StatusCreated || !c.IsCoexistent {
+		t.Errorf("status, coexistent = %d, %v; want 201, true", code, c.IsCoexistent)
+	}
+
+	for path, tc := range map[string]struct {
+		body string
+		want int
+	}{
+		"/v1/tendency/rate-mass":     {`{"trajectory_id":"nope"}`, http.StatusNotFound},
+		"/v1/tendency/contradiction": {`{"kind":"concentration_centralisation","rate_mass_id":"` + string(rm.ID) + `"}`, http.StatusUnprocessableEntity},
+	} {
+		if code := post(path, tc.body, nil); code != tc.want {
+			t.Errorf("%s %s: status = %d, want %d", path, tc.body, code, tc.want)
+		}
+	}
+	if code := post("/v1/tendency/rate-mass", `{"trajectory_id":"`+string(tr.ID)+`","old_c":1}`, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("mixed inputs: status = %d, want 422", code)
+	}
+}

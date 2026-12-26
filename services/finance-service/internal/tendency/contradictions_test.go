@@ -100,9 +100,8 @@ func TestNewInternalContradiction_InvalidKind(t *testing.T) {
 
 // --- §II Overproduction ---
 
-// TestOverproduction_UnrealisedValue covers the §II fixture: excess commodity
-// value 50000 against realisable value 40000 leaves 10000 unrealised, plus a
-// zero/negative boundary.
+// TestOverproduction_UnrealisedValue covers the subtraction, plus a
+// zero/negative boundary. The figures are illustrative; Ch. 15 gives none.
 func TestOverproduction_UnrealisedValue(t *testing.T) {
 	t.Parallel()
 
@@ -487,5 +486,39 @@ func TestNewInternalContradictionID_HexUnique(t *testing.T) {
 			t.Fatalf("duplicate id generated: %q", id)
 		}
 		seen[id] = struct{}{}
+	}
+}
+
+// Ch. 15 §I: 50c + 50v becomes 75c + 25v at s' = 100%; 1,000 yields 500 and
+// 4,000 yields 1,000. Coexistence follows from those figures.
+func TestNewRateMassInternalContradiction(t *testing.T) {
+	t.Parallel()
+	rm := ComputeRateMassContradiction(1_000, 5000, 4_000, 2500)
+	if rm.OldMass != 500 || rm.NewMass != 1_000 {
+		t.Fatalf("masses = %d, %d; want 500, 1000", rm.OldMass, rm.NewMass)
+	}
+	c := NewRateMassInternalContradiction(rm, "§I")
+	if c.Kind != KindFallingRateRisingMass || !c.IsCoexistent {
+		t.Errorf("kind, coexistent = %q, %v", c.Kind, c.IsCoexistent)
+	}
+	// The same capital at the lower rate: the mass falls with the rate.
+	if NewRateMassInternalContradiction(ComputeRateMassContradiction(1_000, 5000, 1_000, 2500), "").IsCoexistent {
+		t.Error("IsCoexistent = true though the mass fell")
+	}
+}
+
+// Ch. 15 §III: "If a total capital of 1,000 yielded a profit of 100, and after
+// being increased to 1,500 still yielded 100", the added 500 sets no further
+// surplus-value in motion.
+func TestOveraccumulation_AddedCapitalYieldsNothing(t *testing.T) {
+	t.Parallel()
+	before := ComputeFallingProfitRateLaw(900, 100, 10000)
+	after := ComputeFallingProfitRateLaw(1400, 100, 10000)
+	if before.ProfitRate != 1000 || after.ProfitRate != 667 {
+		t.Fatalf("rates = %d, %d; want 1000, 667", before.ProfitRate, after.ProfitRate)
+	}
+	over := ComputeAbsoluteOveraccumulation(500, after.SurplusValue-before.SurplusValue)
+	if !over.IsAbsolute {
+		t.Error("IsAbsolute = false, want true")
 	}
 }

@@ -27,6 +27,13 @@ var (
 
 	// ErrClassPartitionMismatch is returned when profit + rent != surplus-value.
 	ErrClassPartitionMismatch = errors.New("revenue: profit + rent must equal the surplus-value")
+
+	// ErrClassPartitionForms is returned unless there is exactly one source for
+	// each of the three revenue forms.
+	ErrClassPartitionForms = errors.New("revenue: a class partition needs one source each of wages, profit and rent")
+
+	// ErrUnknownTendencyDirection is returned for an unrecognised direction.
+	ErrUnknownTendencyDirection = errors.New("revenue: unknown class-tendency direction")
 )
 
 // SocialClassID identifies a social-class record.
@@ -85,17 +92,27 @@ func (c ClassIncomeSource) Validate() error {
 	return nil
 }
 
-// ValidateClassPartition checks that every source is individually valid and
-// that the surplus-value components of profit and rent partition surplusValue
-// exactly (the wages source recovers v and contributes nothing). The component
-// is in the same unit as surplusValue (the seeds are illustrative magnitudes).
+// ValidateClassPartition checks that there are exactly three sources, one each
+// of wages, profit and rent, each individually valid, and that the surplus-value
+// components of profit and rent partition surplusValue exactly (the wages source
+// recovers v and contributes nothing; its magnitude is not recorded, so
+// "wages = v" is not checked). The component is in the same unit as surplusValue
+// (the seeds are illustrative magnitudes).
 func ValidateClassPartition(sources []ClassIncomeSource, surplusValue int64) error {
 	var sum int64
+	seen := make(map[string]bool, 3)
 	for _, src := range sources {
 		if err := src.Validate(); err != nil {
 			return err
 		}
+		if seen[src.RevenueForm] {
+			return ErrClassPartitionForms
+		}
+		seen[src.RevenueForm] = true
 		sum += src.SurplusValueComponentBP
+	}
+	if len(seen) != 3 {
+		return ErrClassPartitionForms
 	}
 	if sum != surplusValue {
 		return ErrClassPartitionMismatch

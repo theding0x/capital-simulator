@@ -1,6 +1,9 @@
 package avgprofit
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // --- OrganicComposition tests ---
 
@@ -184,5 +187,49 @@ func TestTechnicalComposition_ExactDivision(t *testing.T) {
 	tc := TechnicalComposition{MeansOfProduction: 300, Workers: 3}
 	if got := tc.MpPerWorker(); got != 100 {
 		t.Errorf("MpPerWorker() = %d, want 100", got)
+	}
+}
+
+// Ch. 8's second example: the same technique in both spheres, but dearer means
+// of production in B. £100 of variable capital sets in motion £200 of constant
+// capital in A and £400 in B; p' is 33⅓% against 20%.
+func TestValueComposition_SameTechniqueDearerMeans(t *testing.T) {
+	t.Parallel()
+	technique := TechnicalComposition{MeansOfProduction: 200, Workers: 100}
+	cases := []struct {
+		name        string
+		unitValue   int64
+		wantC       ConstantCapital
+		wantProfitR SphereProfitRate
+	}{
+		{"A", 1, 200, 3333},
+		{"B", 2, 400, 2000},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			o, err := technique.ValueComposition(tc.unitValue, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o.Constant != tc.wantC || o.Variable != 100 {
+				t.Fatalf("composition = %dc+%dv, want %dc+100v", o.Constant, o.Variable, tc.wantC)
+			}
+			sp := ComputeProductionSphere(tc.name, o.Total(), o.Variable, 10000)
+			if sp.SurplusValue != 100 || sp.IndividualProfitRate != tc.wantProfitR {
+				t.Errorf("s, p' = %d, %d; want 100, %d", sp.SurplusValue, sp.IndividualProfitRate, tc.wantProfitR)
+			}
+		})
+	}
+}
+
+func TestValueComposition_RejectsNegativeAndOverflow(t *testing.T) {
+	t.Parallel()
+	technique := TechnicalComposition{MeansOfProduction: math.MaxInt64, Workers: 1}
+	if _, err := technique.ValueComposition(2, 1); err == nil {
+		t.Error("want overflow error")
+	}
+	if _, err := technique.ValueComposition(-1, 1); err == nil {
+		t.Error("want negative-magnitude error")
 	}
 }

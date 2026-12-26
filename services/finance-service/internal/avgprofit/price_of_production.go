@@ -52,7 +52,7 @@ type PriceOfProduction struct {
 	AverageProfit   Profit              `json:"average_profit"`  // capital advanced × p̄′
 	Price           ProductionPrice     `json:"price"`           // k + average profit
 	Deviation       ValueDeviation      `json:"deviation"`       // price − value
-	Composition     CompositionKind     `json:"composition"`     // from deviation sign; "" if value<=0
+	Composition     CompositionKind     `json:"composition"`     // by c:v where known, else from deviation sign
 	CreatedAt       time.Time           `json:"created_at"`
 }
 
@@ -71,6 +71,9 @@ func (p PriceOfProduction) Validate() error {
 //	price       = ProductionPrice(int64(k) + int64(avgProfit))
 //	deviation   = ValueDeviation(int64(price) - int64(value))
 //	composition: if value<=0 -> ""; dev>0->KindHigher, dev<0->KindLower, ==0->KindAverage
+//
+// The deviation is only a proxy for composition, holding at an equal s'. Where
+// v and the social average are known, use ClassifyByCapital.
 func ComputePriceOfProduction(name string, k CostPrice, advanced TotalCapital, rate SphereProfitRate, value CommodityValue) PriceOfProduction {
 	return priceAtProfit(name, k, advanced, rate, ComputeAverageProfit(advanced, rate).Amount, value)
 }

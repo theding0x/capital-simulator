@@ -39,9 +39,9 @@ export function Ch13FallingProfitLaw() {
 
   // --- Rate-vs-mass contradiction -------------------------------------------
   const [oldC, setOldC] = useState(1_000_000);
-  const [oldRatePct, setOldRatePct] = useState(20); // p' as a percentage
-  const [newC, setNewC] = useState(2_000_000);
-  const [newRatePct, setNewRatePct] = useState(10);
+  const [oldRatePct, setOldRatePct] = useState(40); // p' as a percentage
+  const [newC, setNewC] = useState(2_200_000);
+  const [newRatePct, setNewRatePct] = useState(20);
   const [rateMass, setRateMass] = useState<RateMassContradictionResponse | null>(null);
   const [rateMassError, setRateMassError] = useState<string | null>(null);
 

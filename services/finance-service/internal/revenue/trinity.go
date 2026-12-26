@@ -48,6 +48,9 @@ func NewRevenueStreamID() RevenueStreamID {
 }
 
 // RevenueStream is one branch of the trinity formula: a source and its revenue.
+// Despite the suffix, the *BP fields here and on TrinityFormula hold magnitudes
+// of value (s = 20, wages 80, on 100 of new value), not rates in basis points;
+// the names are kept for the wire format.
 // ApparentRevenueBP is the revenue as it appears, the yield of its source
 // (capital's is profit after rent); ActualSourceBP is the portion of surplus-value the revenue really represents
 // (zero for wages, which recover variable capital, not surplus-value).

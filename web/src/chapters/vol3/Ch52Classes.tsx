@@ -100,7 +100,7 @@ export function Ch52Classes() {
                 <thead>
                   <tr>
                     <th>Revenue form</th>
-                    <th>Surplus-value component (bp)</th>
+                    <th>Surplus-value component</th>
                   </tr>
                 </thead>
                 <tbody>

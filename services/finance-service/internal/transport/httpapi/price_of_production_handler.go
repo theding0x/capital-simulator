@@ -16,6 +16,11 @@ type priceOfProductionRequest struct {
 	CapitalAdvanced *int64 `json:"capital_advanced"`
 	GeneralRate     int64  `json:"general_rate"`
 	CommodityValue  int64  `json:"commodity_value"`
+	// Optional, all three or none: this capital's v and the social v and C,
+	// from which composition is judged instead of from the deviation.
+	VariableCapital       *int64 `json:"variable_capital"`
+	SocialVariableCapital *int64 `json:"social_variable_capital"`
+	SocialTotalCapital    *int64 `json:"social_total_capital"`
 }
 
 // CreatePriceOfProduction handles POST /v1/avgprofit/price-of-production.
@@ -40,6 +45,16 @@ func (h *Handler) CreatePriceOfProduction(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	v, socialV, socialC := req.VariableCapital, req.SocialVariableCapital, req.SocialTotalCapital
+	byCapital := v != nil || socialV != nil || socialC != nil
+	if byCapital && (v == nil || socialV == nil || socialC == nil ||
+		*v < 0 || *v > advanced || advanced == 0 ||
+		*socialV < 0 || *socialC <= 0 || *socialV > *socialC) {
+		writeError(w, http.StatusUnprocessableEntity,
+			"variable_capital, social_variable_capital and social_total_capital go together, with 0 <= v <= capital_advanced and 0 <= social v <= social total > 0")
+		return
+	}
+
 	pop := avgprofit.ComputePriceOfProduction(
 		req.SphereName,
 		avgprofit.CostPrice(req.CostPrice),
@@ -47,6 +62,11 @@ func (h *Handler) CreatePriceOfProduction(w http.ResponseWriter, r *http.Request
 		avgprofit.SphereProfitRate(req.GeneralRate),
 		avgprofit.CommodityValue(req.CommodityValue),
 	)
+	if byCapital {
+		pop.Composition = avgprofit.ClassifyByCapital(
+			avgprofit.VariableCapital(*v), avgprofit.TotalCapital(advanced),
+			avgprofit.VariableCapital(*socialV), avgprofit.TotalCapital(*socialC))
+	}
 	saved, err := h.Store.CreatePriceOfProduction(r.Context(), pop)
 	if err != nil {
 		writeStoreError(w, err)

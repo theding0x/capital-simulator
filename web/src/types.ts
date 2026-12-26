@@ -4685,9 +4685,10 @@ export interface CreateCooperativeFactoryInput {
 
 // ── Vol. III Ch. 28 — Medium of Circulation and Capital (Tooke and Fullarton) ─
 
-// ReserveFund mirrors credit.ReserveFund (Vol. III Ch. 28).
+// CreditReserveFund mirrors credit.ReserveFund (Vol. III Ch. 28). Named apart
+// from circulation's ReserveFund: TypeScript merges same-named interfaces.
 // amount >= 0 — cash reserve held against convertibility demands.
-export interface ReserveFund {
+export interface CreditReserveFund {
   amount: number;        // pence; >= 0
   description: string;
 }
@@ -4703,7 +4704,7 @@ export interface CurrencyObservation {
   total_currency_outstanding: number; // pence; > 0
   coin_function_amount: number;       // pence; revenue expenditure (coin function)
   capital_transfer_amount: number;    // pence; productive-capital transfers
-  reserve_fund: ReserveFund;
+  reserve_fund: CreditReserveFund;
   description: string;
   created_at: string;
 }
@@ -5540,7 +5541,7 @@ export interface CompetitionIllusion { id: string; name: string; surface_appeara
 export interface CostPriceFetish { id: string; constant_capital_bp: number; variable_capital_bp: number; cost_price_bp: number; profit_bp: number; actual_value_bp: number; created_at: string; }
 export interface CreateCostPriceFetishInput { constant_capital_bp: number; variable_capital_bp: number; profit_bp: number; }
 export interface AnnualRevenueAccount { id: string; new_value_created_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; constant_capital_lm: number; total_social_product_lm: number; created_at: string; }
-export interface CreateAnnualRevenueAccountInput { constant_capital_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; }
+export interface CreateAnnualRevenueAccountInput { constant_capital_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; new_value_created_lm?: number; }
 export interface ValueAppearanceContrast { id: string; illusion_id: string; surface: string; reality: string; created_at: string; }
 
 // Vol. III Ch. 51 — Distribution Relations and Production Relations

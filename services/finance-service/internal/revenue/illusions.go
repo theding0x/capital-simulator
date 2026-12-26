@@ -7,7 +7,10 @@
 // itself automatically through exchange between departments.
 package revenue
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // CompetitionIllusionID identifies a competition-illusion record.
 type CompetitionIllusionID string
@@ -37,6 +40,10 @@ func NewCostPriceFetishID() CostPriceFetishID {
 	return CostPriceFetishID(newID())
 }
 
+// CostPriceFetish's *BP fields, despite the suffix, hold magnitudes of value or
+// money (the fixture's £70c, £30v, £20 profit), not rates in basis points. The
+// names are kept for the wire format.
+//
 // CostPriceFetish records the individual capitalist's view: cost-price (c+v) appears
 // as the commodity's "real value", and profit appears as an addition made in exchange.
 // CostPriceBP = c + v; ActualValueBP = cost-price + profit (= c + v + s).
@@ -100,7 +107,25 @@ func ComputeActualValue(costPriceBP, profitBP int64) int64 {
 	return costPriceBP + profitBP
 }
 
+// ErrWagesExceedNewValue is returned when wages are said to exceed the newly
+// created value they are a part of.
+var ErrWagesExceedNewValue = errors.New("revenue: wages exceed the newly created value")
+
+// DivideNewValue returns what is left for profit and rent once wages are taken
+// from a given newly-created value. This is Ch. 50's direction: "the
+// commodity-value is the magnitude which precedes the sum of the total values of
+// wages, profit and rent", so a rise in wages lowers the remainder and leaves
+// the value unchanged.
+func DivideNewValue(newValueLM, wagesLM int64) (int64, error) {
+	if wagesLM > newValueLM {
+		return 0, ErrWagesExceedNewValue
+	}
+	return newValueLM - wagesLM, nil
+}
+
 // ComputeNewValueCreated returns the society-wide new value v + s (wages + profit-and-rent).
+// Adding the parts is bookkeeping for a division already made; where the value
+// is known, divide it with DivideNewValue.
 func ComputeNewValueCreated(wagesLM, profitAndRentLM int64) int64 {
 	return wagesLM + profitAndRentLM
 }
