@@ -132,6 +132,19 @@ func (c CapitalCircuit) Validate() error {
 	return nil
 }
 
+// MayRecordCircuit reports whether the agent's class can go through a circuit of
+// type t. A miser hoards instead of circulating, so no circuit is his; a worker
+// or a mere owner does not buy in order to sell dearer.
+func (a Agent) MayRecordCircuit(t CircuitType) error {
+	switch {
+	case a.Class == Miser:
+		return ErrNotCapitalist
+	case (a.Class == WorkerClass || a.Class == Owner) && t == CircuitMCM:
+		return ErrWrongClass
+	}
+	return nil
+}
+
 // Advance deducts mAdvanced from MoneyBalance. Returns ErrNotCapitalist for
 // Miser agents and ErrInsufficientFunds if mAdvanced > MoneyBalance.
 func (a Agent) Advance(mAdvanced Pence) (Agent, error) {

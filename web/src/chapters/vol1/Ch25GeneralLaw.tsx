@@ -38,22 +38,24 @@ export function Ch25GeneralLaw() {
 
   // Scenario simulation
   const [scenName, setScenName] = useState("§1 Unchanged composition");
-  const [scenCv, setScenCv] = useState<CapitalCompositionValues>({ constant: 8000, variable: 2000, surplusRate: 1.0, periods: 5 });
+  const [scenCv, setScenCv] = useState<CapitalCompositionValues>({ constant: 8000, variable: 2000, surplusRate: 1.0, periods: 8 });
   const [scenAccumRate, setScenAccumRate] = useState(1.0);
   const [scenProductivity, setScenProductivity] = useState(0.0);
   const [scenWage, setScenWage] = useState(200);
-  const [scenSupply, setScenSupply] = useState(50);
+  const [scenSupply, setScenSupply] = useState(11);
+  const [scenSupplyGrowth, setScenSupplyGrowth] = useState(8000);
   const [scenResult, setScenResult] = useState<GeneralLawScenarioResult | null>(null);
   const [scenLoading, setScenLoading] = useState(false);
   const [scenError, setScenError] = useState("");
 
   function applySection1() {
     setScenName("§1 Unchanged composition — demand rises with capital");
-    setScenCv({ constant: 8000, variable: 2000, surplusRate: 1.0, periods: 5 });
+    setScenCv({ constant: 8000, variable: 2000, surplusRate: 1.0, periods: 8 });
     setScenAccumRate(1.0);
     setScenProductivity(0.0);
     setScenWage(200);
-    setScenSupply(50);
+    setScenSupply(11);
+    setScenSupplyGrowth(8000);
     setScenResult(null);
     setScenError("");
   }
@@ -65,6 +67,7 @@ export function Ch25GeneralLaw() {
     setScenProductivity(0.05);
     setScenWage(200);
     setScenSupply(50);
+    setScenSupplyGrowth(10000);
     setScenResult(null);
     setScenError("");
   }
@@ -142,6 +145,7 @@ export function Ch25GeneralLaw() {
         productivity_growth: scenProductivity,
         wage_pence: scenWage,
         worker_supply: scenSupply,
+        supply_growth_bp: scenSupplyGrowth,
         periods: scenCv.periods,
       });
       setScenResult(r);
@@ -433,6 +437,17 @@ export function Ch25GeneralLaw() {
                 min={1}
               />
             </label>
+            <label className="form-label">
+              Population growth (bp of capital growth; illustrative)
+              <input
+                type="number"
+                className="form-input"
+                value={scenSupplyGrowth}
+                onChange={e => setScenSupplyGrowth(Number(e.target.value))}
+                min={1}
+                max={100000}
+              />
+            </label>
           </div>
           <button type="submit" className="ch-btn" disabled={scenLoading}>
             {scenLoading ? "Running…" : "Run Simulation"}
@@ -456,6 +471,7 @@ export function Ch25GeneralLaw() {
                   <th>Proletariat</th>
                   <th>Reserve Army</th>
                   <th>Relative %</th>
+                  <th>Wage (pence)</th>
                 </tr>
               </thead>
               <tbody>
@@ -469,6 +485,7 @@ export function Ch25GeneralLaw() {
                     <td>{s.worker_supply.toLocaleString()}</td>
                     <td>{s.reserve_army_size.toLocaleString()}</td>
                     <td>{(s.relative_proportion * 100).toFixed(1)}%</td>
+                    <td>{s.wage_pence.toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>

@@ -5,8 +5,9 @@ import "testing"
 func TestNewAbodeStateReadout(t *testing.T) {
 	t.Parallel()
 	r := NewAbodeState().Readout()
-	if r.TotalVariablePence != 300000 {
-		t.Errorf("v = %d, want 300000", r.TotalVariablePence)
+	// v is the wages actually paid: 120 hands at the pressed wage of 2250.
+	if r.TotalVariablePence != 270000 {
+		t.Errorf("v = %d, want 270000", r.TotalVariablePence)
 	}
 	// 120 employed (v/baseWage = 300000/2500), 30 in the reserve of 150.
 	if r.EmployedCount != 120 {
@@ -15,17 +16,19 @@ func TestNewAbodeStateReadout(t *testing.T) {
 	if r.ReserveArmyCount != 30 {
 		t.Errorf("reserve = %d, want 30", r.ReserveArmyCount)
 	}
-	// pressure = 30/150 = 2000 bp; s' = 10000*(1+0.20) = 12000 bp.
-	if r.RateOfExploitationBP != 12000 {
-		t.Errorf("s/v = %d, want 12000", r.RateOfExploitationBP)
+	// pressure = 30/150 = 2000 bp, the wage 2500 → 2250. The hands still add
+	// 120 × 5000 = 600000 of new value, so s = 330000 and s′ = 12222 bp: what
+	// is kept back from wages turns into "a fund for the accumulation of
+	// capital" (Vol. I Ch. 24 §4).
+	if r.RateOfExploitationBP != 12222 {
+		t.Errorf("s/v = %d, want 12222", r.RateOfExploitationBP)
 	}
 	// c/v = 600000/300000 = 2.0 → 20000 bp.
 	if r.OrganicCompositionBP != 20000 {
 		t.Errorf("c/v = %d, want 20000", r.OrganicCompositionBP)
 	}
-	// surplus = v * s'/10000 = 300000 * 1.2 = 360000.
-	if r.TotalSurplusPence != 360000 {
-		t.Errorf("surplus = %d, want 360000", r.TotalSurplusPence)
+	if r.TotalSurplusPence != 330000 {
+		t.Errorf("surplus = %d, want 330000", r.TotalSurplusPence)
 	}
 	// working day 600' splits necessary = 600*10000/22000 = 272, surplus = 328.
 	if r.NecessaryLabourMinutes+r.SurplusLabourMinutes != SocialWorkingDayMinutes {
@@ -226,5 +229,23 @@ func TestAdvanceGeneralLawRepulsion(t *testing.T) {
 	after := next.Readout()
 	if after.EmployedCount != 111 || after.ReserveArmyCount != 39 {
 		t.Errorf("employed %d reserve %d, want 111/39", after.EmployedCount, after.ReserveArmyCount)
+	}
+}
+
+// v is "the sum total of wages" (Vol. I Ch. 25 §1): at every period it is the
+// hands employed times the wage paid, and v + s is the new value they add.
+func TestReadoutWagesBillIsWagesPaid(t *testing.T) {
+	t.Parallel()
+	s := NewAbodeState()
+	for i := 0; i < 20; i++ {
+		r := s.Readout()
+		if r.TotalVariablePence != r.EmployedCount*r.WagePence {
+			t.Fatalf("period %d: v = %d, want %d × %d", i, r.TotalVariablePence, r.EmployedCount, r.WagePence)
+		}
+		newValue := r.EmployedCount * s.BaseWagePence * (10000 + s.SurplusRateBaseBP) / 10000
+		if r.TotalVariablePence+r.TotalSurplusPence != newValue {
+			t.Fatalf("period %d: v + s = %d, want %d", i, r.TotalVariablePence+r.TotalSurplusPence, newValue)
+		}
+		s, _ = AdvanceGeneralLaw(s)
 	}
 }

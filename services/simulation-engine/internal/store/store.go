@@ -245,6 +245,7 @@ type IndustrialCapitalStore interface {
 	// and a new StageDistribution is appended, rescaled to the new total while
 	// preserving the latest M/P/C proportions (the spiral of accumulation). A
 	// non-positive delta is a no-op. ErrNotFound if the capital does not exist.
+	// The capital's latest c+v and s grow in the same proportion.
 	AccumulateCapital(ctx context.Context, id circulation.IndustrialCapitalID, deltaPence circulation.Pence) (circulation.IndustrialCapital, error)
 }
 

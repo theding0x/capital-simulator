@@ -165,7 +165,10 @@ type createGeneralLawScenarioRequest struct {
 	ProductivityGrowth float64 `json:"productivity_growth"`
 	WagePence          int64   `json:"wage_pence"`
 	WorkerSupply       int64   `json:"worker_supply"`
-	Periods            int64   `json:"periods"`
+	// SupplyGrowthBP: population growth as a share of capital growth; omitted
+	// or 0 means 10000 (as fast as capital).
+	SupplyGrowthBP int64 `json:"supply_growth_bp"`
+	Periods        int64 `json:"periods"`
 }
 
 type generalLawSnapshotResponse struct {
@@ -177,6 +180,7 @@ type generalLawSnapshotResponse struct {
 	WorkerSupply       int64   `json:"worker_supply"`
 	ReserveArmySize    int64   `json:"reserve_army_size"`
 	RelativeProportion float64 `json:"relative_proportion"`
+	WagePence          int64   `json:"wage_pence"`
 }
 
 type generalLawScenarioResponse struct {
@@ -189,6 +193,7 @@ type generalLawScenarioResponse struct {
 	ProductivityGrowth float64                      `json:"productivity_growth"`
 	WagePence          int64                        `json:"wage_pence"`
 	WorkerSupply       int64                        `json:"worker_supply"`
+	SupplyGrowthBP     int64                        `json:"supply_growth_bp"`
 	Periods            int64                        `json:"periods"`
 	CreatedAt          string                       `json:"created_at"`
 	Series             []generalLawSnapshotResponse `json:"series"`
@@ -207,6 +212,7 @@ func toGeneralLawScenarioResponse(s simulation.GeneralLawScenario) generalLawSce
 			WorkerSupply:       sn.WorkerSupply,
 			ReserveArmySize:    sn.ReserveArmySize,
 			RelativeProportion: sn.RelativeProportion,
+			WagePence:          sn.WagePence,
 		}
 	}
 	return generalLawScenarioResponse{
@@ -219,6 +225,7 @@ func toGeneralLawScenarioResponse(s simulation.GeneralLawScenario) generalLawSce
 		ProductivityGrowth: s.ProductivityGrowth,
 		WagePence:          s.WagePence,
 		WorkerSupply:       s.WorkerSupply,
+		SupplyGrowthBP:     s.SupplyGrowthBP,
 		Periods:            s.Periods,
 		CreatedAt:          s.CreatedAt.Format(time.RFC3339Nano),
 		Series:             snaps,
@@ -264,6 +271,13 @@ func (h *Handler) CreateGeneralLawScenario(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "worker_supply must be positive")
 		return
 	}
+	if req.SupplyGrowthBP < 0 || req.SupplyGrowthBP > 100000 {
+		writeError(w, http.StatusBadRequest, "supply_growth_bp must be between 0 and 100000")
+		return
+	}
+	if req.SupplyGrowthBP == 0 {
+		req.SupplyGrowthBP = simulation.DefaultSupplyGrowthBP
+	}
 	if req.Periods <= 0 {
 		writeError(w, http.StatusBadRequest, "periods must be positive")
 		return
@@ -278,6 +292,7 @@ func (h *Handler) CreateGeneralLawScenario(w http.ResponseWriter, r *http.Reques
 		ProductivityGrowth: req.ProductivityGrowth,
 		WagePence:          req.WagePence,
 		WorkerSupply:       req.WorkerSupply,
+		SupplyGrowthBP:     req.SupplyGrowthBP,
 		Periods:            req.Periods,
 	}
 	created, err := h.GeneralLaw.CreateGeneralLawScenario(r.Context(), s)

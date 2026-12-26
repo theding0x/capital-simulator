@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"math/big"
 	"sort"
 	"strings"
 	"sync"
@@ -1611,6 +1612,14 @@ func (m *Memory) FieldSnapshot(_ context.Context) ([]circulation.FieldCapital, e
 	return out, nil
 }
 
+// enlarge returns x × newTotal / oldTotal, rounded half up, for non-negative
+// x and positive totals.
+func enlarge(x, newTotal, oldTotal circulation.Pence) circulation.Pence {
+	n := new(big.Int).Mul(big.NewInt(int64(x)), big.NewInt(int64(newTotal)))
+	n.Add(n, big.NewInt(int64(oldTotal)/2))
+	return circulation.Pence(n.Quo(n, big.NewInt(int64(oldTotal))).Int64())
+}
+
 // AccumulateCapital implements IndustrialCapitalStore (the spiral of accumulation).
 func (m *Memory) AccumulateCapital(_ context.Context, id circulation.IndustrialCapitalID, delta circulation.Pence) (circulation.IndustrialCapital, error) {
 	m.mu.Lock()
@@ -1633,6 +1642,15 @@ func (m *Memory) AccumulateCapital(_ context.Context, id circulation.IndustrialC
 		comm = newTotal - money - prod // absorb integer rounding so the sum == newTotal
 	} else {
 		money = newTotal // default: all value sits as money
+	}
+
+	// The enlarged capital advances more and yields more: its latest c+v and s
+	// grow in the same proportion (Vol. I Ch. 24 §1).
+	if sdis := m.supplyDemand[id]; len(sdis) > 0 && oldTotal > 0 {
+		last := &sdis[len(sdis)-1]
+		last.DemandPence = enlarge(last.DemandPence, newTotal, oldTotal)
+		last.ExcessPence = enlarge(last.ExcessPence, newTotal, oldTotal)
+		last.SupplyPence = last.DemandPence + last.ExcessPence
 	}
 
 	ic.TotalPence = newTotal
