@@ -120,3 +120,31 @@ func TestListValueAppearanceContrastsEmptyNonNull(t *testing.T) {
 		t.Errorf("body = %s, want items:[]", rec.Body.String())
 	}
 }
+
+// Ch. 50: given the new value of 250, wages of 150 leave 100 for profit and rent.
+func TestCreateAnnualRevenueAccount_DividesGivenValue(t *testing.T) {
+	t.Parallel()
+	h := New(store.NewMemory(), nil)
+	for body, want := range map[string]int{
+		`{"constant_capital_lm":400,"wages_share_lm":150,"new_value_created_lm":250}`:                                http.StatusCreated,
+		`{"constant_capital_lm":400,"wages_share_lm":150,"profit_and_rent_share_lm":150,"new_value_created_lm":250}`: http.StatusUnprocessableEntity,
+		`{"constant_capital_lm":400,"wages_share_lm":300,"new_value_created_lm":250}`:                                http.StatusUnprocessableEntity,
+	} {
+		rec := httptest.NewRecorder()
+		h.CreateAnnualRevenueAccount(rec, httptest.NewRequest(http.MethodPost, "/v1/revenue/annual-accounts", strings.NewReader(body)))
+		res := rec.Result()
+		var got revenue.AnnualRevenueAccount
+		if res.StatusCode == http.StatusCreated {
+			if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if got.ProfitAndRentShareLM != 100 || got.TotalSocialProductLM != 650 {
+				t.Errorf("s, total = %d, %d; want 100, 650", got.ProfitAndRentShareLM, got.TotalSocialProductLM)
+			}
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("%s: status = %d, want %d", body, res.StatusCode, want)
+		}
+	}
+}

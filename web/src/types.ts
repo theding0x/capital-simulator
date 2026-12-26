@@ -5524,7 +5524,7 @@ export interface CompetitionIllusion { id: string; name: string; surface_appeara
 export interface CostPriceFetish { id: string; constant_capital_bp: number; variable_capital_bp: number; cost_price_bp: number; profit_bp: number; actual_value_bp: number; created_at: string; }
 export interface CreateCostPriceFetishInput { constant_capital_bp: number; variable_capital_bp: number; profit_bp: number; }
 export interface AnnualRevenueAccount { id: string; new_value_created_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; constant_capital_lm: number; total_social_product_lm: number; created_at: string; }
-export interface CreateAnnualRevenueAccountInput { constant_capital_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; }
+export interface CreateAnnualRevenueAccountInput { constant_capital_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; new_value_created_lm?: number; }
 export interface ValueAppearanceContrast { id: string; illusion_id: string; surface: string; reality: string; created_at: string; }
 
 // Vol. III Ch. 51 — Distribution Relations and Production Relations

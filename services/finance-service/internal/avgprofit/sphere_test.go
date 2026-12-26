@@ -342,3 +342,14 @@ func TestValidate_VariableExceedsTotal(t *testing.T) {
 		t.Errorf("Validate() = %v, want ErrVariableExceedsTotal", err)
 	}
 }
+
+// Ch. 50: on 400c the wage rises from 100v to 150v and s falls from 150 to 100;
+// the rate of profit "falls from 150/500 to 100/550, or from 30% to 18 2/11%".
+func TestCh50_WageRiseLowersRateOfProfit(t *testing.T) {
+	t.Parallel()
+	before := ComputeProductionSphereFromSurplus("before", 500, 100, 150)
+	after := ComputeProductionSphereFromSurplus("after", 550, 150, 100)
+	if before.IndividualProfitRate != 3000 || after.IndividualProfitRate != 1818 {
+		t.Errorf("p' = %d, %d; want 3000, 1818", before.IndividualProfitRate, after.IndividualProfitRate)
+	}
+}

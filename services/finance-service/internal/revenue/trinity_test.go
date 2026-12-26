@@ -176,3 +176,17 @@ func TestNewIDsUniqueAndHex(t *testing.T) {
 		}
 	}
 }
+
+// The totals agree (103 − 100 = the rent of 3) but land's revenue is twice the
+// part of surplus-value it is: the per-stream check must refuse it.
+func TestCheckConservation_PerStreamMismatchRejected(t *testing.T) {
+	t.Parallel()
+	err := CheckConservation([]RevenueStream{
+		{Source: RevenueSourceCapital, ApparentRevenueBP: 17, ActualSourceBP: 17},
+		{Source: RevenueSourceLand, ApparentRevenueBP: 6, ActualSourceBP: 3},
+		{Source: RevenueSourceLabour, ApparentRevenueBP: 80},
+	}, 20)
+	if !errors.Is(err, ErrSurplusNotConserved) {
+		t.Errorf("err = %v, want ErrSurplusNotConserved", err)
+	}
+}

@@ -852,7 +852,7 @@ func scanProductionSphere(s rowScanner) (avgprofit.ProductionSphere, error) {
 		// Derived from the row itself, so that spheres recorded before the
 		// index counted surplus-labour (#611) read consistently.
 		LabourPowerIndex: avgprofit.LabourPowerIndexOf(avgprofit.VariableCapital(v), avgprofit.SurplusValue(sv), avgprofit.TotalCapital(c)),
-		CreatedAt:            createdAt,
+		CreatedAt:        createdAt,
 	}, nil
 }
 

@@ -80,3 +80,22 @@ func TestCh52IDsUniqueAndHex(t *testing.T) {
 		}
 	}
 }
+
+// Ch. 52 names three classes and three revenues; a single profit source, or two
+// profit sources and no rent, is not that partition even where s adds up.
+func TestValidateClassPartition_RequiresEachFormOnce(t *testing.T) {
+	t.Parallel()
+	wages := ClassIncomeSource{RevenueForm: "wages"}
+	profit := func(n int64) ClassIncomeSource {
+		return ClassIncomeSource{RevenueForm: "profit", SurplusValueComponentBP: n}
+	}
+	for name, sources := range map[string][]ClassIncomeSource{
+		"profit alone": {profit(1500)},
+		"two profits":  {wages, profit(900), profit(600)},
+		"no wages":     {profit(900), {RevenueForm: "rent", SurplusValueComponentBP: 600}},
+	} {
+		if err := ValidateClassPartition(sources, 1500); !errors.Is(err, ErrClassPartitionForms) {
+			t.Errorf("%s: err = %v, want ErrClassPartitionForms", name, err)
+		}
+	}
+}
