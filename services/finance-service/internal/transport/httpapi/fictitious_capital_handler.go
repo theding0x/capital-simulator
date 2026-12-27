@@ -104,6 +104,8 @@ func (h *Handler) CreateFictitiousCapital(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		if errors.Is(err, credit.ErrNonPositiveAnnualIncome) ||
 			errors.Is(err, credit.ErrNonPositiveRateBPFict) ||
+			errors.Is(err, credit.ErrInvalidFictitiousKind) ||
+			errors.Is(err, credit.ErrKindNotCapitalisable) ||
 			errors.Is(err, credit.ErrCapitalisedOverflow) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return

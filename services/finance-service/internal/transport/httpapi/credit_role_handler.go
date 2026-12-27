@@ -20,6 +20,7 @@ type stockCompanyRequest struct {
 	ManagerName     string         `json:"manager_name"`
 	ManagerTitle    string         `json:"manager_title"`
 	ManagerWage     int64          `json:"manager_wage_minutes"`
+	AnnualDividend  decpence.Pence `json:"annual_dividend"` // optional; 0 = unstated
 	Description     string         `json:"description"`
 }
 
@@ -43,8 +44,12 @@ func (h *Handler) CreateStockCompany(w http.ResponseWriter, r *http.Request) {
 		mgr,
 		req.Description,
 	)
+	if err == nil {
+		sc, err = sc.WithAnnualDividend(req.AnnualDividend)
+	}
 	if err != nil {
 		if errors.Is(err, credit.ErrCapitalMismatch) ||
+			errors.Is(err, credit.ErrDividendOutOfRange) ||
 			errors.Is(err, credit.ErrNonPositiveWage) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return

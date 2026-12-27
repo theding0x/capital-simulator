@@ -207,7 +207,6 @@ func TestOveraccumulation_Validate(t *testing.T) {
 	for _, neg := range []Overaccumulation{
 		{ExcessCapital: -1, AverageProfitRate: 2000, ActualProfitRate: 1000},
 		{ExcessCapital: 100000, AverageProfitRate: -1, ActualProfitRate: 1000},
-		{ExcessCapital: 100000, AverageProfitRate: 2000, ActualProfitRate: -1},
 	} {
 		if err := neg.Validate(); !errors.Is(err, ErrNegativeMagnitude) {
 			t.Errorf("%+v: err = %v, want ErrNegativeMagnitude", neg, err)
@@ -221,8 +220,14 @@ func TestOveraccumulation_Validate(t *testing.T) {
 	if o.ShortfallBP() != 1000 || o.IsAbsolute() {
 		t.Errorf("computed = shortfall %d absolute %v, want 1000/false", o.ShortfallBP(), o.IsAbsolute())
 	}
-	if _, err := ComputeOveraccumulation(100000, 2000, -1); !errors.Is(err, ErrNegativeMagnitude) {
-		t.Errorf("ComputeOveraccumulation(neg): err = %v, want ErrNegativeMagnitude", err)
+	// §III: the increased capital produces "no more, or even less, profit than
+	// capital C before its expansion by ΔC": the rate on the excess may be negative.
+	less, err := ComputeOveraccumulation(100000, 2000, -500)
+	if err != nil {
+		t.Fatalf("ComputeOveraccumulation(negative rate): %v", err)
+	}
+	if !less.IsAbsolute() || less.ShortfallBP() != 2500 {
+		t.Errorf("negative rate = shortfall %d absolute %v, want 2500/true", less.ShortfallBP(), less.IsAbsolute())
 	}
 }
 

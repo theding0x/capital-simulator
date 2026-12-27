@@ -4769,6 +4769,8 @@ export interface StockCompany {
   floating_capital: number; // pence
   total_capital: number;    // pence; == fixed + floating
   manager: Manager;
+  annual_dividend: number;  // pence; profit received as interest; 0 = unstated
+  dividend_rate_bp: number; // derived: dividend / total capital
   description: string;
   created_at: string;
 }
@@ -4782,6 +4784,7 @@ export interface CreateStockCompanyInput {
   manager_name: string;
   manager_title: string;
   manager_wage_minutes: number;
+  annual_dividend?: number;
   description: string;
 }
 

@@ -3055,8 +3055,8 @@ func (m *MySQL) CreateStockCompany(ctx context.Context, sc credit.StockCompany) 
 	}
 	const q = `INSERT INTO stock_companies (` +
 		"`id`, `name`, `fixed_capital`, `floating_capital`, `total_capital`, " +
-		"`manager_name`, `manager_title`, `manager_wage_minutes`, `description`, `created_at`" +
-		`) VALUES (?,?,?,?,?,?,?,?,?,?)`
+		"`manager_name`, `manager_title`, `manager_wage_minutes`, `description`, `created_at`, `annual_dividend`" +
+		`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(sc.ID),
 		sc.Name,
@@ -3068,6 +3068,7 @@ func (m *MySQL) CreateStockCompany(ctx context.Context, sc credit.StockCompany) 
 		sc.Manager.WageMinutes,
 		sc.Description,
 		sc.CreatedAt,
+		sc.AnnualDividend,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -3082,7 +3083,7 @@ func (m *MySQL) CreateStockCompany(ctx context.Context, sc credit.StockCompany) 
 func (m *MySQL) GetStockCompany(ctx context.Context, id credit.StockCompanyID) (credit.StockCompany, error) {
 	const q = `SELECT ` +
 		"`id`, `name`, `fixed_capital`, `floating_capital`, `total_capital`, " +
-		"`manager_name`, `manager_title`, `manager_wage_minutes`, `description`, `created_at` " +
+		"`manager_name`, `manager_title`, `manager_wage_minutes`, `description`, `created_at`, `annual_dividend` " +
 		"FROM `stock_companies` WHERE `id` = ?"
 	return scanStockCompany(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -3091,7 +3092,7 @@ func (m *MySQL) GetStockCompany(ctx context.Context, id credit.StockCompanyID) (
 func (m *MySQL) ListStockCompanies(ctx context.Context) ([]credit.StockCompany, error) {
 	const q = `SELECT ` +
 		"`id`, `name`, `fixed_capital`, `floating_capital`, `total_capital`, " +
-		"`manager_name`, `manager_title`, `manager_wage_minutes`, `description`, `created_at` " +
+		"`manager_name`, `manager_title`, `manager_wage_minutes`, `description`, `created_at`, `annual_dividend` " +
 		"FROM `stock_companies` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -3122,11 +3123,12 @@ func scanStockCompany(s rowScanner) (credit.StockCompany, error) {
 		managerWage     int64
 		description     string
 		createdAt       time.Time
+		dividend        int64
 	)
 	err := s.Scan(
 		&id, &name, &fixedCapital, &floatingCapital, &totalCapital,
 		&managerName, &managerTitle, &managerWage,
-		&description, &createdAt,
+		&description, &createdAt, &dividend,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -3147,7 +3149,7 @@ func scanStockCompany(s rowScanner) (credit.StockCompany, error) {
 		},
 		Description: description,
 		CreatedAt:   createdAt,
-	}, nil
+	}.WithAnnualDividend(decpence.Pence(dividend))
 }
 
 // CreateCooperativeFactory inserts cf, assigning an ID and timestamp when absent (Vol. III Ch. 27).
