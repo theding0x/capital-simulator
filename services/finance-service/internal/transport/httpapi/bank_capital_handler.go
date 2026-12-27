@@ -48,7 +48,8 @@ func (h *Handler) CreateBankCapital(w http.ResponseWriter, r *http.Request) {
 	bc, err := credit.NewBankCapital(req.Name, req.CashAmount, req.SecuritiesAmount, components, req.Description)
 	if err != nil {
 		if errors.Is(err, credit.ErrInvalidComponentKind) ||
-			errors.Is(err, credit.ErrBankCapitalMismatch) {
+			errors.Is(err, credit.ErrBankCapitalMismatch) ||
+			errors.Is(err, credit.ErrNegativeBankAmount) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}

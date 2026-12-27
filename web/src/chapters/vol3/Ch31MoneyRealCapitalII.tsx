@@ -7,6 +7,7 @@ const SOURCES: { value: number; label: string }[] = [
   { value: 1, label: "1 — Simple transformation of idle money (inverse to accumulation)" },
   { value: 2, label: "2 — Conversion of capital/revenue (accompanies accumulation)" },
   { value: 3, label: "3 — Technique of banking (without accumulation)" },
+  { value: 4, label: "4 — Surplus in the improvement (accompanies, not its cause)" },
 ];
 
 function sourceLabel(source: number): string {
@@ -26,6 +27,8 @@ function relationToAccumulation(source: number): string {
       return "accompanies real accumulation — capital and revenue converted into money on the way to fresh investment";
     case 3:
       return "without real accumulation — the expansion of banking turns hoards and reserves into loan capital, which indicates no growth in productive capital";
+    case 4:
+      return "accompanies real accumulation without causing it — idle loan capital already being drawn into use as the improvement begins";
     default:
       return "unknown source";
   }
@@ -120,10 +123,11 @@ export function Ch31MoneyRealCapitalII() {
           Marx treats two transformations that yield{" "}
           <strong>loanable money-capital</strong>. The first is the{" "}
           <strong>simple transformation of money into loan capital</strong>, and it has
-          two cases. Where industrial capital has fallen idle — money lying fallow
+          several cases. Where industrial capital has fallen idle — money lying fallow
           after a crisis — it moves <em>inversely</em> to real accumulation: it swells
           precisely when production stagnates and capital cannot find productive
-          employment.
+          employment. When the improvement begins the surplus is still there, but it
+          &ldquo;accompanies&rdquo; the renewed expansion without being its cause.
         </p>
         <p>
           In the other case, the <strong>technique of banking</strong> alone turns

@@ -112,6 +112,19 @@ export function Ch33CirculationCredit() {
         </p>
       </section>
 
+      {/* The law of note circulation */}
+      <section className="v3-ch33-section" aria-label="What fixes the note circulation">
+        <h4>What fixes the note circulation</h4>
+        <p className="v3-ch33-subintro">
+          With velocity and the economy of payments given, the money in circulation is set by
+          the prices of commodities and the quantity of transactions, and notes obey the same
+          law. Banks cannot increase convertible notes at will: every superfluous note returns
+          to the issuer. Nor do notes follow the gold reserve (Kinnear, quoted in the chapter):
+          on 18 September 1846 notes were £20,900,000 and bullion £16,273,000; on 5 April 1847
+          notes were £20,815,000 and bullion £10,246,000.
+        </p>
+      </section>
+
       {/* Currency-velocity calculator */}
       <section className="v3-ch33-section" aria-label="Currency velocity calculator">
         <h4>Currency-velocity calculator</h4>
@@ -142,7 +155,7 @@ export function Ch33CirculationCredit() {
           </label>
         </div>
         <div className="v3-ch33-result">
-          Effective money supply: {penceToPounds(effectiveMoneySupply)}
+          Payments performed: {penceToPounds(effectiveMoneySupply)}
         </div>
         <p className="v3-ch33-fixture">
           Marx's fixture: £500 &times; 5 = £2,500

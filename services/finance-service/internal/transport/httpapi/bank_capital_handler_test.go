@@ -61,8 +61,8 @@ func TestGetBankCapital_ComponentRoundTrip(t *testing.T) {
 
 	body := `{
 		"name": "Round-Trip Bank",
-		"cash_amount": 100,
-		"securities_amount": 900,
+		"cash_amount": 0,
+		"securities_amount": 555,
 		"components": [
 			{"amount": 555, "kind": 4, "description": "railway shares"}
 		],
@@ -99,8 +99,8 @@ func TestGetBankCapital_ComponentRoundTrip(t *testing.T) {
 	if c.Amount != 555 || c.Kind != credit.KindStock || c.Description != "railway shares" {
 		t.Errorf("component round-trip mismatch: %+v", c)
 	}
-	if fetched.TotalCapital != 1000 {
-		t.Errorf("TotalCapital round-trip: got %d, want 1000", fetched.TotalCapital)
+	if fetched.TotalCapital != 555 {
+		t.Errorf("TotalCapital round-trip: got %d, want 555", fetched.TotalCapital)
 	}
 }
 
@@ -327,9 +327,10 @@ func TestBankCapitalStore_CreateGetRoundTrip(t *testing.T) {
 	_, st := newFinanceTestServer(t)
 
 	bc, err := credit.NewBankCapital(
-		"Scottish Bank",
-		300_000_000, 2_400_000_000,
+		"Illustrative bank",
+		300_000_000, 1_000_000_000,
 		[]credit.BankCapitalComponent{
+			{Amount: 300_000_000, Kind: credit.KindCash, Description: "till"},
 			{Amount: 1_000_000_000, Kind: credit.KindGovernmentBond, Description: "consols"},
 		},
 		"test",
@@ -345,10 +346,10 @@ func TestBankCapitalStore_CreateGetRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fetched.TotalCapital != 2_700_000_000 {
-		t.Errorf("TotalCapital round-trip: got %d, want 2700000000", fetched.TotalCapital)
+	if fetched.TotalCapital != 1_300_000_000 {
+		t.Errorf("TotalCapital round-trip: got %d, want 1300000000", fetched.TotalCapital)
 	}
-	if len(fetched.Components) != 1 || fetched.Components[0].Kind != credit.KindGovernmentBond {
+	if len(fetched.Components) != 2 || fetched.Components[1].Kind != credit.KindGovernmentBond {
 		t.Errorf("Components round-trip mismatch: %+v", fetched.Components)
 	}
 }

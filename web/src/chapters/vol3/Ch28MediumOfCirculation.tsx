@@ -36,7 +36,7 @@ export function Ch28MediumOfCirculation() {
   const [coinAmount, setCoinAmount] = useState(1_400_000_000);
   const [capitalAmount, setCapitalAmount] = useState(400_000_000);
   const [reserveAmount, setReserveAmount] = useState(800_000_000);
-  const [reserveDesc, setReserveDesc] = useState("reserve (cf. the £8 million of the 1847 evidence)");
+  const [reserveDesc, setReserveDesc] = useState("banking department's reserve (Ch. 29 example)");
   const [description, setDescription] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [splitError, setSplitError] = useState<string | null>(null);
@@ -139,16 +139,16 @@ export function Ch28MediumOfCirculation() {
       <section className="v3-ch28-section" aria-label="Illustrative bank-of-issue exemplar">
         <h4>Illustrative exemplar (not Marx's figures)</h4>
         <p className="v3-ch28-subintro">
-          Only the £8m reserve echoes the chapter (the 1847 evidence). The £20m total and
-          the £14m / £4m split are invented to exercise the arithmetic.
+          The £20m in circulation and the £8m banking-department reserve are the Ch. 29
+          example; the £14m / £4m split is invented to exercise the arithmetic.
         </p>
         <div className="v3-ch28-seed-card">
           <div className="v3-ch28-seed-row">
             <span className="v3-ch28-seed-label">Notes outstanding</span>
-            <span className="v3-ch28-seed-val">£20m, illustrative (2,000,000,000 pence)</span>
+            <span className="v3-ch28-seed-val">£20m (2,000,000,000 pence)</span>
           </div>
           <div className="v3-ch28-seed-row">
-            <span className="v3-ch28-seed-label">Reserve (1847 evidence)</span>
+            <span className="v3-ch28-seed-label">Banking reserve (Ch. 29)</span>
             <span className="v3-ch28-seed-val">£8m (800,000,000 pence)</span>
           </div>
           <div className="v3-ch28-seed-row">

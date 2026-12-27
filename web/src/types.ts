@@ -4954,7 +4954,7 @@ export interface FloatingCapital {
   id: string;
   name: string;
   amount: number; // pence; >= 0
-  source: number; // 1, 2 or 3
+  source: number; // 1, 2, 3 or 4
   loan_capital_velocity: LoanCapitalVelocity;
   circulation_reserve_saving: {
     amount: number; // pence; >= 0
@@ -5135,7 +5135,7 @@ export interface NoteIssueConstraint {
   id: string;
   name: string;
   regime: BankActRegime;          // 1=Pre-Act 1844, 2=Bank Act 1844, 3=Suspended
-  max_notes: number;       // pence; derived = gold_backing + unbacked_limit
+  max_notes: number;       // pence; gold_backing + unbacked_limit; 0 = no statutory maximum (regime 1)
   gold_backing: number;    // pence; >= 0
   unbacked_limit: number;  // pence; >= 0
   notes_beyond_max: number; // pence; >= 0

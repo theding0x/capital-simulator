@@ -176,8 +176,8 @@ func TestNewNoteIssueConstraint_InvalidRegime_Four(t *testing.T) {
 
 func TestNewNoteIssueConstraint_ZeroGoldBacking(t *testing.T) {
 	t.Parallel()
-	// goldBacking=0 → MaxNotes == unbackedLimit (fiduciary-only regime).
-	n, err := NewNoteIssueConstraint("fiduciary only", RegimePreAct1844, 0, 1_400_000_000, 0, "")
+	// goldBacking=0 → MaxNotes == unbackedLimit (fiduciary only).
+	n, err := NewNoteIssueConstraint("fiduciary only", RegimeAct1844, 0, 1_400_000_000, 0, "")
 	if err != nil {
 		t.Fatalf("zero gold backing must be allowed: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestNewNoteIssueConstraint_ExcessOnlyWhenSuspended(t *testing.T) {
 	if _, err := NewNoteIssueConstraint("act", RegimeAct1844, 1, 1, 1, ""); err != ErrNotesBeyondMaxWithoutSuspension {
 		t.Errorf("Act in force with excess: got %v", err)
 	}
-	if _, err := NewNoteIssueConstraint("pre", RegimePreAct1844, 1, 1, 1, ""); err != ErrNotesBeyondMaxWithoutSuspension {
+	if _, err := NewNoteIssueConstraint("pre", RegimePreAct1844, 1, 0, 1, ""); err != ErrNoStatutoryMaximum {
 		t.Errorf("pre-Act with excess: got %v", err)
 	}
 	if _, err := NewNoteIssueConstraint("susp", RegimeSuspended, 1, 1, 48_883_000, ""); err != nil {
