@@ -66,7 +66,7 @@ type PartIISummary struct {
 //	TotalValues             = Σ valued.CommodityValue
 //	TotalPricesOfProduction = Σ valued.Price
 //	ValueConserved          = TotalValues == TotalPricesOfProduction
-//	GeneralRate             = prices[0].GeneralRate, else 0
+//	GeneralRate             = ΣS / Σ valued.CapitalAdvanced (half-up)
 //	TotalSurplusValue       = Σ (valued.CommodityValue − valued.CostPrice)
 //	TotalAverageProfit      = Σ valued.AverageProfit
 //	SurplusValueEqualsAverageProfit = TotalSurplusValue == TotalAverageProfit
@@ -82,6 +82,7 @@ func ComputePartIISummary(prices []PriceOfProduction, wageAnalyses []WageEffectA
 	var totalPrices ProductionPrice
 	var totalSurplus SurplusValue
 	var totalAvgProfit Profit
+	var totalCapital TotalCapital
 	var unvalued int
 	spheres := make(map[string]struct{})
 	for _, p := range prices {
@@ -94,15 +95,11 @@ func ComputePartIISummary(prices []PriceOfProduction, wageAnalyses []WageEffectA
 		totalPrices += p.Price
 		totalSurplus += SurplusValue(int64(p.CommodityValue) - int64(p.CostPrice))
 		totalAvgProfit += p.AverageProfit
-	}
-
-	var generalRate SphereProfitRate
-	if len(prices) > 0 {
-		generalRate = prices[0].GeneralRate
+		totalCapital += p.CapitalAdvanced
 	}
 
 	return PartIISummary{
-		GeneralRate:             generalRate,
+		GeneralRate:             generalProfitRate(totalSurplus, totalCapital),
 		SphereCount:             len(spheres),
 		PricesOfProductionCount: len(prices),
 		WageEffectCount:         len(wageAnalyses),

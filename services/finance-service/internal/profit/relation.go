@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"time"
 )
 
@@ -83,7 +84,7 @@ func ComputeCompositionRatio(c ConstantCapital, v VariableCapital) CompositionRa
 	total := TotalCapital(int64(c) + int64(v))
 	var bp int64
 	if total > 0 {
-		bp = int64(v) * basisPoints / int64(total)
+		bp = roundHalfUp(int64(v)*basisPoints, int64(total))
 	}
 	return CompositionRatio{Variable: v, Total: total, BasisPoints: bp}
 }
@@ -106,11 +107,23 @@ const (
 	CaseBothVariable VariationCase = "both_variable"
 )
 
+// sameValueComposition compares v/C exactly, by cross-multiplication of the
+// magnitudes themselves: rounded basis points would not do.
+func sameValueComposition(a, b ProfitRateFormula) bool {
+	aTotal, bTotal := int64(a.TotalCapital()), int64(b.TotalCapital())
+	if aTotal == 0 || bTotal == 0 {
+		return aTotal == bTotal
+	}
+	left := new(big.Int).Mul(big.NewInt(int64(a.V)), big.NewInt(bTotal))
+	right := new(big.Int).Mul(big.NewInt(int64(b.V)), big.NewInt(aTotal))
+	return left.Cmp(right) == 0
+}
+
 // DeriveVariationCase classifies the move from initial to changed by which
 // factor — the rate of surplus-value or the value-composition v/C — varies.
 func DeriveVariationCase(initial, changed ProfitRateFormula) VariationCase {
 	sameSRate := initial.SRate == changed.SRate
-	sameComposition := initial.CompositionRatio().BasisPoints == changed.CompositionRatio().BasisPoints
+	sameComposition := sameValueComposition(initial, changed)
 	switch {
 	case sameSRate && !sameComposition:
 		return CaseSConstantVCVariable
@@ -193,13 +206,13 @@ type VariationAnalysis struct {
 //
 // ProportionalChange is true when the rate of profit moved in exact proportion
 // to the rate of surplus-value, i.e. p'old : p'new = s'old : s'new. By Marx's
-// §II this holds precisely when the value-composition v/C is unchanged; it is
-// the case in which "p' increases or decreases in the same proportion as s'".
+// §II this holds precisely when the value-composition v/C is unchanged ("p'
+// increases or decreases in the same proportion as s' if v/C remains
+// constant"), so it is read from v/C exactly and not from the rounded rates.
 func ComputeVariationAnalysis(initial, changed ProfitRateFormula) VariationAnalysis {
 	oldP := initial.ProfitRate()
 	newP := changed.ProfitRate()
-	proportional := int64(initial.SRate) != 0 &&
-		oldP*int64(changed.SRate) == newP*int64(initial.SRate)
+	proportional := initial.SRate != 0 && sameValueComposition(initial, changed)
 	return VariationAnalysis{
 		Case:               DeriveVariationCase(initial, changed),
 		Initial:            initial,

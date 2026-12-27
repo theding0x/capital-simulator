@@ -9,8 +9,9 @@ package avgprofit
 //   (b) the commodity's OWN value changes — a productivity shift in its sphere
 //       or in the spheres furnishing its constant capital.
 //
-// Either suffices; both together is also possible. The price-change record only
-// reports WHICH cause is at work, deriving the boolean flags from the cause.
+// Either may change the price, but need not: opposite movements can balance.
+// The record reports which cause is at work (the cause flags) and, separately,
+// whether the price in fact moved (from the old and new prices).
 //
 // The second remark — compensation grounds — is the CompensationGround value
 // object below: a capitalist's claimed "grounds" for a higher price (slow
@@ -20,6 +21,7 @@ package avgprofit
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -64,31 +66,42 @@ type PriceOfProductionChange struct {
 	Cause        PriceChangeCause          `json:"cause"`
 	RateChanged  bool                      `json:"rate_changed"`  // derived from Cause
 	ValueChanged bool                      `json:"value_changed"` // derived from Cause
-	PriceChanged bool                      `json:"price_changed"` // Cause != ""
+	PriceChanged bool                      `json:"price_changed"` // OldPrice != NewPrice
 	OldPrice     ProductionPrice           `json:"old_price"`     // whole units (optional context)
 	NewPrice     ProductionPrice           `json:"new_price"`
 	CreatedAt    time.Time                 `json:"created_at"`
 }
 
-// Validate returns ErrNegativeMagnitude if either price magnitude is negative.
+// ErrUnknownPriceChangeCause refuses a third cause: "There are just two causes
+// that can change the price of production of a commodity" (Ch. 12), alone or
+// together.
+var ErrUnknownPriceChangeCause = errors.New("avgprofit: cause must be general_rate_change, individual_value_change or both")
+
+// Validate refuses negative prices and any cause but Marx's two.
 func (c PriceOfProductionChange) Validate() error {
 	if c.OldPrice < 0 || c.NewPrice < 0 {
 		return ErrNegativeMagnitude
 	}
-	return nil
+	switch c.Cause {
+	case CauseGeneralRateChange, CauseIndividualValueChange, CauseBoth:
+		return nil
+	}
+	return ErrUnknownPriceChangeCause
 }
 
-// ComputePriceOfProductionChange derives the boolean flags from the cause:
+// ComputePriceOfProductionChange derives the cause flags from the cause, and
+// whether the price moved from the prices: a price of production "may clearly
+// remain the same, in spite of a change in the value of the commodities".
 //
 //	RateChanged  = cause == CauseGeneralRateChange || cause == CauseBoth
 //	ValueChanged = cause == CauseIndividualValueChange || cause == CauseBoth
-//	PriceChanged = cause != ""
+//	PriceChanged = oldPrice != newPrice
 //
 // It assigns no ID or timestamp — the store does that on persistence.
 func ComputePriceOfProductionChange(name string, cause PriceChangeCause, oldPrice, newPrice ProductionPrice) PriceOfProductionChange {
 	rateChanged := cause == CauseGeneralRateChange || cause == CauseBoth
 	valueChanged := cause == CauseIndividualValueChange || cause == CauseBoth
-	priceChanged := cause != ""
+	priceChanged := oldPrice != newPrice
 	return PriceOfProductionChange{
 		SphereName:   name,
 		Cause:        cause,

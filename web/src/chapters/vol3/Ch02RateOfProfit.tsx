@@ -32,6 +32,10 @@ const PRESETS: Preset[] = [
     values: { constant: 400, variable: 100, surplus: 100 },
   },
   {
+    label: "Ch. 1 capital advanced: 1580c + 100v (£1,200 fixed in full)",
+    values: { constant: 1580, variable: 100, surplus: 100 },
+  },
+  {
     label: "v = C (no constant capital)",
     values: { constant: 0, variable: 100, surplus: 100 },
   },
@@ -118,7 +122,7 @@ export function Ch02RateOfProfit() {
 
         <div className="v3-ch02-fields">
           <label className="v3-ch02-field">
-            Constant capital c
+            Constant capital advanced c (fixed capital in full)
             <input
               type="number"
               min={0}

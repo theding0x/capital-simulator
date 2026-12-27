@@ -10,7 +10,7 @@ import (
 // is reported as changed.
 func TestComputePriceOfProductionChange_GeneralRateChange(t *testing.T) {
 	t.Parallel()
-	c := ComputePriceOfProductionChange("cotton", CauseGeneralRateChange, 122, 130)
+	c := ComputePriceOfProductionChange("cotton", CauseGeneralRateChange, 240, 250)
 	if !c.PriceChanged {
 		t.Error("PriceChanged = false, want true")
 	}
@@ -23,8 +23,8 @@ func TestComputePriceOfProductionChange_GeneralRateChange(t *testing.T) {
 	if c.SphereName != "cotton" {
 		t.Errorf("SphereName = %q, want cotton", c.SphereName)
 	}
-	if c.OldPrice != 122 || c.NewPrice != 130 {
-		t.Errorf("prices = old %d new %d, want 122/130", c.OldPrice, c.NewPrice)
+	if c.OldPrice != 240 || c.NewPrice != 250 {
+		t.Errorf("prices = old %d new %d, want 240/250", c.OldPrice, c.NewPrice)
 	}
 }
 
@@ -33,7 +33,7 @@ func TestComputePriceOfProductionChange_GeneralRateChange(t *testing.T) {
 // price is reported as changed.
 func TestComputePriceOfProductionChange_IndividualValueChange(t *testing.T) {
 	t.Parallel()
-	c := ComputePriceOfProductionChange("linen", CauseIndividualValueChange, 122, 110)
+	c := ComputePriceOfProductionChange("cotton yarn", CauseIndividualValueChange, 240, 216)
 	if !c.PriceChanged {
 		t.Error("PriceChanged = false, want true")
 	}
@@ -49,7 +49,7 @@ func TestComputePriceOfProductionChange_IndividualValueChange(t *testing.T) {
 // flags fire and the price is reported as changed.
 func TestComputePriceOfProductionChange_Both(t *testing.T) {
 	t.Parallel()
-	c := ComputePriceOfProductionChange("iron", CauseBoth, 100, 150)
+	c := ComputePriceOfProductionChange("iron", CauseBoth, 240, 270)
 	if !c.RateChanged {
 		t.Error("RateChanged = false, want true")
 	}
@@ -77,21 +77,16 @@ func TestComputePriceOfProductionChange_NoCause(t *testing.T) {
 	}
 }
 
-// TestPriceChanged_EqualsCauseNonEmpty asserts the invariant PriceChanged ==
-// (Cause != "") across every cause value.
-func TestPriceChanged_EqualsCauseNonEmpty(t *testing.T) {
+// TestPriceChanged_ReadFromPrices asserts PriceChanged == (OldPrice != NewPrice)
+// across the causes.
+func TestPriceChanged_ReadFromPrices(t *testing.T) {
 	t.Parallel()
-	causes := []PriceChangeCause{
-		CauseGeneralRateChange,
-		CauseIndividualValueChange,
-		CauseBoth,
-		"",
-	}
-	for _, cause := range causes {
-		c := ComputePriceOfProductionChange("x", cause, 0, 0)
-		want := cause != ""
-		if c.PriceChanged != want {
-			t.Errorf("cause %q: PriceChanged = %v, want %v", cause, c.PriceChanged, want)
+	for _, cause := range []PriceChangeCause{CauseGeneralRateChange, CauseIndividualValueChange, CauseBoth} {
+		for _, newPrice := range []ProductionPrice{240, 216} {
+			c := ComputePriceOfProductionChange("x", cause, 240, newPrice)
+			if want := newPrice != 240; c.PriceChanged != want {
+				t.Errorf("cause %q new %d: PriceChanged = %v, want %v", cause, newPrice, c.PriceChanged, want)
+			}
 		}
 	}
 }
@@ -100,13 +95,13 @@ func TestPriceChanged_EqualsCauseNonEmpty(t *testing.T) {
 func TestPriceOfProductionChange_Validate(t *testing.T) {
 	t.Parallel()
 
-	if err := (PriceOfProductionChange{OldPrice: 122, NewPrice: 130}).Validate(); err != nil {
+	if err := (PriceOfProductionChange{Cause: CauseBoth, OldPrice: 122, NewPrice: 130}).Validate(); err != nil {
 		t.Errorf("valid change: err = %v, want nil", err)
 	}
-	if err := (PriceOfProductionChange{OldPrice: -1, NewPrice: 130}).Validate(); !errors.Is(err, ErrNegativeMagnitude) {
+	if err := (PriceOfProductionChange{Cause: CauseBoth, OldPrice: -1, NewPrice: 130}).Validate(); !errors.Is(err, ErrNegativeMagnitude) {
 		t.Errorf("negative OldPrice: err = %v, want ErrNegativeMagnitude", err)
 	}
-	if err := (PriceOfProductionChange{OldPrice: 122, NewPrice: -5}).Validate(); !errors.Is(err, ErrNegativeMagnitude) {
+	if err := (PriceOfProductionChange{Cause: CauseBoth, OldPrice: 122, NewPrice: -5}).Validate(); !errors.Is(err, ErrNegativeMagnitude) {
 		t.Errorf("negative NewPrice: err = %v, want ErrNegativeMagnitude", err)
 	}
 }

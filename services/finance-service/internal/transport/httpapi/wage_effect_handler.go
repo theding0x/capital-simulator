@@ -25,7 +25,8 @@ type wageEffectRequest struct {
 }
 
 // CreateWageEffectAnalysis handles POST /v1/avgprofit/wage-effect.
-// Returns 400 on bad JSON, 422 on negative magnitude, 201+Location on success.
+// Returns 400 on bad JSON, 422 on a negative magnitude or a wage factor that
+// would make surplus-value negative, 201+Location on success.
 func (h *Handler) CreateWageEffectAnalysis(w http.ResponseWriter, r *http.Request) {
 	var req wageEffectRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -35,6 +36,11 @@ func (h *Handler) CreateWageEffectAnalysis(w http.ResponseWriter, r *http.Reques
 
 	if req.BaseConstant < 0 || req.BaseVariable < 0 || req.SRate < 0 || req.WageFactor < 0 {
 		writeError(w, http.StatusUnprocessableEntity, avgprofit.ErrNegativeMagnitude.Error())
+		return
+	}
+
+	if err := avgprofit.CheckWageFactor(avgprofit.RateOfSurplusValue(req.SRate), req.WageFactor); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 
