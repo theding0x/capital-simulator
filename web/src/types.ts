@@ -5174,7 +5174,7 @@ export interface UsurersCapital {
   stage: number;              // UsuryDevelopmentStage: 1=Antiquity, 2=Mediaeval, 3=Transition, 4=Subordinated
   wage_labour: boolean;       // false in pre-capitalist stages; true only when subordinated
   borrowers: string[];        // debtor classes (peasants, petty producers, nobles, etc.)
-  interest_rate_bp: number;   // interest rate in basis points (e.g. 4800 = 48%)
+  interest_rate_bp: number | null; // basis points (2000 = 20%); null = unstated
   subordinated_to: string;    // empty unless stage=4; e.g. "industrial_capital"
   description: string;
   created_at: string;
@@ -5185,7 +5185,7 @@ export interface CreateUsurersCapitalInput {
   stage: number;
   wage_labour: boolean;
   borrowers: string[];
-  interest_rate_bp: number;
+  interest_rate_bp: number | null;
   subordinated_to: string;
   description: string;
 }

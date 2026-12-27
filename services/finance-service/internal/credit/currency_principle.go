@@ -17,7 +17,8 @@
 //     Act is suspended.
 //   - CurrencyPrincipleAnalysis captures the empirical refutation: gold drains
 //     correlate with high interest, not with high commodity prices.
-//   - GoldDrain records a gold reserve movement (export or import, amount).
+//   - GoldDrain records a drain from the gold reserve, abroad or into domestic
+//     circulation and hoards.
 package credit
 
 import (
@@ -236,9 +237,12 @@ func (a CurrencyPrincipleAnalysis) InterestRunsCounterToGold() bool {
 
 // ── GoldDrain ────────────────────────────────────────────────────────────────
 
-// GoldDrain is a value type (not persisted independently) recording a movement
-// of gold reserves — either an export (IsExport == true) reducing the reserve,
-// or an import (IsExport == false) replenishing it.
+// GoldDrain is a value type (not persisted independently) recording an outflow
+// from the gold reserve: abroad (IsExport == true) or for domestic purposes
+// (IsExport == false). Ch. 34 faults the 1844 legislation for making no
+// "distinction between a drain of gold abroad or for domestic purposes,
+// although it goes without saying that their effects are quite different". An
+// inflow is not a drain and is not recorded here.
 //
 // Invariant: Amount >= 0.
 type GoldDrain struct {

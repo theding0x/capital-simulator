@@ -13,8 +13,10 @@ function stageLabel(stage: number): string {
   }
 }
 
-function formatRate(bp: number): string {
-  return `${bp} bp (${(bp / 100).toFixed(0)}%)`;
+// A null rate is one the source does not state; it is not a rate of zero.
+function formatRate(bp: number | null): string {
+  if (bp === null) return "unstated";
+  return `${bp} bp (${(bp / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}%)`;
 }
 
 export function Ch36PreCapitalistRelationships() {
@@ -26,10 +28,11 @@ export function Ch36PreCapitalistRelationships() {
   const [stage, setStage] = useState(1);
   const [wageLabour, setWageLabour] = useState(false);
   const [borrowersText, setBorrowersText] = useState("Roman peasants\nPlebeian smallholders");
-  const [interestRateBp, setInterestRateBp] = useState(4800);
+  // Left blank by default: Marx states no Roman rate.
+  const [interestRateBp, setInterestRateBp] = useState<number | null>(null);
   const [subordinatedTo, setSubordinatedTo] = useState("");
   const [description, setDescription] = useState(
-    "Ancient Roman usury; interest rate ~48%; operates on simple commodity circulation without wage-labour; drains petty producers without transforming their mode of production",
+    "Ancient Roman usury; no rate stated; operates on simple commodity circulation without wage-labour; drains petty producers without transforming their mode of production",
   );
   const [createError, setCreateError] = useState<string | null>(null);
   const [lastCreated, setLastCreated] = useState<UsurersCapital | null>(null);
@@ -88,9 +91,11 @@ export function Ch36PreCapitalistRelationships() {
           This is what makes usury&rsquo;s capital <strong>parasitic</strong> in the
           pre-capitalist world: it drains the surplus of small producers and
           aristocrats alike while leaving their social relations of production
-          intact. In ancient Rome, interest rates of 48&nbsp;% or more were common;
-          in the Middle Ages, the Church&rsquo;s formal prohibition of usury coexisted
-          with rates of 20&ndash;30&nbsp;% extracted through disguised instruments.
+          intact. Of the Roman patricians Marx says that they exacted
+          &ldquo;enormous usurious interest, thereby turning the plebeians into
+          their debtor slaves&rdquo;, but he states no rate. Of the Middle Ages:
+          &ldquo;In Italy 40% had to be paid sometimes, although the usual rate
+          from the 12th to the 14th century did not exceed 20%.&rdquo;
           Usury ruined the independent peasantry and the slave-owner without
           creating a proletariat disciplined by the wage-relation.
         </p>
@@ -151,12 +156,16 @@ export function Ch36PreCapitalistRelationships() {
             </span>
           </label>
           <label>
-            Interest rate (basis points, e.g. 4800 = 48%)
+            Interest rate (basis points, e.g. 2000 = 20%; blank if unstated)
             <input
               type="number"
               min={0}
-              value={interestRateBp}
-              onChange={(e) => setInterestRateBp(Math.max(0, Number(e.target.value)))}
+              value={interestRateBp ?? ""}
+              onChange={(e) =>
+                setInterestRateBp(
+                  e.target.value === "" ? null : Math.max(0, Number(e.target.value)),
+                )
+              }
             />
             <span className="v3-ch36-hint">{formatRate(interestRateBp)}</span>
           </label>
