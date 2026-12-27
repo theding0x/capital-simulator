@@ -187,3 +187,8 @@
 .v3-ch08-table th:first-child {
   text-align: left;
 }
+
+.v3-ch08-control input[type="checkbox"] {
+  appearance: auto;
+  width: auto;
+}
