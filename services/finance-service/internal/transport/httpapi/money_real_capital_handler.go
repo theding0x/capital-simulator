@@ -58,6 +58,7 @@ func (h *Handler) CreateRealCapitalAccumulation(w http.ResponseWriter, r *http.R
 	if err != nil {
 		if errors.Is(err, credit.ErrInvalidCyclePhase) ||
 			errors.Is(err, credit.ErrNegativeReserveCapital) ||
+			errors.Is(err, credit.ErrCorrespondenceContradictsRates) ||
 			errors.Is(err, credit.ErrNegativeReturnDays) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return

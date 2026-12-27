@@ -26,6 +26,7 @@
 //
 // Key invariants:
 //   - BankCapital.TotalCapital == CashAmount + SecuritiesAmount.
+//   - Components, when given, add up to CashAmount and SecuritiesAmount.
 //   - FictitiousCapitalValuation.MarketValue == capitalise.Capitalise(AnnualIncome, InterestRateBP).
 //   - InterestRateBP > 0.
 //   - DepositEntry.Amount >= 0 (a book entry can be zero but never negative).
@@ -36,6 +37,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"time"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/capitalise"
@@ -44,8 +47,13 @@ import (
 
 // Ch. 29 sentinel errors.
 var (
-	// ErrBankCapitalMismatch is returned when TotalCapital != CashAmount + SecuritiesAmount.
-	ErrBankCapitalMismatch = errors.New("credit: total_capital must equal cash_amount + securities_amount")
+	// ErrNegativeBankAmount is returned when a cash, securities or component
+	// amount is negative.
+	ErrNegativeBankAmount = errors.New("credit: bank capital amounts must be >= 0")
+
+	// ErrBankCapitalMismatch is returned when the components do not add up to
+	// CashAmount (cash) and SecuritiesAmount (all other kinds).
+	ErrBankCapitalMismatch = errors.New("credit: components must sum to cash_amount (cash) and securities_amount (all other kinds)")
 
 	// ErrInvalidComponentKind is returned when a BankCapitalComponent carries a kind outside 1..5.
 	ErrInvalidComponentKind = errors.New("credit: bank_capital_component kind must be 1..5")
@@ -130,22 +138,45 @@ type BankCapital struct {
 // invariant TotalCapital == CashAmount + SecuritiesAmount always holds. Every
 // component's kind is validated.
 //
-//	any component kind outside 1..5 → ErrInvalidComponentKind
+//	any component kind outside 1..5            → ErrInvalidComponentKind
+//	a negative amount                          → ErrNegativeBankAmount
+//	components given that do not add up to the
+//	cash and securities amounts, or a total
+//	beyond int64                               → ErrBankCapitalMismatch
 //
-// Fixture (Marx, Vol. III Ch. 29 — a Scottish bank):
-//
-//	CashAmount=300000000 (£3m), SecuritiesAmount=2400000000 (£24m)
-//	→ TotalCapital=2700000000 (£27m); the cash is a small fraction of the whole.
+// Components may be omitted altogether. The amounts used in tests and seeds are
+// illustrative: Ch. 29 gives no balance of an individual bank.
 func NewBankCapital(
 	name string,
 	cashAmount, securitiesAmount decpence.Pence,
 	components []BankCapitalComponent,
 	description string,
 ) (BankCapital, error) {
+	if cashAmount < 0 || securitiesAmount < 0 {
+		return BankCapital{}, ErrNegativeBankAmount
+	}
+	if securitiesAmount > math.MaxInt64-cashAmount {
+		return BankCapital{}, ErrBankCapitalMismatch
+	}
+	var cash, securities decpence.Pence
 	for _, c := range components {
 		if !c.Kind.IsValid() {
 			return BankCapital{}, ErrInvalidComponentKind
 		}
+		if c.Amount < 0 {
+			return BankCapital{}, ErrNegativeBankAmount
+		}
+		sum := &securities
+		if c.Kind == KindCash {
+			sum = &cash
+		}
+		if c.Amount > math.MaxInt64-*sum {
+			return BankCapital{}, ErrBankCapitalMismatch
+		}
+		*sum += c.Amount
+	}
+	if len(components) > 0 && (cash != cashAmount || securities != securitiesAmount) {
+		return BankCapital{}, ErrBankCapitalMismatch
 	}
 	return BankCapital{
 		Name:             name,
@@ -155,6 +186,49 @@ func NewBankCapital(
 		Components:       components,
 		Description:      description,
 	}, nil
+}
+
+// ── DepositBase ───────────────────────────────────────────────────────────────
+
+// DepositBase sets the currency of a country against the deposits in its banks.
+// Ch. 29 quotes The Currency Theory Reviewed: "in Scotland, for instance,
+// currency has never exceeded £3 million, the deposits in the banks are
+// estimated at £27 million". Deposits are claims on the bankers, not assets of
+// theirs. A value type, never persisted.
+type DepositBase struct {
+	Currency decpence.Pence `json:"currency"` // decimal pence; >= 0
+	Deposits decpence.Pence `json:"deposits"` // decimal pence; > 0
+}
+
+// ErrInvalidDepositBase is returned when Currency < 0 or Deposits <= 0.
+var ErrInvalidDepositBase = errors.New("credit: deposit base requires currency >= 0 and deposits > 0")
+
+// NewDepositBase builds and validates a DepositBase.
+func NewDepositBase(currency, deposits decpence.Pence) (DepositBase, error) {
+	if currency < 0 || deposits <= 0 {
+		return DepositBase{}, ErrInvalidDepositBase
+	}
+	return DepositBase{Currency: currency, Deposits: deposits}, nil
+}
+
+// ExceedingCurrency is the part of deposits beyond all the currency there is.
+func (d DepositBase) ExceedingCurrency() decpence.Pence {
+	if d.Currency >= d.Deposits {
+		return 0
+	}
+	return d.Deposits - d.Currency
+}
+
+// ExceedingShareBP is that part in basis points of deposits, rounded half up
+// (Scotland: 8889, near the "nine-tenths" the quotation speaks of).
+func (d DepositBase) ExceedingShareBP() int64 {
+	if d.Deposits <= 0 {
+		return 0
+	}
+	n := big.NewInt(int64(d.ExceedingCurrency()))
+	n.Mul(n, big.NewInt(10000))
+	n.Add(n, big.NewInt(int64(d.Deposits)/2))
+	return n.Quo(n, big.NewInt(int64(d.Deposits))).Int64()
 }
 
 // ── FictitiousCapitalValuationID ──────────────────────────────────────────────

@@ -301,7 +301,6 @@ func TestCh33SeedIDs(t *testing.T) {
 	t.Parallel()
 	ids := []string{
 		"5eed000000000000003300",
-		"5eed000000000000003301",
 	}
 	const prefix = "5eed00000000000000"
 	seen := make(map[string]struct{}, len(ids))

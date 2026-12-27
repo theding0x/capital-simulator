@@ -135,7 +135,7 @@ func TestCreateFloatingCapital_InvalidSource(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"x","amount":100,"source":4,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
+	body := `{"name":"x","amount":100,"source":5,"velocity_money_amount":2000,"velocity_times_lent":5,"velocity_intervening_purchases":4,"reserve_saving_amount":0,"reserve_saving_description":"","description":""}`
 	res, err := http.Post(ts.URL+"/v1/credit/floating-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)

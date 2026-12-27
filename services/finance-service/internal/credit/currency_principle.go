@@ -57,6 +57,10 @@ var (
 	ErrNotesBeyondMaxWithoutSuspension = errors.New("credit: notes_beyond_max > 0 requires the suspended regime")
 )
 
+// ErrNoStatutoryMaximum is returned when a pre-1844 constraint carries a
+// fiduciary limit or an excess over a maximum: there was none.
+var ErrNoStatutoryMaximum = errors.New("credit: before the Act of 1844 there was no statutory maximum; unbacked_limit and notes_beyond_max must be 0")
+
 // ── BankActRegime ────────────────────────────────────────────────────────────
 
 // BankActRegime classifies the legal framework governing the Bank of England's
@@ -112,9 +116,10 @@ func (id NoteIssueConstraintID) IsZero() bool { return id == "" }
 
 // ── NoteIssueConstraint ──────────────────────────────────────────────────────
 
-// NoteIssueConstraint is the persisted entity for a statutory note-issue
-// regime (Vol. III Ch. 34). MaxNotes is always derived as GoldBacking +
-// UnbackedLimit; NotesBeyondMax > 0 only when the Act is suspended. GoldBacking
+// NoteIssueConstraint is the persisted entity for a note-issue regime (Vol. III
+// Ch. 34). Since 1844 MaxNotes is derived as GoldBacking + UnbackedLimit; before
+// the Act "there was no limit put upon the issue", so MaxNotes is 0 and means
+// none (see StatutoryMaximum). NotesBeyondMax > 0 only when the Act is suspended. GoldBacking
 // is the metal reserve in the vaults of the Bank, a variable, not a constant.
 //
 // Units: every money field (MaxNotes, GoldBacking, UnbackedLimit,
@@ -124,7 +129,8 @@ func (id NoteIssueConstraintID) IsZero() bool { return id == "" }
 // Invariants:
 //
 //	Regime.IsValid()
-//	MaxNotes == GoldBacking + UnbackedLimit  (set by NewNoteIssueConstraint)
+//	MaxNotes == GoldBacking + UnbackedLimit, or 0 under RegimePreAct1844
+//	RegimePreAct1844 → UnbackedLimit == 0
 //	NotesBeyondMax >= 0
 //	NotesBeyondMax > 0 → Regime == RegimeSuspended
 type NoteIssueConstraint struct {
@@ -145,6 +151,7 @@ type NoteIssueConstraint struct {
 //
 //	!regime.IsValid()                                   → ErrInvalidBankActRegime
 //	notesBeyondMax < 0                                  → ErrNegativeNotesBeyondMax
+//	regime == RegimePreAct1844 with a limit or excess   → ErrNoStatutoryMaximum
 //	notesBeyondMax > 0 && regime != RegimeSuspended     → ErrNotesBeyondMaxWithoutSuspension
 //
 // Fixtures (Marx, Vol. III Ch. 35): in November 1857 the legal maximum was
@@ -160,18 +167,94 @@ func NewNoteIssueConstraint(name string, regime BankActRegime, goldBacking, unba
 	if notesBeyondMax < 0 {
 		return NoteIssueConstraint{}, ErrNegativeNotesBeyondMax
 	}
+	maxNotes := goldBacking + unbackedLimit
+	if regime == RegimePreAct1844 {
+		if unbackedLimit != 0 || notesBeyondMax != 0 {
+			return NoteIssueConstraint{}, ErrNoStatutoryMaximum
+		}
+		maxNotes = 0
+	}
 	if notesBeyondMax > 0 && regime != RegimeSuspended {
 		return NoteIssueConstraint{}, ErrNotesBeyondMaxWithoutSuspension
 	}
 	return NoteIssueConstraint{
 		Name:           name,
 		Regime:         regime,
-		MaxNotes:       goldBacking + unbackedLimit,
+		MaxNotes:       maxNotes,
 		GoldBacking:    goldBacking,
 		UnbackedLimit:  unbackedLimit,
 		NotesBeyondMax: notesBeyondMax,
 		Description:    description,
 	}, nil
+}
+
+// StatutoryMaximum returns the legal maximum of the note issue; ok is false
+// before the Act of 1844, when there was none.
+func (n NoteIssueConstraint) StatutoryMaximum() (maximum decpence.Pence, ok bool) {
+	if n.Regime == RegimePreAct1844 {
+		return 0, false
+	}
+	return n.MaxNotes, true
+}
+
+// ── IssueAccount ─────────────────────────────────────────────────────────────
+
+var (
+	// ErrInvalidIssueAccount is returned for negative amounts or more notes in
+	// circulation than may be issued.
+	ErrInvalidIssueAccount = errors.New("credit: issue account needs non-negative amounts and notes_in_circulation <= unbacked_limit + metal_reserve")
+
+	// ErrDrainExceedsMetal is returned when a drain is larger than the metal.
+	ErrDrainExceedsMetal = errors.New("credit: gold drain exceeds the metal reserve")
+
+	// ErrBankingReserveExhausted is returned when a drain destroys more notes
+	// than the banking department holds, though metal remains in the issue
+	// department.
+	ErrBankingReserveExhausted = errors.New("credit: banking department reserve exhausted while the issue department still holds metal")
+)
+
+// IssueAccount is the Bank of England under the Act of 1844 as Ch. 29 and Ch. 34
+// describe it: the issue department may issue UnbackedLimit plus MetalReserve in
+// notes, and the banking department's reserve is what is not in circulation. A
+// value type, never persisted.
+type IssueAccount struct {
+	UnbackedLimit      decpence.Pence `json:"unbacked_limit"`
+	MetalReserve       decpence.Pence `json:"metal_reserve"`
+	NotesInCirculation decpence.Pence `json:"notes_in_circulation"`
+}
+
+// NewIssueAccount builds and validates an IssueAccount.
+func NewIssueAccount(unbackedLimit, metalReserve, notesInCirculation decpence.Pence) (IssueAccount, error) {
+	a := IssueAccount{UnbackedLimit: unbackedLimit, MetalReserve: metalReserve, NotesInCirculation: notesInCirculation}
+	if unbackedLimit < 0 || metalReserve < 0 || notesInCirculation < 0 || notesInCirculation > a.NotesIssuable() {
+		return IssueAccount{}, ErrInvalidIssueAccount
+	}
+	return a, nil
+}
+
+// NotesIssuable is the legal maximum: UnbackedLimit + MetalReserve.
+func (a IssueAccount) NotesIssuable() decpence.Pence { return a.UnbackedLimit + a.MetalReserve }
+
+// BankingReserve is the notes issuable over and above those in circulation.
+func (a IssueAccount) BankingReserve() decpence.Pence {
+	return a.NotesIssuable() - a.NotesInCirculation
+}
+
+// Drain takes gold out of the Bank. "for every five pounds in gold which leave
+// the bank treasury, a five-pound note returns to the issue department and is
+// destroyed" (Ch. 34), so the maximum falls pound for pound and, as in Marx's
+// Ch. 29 example, the fall comes out of the banking department's reserve.
+func (a IssueAccount) Drain(d GoldDrain) (IssueAccount, error) {
+	switch {
+	case d.Amount < 0:
+		return IssueAccount{}, ErrNegativeGoldDrain
+	case d.Amount > a.MetalReserve:
+		return IssueAccount{}, ErrDrainExceedsMetal
+	case d.Amount > a.BankingReserve():
+		return IssueAccount{}, ErrBankingReserveExhausted
+	}
+	a.MetalReserve -= d.Amount
+	return a, nil
 }
 
 // ── CurrencyPrincipleAnalysisID ──────────────────────────────────────────────

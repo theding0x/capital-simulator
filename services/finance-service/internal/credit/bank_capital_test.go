@@ -139,16 +139,16 @@ func TestFictitiousCapitalValuation_CanonicalBridge(t *testing.T) {
 
 // ── BankCapital ───────────────────────────────────────────────────────────────
 
-func TestNewBankCapital_ScotlandTotal(t *testing.T) {
+func TestNewBankCapital_IllustrativeTotal(t *testing.T) {
 	t.Parallel()
 
-	// Scottish bank: cash £3m, securities £24m → total £27m.
+	// Illustrative bank: cash £3m, securities £24m → total £27m.
 	components := []BankCapitalComponent{
 		{Amount: 300000000, Kind: KindCash, Description: "gold and notes in till"},
 		{Amount: 1400000000, Kind: KindBillOfExchange, Description: "discounted commercial paper"},
 		{Amount: 1000000000, Kind: KindGovernmentBond, Description: "consols"},
 	}
-	bc, err := NewBankCapital("Scotland Bank", 300000000, 2400000000, components, "")
+	bc, err := NewBankCapital("Illustrative bank", 300000000, 2400000000, components, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,6 +29,7 @@
 package credit
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -50,11 +51,18 @@ var (
 	ErrNegativeReturnDays = errors.New("credit: return-flow days must be >= 0")
 )
 
+// ErrCorrespondenceContradictsRates is returned when corresponds is true but the
+// two accumulations do not move in the same direction.
+var ErrCorrespondenceContradictsRates = errors.New("credit: corresponds cannot be true when money-capital and real-capital growth move in different directions")
+
 // ── Value objects ─────────────────────────────────────────────────────────────
 
 // AccumulationCorrespondence records whether the accumulation of money-capital
 // (loanable funds) tracks the accumulation of real (productive) capital. The two
-// growth rates MAY diverge — there is no equality invariant. A positive
+// growth rates MAY diverge — there is no equality invariant. Corresponds may be
+// true only if both move in the same direction (both up, both down or both
+// still); it may be false even then, the judgement of proportion being the
+// observer's. A positive
 // money-capital growth alongside a negative real-capital growth is the
 // configuration of the stagnation after a crisis (PhaseInactivity), not of the
 // crisis proper: in the crisis both contract (credit stops, loan capital is
@@ -210,6 +218,7 @@ type RealCapitalAccumulation struct {
 //
 //	!phase.IsValid()                  → ErrInvalidCyclePhase
 //	creditLimit.ReserveCapital < 0    → ErrNegativeReserveCapital
+//	corresponds with rates of different sign → ErrCorrespondenceContradictsRates
 //
 // Fixture (Marx, Vol. III Ch. 30):
 //
@@ -234,6 +243,10 @@ func NewRealCapitalAccumulation(
 	}
 	if creditLimit.Returns.ExpectedDays < 0 || creditLimit.Returns.ActualDays < 0 {
 		return RealCapitalAccumulation{}, ErrNegativeReturnDays
+	}
+	if correspondence.Corresponds &&
+		cmp.Compare(correspondence.MoneyCapitalGrowthBP, 0) != cmp.Compare(correspondence.RealCapitalGrowthBP, 0) {
+		return RealCapitalAccumulation{}, ErrCorrespondenceContradictsRates
 	}
 	return RealCapitalAccumulation{
 		Name:                      name,
