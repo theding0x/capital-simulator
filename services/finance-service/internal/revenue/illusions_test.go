@@ -31,14 +31,14 @@ func TestComputeNewValueAndTotalSocialProduct(t *testing.T) {
 
 func TestCostPriceFetishInvariants(t *testing.T) {
 	t.Parallel()
-	f := CostPriceFetish{ConstantCapitalBP: 70, VariableCapitalBP: 30, ProfitBP: 20}
-	f.CostPriceBP = ComputeCostPrice(f.ConstantCapitalBP, f.VariableCapitalBP)
-	f.ActualValueBP = ComputeActualValue(f.CostPriceBP, f.ProfitBP)
-	if f.CostPriceBP != f.ConstantCapitalBP+f.VariableCapitalBP {
-		t.Errorf("CostPriceBP = %d, want c+v", f.CostPriceBP)
+	f := CostPriceFetish{ConstantCapital: 70, VariableCapital: 30, Profit: 20}
+	f.CostPrice = ComputeCostPrice(f.ConstantCapital, f.VariableCapital)
+	f.ActualValue = ComputeActualValue(f.CostPrice, f.Profit)
+	if f.CostPrice != f.ConstantCapital+f.VariableCapital {
+		t.Errorf("CostPrice = %d, want c+v", f.CostPrice)
 	}
-	if f.ActualValueBP != f.CostPriceBP+f.ProfitBP {
-		t.Errorf("ActualValueBP = %d, want cost+profit", f.ActualValueBP)
+	if f.ActualValue != f.CostPrice+f.Profit {
+		t.Errorf("ActualValue = %d, want cost+profit", f.ActualValue)
 	}
 }
 

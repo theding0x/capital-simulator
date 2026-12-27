@@ -1744,7 +1744,7 @@ export const turnoversApi = {
       returned_pence: number;
       production_minutes: number;
       circulation_minutes: number;
-      returned_form?: "money" | "productive";
+      returned_form: "money" | "productive";
     },
   ) =>
     http<import("./types").TurnoverCycle>(`/v1/turnovers/${id}/cycles`, {
@@ -1918,6 +1918,37 @@ export const circulationTimeV2Api = {
   getAnnualSurplusPenalty: (turnoverID: string, period: string) =>
     http<import("./types").AnnualSurplusPenalty>(
       `/v1/turnover-time/${turnoverID}/annual-surplus-penalty?period=${encodeURIComponent(period)}`
+    ),
+};
+
+// ── Vol. II Ch. 4 — capital parts and supply/demand ─────────────────────────
+
+export const industrialCapitalApi = {
+  list: () => http<import("./types").IndustrialCapital[]>("/v1/industrial-capitals"),
+  get: (id: string) => http<import("./types").IndustrialCapital>(`/v1/industrial-capitals/${id}`),
+  movePart: (id: string, partId: string, input: { stage: import("./types").CapitalStage; pence?: number }) =>
+    http<import("./types").CapitalPartMove>(`/v1/industrial-capitals/${id}/parts/${partId}/move`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  getSupplyDemand: (id: string, period: string) =>
+    http<import("./types").SupplyDemandImbalance>(
+      `/v1/industrial-capitals/${id}/supply-demand?period=${encodeURIComponent(period)}`
+    ),
+};
+
+// ── Vol. II Ch. 15 §§I-IV — capital for the time of circulation ─────────────
+
+export const circulationCapitalApi = {
+  list: () => http<{ items: import("./types").CirculationCapital[] }>("/v1/circulation-capitals"),
+  create: (input: import("./types").CreateCirculationCapitalInput) =>
+    http<import("./types").CirculationCapital>("/v1/circulation-capitals", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  change: (id: string, circulationPeriodMinutes: number) =>
+    http<import("./types").CirculationChange>(
+      `/v1/circulation-capitals/${id}/change?circulation_period_minutes=${circulationPeriodMinutes}`
     ),
 };
 
@@ -2394,7 +2425,7 @@ export const financeApi = {
     http<{ items: import("./types").ProductionSphereResponse[] }>("/v1/avgprofit/spheres").then((r) => r.items),
   getProductionSphere: (id: string) =>
     http<import("./types").ProductionSphereResponse>(`/v1/avgprofit/spheres/${id}`),
-  createProductionSphere: (input: { name: string; c: number; v: number; s_rate: number }) =>
+  createProductionSphere: (input: import("./types").ProductionSphereInput) =>
     http<import("./types").ProductionSphereResponse>("/v1/avgprofit/spheres", { method: "POST", body: JSON.stringify(input) }),
 
   // Vol. III Ch. 9 — Formation of a General Rate of Profit
@@ -2527,12 +2558,7 @@ export const financeApi = {
     http<import("./types").CounteractingScenarioResponse>(`/v1/tendency/scenario/${id}`),
 
   // Vol. III Ch. 15 — Internal Contradictions of the Law
-  createCrisis: (body: {
-    constant_capital_writedown: number;
-    constant_capital: number;
-    variable_capital: number;
-    surplus_value: number;
-  }) =>
+  createCrisis: (body: import("./types").CreateCrisisInput) =>
     http<import("./types").CrisisResponse>("/v1/tendency/crisis", {
       method: "POST",
       body: JSON.stringify(body),

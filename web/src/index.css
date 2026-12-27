@@ -1113,3 +1113,9 @@ td.reveal {
 .auth-bar-btn:hover {
   background: #374151;
 }
+
+/* A grid column grows to its widest content unless told otherwise, so a wide
+   table would widen the whole page on a phone instead of scrolling. */
+.chapter-main {
+  min-width: 0;
+}

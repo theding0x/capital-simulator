@@ -273,3 +273,21 @@
   color: var(--colour-muted, #555);
   min-width: 9rem;
 }
+
+.v3-ch15-form input[type="checkbox"] {
+  appearance: auto;
+  width: auto;
+}
+
+/* Narrow screens: tables scroll inside the panel instead of widening the page. */
+.v3-ch15,
+.v3-ch15 > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.v3-ch15-table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}

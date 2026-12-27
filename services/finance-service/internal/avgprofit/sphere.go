@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/pkg/value"
 )
 
@@ -62,6 +63,8 @@ type LabourPowerIndex int64
 var (
 	ErrNegativeMagnitude    = errors.New("avgprofit: magnitude must be non-negative")
 	ErrVariableExceedsTotal = errors.New("avgprofit: variable capital exceeds total capital")
+	ErrNoWorkers            = errors.New("avgprofit: a technical composition needs at least one worker")
+	ErrInvalidTurnovers     = errors.New("avgprofit: turnovers a year must be positive")
 )
 
 // ProductionSphereID identifies a persisted production sphere (branch).
@@ -81,13 +84,10 @@ func NewProductionSphereID() ProductionSphereID {
 // IsZero reports whether id is the empty ProductionSphereID.
 func (id ProductionSphereID) IsZero() bool { return id == "" }
 
-// ProductionSphere is the persisted entity: a branch of production. It carries
-// no period of turnover, Ch. 8's second source of unequal rates: s and p′ are
-// those of a single turnover, so spheres compare as annual rates only where
-// their capitals turn over equally often. profit.ComputeAnnualProfitRate (Ch. 4)
-// makes the correction.
-// Inputs are
-// Name, C (total capital), V (variable capital), and SRate (s′ in basis points).
+// ProductionSphere is the persisted entity: a branch of production. Inputs are
+// Name, C (total capital), V (variable capital), SRate (s′ in basis points) and
+// the turnovers a year; C and V may instead be derived from a PricedTechnique.
+// SurplusValue and IndividualProfitRate are those of a single turnover.
 // The derived fields — ConstantCapital, SurplusValue, IndividualProfitRate,
 // VariablePercent, LabourPowerIndex — are filled by ComputeProductionSphere.
 type ProductionSphere struct {
@@ -101,7 +101,12 @@ type ProductionSphere struct {
 	IndividualProfitRate SphereProfitRate   `json:"individual_profit_rate"`
 	VariablePercent      int64              `json:"variable_percent"`
 	LabourPowerIndex     LabourPowerIndex   `json:"labour_power_index"`
-	CreatedAt            time.Time          `json:"created_at"`
+	// TurnoversTenths is n, turnovers a year in tenths (10 = once).
+	TurnoversTenths  int64            `json:"turnovers_tenths"`
+	AnnualProfitRate SphereProfitRate `json:"annual_profit_rate"` // s·n/C
+	// Technique is the technical composition behind c and v, when recorded.
+	Technique *PricedTechnique `json:"technical_composition,omitempty"`
+	CreatedAt time.Time        `json:"created_at"`
 }
 
 // Validate enforces the invariants on the user-supplied input fields.
@@ -165,8 +170,9 @@ func LabourPowerIndexOf(v VariableCapital, s SurplusValue, c TotalCapital) Labou
 }
 
 // ComputeProductionSphere derives all fields from the user-supplied inputs.
-// It is a pure constructor: it assigns no ID or timestamp — the store does that
-// on persistence.
+// The capital turns over once a year until WithTurnovers says otherwise. It is
+// a pure constructor: it assigns no ID or timestamp — the store does that on
+// persistence.
 func ComputeProductionSphere(name string, c TotalCapital, v VariableCapital, sRate RateOfSurplusValue) ProductionSphere {
 	s := surplusValue(sRate, v)
 	return ProductionSphere{
@@ -179,7 +185,75 @@ func ComputeProductionSphere(name string, c TotalCapital, v VariableCapital, sRa
 		IndividualProfitRate: individualProfitRate(s, c),
 		VariablePercent:      variablePercent(v, c),
 		LabourPowerIndex:     LabourPowerIndexOf(v, s, c),
+		TurnoversTenths:      turnover.TenthsPerTurnover,
+		AnnualProfitRate:     individualProfitRate(s, c),
 	}
+}
+
+// PricedTechnique is a sphere's technical composition together with the value of
+// a unit of its means of production and the wage of one labourer: the step from
+// Ch. 8's technical composition to its value composition.
+type PricedTechnique struct {
+	MeansOfProduction int64 `json:"means_of_production"` // physical units of Mp
+	Workers           int64 `json:"workers"`
+	UnitValue         int64 `json:"unit_value"`    // value of one unit of Mp
+	Wage              int64 `json:"wage"`          // wage of one labourer
+	MpPerWorker       int64 `json:"mp_per_worker"` // derived
+}
+
+// Technical returns the physical ratio, without the prices.
+func (p PricedTechnique) Technical() TechnicalComposition {
+	return TechnicalComposition{MeansOfProduction: p.MeansOfProduction, Workers: p.Workers}
+}
+
+// ComputeProductionSphereFromTechnique derives c and v from the technique and
+// its prices, keeping the technique on the sphere. The same technique with
+// dearer means of production gives a higher value composition and, at the same
+// s′, a lower rate of profit.
+func ComputeProductionSphereFromTechnique(name string, tech PricedTechnique, sRate RateOfSurplusValue) (ProductionSphere, error) {
+	if sRate < 0 {
+		return ProductionSphere{}, ErrNegativeMagnitude
+	}
+	value, err := tech.Technical().ValueComposition(tech.UnitValue, tech.Wage)
+	if err != nil {
+		return ProductionSphere{}, err
+	}
+	if tech.Workers == 0 {
+		return ProductionSphere{}, ErrNoWorkers
+	}
+	if _, ok := mulNonNeg(int64(sRate), int64(value.Variable)); !ok {
+		return ProductionSphere{}, ErrCompositionOverflow
+	}
+	sphere := ComputeProductionSphere(name, value.Total(), value.Variable, sRate)
+	tech.MpPerWorker = tech.Technical().MpPerWorker()
+	sphere.Technique = &tech
+	return sphere, nil
+}
+
+// WithTurnovers sets n, the turnovers a year in tenths, and derives the annual
+// rate of profit s·n/C from it (Ch. 8's second source of unequal rates). s and
+// IndividualProfitRate remain those of one turnover.
+func (s ProductionSphere) WithTurnovers(tenths int64) (ProductionSphere, error) {
+	if tenths <= 0 {
+		return ProductionSphere{}, ErrInvalidTurnovers
+	}
+	num, ok := mulNonNeg(basisPoints, tenths)
+	if !ok {
+		return ProductionSphere{}, ErrCompositionOverflow
+	}
+	var rate int64
+	if s.C > 0 {
+		den, ok := mulNonNeg(int64(s.C), turnover.TenthsPerTurnover)
+		if !ok {
+			return ProductionSphere{}, ErrCompositionOverflow
+		}
+		if rate, ok = mulDivHalfUp(int64(s.SurplusValue), num, den); !ok {
+			return ProductionSphere{}, ErrCompositionOverflow
+		}
+	}
+	s.TurnoversTenths = tenths
+	s.AnnualProfitRate = SphereProfitRate(rate)
+	return s, nil
 }
 
 // ComputeProductionSphereFromSurplus is ComputeProductionSphere for a capital
@@ -195,5 +269,6 @@ func ComputeProductionSphereFromSurplus(name string, c TotalCapital, v VariableC
 	sphere.SurplusValue = s
 	sphere.IndividualProfitRate = individualProfitRate(s, c)
 	sphere.LabourPowerIndex = LabourPowerIndexOf(v, s, c)
+	sphere.AnnualProfitRate = sphere.IndividualProfitRate
 	return sphere
 }

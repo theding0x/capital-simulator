@@ -2472,8 +2472,74 @@ export interface IndustrialCapital {
   status: IndustrialCapitalStatus;
   latest_distribution?: StageDistribution;
   open_blocks: StageBlock[];
+  /** Recorded capital parts; present on a single-capital GET. */
+  parts?: CapitalPart[];
   created_at: string;
   updated_at: string;
+}
+
+export interface CapitalPartMove {
+  moved: CapitalPart;
+  source?: CapitalPart;
+  distribution?: StageDistribution;
+}
+
+// Vol. II Ch. 15 §§I-IV. Money is pence at 100 to the pound.
+export interface CreateCirculationCapitalInput {
+  label?: string;
+  weekly_outlay_pence: number;
+  weekly_variable_pence?: number;
+  working_period_minutes: number;
+  circulation_period_minutes: number;
+  year_minutes?: number;
+}
+
+export interface CapitalPortion {
+  pence: number;
+  start_minute: number;
+  turned_over_pence: number;
+}
+
+export interface WorkingPeriodRow {
+  number: number;
+  start_minute: number;
+  end_minute: number;
+  return_minute: number;
+  released_pence: number;
+}
+
+export interface CirculationSchedule {
+  capital_one_pence: number;
+  additional_pence: number;
+  total_pence: number;
+  reduced_weekly_outlay_pence: number;
+  released_pence: number;
+  released_money_minimum_pence: number;
+  annual_product_pence: number;
+  annual_turned_over_pence: number;
+  turnover_number_basis_points: number;
+  portions: CapitalPortion[];
+  rows: WorkingPeriodRow[];
+}
+
+export interface CirculationCapital {
+  id: string;
+  label: string;
+  weekly_outlay_pence: number;
+  weekly_variable_pence: number;
+  working_period_minutes: number;
+  circulation_period_minutes: number;
+  year_minutes: number;
+  created_at: string;
+  schedule: CirculationSchedule;
+}
+
+export interface CirculationChange {
+  circulation_period_minutes: number;
+  old_total_pence: number;
+  new_total_pence: number;
+  set_free_pence: number;
+  tied_up_pence: number;
 }
 
 export interface CapitalPart {
@@ -2528,6 +2594,9 @@ export interface SupplyDemandImbalance {
   demand_pence: number;
   supply_pence: number;
   excess_pence: number;
+  /** The circuit the figures come from, over this many turnovers. */
+  productive_circuit_id?: string;
+  turnovers?: number;
 }
 
 export interface AggregateSupplyDemand {
@@ -2684,6 +2753,7 @@ export interface TurnoverCycle {
   returned_pence: number;
   production_minutes: number;
   circulation_minutes: number;
+  returned_form: "money" | "productive";
 }
 
 export interface TurnoverNumber {
@@ -3864,7 +3934,31 @@ export interface ProductionSphereResponse {
   individual_profit_rate: number;
   variable_percent: number;
   labour_power_index: number;
+  turnovers_tenths: number; // turnovers a year in tenths (10 = once)
+  annual_profit_rate: number; // basis points; s·n/C
+  technical_composition?: PricedTechnique;
   created_at: string;
+}
+
+// PricedTechnique mirrors avgprofit.PricedTechnique: a technical composition and
+// the prices that turn it into a value composition (c and v).
+export interface PricedTechnique {
+  means_of_production: number; // physical units
+  workers: number;
+  unit_value: number; // value of one unit of means of production
+  wage: number; // wage of one labourer
+  mp_per_worker: number; // derived by the server
+}
+
+// ProductionSphereInput is the body of POST /v1/avgprofit/spheres. With a
+// technical_composition, c and v are derived and may be omitted.
+export interface ProductionSphereInput {
+  name: string;
+  c?: number;
+  v?: number;
+  s_rate: number;
+  turnovers_tenths?: number; // default 10
+  technical_composition?: Omit<PricedTechnique, "mp_per_worker">;
 }
 
 // OrganicCompositionResponse mirrors avgprofit.OrganicComposition with derived
@@ -4184,7 +4278,28 @@ export interface CrisisResponse {
   surplus_value: number; // LabourMinutes
   pre_crisis_profit_rate: number; // basis points; derived: s/(c+v)
   post_crisis_profit_rate: number; // basis points; derived: s/((1-w)c+v)
+  signal: CrisisSignalKind;
+  unrealised_value: number; // LabourMinutes
+  excess_capital: number; // LabourMinutes
   created_at: string;
+}
+
+// CrisisSignalKind mirrors tendency.CrisisSignalKind; "" = writedown stated.
+export type CrisisSignalKind =
+  | ""
+  | "realisation_failure"
+  | "relative_overaccumulation"
+  | "absolute_overaccumulation";
+
+// CreateCrisisInput is the body of POST /v1/tendency/crisis: either a stated
+// writedown, or the contradiction figures from which it is derived.
+export interface CreateCrisisInput {
+  constant_capital: number;
+  variable_capital: number;
+  surplus_value: number;
+  constant_capital_writedown?: number;
+  overproduction?: { excess_commodity_value: number; realisable_value: number };
+  overaccumulation?: { excess_capital: number; average_profit_rate: number; actual_profit_rate: number };
 }
 
 // CapitalConcentrationResponse mirrors tendency.CapitalConcentration (value object).
@@ -5520,12 +5635,12 @@ export interface CreateSmallPeasantProductionInput { parcel_id: string; rent_com
 
 // Vol. III Ch. 48 — The Trinity Formula
 export type RevenueSourceKind = 1 | 2 | 3;
-export interface RevenueStream { id: string; source: RevenueSourceKind; apparent_revenue_bp: number; actual_source_bp: number; is_fetishised: boolean; created_at: string; }
-export interface TrinityFormula { id: string; capital_stream_id: string; land_stream_id: string; labour_stream_id: string; total_surplus_value_bp: number; total_apparent_revenue_bp: number; created_at: string; }
+export interface RevenueStream { id: string; source: RevenueSourceKind; apparent_revenue: number; actual_source: number; is_fetishised: boolean; created_at: string; }
+export interface TrinityFormula { id: string; capital_stream_id: string; land_stream_id: string; labour_stream_id: string; total_surplus_value: number; total_apparent_revenue: number; created_at: string; }
 export interface RevenueFetishForm { id: string; source: RevenueSourceKind; surface_formula: string; real_relation: string; mystification_kind: string; created_at: string; }
-export interface TrinityStreamInput { apparent_revenue_bp: number; actual_source_bp: number; is_fetishised: boolean; }
-/** total_surplus_value_bp is the surplus-value that profit after rent and ground-rent divide. */
-export interface CreateTrinityFormulaInput { total_surplus_value_bp: number; capital_stream: TrinityStreamInput; land_stream: TrinityStreamInput; labour_stream: TrinityStreamInput; }
+export interface TrinityStreamInput { apparent_revenue: number; actual_source: number; is_fetishised: boolean; }
+/** total_surplus_value is the surplus-value that profit after rent and ground-rent divide. */
+export interface CreateTrinityFormulaInput { total_surplus_value: number; capital_stream: TrinityStreamInput; land_stream: TrinityStreamInput; labour_stream: TrinityStreamInput; }
 export interface TrinityFormulaResponse { formula: TrinityFormula; streams: RevenueStream[]; }
 
 // Vol. III Ch. 49 — Concerning the Analysis of the Process of Production
@@ -5538,8 +5653,8 @@ export interface CreateSurplusPartitionInput { composition_id: string; profit_en
 
 // Vol. III Ch. 50 — Illusions Created by Competition
 export interface CompetitionIllusion { id: string; name: string; surface_appearance: string; real_relation: string; produced_by: string; created_at: string; }
-export interface CostPriceFetish { id: string; constant_capital_bp: number; variable_capital_bp: number; cost_price_bp: number; profit_bp: number; actual_value_bp: number; created_at: string; }
-export interface CreateCostPriceFetishInput { constant_capital_bp: number; variable_capital_bp: number; profit_bp: number; }
+export interface CostPriceFetish { id: string; constant_capital: number; variable_capital: number; cost_price: number; profit: number; actual_value: number; created_at: string; }
+export interface CreateCostPriceFetishInput { constant_capital: number; variable_capital: number; profit: number; }
 export interface AnnualRevenueAccount { id: string; new_value_created_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; constant_capital_lm: number; total_social_product_lm: number; created_at: string; }
 export interface CreateAnnualRevenueAccountInput { constant_capital_lm: number; wages_share_lm: number; profit_and_rent_share_lm: number; new_value_created_lm?: number; }
 export interface ValueAppearanceContrast { id: string; illusion_id: string; surface: string; reality: string; created_at: string; }

@@ -144,7 +144,7 @@ type Turnover struct {
 
 // TurnoverCycle is one completed period of the periodically repeated circuit.
 // Closing condition: ReturnedPence ≥ AdvancePence AND the capital is back in
-// the starting functional form of its Lens.
+// the starting functional form of its Lens, which ReturnedForm must state.
 type TurnoverCycle struct {
 	ID                 TurnoverCycleID `json:"id"`
 	TurnoverID         TurnoverID      `json:"turnover_id"`
@@ -154,6 +154,9 @@ type TurnoverCycle struct {
 	ReturnedPence      Pence           `json:"returned_pence"`
 	ProductionMinutes  int64           `json:"production_minutes"`
 	CirculationMinutes int64           `json:"circulation_minutes"`
+	// ReturnedForm is the form the capital-value is back in: the money-form
+	// (LensMoney) or the elements of production (LensProductive).
+	ReturnedForm CircuitLens `json:"returned_form"`
 }
 
 // TotalMinutes returns ProductionMinutes + CirculationMinutes.
@@ -161,10 +164,14 @@ func (c TurnoverCycle) TotalMinutes() int64 {
 	return c.ProductionMinutes + c.CirculationMinutes
 }
 
-// Validate checks the close-condition for a completed cycle.
+// Validate checks the close-condition for a completed cycle. That ReturnedForm
+// is the turnover's own lens is checked by CheckReturnedForm.
 func (c TurnoverCycle) Validate() error {
 	if c.ReturnedPence < c.AdvancePence {
 		return ErrCycleNotComplete
+	}
+	if c.ReturnedForm != LensMoney && c.ReturnedForm != LensProductive {
+		return ErrCycleNotInStartingForm
 	}
 	return nil
 }
@@ -172,9 +179,9 @@ func (c TurnoverCycle) Validate() error {
 // CheckReturnedForm enforces the second half of the close-condition: the
 // capital-value must be back "in the form in which it was advanced". Under
 // LensMoney that is the money-form, under LensProductive the elements of
-// production. An empty form states nothing and is read as the lens's own.
+// production. A cycle that states no form has not shown that it closed.
 func CheckReturnedForm(l CircuitLens, returned CircuitLens) error {
-	if returned != "" && returned != l {
+	if returned != l {
 		return ErrCycleNotInStartingForm
 	}
 	return nil

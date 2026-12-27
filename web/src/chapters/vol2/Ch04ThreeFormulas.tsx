@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
-import type { IndustrialCapital } from "../../types";
+import { industrialCapitalApi } from "../../api";
+import type { CapitalStage, IndustrialCapital, SupplyDemandImbalance } from "../../types";
 import "./Ch04ThreeFormulas.css";
 
-const BASE = "/api/v1/industrial-capitals";
-
+// The list omits each capital's parts and latest distribution, so each is read.
 async function fetchCapitals(): Promise<IndustrialCapital[]> {
-  const res = await fetch(BASE);
-  if (!res.ok) throw new Error(`${res.status}`);
-  return res.json();
+  const list = await industrialCapitalApi.list();
+  return Promise.all(list.map((c) => industrialCapitalApi.get(c.id)));
 }
 
 function pence(n: number): string {
@@ -35,16 +34,97 @@ function StageBar({ ic }: { ic: IndustrialCapital }) {
   );
 }
 
+const NEXT_STAGE: Record<CapitalStage, CapitalStage> = {
+  money: "production",
+  production: "commodity",
+  commodity: "money",
+};
+
+const STAGE_LABEL: Record<CapitalStage, string> = { money: "M", production: "P", commodity: "C′" };
+
+// The seeded circuit record covers one weekly turnover of the Spinning Mill.
+const SUPPLY_DEMAND_PERIOD = "1871-01-07";
+
+function CapitalParts({ capital, onMoved }: { capital: IndustrialCapital; onMoved: () => Promise<void> }) {
+  const [sd, setSd] = useState<SupplyDemandImbalance | null>(null);
+  const [pounds, setPounds] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Only a capital with a productive circuit can have such a record; a 404
+    // is not an error here.
+    if (!capital.productive_circuit_id) return;
+    industrialCapitalApi
+      .getSupplyDemand(capital.id, SUPPLY_DEMAND_PERIOD)
+      .then(setSd)
+      .catch(() => setSd(null));
+  }, [capital.id, capital.productive_circuit_id]);
+
+  async function move(partId: string, stage: CapitalStage) {
+    setError(null);
+    const pence = pounds ? Math.round(Number(pounds) * 100) : undefined;
+    // The server reads 0 as "the whole part", so never send it.
+    if (pence !== undefined && !(pence > 0)) {
+      setError("Enter an amount of at least £0.01, or leave it empty to move the whole part.");
+      return;
+    }
+    try {
+      await industrialCapitalApi.movePart(capital.id, partId, {
+        stage: NEXT_STAGE[stage],
+        pence,
+      });
+      await onMoved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return (
+    <div className="ch04-parts">
+      {capital.parts && (
+        <>
+          <label>
+            £ to move (blank = whole part)
+            <input type="number" min="0" step="0.01" value={pounds} onChange={(e) => setPounds(e.target.value)} />
+          </label>
+          <ul>
+            {capital.parts.map((p) => (
+              <li key={p.id}>
+                <span>
+                  {STAGE_LABEL[p.stage]} {pence(p.pence)}
+                </span>
+                <button type="button" onClick={() => move(p.id, p.stage)}>
+                  → {STAGE_LABEL[NEXT_STAGE[p.stage]]}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {sd && (
+        <p>
+          {sd.period}: demand {pence(sd.demand_pence)}, supply {pence(sd.supply_pence)}, excess{" "}
+          {pence(sd.excess_pence)} = the productive circuit's surplus-value × {sd.turnovers}
+        </p>
+      )}
+      {error && <p className="ch04-error">{error}</p>}
+    </div>
+  );
+}
+
 export function Ch04ThreeFormulas() {
   const [capitals, setCapitals] = useState<IndustrialCapital[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const refresh = () =>
     fetchCapitals()
       .then(setCapitals)
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
+
+  useEffect(() => {
+    refresh();
   }, []);
 
   if (loading) return <div className="ch04-panel ch04-loading">Loading industrial capitals…</div>;
@@ -106,6 +186,8 @@ export function Ch04ThreeFormulas() {
                   <span>C′: {pence(ic.latest_distribution.commodity_pence)}</span>
                 </div>
               )}
+
+              <CapitalParts capital={ic} onMoved={refresh} />
 
               {ic.open_blocks.length > 0 && (
                 <div className="ch04-card__blocks">

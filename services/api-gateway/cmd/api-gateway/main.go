@@ -306,6 +306,8 @@ func main() {
 	srv.Handle("/v1/industry-benchmarks/{rest...}", simProxy)
 
 	// Vol. II Ch. 15 — The Effects of a Change of Prices → simulation-engine
+	srv.Handle("/v1/circulation-capitals", simProxy)
+	srv.Handle("/v1/circulation-capitals/{rest...}", simProxy)
 	srv.Handle("/v1/price-revolutions", simProxy)
 	srv.Handle("/v1/price-revolutions/{rest...}", simProxy)
 	srv.Handle("/v1/inventory-revaluations", simProxy)

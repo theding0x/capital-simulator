@@ -2,11 +2,13 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/transport/httpapi"
 )
@@ -16,7 +18,25 @@ import (
 
 func spinningMillHandler(t *testing.T) *httpapi.Handler {
 	t.Helper()
-	return httpapi.New(nil, httpapi.Deps{IndustrialCapitals: store.NewMemory()})
+	mem := store.NewMemory()
+	return httpapi.New(nil, httpapi.Deps{IndustrialCapitals: mem, ProductiveCircuits: mem, CirculationCapitals: mem})
+}
+
+// circuitFor records a productive circuit of c + v with surplus-value s.
+func circuitFor(t *testing.T, h *httpapi.Handler, c, v, s int64) string {
+	t.Helper()
+	ctx := context.Background()
+	pc, err := h.ProductiveCircuits.CreateProductiveCircuit(ctx, circulation.ProductiveCircuit{
+		ConstantPence: circulation.Pence(c), VariablePence: circulation.Pence(v),
+		Mode: circulation.ReproductionSimple, MinCapitalisationIncrement: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ProductiveCircuits.RecordExitCommodity(ctx, pc.ID, circulation.Pence(c+v), circulation.Pence(s), (v+s)*24); err != nil {
+		t.Fatal(err)
+	}
+	return string(pc.ID)
 }
 
 func TestCreateIndustrialCapital_Created(t *testing.T) {
@@ -224,7 +244,7 @@ func TestComputeAndRecordSupplyDemand(t *testing.T) {
 	// Marx §: "if composition is 80c+20v+20s, demand=100, supply=120"
 	h := spinningMillHandler(t)
 	id := createTestIC(t, h)
-	body := `{"constant_pence":80,"variable_pence":20,"surplus_pence":20,"period":"1871-Q1"}`
+	body := `{"productive_circuit_id":"` + circuitFor(t, h, 80, 20, 20) + `","constant_pence":80,"variable_pence":20,"surplus_pence":20,"period":"1871-Q1"}`
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(body))
 	req.SetPathValue("id", id)

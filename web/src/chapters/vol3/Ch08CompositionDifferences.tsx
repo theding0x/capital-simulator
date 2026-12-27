@@ -48,11 +48,22 @@ export function Ch08CompositionDifferences() {
   const [v, setV] = useState(100);
   const [sRate, setSRate] = useState(10000);
 
-  const s = clientSurplusValue(sRate, v);
-  const profitRate = clientProfitRate(s, c);
-  const varPct = clientVariablePercent(v, c);
-  const lpi = clientLabourPowerIndex(v, s, c);
-  const constCapital = c - v;
+  const [turnovers, setTurnovers] = useState(1); // a year, in steps of 0.1
+  const [fromTechnique, setFromTechnique] = useState(false);
+  const [mp, setMp] = useState(200);
+  const [workers, setWorkers] = useState(100);
+  const [unitValue, setUnitValue] = useState(1);
+  const [wage, setWage] = useState(1);
+
+  const variable = fromTechnique ? workers * wage : v;
+  const total = fromTechnique ? mp * unitValue + variable : c;
+  const tenths = Math.round(turnovers * 10);
+  const s = clientSurplusValue(sRate, variable);
+  const profitRate = clientProfitRate(s, total);
+  const annualRate = total > 0 ? Math.round((s * 10000 * tenths) / (total * 10)) : 0;
+  const varPct = clientVariablePercent(variable, total);
+  const lpi = clientLabourPowerIndex(variable, s, total);
+  const constCapital = total - variable;
 
   async function refresh() {
     try {
@@ -69,8 +80,19 @@ export function Ch08CompositionDifferences() {
 
   async function recordSphere() {
     setError(null);
+    if (!(tenths >= 1)) {
+      setError("Turnovers per year must be at least 0.1.");
+      return;
+    }
     try {
-      await financeApi.createProductionSphere({ name, c, v, s_rate: sRate });
+      await financeApi.createProductionSphere({
+        name,
+        s_rate: sRate,
+        turnovers_tenths: tenths,
+        ...(fromTechnique
+          ? { technical_composition: { means_of_production: mp, workers, unit_value: unitValue, wage } }
+          : { c, v }),
+      });
       await refresh();
     } catch (e) {
       setError(String(e));
@@ -82,6 +104,8 @@ export function Ch08CompositionDifferences() {
     setC(p.c);
     setV(p.v);
     setSRate(p.sRate);
+    setTurnovers(1);
+    setFromTechnique(false);
   }
 
   return (
@@ -96,6 +120,13 @@ export function Ch08CompositionDifferences() {
           per £700 as Sphere A (600c + 100v), and shows a rate of profit six
           times as high. The equalisation of these divergent individual rates
           into a general (average) rate is deferred to Ch. 9.
+        </p>
+        <p>
+          The same technique gives a different value composition where the means
+          of production are dearer: £100 of variable capital setting £200 of
+          constant capital in motion yields 33⅓%, and £400 only 20%. The period
+          of turnover is the second source of difference: in Engels&rsquo;s note,
+          90c + 10v turned over twice and 80c + 20v once both yield 20% a year.
         </p>
       </section>
 
@@ -125,6 +156,33 @@ export function Ch08CompositionDifferences() {
             />
           </label>
           <label className="v3-ch08-control">
+            <span>
+              <input type="checkbox" checked={fromTechnique} onChange={(e) => setFromTechnique(e.target.checked)} />{" "}
+              Derive c and v from the technical composition
+            </span>
+          </label>
+          {fromTechnique ? (
+            <>
+              <label className="v3-ch08-control">
+                <span>Means of production (units)</span>
+                <input type="number" min={0} value={mp} onChange={(e) => setMp(Math.max(0, Math.trunc(Number(e.target.value))))} />
+              </label>
+              <label className="v3-ch08-control">
+                <span>Workers</span>
+                <input type="number" min={1} value={workers} onChange={(e) => setWorkers(Math.max(1, Math.trunc(Number(e.target.value))))} />
+              </label>
+              <label className="v3-ch08-control">
+                <span>Value of one unit of means of production</span>
+                <input type="number" min={0} value={unitValue} onChange={(e) => setUnitValue(Math.max(0, Math.trunc(Number(e.target.value))))} />
+              </label>
+              <label className="v3-ch08-control">
+                <span>Wage of one worker</span>
+                <input type="number" min={0} value={wage} onChange={(e) => setWage(Math.max(0, Math.trunc(Number(e.target.value))))} />
+              </label>
+            </>
+          ) : (
+            <>
+          <label className="v3-ch08-control">
             <span>Total capital C — {money(c)}</span>
             <input
               type="range"
@@ -145,6 +203,12 @@ export function Ch08CompositionDifferences() {
               value={Math.min(v, c)}
               onChange={(e) => setV(Number(e.target.value))}
             />
+          </label>
+            </>
+          )}
+          <label className="v3-ch08-control">
+            <span>Turnovers a year</span>
+            <input type="number" min={0.1} step={0.1} value={turnovers} onChange={(e) => setTurnovers(Number(e.target.value))} />
           </label>
           <label className="v3-ch08-control">
             <span>Rate of surplus-value s′ — {pct(sRate)}</span>
@@ -170,6 +234,10 @@ export function Ch08CompositionDifferences() {
           <div className="v3-ch08-stat v3-ch08-stat-headline">
             <span className="v3-ch08-stat-label">Individual p′ = s/C</span>
             <span className="v3-ch08-stat-value">{pct(profitRate)}</span>
+          </div>
+          <div className="v3-ch08-stat">
+            <span className="v3-ch08-stat-label">Annual p′ = s·n/C</span>
+            <span className="v3-ch08-stat-value">{pct(annualRate)}</span>
           </div>
           <div className="v3-ch08-stat">
             <span className="v3-ch08-stat-label">v/C ratio</span>
@@ -230,6 +298,9 @@ export function Ch08CompositionDifferences() {
                 <th>s′</th>
                 <th>s</th>
                 <th>p′</th>
+                <th>Turnovers</th>
+                <th>Annual p′</th>
+                <th>Technique (Mp : workers)</th>
               </tr>
             </thead>
             <tbody>
@@ -243,6 +314,13 @@ export function Ch08CompositionDifferences() {
                   <td>{pct(sp.s_rate)}</td>
                   <td>{money(sp.surplus_value)}</td>
                   <td>{pct(sp.individual_profit_rate)}</td>
+                  <td>{sp.turnovers_tenths / 10}</td>
+                  <td>{pct(sp.annual_profit_rate)}</td>
+                  <td>
+                    {sp.technical_composition
+                      ? `${sp.technical_composition.means_of_production} : ${sp.technical_composition.workers} at ${money(sp.technical_composition.unit_value)} a unit`
+                      : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>

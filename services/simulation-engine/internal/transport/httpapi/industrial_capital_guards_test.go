@@ -97,9 +97,70 @@ func TestSupplyDemand_NegativeSurplusRefused(t *testing.T) {
 	t.Parallel()
 	h := spinningMillHandler(t)
 	ic := map[string]string{"id": createTestIC(t, h)}
-	body := `{"constant_pence":80,"variable_pence":20,"surplus_pence":-20,"period":"1871"}`
-	if code, _ := call(t, h.ComputeAndRecordSupplyDemand, "/", body, ic); code != http.StatusBadRequest {
-		t.Errorf("negative surplus: %d, want 400", code)
+	// The excess is the circuit's surplus-value: nothing else may be stated.
+	body := `{"productive_circuit_id":"` + circuitFor(t, h, 80, 20, 20) + `","surplus_pence":-20,"period":"1871"}`
+	if code, _ := call(t, h.ComputeAndRecordSupplyDemand, "/", body, ic); code != http.StatusConflict {
+		t.Errorf("negative surplus: %d, want 409", code)
+	}
+}
+
+// §"Meeting of Demand and Supply": £800c + £200v, s = £200, five turnovers.
+func TestSupplyDemand_FromCircuit(t *testing.T) {
+	t.Parallel()
+	h := spinningMillHandler(t)
+	ic := map[string]string{"id": createTestIC(t, h)}
+	if code, _ := call(t, h.ComputeAndRecordSupplyDemand, "/", `{"period":"1871"}`, ic); code != http.StatusUnprocessableEntity {
+		t.Errorf("no circuit: %d, want 422", code)
+	}
+	body := `{"productive_circuit_id":"` + circuitFor(t, h, 80000, 20000, 20000) + `","turnovers":5,"period":"1871"}`
+	code, got := call(t, h.ComputeAndRecordSupplyDemand, "/", body, ic)
+	if code != http.StatusCreated || got["demand_pence"] != float64(500000) || got["excess_pence"] != float64(100000) || got["turnovers"] != float64(5) {
+		t.Errorf("annual: %d %v", code, got)
+	}
+}
+
+func TestMoveCapitalPart(t *testing.T) {
+	t.Parallel()
+	h := spinningMillHandler(t)
+	ic := map[string]string{"id": createTestIC(t, h)}
+	ids := map[string]string{}
+	for stage, body := range map[string]string{"money": `{"pence":80000,"stage":"money"}`, "production": `{"pence":240000,"stage":"production"}`, "commodity": `{"pence":80000,"stage":"commodity"}`} {
+		_, part := call(t, h.RecordCapitalPart, "/", body, ic)
+		ids[stage] = part["id"].(string)
+	}
+	ic["part_id"] = ids["commodity"]
+	if code, _ := call(t, h.MoveCapitalPart, "/", `{"stage":"money"}`, ic); code != http.StatusConflict {
+		t.Errorf("emptying commodity form: %d, want 409", code)
+	}
+	code, got := call(t, h.MoveCapitalPart, "/", `{"stage":"money","pence":30000}`, ic)
+	if code != http.StatusOK {
+		t.Fatalf("move: %d %v", code, got)
+	}
+	dist := got["distribution"].(map[string]any)
+	if dist["money_pence"] != float64(110000) || dist["commodity_pence"] != float64(50000) {
+		t.Errorf("distribution: %v", dist)
+	}
+	if code, _ := call(t, h.SnapshotStageDistribution, "/", `{"money_pence":80000,"production_pence":240000,"commodity_pence":80000}`, ic); code != http.StatusConflict {
+		t.Errorf("snapshot against the parts: %d, want 409", code)
+	}
+	if _, got := call(t, h.GetIndustrialCapital, "/", "", ic); len(got["parts"].([]any)) != 4 {
+		t.Errorf("parts: %v", got["parts"])
+	}
+}
+
+func TestCirculationCapital(t *testing.T) {
+	t.Parallel()
+	h := spinningMillHandler(t)
+	code, got := call(t, h.CreateCirculationCapital, "/", `{"weekly_outlay_pence":10000,"working_period_minutes":60480,"circulation_period_minutes":30240,"year_minutes":514080}`, nil)
+	if code != http.StatusCreated || got["schedule"].(map[string]any)["released_pence"] != float64(30000) {
+		t.Fatalf("create: %d %v", code, got)
+	}
+	path := map[string]string{"id": got["id"].(string)}
+	if _, ch := call(t, h.GetCirculationChange, "/?circulation_period_minutes=20160", "", path); ch["set_free_pence"] != float64(10000) {
+		t.Errorf("change: %v", ch)
+	}
+	if code, _ := call(t, h.CreateCirculationCapital, "/", `{"weekly_outlay_pence":0}`, nil); code != http.StatusBadRequest {
+		t.Errorf("bad input: %d", code)
 	}
 }
 

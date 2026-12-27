@@ -5,14 +5,16 @@ import type {
 } from "../../types";
 import { priceRevolutionApi } from "../../api";
 import "./Ch15PriceChanges.css";
+import { Ch15CirculationCapital } from "./Ch15CirculationCapital";
 
 // Vol. II Ch. 15 — The Effects of a Change of Prices.
 //
-// A change in the prices of the elements of productive capital affects the
-// circuit in three ways:
-//   §1 — Price fall/rise on means of production → capital freed or tied up.
-//   §2 — Price change on inventory held → paper gain/loss (unrealised).
-//   §3 — Price fall after production but before sale → loss of surplus-value.
+// §§I-IV, the capital a time of circulation calls for, are shown by
+// Ch15CirculationCapital. §V, a change in prices, affects the circuit in three
+// ways:
+//   — Price fall/rise on means of production → capital freed or tied up.
+//   — Price change on inventory held → paper gain/loss (unrealised).
+//   — Price fall after production but before sale → loss of surplus-value.
 //
 // Seed fixtures (00049 and 00128; 00128 is Marx's §V £900 example):
 //   A — Spinning Mill 1871: cotton −15% → capital freed £72 (7200p).
@@ -373,6 +375,7 @@ export function Ch15PriceChanges() {
 
   return (
     <div className="ch15-root">
+      <Ch15CirculationCapital />
       <blockquote className="ch15-quote">
         "A fall by half in the value, or price, of the elements of productive
         capital would first have the effect of diminishing by half the

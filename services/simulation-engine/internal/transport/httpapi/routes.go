@@ -46,6 +46,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("GET /v1/industrial-capitals/supply-demand/aggregate", h.AggregateSupplyDemand)
 	s.HandleFunc("GET /v1/industrial-capitals/{id}", h.GetIndustrialCapital)
 	s.HandleFunc("POST /v1/industrial-capitals/{id}/parts", h.RecordCapitalPart)
+	s.HandleFunc("POST /v1/industrial-capitals/{id}/parts/{part_id}/move", h.MoveCapitalPart)
 	s.HandleFunc("POST /v1/industrial-capitals/{id}/snapshot", h.SnapshotStageDistribution)
 	s.HandleFunc("POST /v1/industrial-capitals/{id}/blocks", h.OpenStageBlock)
 	s.HandleFunc("POST /v1/industrial-capitals/{id}/blocks/{block_id}/close", h.CloseStageBlock)
@@ -195,6 +196,10 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("GET /v1/natural-constraints", h.ListNaturalConstraints)
 
 	// Vol. II Ch. 15 — The Effects of a Change of Prices
+	s.HandleFunc("POST /v1/circulation-capitals", h.CreateCirculationCapital)
+	s.HandleFunc("GET /v1/circulation-capitals", h.ListCirculationCapitals)
+	s.HandleFunc("GET /v1/circulation-capitals/{id}", h.GetCirculationCapital)
+	s.HandleFunc("GET /v1/circulation-capitals/{id}/change", h.GetCirculationChange)
 	s.HandleFunc("POST /v1/price-revolutions", h.CreatePriceRevolution)
 	s.HandleFunc("GET /v1/price-revolutions/{id}", h.GetPriceRevolution)
 	s.HandleFunc("GET /v1/price-revolutions/{id}/adjusted-annual-rate", h.GetAdjustedAnnualRate)

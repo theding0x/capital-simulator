@@ -55,8 +55,7 @@ func (t TechnicalComposition) MpPerWorker() int64 {
 // ValueComposition expresses a technical composition in value: c is the means
 // of production at unitValue each, v the workers at wage each. The same
 // technique gives a different value composition when the means of production
-// are dearer (Ch. 8's copper and iron). Persisted spheres do not store a
-// technical composition; this is the step from the one to the other.
+// are dearer (Ch. 8's copper and iron).
 func (t TechnicalComposition) ValueComposition(unitValue, wage int64) (OrganicComposition, error) {
 	if t.MeansOfProduction < 0 || t.Workers < 0 || unitValue < 0 || wage < 0 {
 		return OrganicComposition{}, ErrNegativeMagnitude

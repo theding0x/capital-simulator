@@ -187,3 +187,21 @@
 .v3-ch08-table th:first-child {
   text-align: left;
 }
+
+.v3-ch08-control input[type="checkbox"] {
+  appearance: auto;
+  width: auto;
+}
+
+/* Narrow screens: tables scroll inside the panel instead of widening the page. */
+.v3-ch08,
+.v3-ch08 > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.v3-ch08-table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}

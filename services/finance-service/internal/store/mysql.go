@@ -12,6 +12,7 @@ import (
 	"time"
 
 	pkgmysql "github.com/theding0x/capital-simulator/pkg/mysql"
+	"github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/credit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
@@ -515,14 +516,24 @@ func (m *MySQL) CreateProductionSphere(ctx context.Context, s avgprofit.Producti
 	}
 
 	const q = `INSERT INTO production_spheres
-		(id, name, c, v, s_rate, constant_capital, surplus_value, individual_profit_rate, variable_percent, labour_power_index, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(id, name, c, v, s_rate, constant_capital, surplus_value, individual_profit_rate, variable_percent, labour_power_index, created_at,
+		 turnovers_tenths, means_of_production, workers, mp_unit_value, wage)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	tech := avgprofit.PricedTechnique{}
+	if s.Technique != nil {
+		tech = *s.Technique
+	}
+	if s.TurnoversTenths == 0 {
+		s.TurnoversTenths = turnover.TenthsPerTurnover
+		s.AnnualProfitRate = s.IndividualProfitRate
+	}
 	_, err := m.db.ExecContext(ctx, q,
 		string(s.ID), s.Name,
 		int64(s.C), int64(s.V), int64(s.SRate),
 		int64(s.ConstantCapital), int64(s.SurplusValue),
 		int64(s.IndividualProfitRate), s.VariablePercent,
 		int64(s.LabourPowerIndex), s.CreatedAt,
+		s.TurnoversTenths, tech.MeansOfProduction, tech.Workers, tech.UnitValue, tech.Wage,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -535,14 +546,16 @@ func (m *MySQL) CreateProductionSphere(ctx context.Context, s avgprofit.Producti
 
 // GetProductionSphere returns the sphere with id, or ErrNotFound.
 func (m *MySQL) GetProductionSphere(ctx context.Context, id avgprofit.ProductionSphereID) (avgprofit.ProductionSphere, error) {
-	const q = `SELECT id, name, c, v, s_rate, constant_capital, surplus_value, individual_profit_rate, variable_percent, labour_power_index, created_at
+	const q = `SELECT id, name, c, v, s_rate, constant_capital, surplus_value, individual_profit_rate, variable_percent, labour_power_index, created_at,
+			turnovers_tenths, means_of_production, workers, mp_unit_value, wage
 		FROM production_spheres WHERE id = ?`
 	return scanProductionSphere(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListProductionSpheres returns all stored spheres, newest first.
 func (m *MySQL) ListProductionSpheres(ctx context.Context) ([]avgprofit.ProductionSphere, error) {
-	const q = `SELECT id, name, c, v, s_rate, constant_capital, surplus_value, individual_profit_rate, variable_percent, labour_power_index, created_at
+	const q = `SELECT id, name, c, v, s_rate, constant_capital, surplus_value, individual_profit_rate, variable_percent, labour_power_index, created_at,
+			turnovers_tenths, means_of_production, workers, mp_unit_value, wage
 		FROM production_spheres ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -831,15 +844,18 @@ func scanProductionSphere(s rowScanner) (avgprofit.ProductionSphere, error) {
 		id, name                              string
 		c, v, sRate, cc, sv, ipr, varPct, lpi int64 // lpi is recomputed below
 		createdAt                             time.Time
+		tenths                                int64
+		tech                                  avgprofit.PricedTechnique
 	)
-	err := s.Scan(&id, &name, &c, &v, &sRate, &cc, &sv, &ipr, &varPct, &lpi, &createdAt)
+	err := s.Scan(&id, &name, &c, &v, &sRate, &cc, &sv, &ipr, &varPct, &lpi, &createdAt,
+		&tenths, &tech.MeansOfProduction, &tech.Workers, &tech.UnitValue, &tech.Wage)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return avgprofit.ProductionSphere{}, ErrNotFound
 		}
 		return avgprofit.ProductionSphere{}, err
 	}
-	return avgprofit.ProductionSphere{
+	sphere := avgprofit.ProductionSphere{
 		ID:                   avgprofit.ProductionSphereID(id),
 		Name:                 name,
 		C:                    avgprofit.TotalCapital(c),
@@ -853,7 +869,12 @@ func scanProductionSphere(s rowScanner) (avgprofit.ProductionSphere, error) {
 		// index counted surplus-labour (#611) read consistently.
 		LabourPowerIndex: avgprofit.LabourPowerIndexOf(avgprofit.VariableCapital(v), avgprofit.SurplusValue(sv), avgprofit.TotalCapital(c)),
 		CreatedAt:        createdAt,
-	}, nil
+	}
+	if tech.Workers > 0 {
+		tech.MpPerWorker = tech.Technical().MpPerWorker()
+		sphere.Technique = &tech
+	}
+	return sphere.WithTurnovers(tenths)
 }
 
 // CreateGeneralProfitRate persists g, assigning an ID and timestamp when absent.
@@ -1757,11 +1778,12 @@ func (m *MySQL) CreateCrisis(ctx context.Context, c tendency.Crisis) (tendency.C
 
 	const q = `INSERT INTO crises
 		(id, constant_capital_writedown, constant_capital, variable_capital, surplus_value,
-		 pre_crisis_profit_rate, post_crisis_profit_rate, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		 pre_crisis_profit_rate, post_crisis_profit_rate, created_at, crisis_signal, unrealised_value, excess_capital)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(c.ID), c.ConstantCapitalWritedown, c.ConstantCapital, c.VariableCapital, c.SurplusValue,
 		c.PreCrisisProfitRate, c.PostCrisisProfitRate, c.CreatedAt,
+		string(c.Signal), c.UnrealisedValue, c.ExcessCapital,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -1775,7 +1797,7 @@ func (m *MySQL) CreateCrisis(ctx context.Context, c tendency.Crisis) (tendency.C
 // GetCrisis returns the crisis with id, or ErrNotFound.
 func (m *MySQL) GetCrisis(ctx context.Context, id tendency.CrisisID) (tendency.Crisis, error) {
 	const q = `SELECT id, constant_capital_writedown, constant_capital, variable_capital, surplus_value,
-			pre_crisis_profit_rate, post_crisis_profit_rate, created_at
+			pre_crisis_profit_rate, post_crisis_profit_rate, created_at, crisis_signal, unrealised_value, excess_capital
 		FROM crises WHERE id = ?`
 	return scanCrisis(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -1783,7 +1805,7 @@ func (m *MySQL) GetCrisis(ctx context.Context, id tendency.CrisisID) (tendency.C
 // ListCrises returns all stored crises, newest first.
 func (m *MySQL) ListCrises(ctx context.Context) ([]tendency.Crisis, error) {
 	const q = `SELECT id, constant_capital_writedown, constant_capital, variable_capital, surplus_value,
-			pre_crisis_profit_rate, post_crisis_profit_rate, created_at
+			pre_crisis_profit_rate, post_crisis_profit_rate, created_at, crisis_signal, unrealised_value, excess_capital
 		FROM crises ORDER BY created_at DESC, id ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -1808,8 +1830,10 @@ func scanCrisis(s rowScanner) (tendency.Crisis, error) {
 		writedown, c, v, surplus      int64
 		preCrisisRate, postCrisisRate int64
 		createdAt                     time.Time
+		signal                        string
+		unrealised, excess            int64
 	)
-	err := s.Scan(&id, &writedown, &c, &v, &surplus, &preCrisisRate, &postCrisisRate, &createdAt)
+	err := s.Scan(&id, &writedown, &c, &v, &surplus, &preCrisisRate, &postCrisisRate, &createdAt, &signal, &unrealised, &excess)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return tendency.Crisis{}, ErrNotFound
@@ -1824,6 +1848,9 @@ func scanCrisis(s rowScanner) (tendency.Crisis, error) {
 		SurplusValue:             surplus,
 		PreCrisisProfitRate:      preCrisisRate,
 		PostCrisisProfitRate:     postCrisisRate,
+		Signal:                   tendency.CrisisSignalKind(signal),
+		UnrealisedValue:          unrealised,
+		ExcessCapital:            excess,
 		CreatedAt:                createdAt,
 	}, nil
 }
