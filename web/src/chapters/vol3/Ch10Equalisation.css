@@ -150,3 +150,6 @@
 .v3-ch10-path td {
   color: var(--text-primary, #222);
 }
+
+/* The card is light in both themes, so its prose takes a dark colour. */
+.v3-ch10-section > p { color: #444; }
