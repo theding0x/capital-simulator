@@ -20,7 +20,7 @@ const englandBody = `{
   "primitive_accumulations": [
     {"period": "1450-1640", "method": "enclosure of common lands", "labourers_expropriated": 40000, "capital_formed": 80000},
     {"period": "1500-1640", "method": "expropriation of church property", "labourers_expropriated": 15000, "capital_formed": 30000},
-    {"period": "1500-1800", "method": "colonial plunder and slave trade", "labourers_expropriated": 5000, "capital_formed": 90000}
+    {"period": "1500-1800", "method": "colonial plunder and slave trade", "labourers_expropriated": 0, "capital_formed": 90000}
   ]
 }`
 
@@ -54,8 +54,8 @@ func TestCreateHistoricalStage_Success(t *testing.T) {
 	if resp.TotalCapitalFormed != 200000 {
 		t.Errorf("TotalCapitalFormed = %d, want 200000", resp.TotalCapitalFormed)
 	}
-	if resp.TotalLabourersExpropriated != 60000 {
-		t.Errorf("TotalLabourersExpropriated = %d, want 60000", resp.TotalLabourersExpropriated)
+	if resp.TotalLabourersExpropriated != 55000 {
+		t.Errorf("TotalLabourersExpropriated = %d, want 55000", resp.TotalLabourersExpropriated)
 	}
 }
 
@@ -199,7 +199,7 @@ func TestSeedScenarioFromStage_Success(t *testing.T) {
 		PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
 			{Period: "1450-1640", Method: "enclosure", LabourersExpropriated: 40000, CapitalFormed: 80000},
 			{Period: "1500-1640", Method: "church", LabourersExpropriated: 15000, CapitalFormed: 30000},
-			{Period: "1500-1800", Method: "plunder", LabourersExpropriated: 5000, CapitalFormed: 90000},
+			{Period: "1500-1800", Method: "plunder", LabourersExpropriated: 0, CapitalFormed: 90000},
 		},
 	})
 	if err != nil {
@@ -317,10 +317,10 @@ func postSeed(h *httpapi.Handler, id simulation.HistoricalStageID, body string) 
 func TestSeedScenarioFromStage_WageSeedsLabourMarket(t *testing.T) {
 	t.Parallel()
 	st := store.NewMemory()
-	stage := seedEngland(t, st) // 55,000 free proletarians, 200,000 pence capital
+	stage := seedEngland(t, st) // 55,000 expropriated, 200,000 pence capital
 	_, _ = st.CreateEnclosureEvent(t.Context(), simulation.EnclosureEvent{
-		HistoricalStageID: stage.ID, Period: "1814-1820", AcresEnclosed: 794000,
-		PopulationDisplaced: 15000, NewProletarians: 15000, Beneficiary: "Countess of Sutherland",
+		HistoricalStageID: stage.ID, Period: "illustrative", AcresEnclosed: 1000,
+		PopulationDisplaced: 15000, NewProletarians: 10000, Beneficiary: "illustrative landlord",
 	})
 	_, _ = st.CreateColonialTransfer(t.Context(), simulation.ColonialTransfer{
 		HistoricalStageID: stage.ID, From: "Americas", To: "England", ValuePence: 90000, Method: "colonial-plunder",
@@ -355,8 +355,8 @@ func TestSeedScenarioFromStage_WageSeedsLabourMarket(t *testing.T) {
 	if resp.LabourMarket == nil {
 		t.Fatal("labour_market missing")
 	}
-	if resp.LabourMarket.Supply != 55000 || resp.LabourMarket.Demand != 80 || resp.LabourMarket.ReserveArmySize != 54920 {
-		t.Errorf("labour_market = %+v, want supply 55000 / demand 80 / reserve 54920", *resp.LabourMarket)
+	if resp.LabourMarket.Supply != 50000 || resp.LabourMarket.Demand != 80 || resp.LabourMarket.ReserveArmySize != 49920 {
+		t.Errorf("labour_market = %+v, want supply 50000 / demand 80 / reserve 49920", *resp.LabourMarket)
 	}
 	if resp.GenesisCapitalFormed != 90000 || !resp.GenesisReconciled {
 		t.Errorf("genesis = %d reconciled=%v, want 90000/true", resp.GenesisCapitalFormed, resp.GenesisReconciled)
@@ -394,5 +394,56 @@ func TestSeedScenarioFromStage_BadRequest_DisplacedExceedsPopulation(t *testing.
 		`{"pre_capitalist_workers":50000,"composition_ratio":0.5,"surplus_rate":1.0,"periods":1}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// Ch. 26: a stage that separated no producer cannot seed variable capital.
+func TestSeedScenarioFromStage_BadRequest_NoSeparation(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stage, err := st.CreateHistoricalStage(t.Context(), simulation.HistoricalStage{
+		Name: "Colonial plunder",
+		PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
+			{Period: "1500-1800", Method: "colonial plunder", CapitalFormed: 90000},
+		},
+	})
+	if err != nil {
+		t.Fatalf("seed stage: %v", err)
+	}
+	w := postSeed(seedScenarioHandler(st), stage.ID,
+		`{"pre_capitalist_workers":100000,"composition_ratio":0.8,"surplus_rate":1.0,"periods":1}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// Free proletarians come from what the linked Ch. 27 events record
+// (illustrative magnitudes).
+func TestSeedScenarioFromStage_FreeProletariansFromLinkedEvents(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stage := seedEngland(t, st)
+	if _, err := st.CreateEnclosureEvent(t.Context(), simulation.EnclosureEvent{
+		HistoricalStageID: stage.ID, Period: "illustrative", AcresEnclosed: 1,
+		PopulationDisplaced: 15000, NewProletarians: 10000, Beneficiary: "illustrative landlord",
+	}); err != nil {
+		t.Fatalf("seed event: %v", err)
+	}
+	w := postSeed(seedScenarioHandler(st), stage.ID,
+		`{"pre_capitalist_workers":100000,"composition_ratio":0.8,"surplus_rate":1.0,"periods":1}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Separation struct {
+			Displaced int64 `json:"displaced_workers"`
+			Free      int64 `json:"free_proletarians"`
+		} `json:"separation"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Separation.Displaced != 55000 || resp.Separation.Free != 50000 {
+		t.Errorf("separation = %+v, want displaced 55000 / free 50000", resp.Separation)
 	}
 }

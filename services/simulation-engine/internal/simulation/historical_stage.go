@@ -65,6 +65,11 @@ var ErrDisplacedExceedsPreCapitalist = errors.New("simulation: displaced_workers
 // (#582, R-8338b1).
 var ErrCompositionRatioOutOfRange = errors.New("simulation: composition_ratio must be in [0, 1)")
 
+// ErrNoSeparation — capital with a variable part cannot be seeded where no
+// producer has been separated from the means of production: there is no free
+// labourer to buy labour-power from (Ch. 26).
+var ErrNoSeparation = errors.New("simulation: cannot seed variable capital: the stage has no free proletarians")
+
 // ErrStageEmpty — a historical stage must include at least one episode.
 var ErrStageEmpty = errors.New("simulation: historical stage must include at least one primitive accumulation")
 
@@ -161,7 +166,8 @@ func (h HistoricalStage) TotalLabourersExpropriated() int64 {
 // given the pre-capitalist working population the stage acts upon. Every
 // dispossessed producer is taken to become a free proletarian (the stage
 // records labourers expropriated, not those lost on the way — use
-// SeparationFromTransition when the episodes distinguish them). A stage that
+// SeparationForStage, which applies the Ch. 27 episodes that distinguish
+// them). A stage that
 // dispossesses more workers than the pre-capitalist population holds is an
 // error (ErrDisplacedExceedsPreCapitalist), not clamped.
 func SeparationFromStage(h HistoricalStage, preCapitalistWorkers int64) (ProducerSeparation, error) {
@@ -197,8 +203,9 @@ func SeparationFromTransition(t AgrarianTransition, preCapitalistWorkers int64) 
 // given the organic composition ratio applied to the aggregate capital
 // formed. Constant capital takes round(ratio * total); variable capital takes
 // the complement, so constant + variable == total in all cases. A ratio
-// outside [0, 1) is ErrCompositionRatioOutOfRange.
-func SeedCapitalStock(h HistoricalStage, compositionRatio float64) (CapitalStock, error) {
+// outside [0, 1) is ErrCompositionRatioOutOfRange. A non-zero variable part
+// with no free proletarians in sep is ErrNoSeparation.
+func SeedCapitalStock(h HistoricalStage, sep ProducerSeparation, compositionRatio float64) (CapitalStock, error) {
 	if compositionRatio < 0 || compositionRatio >= 1 || math.IsNaN(compositionRatio) {
 		return CapitalStock{}, ErrCompositionRatioOutOfRange
 	}
@@ -207,6 +214,9 @@ func SeedCapitalStock(h HistoricalStage, compositionRatio float64) (CapitalStock
 		return CapitalStock{}, nil
 	}
 	constant := Pence(math.Round(float64(total) * compositionRatio))
+	if total > constant && sep.FreeProletarians <= 0 {
+		return CapitalStock{}, ErrNoSeparation
+	}
 	return CapitalStock{ConstantCapital: constant, VariableCapital: total - constant}, nil
 }
 

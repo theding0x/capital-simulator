@@ -244,22 +244,22 @@ func TestRunCentralisationWithComposition_RejectsBadRatio(t *testing.T) {
 }
 
 // Ch. 26 stage totals feed the trajectory (R-3b3f9f). Stage figures are the
-// 00011 seed (illustrative): capital 200,000 pence, 60,000 labourers.
+// 00011 seed (illustrative): capital 200,000 pence, 55,000 labourers.
 func TestCapitalistPropertyFromStage_DefaultsFromStage(t *testing.T) {
 	t.Parallel()
 	stage := HistoricalStage{PrimitiveAccumulations: []PrimitiveAccumulation{
 		{LabourersExpropriated: 40_000, CapitalFormed: 80_000},
 		{LabourersExpropriated: 15_000, CapitalFormed: 30_000},
-		{LabourersExpropriated: 5_000, CapitalFormed: 90_000},
+		{LabourersExpropriated: 0, CapitalFormed: 90_000},
 	}}
 	got := CapitalistPropertyFromStage(stage, 100)
-	if got.Firms != 100 || got.TotalCapitalPence != 200_000 || got.WageLabourers != 60_000 {
-		t.Fatalf("got %+v, want 100 firms, 200000 pence, 60000 labourers", got)
+	if got.Firms != 100 || got.TotalCapitalPence != 200_000 || got.WageLabourers != 55_000 {
+		t.Fatalf("got %+v, want 100 firms, 200000 pence, 55000 labourers", got)
 	}
 	if err := CheckTrajectoryAgainstStage(stage, 0, 0); err != nil {
 		t.Errorf("omitted explicit values must pass: %v", err)
 	}
-	if err := CheckTrajectoryAgainstStage(stage, 200_000, 60_000); err != nil {
+	if err := CheckTrajectoryAgainstStage(stage, 200_000, 55_000); err != nil {
 		t.Errorf("explicit values equal to the stage must pass: %v", err)
 	}
 	if err := CheckTrajectoryAgainstStage(stage, 199_999, 0); !errors.Is(err, ErrTrajectoryStageMismatch) {

@@ -309,13 +309,13 @@ func TestRunCentralisation_BadRequest_Composition(t *testing.T) {
 func newCh32StageHandler(t *testing.T) (*httpapi.Handler, simulation.HistoricalStageID) {
 	t.Helper()
 	mem := store.NewMemory()
-	// Illustrative stage: 200,000 pence formed, 60,000 labourers expropriated.
+	// Illustrative stage: 200,000 pence formed, 55,000 labourers expropriated.
 	stage, err := mem.CreateHistoricalStage(t.Context(), simulation.HistoricalStage{
 		Name: "England 15th-18th c.",
 		PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
 			{Period: "1450-1640", Method: "enclosure", LabourersExpropriated: 40000, CapitalFormed: 80000},
 			{Period: "1500-1640", Method: "church property", LabourersExpropriated: 15000, CapitalFormed: 30000},
-			{Period: "1500-1800", Method: "colonial plunder", LabourersExpropriated: 5000, CapitalFormed: 90000},
+			{Period: "1500-1800", Method: "colonial plunder", LabourersExpropriated: 0, CapitalFormed: 90000},
 		},
 	})
 	if err != nil {
@@ -356,7 +356,7 @@ func TestRunCentralisation_FromStageRejectsMismatchAndUnknown(t *testing.T) {
 	}{
 		{"capital mismatch", `{"historical_stage_id":"` + string(stageID) + `","firms":100,"total_capital_pence":999,"steps":4,"absorption_rate":0.2}`, http.StatusBadRequest},
 		{"labourer mismatch", `{"historical_stage_id":"` + string(stageID) + `","firms":100,"wage_labourers":5,"steps":4,"absorption_rate":0.2}`, http.StatusBadRequest},
-		{"matching explicit values", `{"historical_stage_id":"` + string(stageID) + `","firms":100,"total_capital_pence":200000,"wage_labourers":60000,"steps":4,"absorption_rate":0.2}`, http.StatusOK},
+		{"matching explicit values", `{"historical_stage_id":"` + string(stageID) + `","firms":100,"total_capital_pence":200000,"wage_labourers":55000,"steps":4,"absorption_rate":0.2}`, http.StatusOK},
 		{"unknown stage", `{"historical_stage_id":"ghost","firms":100,"steps":4,"absorption_rate":0.2}`, http.StatusNotFound},
 	}
 	for _, tc := range cases {

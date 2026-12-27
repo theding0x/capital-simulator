@@ -40,7 +40,7 @@ func TestCreateDomesticIndustry_Success(t *testing.T) {
 	t.Parallel()
 	st := store.NewMemory()
 	stageID := seedStageForMarket(t, st)
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st, EnclosureEvents: st})
 
 	req := httptest.NewRequest(http.MethodPost,
 		"/v1/historical-stages/"+string(stageID)+"/domestic-industries",
@@ -78,7 +78,7 @@ func TestCreateDomesticIndustry_Success(t *testing.T) {
 func TestCreateDomesticIndustry_BadRequest_MalformedJSON(t *testing.T) {
 	t.Parallel()
 	st := store.NewMemory()
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st, EnclosureEvents: st})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/historical-stages/abc/domestic-industries",
 		strings.NewReader(`{nope`))
@@ -95,7 +95,7 @@ func TestCreateDomesticIndustry_BadRequest_MalformedJSON(t *testing.T) {
 func TestCreateDomesticIndustry_BadRequest_ZeroHouseholds(t *testing.T) {
 	t.Parallel()
 	st := store.NewMemory()
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st, EnclosureEvents: st})
 
 	body := `{"name":"test","households_engaged":0,"annual_output_pence":1000}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/historical-stages/abc/domestic-industries",
@@ -182,7 +182,7 @@ func TestGetHomeMarket_Success(t *testing.T) {
 		AnnualOutputPence: 24000,
 	})
 
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st, EnclosureEvents: st})
 	req := httptest.NewRequest(http.MethodGet, "/v1/historical-stages/"+string(stageID)+"/home-market", nil)
 	req.SetPathValue("id", string(stageID))
 	w := httptest.NewRecorder()
@@ -209,7 +209,7 @@ func TestGetHomeMarket_Success(t *testing.T) {
 func TestGetHomeMarket_NotFound(t *testing.T) {
 	t.Parallel()
 	st := store.NewMemory()
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st, EnclosureEvents: st})
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/historical-stages/nonexistent/home-market", nil)
 	req.SetPathValue("id", "nonexistent")
@@ -226,7 +226,7 @@ func TestGetHomeMarket_EmptyReturnsZero(t *testing.T) {
 	st := store.NewMemory()
 	stageID := seedStageForMarket(t, st)
 
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st, EnclosureEvents: st})
 	req := httptest.NewRequest(http.MethodGet, "/v1/historical-stages/"+string(stageID)+"/home-market", nil)
 	req.SetPathValue("id", string(stageID))
 	w := httptest.NewRecorder()
@@ -262,7 +262,7 @@ func TestComputeMarketFormation_BoundByStage(t *testing.T) {
 	t.Parallel()
 	st := store.NewMemory()
 	stageID := seedStageForMarket(t, st)
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, EnclosureEvents: st})
 	base := `"name":"Westphalian flax spinning","households_engaged":2000,"annual_output_pence":48000,"historical_stage_id":"` + string(stageID) + `"`
 
 	w := postFormation(h, `{`+base+`}`)
@@ -308,7 +308,7 @@ func TestGetHomeMarket_ExpropriatedQuery(t *testing.T) {
 			t.Fatalf("seed industry: %v", err)
 		}
 	}
-	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st})
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st, EnclosureEvents: st})
 	get := func(query string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/v1/historical-stages/"+string(stageID)+"/home-market"+query, nil)
 		req.SetPathValue("id", string(stageID))
@@ -339,5 +339,41 @@ func TestGetHomeMarket_ExpropriatedQuery(t *testing.T) {
 		if w := get(q); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: want 400, got %d", q, w.Code)
 		}
+	}
+}
+
+// The home market defaults to the stage's free proletarians, which the linked
+// Ch. 27 events bound (illustrative magnitudes).
+func TestGetHomeMarket_DefaultsToFreeProletarians(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stageID := seedStageForMarket(t, st) // 40,000 expropriated
+	if _, err := st.CreateEnclosureEvent(t.Context(), simulation.EnclosureEvent{
+		HistoricalStageID: stageID, Period: "illustrative", AcresEnclosed: 1,
+		PopulationDisplaced: 40000, NewProletarians: 1000, Beneficiary: "illustrative landlord",
+	}); err != nil {
+		t.Fatalf("seed event: %v", err)
+	}
+	if _, err := st.CreateDomesticIndustry(t.Context(), simulation.DomesticIndustry{
+		HistoricalStageID: stageID, Name: "flax", HouseholdsEngaged: 2000, AnnualOutputPence: 48000,
+	}); err != nil {
+		t.Fatalf("seed industry: %v", err)
+	}
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, DomesticIndustries: st, EnclosureEvents: st})
+	req := httptest.NewRequest(http.MethodGet, "/v1/historical-stages/"+string(stageID)+"/home-market", nil)
+	req.SetPathValue("id", string(stageID))
+	w := httptest.NewRecorder()
+	h.GetHomeMarket(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		WageLabourers int64 `json:"wage_labourers"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.WageLabourers != 1000 {
+		t.Errorf("wage_labourers = %d, want 1000", resp.WageLabourers)
 	}
 }
