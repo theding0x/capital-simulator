@@ -12,6 +12,10 @@ package avgprofit
 // Living labour (v+s) per sphere is fixed; a wage change only shifts the v/s
 // split, leaving total value unchanged — so Σ price changes = 0.
 //
+// The wage factor makes v fractional (20 at 101% is 20.2), so every step is
+// carried as an exact fraction and rounded half up once, on the value reported.
+// Rounding v or the general rate on the way would move the average price.
+//
 // Units: all price/cost magnitudes are integer centi-units (×100). For example
 // £120.00 is stored as 12000. Composition inputs c,v remain whole units.
 // The web panel divides price fields by 100 for display.
@@ -20,6 +24,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"time"
 )
 
@@ -121,51 +126,53 @@ type SphereInput struct {
 	V    VariableCapital
 }
 
-// sphereWagePrice computes the price of production in centi-units.
-//
-//	k_centi = c*100 + v*factor
-//	price   = k_centi*(10000+rate)/10000  (TRUNCATING integer division)
-//
-// For the old price: pass factor=100 and rate=oldGeneralRate.
-// For the new price: pass factor=wageFactor and rate=newGeneralRate.
-func sphereWagePrice(c ConstantCapital, v VariableCapital, factor int64, rate SphereProfitRate) ProductionPrice {
-	kCenti := int64(c)*100 + int64(v)*factor
-	price := kCenti * (basisPoints + int64(rate)) / basisPoints
-	return ProductionPrice(price)
+// sphereCost returns the cost-price k = c + v*factor/100, in whole units.
+func sphereCost(c ConstantCapital, v VariableCapital, factor int64) *big.Rat {
+	wages := new(big.Rat).Mul(big.NewRat(int64(v), 1), big.NewRat(factor, 100))
+	return wages.Add(wages, big.NewRat(int64(c), 1))
 }
 
-// wageAdjustedGeneralRate computes the new general rate (round-half-up) after a
-// wage change on the base (average) capital:
+// generalRate returns the exact general rate on the average capital, as a
+// fraction. Living labour (v+s) is fixed; the wage factor only moves the split:
 //
-//	livingLabour = v + v*sRate/10000   (v+s; constant across wage changes)
-//	newV         = v*factor/100
-//	newS         = livingLabour - newV
-//	newC         = c + newV            (total capital at new wage)
-//	rate         = round_half_up(newS*10000 / newC)
+//	s    = v*sRate/10000
+//	rate = (v + s - v*factor/100) / (c + v*factor/100)
 //
-// Returns 0 if newC <= 0.
-func wageAdjustedGeneralRate(c ConstantCapital, v VariableCapital, sRate RateOfSurplusValue, factor int64) SphereProfitRate {
-	livingLabour := int64(v) + int64(v)*int64(sRate)/basisPoints
-	newV := int64(v) * factor / 100
-	newS := livingLabour - newV
-	newC := int64(c) + newV
-	if newC <= 0 {
-		return 0
+// factor 100 gives the old rate. Returns 0 if the advanced capital is not positive.
+func generalRate(c ConstantCapital, v VariableCapital, sRate RateOfSurplusValue, factor int64) *big.Rat {
+	cost := sphereCost(c, v, factor)
+	if cost.Sign() <= 0 {
+		return new(big.Rat)
 	}
-	return SphereProfitRate((newS*basisPoints + newC/2) / newC)
+	living := new(big.Rat).Mul(big.NewRat(int64(v), 1), big.NewRat(basisPoints+int64(sRate), basisPoints))
+	surplus := living.Add(living, big.NewRat(int64(c), 1))
+	surplus.Sub(surplus, cost)
+	return surplus.Quo(surplus, cost)
 }
 
-// baseGeneralRate computes the old general rate (round-half-up):
+// sphereWagePrice computes the price of production in centi-units:
 //
-//	surplusValue = v * sRate / 10000
-//	rate         = round_half_up(surplusValue*10000 / (c+v))
-func baseGeneralRate(c ConstantCapital, v VariableCapital, sRate RateOfSurplusValue) SphereProfitRate {
-	total := int64(c) + int64(v)
-	if total <= 0 {
-		return 0
+//	price = (c + v*factor/100) * (1 + rate) * 100
+func sphereWagePrice(c ConstantCapital, v VariableCapital, factor int64, rate *big.Rat) ProductionPrice {
+	price := new(big.Rat).Add(big.NewRat(1, 1), rate)
+	price.Mul(price, sphereCost(c, v, factor))
+	return ProductionPrice(roundHalfUp(price.Mul(price, big.NewRat(100, 1))))
+}
+
+// rateBasisPoints rounds an exact rate to basis points for reporting.
+func rateBasisPoints(rate *big.Rat) SphereProfitRate {
+	return SphereProfitRate(roundHalfUp(new(big.Rat).Mul(rate, big.NewRat(basisPoints, 1))))
+}
+
+// roundHalfUp rounds r to the nearest integer, halves away from zero.
+func roundHalfUp(r *big.Rat) int64 {
+	num := new(big.Int).Abs(r.Num())
+	num.Lsh(num, 1).Add(num, r.Denom())
+	q := num.Quo(num, new(big.Int).Lsh(r.Denom(), 1))
+	if r.Sign() < 0 {
+		q.Neg(q)
 	}
-	sv := int64(v) * int64(sRate) / basisPoints
-	return SphereProfitRate((sv*basisPoints + total/2) / total)
+	return q.Int64()
 }
 
 // ComputeSphereWageOutcome computes the price-of-production shift for one sphere.
@@ -174,8 +181,10 @@ func baseGeneralRate(c ConstantCapital, v VariableCapital, sRate RateOfSurplusVa
 //	NewPrice    = sphereWagePrice(c, v, factor, newRate)
 //	PriceChange = NewPrice - OldPrice
 //	Direction   : >0 -> rises, <0 -> falls, ==0 -> unchanged
-//	Composition : varPercent = v*100/(c+v); < base -> KindHigher; > -> KindLower; == -> KindAverage
-func ComputeSphereWageOutcome(name string, c ConstantCapital, v VariableCapital, factor int64, oldRate, newRate SphereProfitRate, baseVarPercent int64) SphereWageOutcome {
+//	Composition : v/(c+v) below the base's -> KindHigher; above -> KindLower; equal -> KindAverage
+//
+// oldRate and newRate are the exact general rates from generalRate.
+func ComputeSphereWageOutcome(name string, c ConstantCapital, v VariableCapital, factor int64, oldRate, newRate *big.Rat, baseC ConstantCapital, baseV VariableCapital) SphereWageOutcome {
 	oldPrice := sphereWagePrice(c, v, 100, oldRate)
 	newPrice := sphereWagePrice(c, v, factor, newRate)
 	change := ProductionPrice(int64(newPrice) - int64(oldPrice))
@@ -192,12 +201,12 @@ func ComputeSphereWageOutcome(name string, c ConstantCapital, v VariableCapital,
 
 	var comp CompositionKind
 	total := int64(c) + int64(v)
-	if total > 0 {
-		varPct := int64(v) * 100 / total
-		switch {
-		case varPct < baseVarPercent:
+	baseTotal := int64(baseC) + int64(baseV)
+	if total > 0 && baseTotal > 0 {
+		switch big.NewRat(int64(v), total).Cmp(big.NewRat(int64(baseV), baseTotal)) {
+		case -1:
 			comp = KindHigher
-		case varPct > baseVarPercent:
+		case 1:
 			comp = KindLower
 		default:
 			comp = KindAverage
@@ -222,20 +231,15 @@ func ComputeSphereWageOutcome(name string, c ConstantCapital, v VariableCapital,
 // factor is the wage percent (100 = no change, 125 = +25%). spheres is the list
 // of additional production spheres to compare.
 func ComputeWageEffectAnalysis(baseC ConstantCapital, baseV VariableCapital, sRate RateOfSurplusValue, factor int64, spheres []SphereInput) WageEffectAnalysis {
-	oldRate := baseGeneralRate(baseC, baseV, sRate)
-	newRate := wageAdjustedGeneralRate(baseC, baseV, sRate, factor)
+	oldRate := generalRate(baseC, baseV, sRate, 100)
+	newRate := generalRate(baseC, baseV, sRate, factor)
 	fluctuation := ComputeWageFluctuation(factor)
 
-	baseVarPercent := int64(0)
-	if total := int64(baseC) + int64(baseV); total > 0 {
-		baseVarPercent = int64(baseV) * 100 / total
-	}
-
-	avgOutcome := ComputeSphereWageOutcome("average", baseC, baseV, factor, oldRate, newRate, baseVarPercent)
+	avgOutcome := ComputeSphereWageOutcome("average", baseC, baseV, factor, oldRate, newRate, baseC, baseV)
 
 	outcomes := make([]SphereWageOutcome, 0, len(spheres))
 	for _, s := range spheres {
-		outcomes = append(outcomes, ComputeSphereWageOutcome(s.Name, s.C, s.V, factor, oldRate, newRate, baseVarPercent))
+		outcomes = append(outcomes, ComputeSphereWageOutcome(s.Name, s.C, s.V, factor, oldRate, newRate, baseC, baseV))
 	}
 
 	return WageEffectAnalysis{
@@ -244,8 +248,8 @@ func ComputeWageEffectAnalysis(baseC ConstantCapital, baseV VariableCapital, sRa
 		SRate:          sRate,
 		WageFactor:     factor,
 		Kind:           fluctuation.Kind,
-		OldGeneralRate: oldRate,
-		NewGeneralRate: newRate,
+		OldGeneralRate: rateBasisPoints(oldRate),
+		NewGeneralRate: rateBasisPoints(newRate),
 		AverageOutcome: avgOutcome,
 		Outcomes:       outcomes,
 	}

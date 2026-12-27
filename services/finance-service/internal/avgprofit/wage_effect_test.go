@@ -1,70 +1,87 @@
 package avgprofit
 
 // Tests for Ch. 11 — Effects of General Wage Fluctuations on Prices of Production.
-// All fixtures drawn directly from design-ch11.md (verified hand calculations).
+// Fixtures are Marx's own figures from the chapter.
 // Prices are centi-units (×100); composition inputs c,v are whole units.
 
-import "testing"
+import (
+	"math/big"
+	"testing"
+)
 
-// --- helper: sphereWagePrice ---
+// --- helpers: generalRate and sphereWagePrice ---
 
-func TestSphereWagePrice_OldPrice_50c50v(t *testing.T) {
+// Marx's figures: 14 2/7% after a rise of 25%, 26 6/19% after a fall of 25%.
+func TestGeneralRate_MarxFixtures(t *testing.T) {
 	t.Parallel()
-	// 50c+50v at factor 100 (old), rate 2000: k_centi=5000+5000=10000; price=10000*12000/10000=12000
-	got := sphereWagePrice(50, 50, 100, 2000)
-	if got != 12000 {
-		t.Errorf("sphereWagePrice(50,50,100,2000) = %d, want 12000", got)
+	for _, tc := range []struct {
+		factor int64
+		want   *big.Rat
+	}{
+		{100, big.NewRat(1, 5)},
+		{125, big.NewRat(1, 7)},
+		{75, big.NewRat(5, 19)},
+	} {
+		if got := generalRate(80, 20, 10000, tc.factor); got.Cmp(tc.want) != 0 {
+			t.Errorf("generalRate(factor %d) = %s, want %s", tc.factor, got, tc.want)
+		}
 	}
 }
 
-func TestSphereWagePrice_NewPrice_50c50v_factor125(t *testing.T) {
+// Marx's prices: 128 8/14, 116 4/7, 110 10/19 and 123 15/19.
+func TestSphereWagePrice_MarxFixtures(t *testing.T) {
 	t.Parallel()
-	// 50c+50v at factor 125, rate 1429: k_centi=5000+6250=11250; price=11250*11429/10000=12857 (trunc)
-	got := sphereWagePrice(50, 50, 125, 1429)
-	if got != 12857 {
-		t.Errorf("sphereWagePrice(50,50,125,1429) = %d, want 12857", got)
+	for _, tc := range []struct {
+		c      ConstantCapital
+		v      VariableCapital
+		factor int64
+		want   ProductionPrice
+	}{
+		{50, 50, 125, 12857},
+		{92, 8, 125, 11657},
+		{50, 50, 75, 11053},
+		{92, 8, 75, 12379},
+	} {
+		got := sphereWagePrice(tc.c, tc.v, tc.factor, generalRate(80, 20, 10000, tc.factor))
+		if got != tc.want {
+			t.Errorf("sphereWagePrice(%dc+%dv at %d) = %d, want %d", tc.c, tc.v, tc.factor, got, tc.want)
+		}
 	}
 }
 
-func TestSphereWagePrice_NewPrice_92c8v_factor125(t *testing.T) {
+// The average price does not move under any wage factor, and the general rate
+// moves against the wage (#617).
+func TestComputeWageEffectAnalysis_AverageUnchangedForEveryFactor(t *testing.T) {
 	t.Parallel()
-	// 92c+8v at factor 125, rate 1429: k_centi=9200+1000=10200; price=10200*11429/10000=11657 (trunc)
-	got := sphereWagePrice(92, 8, 125, 1429)
-	if got != 11657 {
-		t.Errorf("sphereWagePrice(92,8,125,1429) = %d, want 11657", got)
+	for _, base := range []struct {
+		c     ConstantCapital
+		v     VariableCapital
+		sRate RateOfSurplusValue
+		price ProductionPrice
+	}{
+		{80, 20, 10000, 12000},
+		{67, 33, 3333, 11100}, // s = 10.9989, not a whole unit
+	} {
+		for factor := int64(50); factor <= 150; factor++ {
+			a := ComputeWageEffectAnalysis(base.c, base.v, base.sRate, factor, nil)
+			o := a.AverageOutcome
+			if o.OldPrice != base.price || o.NewPrice != base.price || o.PriceChange != 0 || o.Direction != KindPriceUnchanged {
+				t.Errorf("%dc+%dv factor %d: average %d -> %d (%s), want %d unchanged",
+					base.c, base.v, factor, o.OldPrice, o.NewPrice, o.Direction, base.price)
+			}
+			if (factor > 100 && a.NewGeneralRate >= a.OldGeneralRate) || (factor < 100 && a.NewGeneralRate <= a.OldGeneralRate) {
+				t.Errorf("%dc+%dv factor %d: general rate %d -> %d", base.c, base.v, factor, a.OldGeneralRate, a.NewGeneralRate)
+			}
+		}
 	}
 }
 
-// --- helper: baseGeneralRate ---
-
-func TestBaseGeneralRate_80c20v_sRate10000(t *testing.T) {
+// A composition a fraction of a percent off the average is not the average.
+func TestCompositionClassification_NearAverage(t *testing.T) {
 	t.Parallel()
-	// sv = 20*10000/10000 = 20; rate = round_half_up(20*10000/100) = 2000
-	got := baseGeneralRate(80, 20, 10000)
-	if got != 2000 {
-		t.Errorf("baseGeneralRate(80,20,10000) = %d, want 2000", got)
-	}
-}
-
-// --- helper: wageAdjustedGeneralRate ---
-
-func TestWageAdjustedGeneralRate_factor125(t *testing.T) {
-	t.Parallel()
-	// livingLabour = 20 + 20*10000/10000 = 40; newV=20*125/100=25; newS=40-25=15; newC=80+25=105
-	// rate = round_half_up(15*10000/105) = round_half_up(150000/105) = round_half_up(1428.57) = 1429
-	got := wageAdjustedGeneralRate(80, 20, 10000, 125)
-	if got != 1429 {
-		t.Errorf("wageAdjustedGeneralRate(80,20,10000,125) = %d, want 1429", got)
-	}
-}
-
-func TestWageAdjustedGeneralRate_factor75(t *testing.T) {
-	t.Parallel()
-	// livingLabour=40; newV=20*75/100=15; newS=40-15=25; newC=80+15=95
-	// rate = round_half_up(25*10000/95) = round_half_up(2631.578) = 2632
-	got := wageAdjustedGeneralRate(80, 20, 10000, 75)
-	if got != 2632 {
-		t.Errorf("wageAdjustedGeneralRate(80,20,10000,75) = %d, want 2632", got)
+	a := ComputeWageEffectAnalysis(80, 20, 10000, 125, []SphereInput{{Name: "near", C: 799, V: 201}})
+	if got := a.Outcomes[0].Composition; got != KindLower {
+		t.Errorf("Composition = %q, want KindLower", got)
 	}
 }
 
@@ -101,9 +118,8 @@ func TestComputeWageFluctuation_NoChange(t *testing.T) {
 
 func TestCompositionClassification_Lower(t *testing.T) {
 	t.Parallel()
-	// base var% = 20/(80+20)*100 = 20; sphere 50c+50v var% = 50 > 20 → KindLower
-	baseVarPct := int64(20)
-	out := ComputeSphereWageOutcome("lower", 50, 50, 100, 2000, 2000, baseVarPct)
+	// base v share = 20/(80+20); sphere 50c+50v var% = 50 > 20 → KindLower
+	out := ComputeSphereWageOutcome("lower", 50, 50, 100, big.NewRat(1, 5), big.NewRat(1, 5), 80, 20)
 	if out.Composition != KindLower {
 		t.Errorf("Composition = %q, want KindLower", out.Composition)
 	}
@@ -112,8 +128,7 @@ func TestCompositionClassification_Lower(t *testing.T) {
 func TestCompositionClassification_Higher(t *testing.T) {
 	t.Parallel()
 	// sphere 92c+8v var% = 8/(92+8)*100 = 8 < 20 → KindHigher
-	baseVarPct := int64(20)
-	out := ComputeSphereWageOutcome("higher", 92, 8, 100, 2000, 2000, baseVarPct)
+	out := ComputeSphereWageOutcome("higher", 92, 8, 100, big.NewRat(1, 5), big.NewRat(1, 5), 80, 20)
 	if out.Composition != KindHigher {
 		t.Errorf("Composition = %q, want KindHigher", out.Composition)
 	}
@@ -122,8 +137,7 @@ func TestCompositionClassification_Higher(t *testing.T) {
 func TestCompositionClassification_Average(t *testing.T) {
 	t.Parallel()
 	// sphere 80c+20v var% = 20 == 20 → KindAverage
-	baseVarPct := int64(20)
-	out := ComputeSphereWageOutcome("average", 80, 20, 100, 2000, 2000, baseVarPct)
+	out := ComputeSphereWageOutcome("average", 80, 20, 100, big.NewRat(1, 5), big.NewRat(1, 5), 80, 20)
 	if out.Composition != KindAverage {
 		t.Errorf("Composition = %q, want KindAverage", out.Composition)
 	}
