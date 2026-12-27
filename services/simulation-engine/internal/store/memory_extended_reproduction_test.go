@@ -469,12 +469,12 @@ func TestMemoryExtendedReproduction_CreateMultiPeriodScheme(t *testing.T) {
 	if len(leads) != 1 {
 		t.Fatalf("expected 1 DepartmentIGrowthLead for two schemes, got %d", len(leads))
 	}
-	if leads[0].DeptIGrowthBps != 1000 || leads[0].DeptIIGrowthBps != 666 {
-		t.Fatalf("growth: got %d and %d bps, want 1000 and 666", leads[0].DeptIGrowthBps, leads[0].DeptIIGrowthBps)
+	if leads[0].DeptIGrowthBps != 1000 || leads[0].DeptIIGrowthBps != 667 {
+		t.Fatalf("growth: got %d and %d bps, want 1000 and 667", leads[0].DeptIGrowthBps, leads[0].DeptIIGrowthBps)
 	}
 	// The social composition is that of the whole capital, 6,000c / 1,900v.
-	if got := shifts[0].SocialCompositionBps; got != 31578 {
-		t.Fatalf("SocialCompositionBps: want 31578, got %d", got)
+	if got := shifts[0].SocialCompositionBps; got != 31579 {
+		t.Fatalf("SocialCompositionBps: want 31579, got %d", got)
 	}
 	if !leads[0].LeadConfirmed {
 		t.Fatalf("expected LeadConfirmed=true: DeptI=%d bps, DeptII=%d bps",

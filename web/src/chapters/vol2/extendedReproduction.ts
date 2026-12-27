@@ -69,8 +69,8 @@ function deriveSplitII(dI: Department, dII: Department, splitI: Split): Split {
 function advance(d: Department, split: Split): Department {
   const c = d.c + split.deltaC;
   const v = d.v + split.deltaV;
-  const surplusRateBps = d.v > 0 ? Math.floor((d.s * 10000) / d.v) : 0;
-  const s = Math.floor((v * surplusRateBps) / 10000);
+  const surplusRateBps = mulDivHalfUp(d.s, 10000, d.v);
+  const s = mulDivHalfUp(v, surplusRateBps, 10000);
   return { c, v, s, total: c + v + s };
 }
 

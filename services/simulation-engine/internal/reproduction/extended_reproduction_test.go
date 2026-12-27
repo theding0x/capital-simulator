@@ -840,7 +840,7 @@ func TestAdvanceExtendedYear_Overflow(t *testing.T) {
 func TestComputeSocialCompositionBps(t *testing.T) {
 	t.Parallel()
 	s := illustration(4000, 1000, 1500, 750)
-	if got := ComputeSocialCompositionBps(s.DepartmentI, s.DepartmentII); got != 31428 {
-		t.Fatalf("got %d bps, want 31428", got)
+	if got := ComputeSocialCompositionBps(s.DepartmentI, s.DepartmentII); got != 31429 {
+		t.Fatalf("got %d bps, want 31429", got)
 	}
 }

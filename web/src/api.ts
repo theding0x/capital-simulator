@@ -2238,7 +2238,11 @@ export const extendedReproductionApi = {
       `/v1/reproduction/extended/schemes/${id}/money-requirement${baseMoneyPence !== undefined ? `?base_money_pence=${baseMoneyPence}` : ""}`
     ),
 
-  createMultiPeriodScheme: (input: { label: string; scheme_ids: string[] }) =>
+  createMultiPeriodScheme: (
+    input:
+      | { label: string; scheme_ids: string[] }
+      | { label: string; initial_scheme_id: string; length_cycles: number },
+  ) =>
     http<import("./types").MultiPeriodScheme>("/v1/reproduction/extended/multi-period", {
       method: "POST", body: JSON.stringify(input),
     }),
