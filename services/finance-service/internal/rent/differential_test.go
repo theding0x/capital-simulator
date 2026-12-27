@@ -51,6 +51,15 @@ func TestComputeSurplusProfit(t *testing.T) {
 	})
 }
 
+// The text gives 103½ as the waterfall capital's individual price of production
+// (£90 and 15%), beside the £10 surplus-profit that the fixtures above follow.
+func TestIndividualPriceOfProduction_TextFigure(t *testing.T) {
+	t.Parallel()
+	if got := IndividualPriceOfProduction(9000, 1350); got != 10350 {
+		t.Errorf("IndividualPriceOfProduction(9000,1350) = %d, want 10350", got)
+	}
+}
+
 // TestSurplusProfitEqualsDifferentialRent pins the Ch. 38 identity (#378): the
 // waterfall surplus-profit (£10 = 1000 hundredths) equals the differential rent it
 // becomes (£10 = 24000 LabourMinutes at £1 = 2,400 LM), and that rent capitalised
@@ -58,7 +67,7 @@ func TestComputeSurplusProfit(t *testing.T) {
 func TestSurplusProfitEqualsDifferentialRent(t *testing.T) {
 	t.Parallel()
 	surplusProfitBP := ComputeSurplusProfit(11500, IndividualPriceOfProduction(9000, 1500)) // 1000
-	const rentLM = 24000                                                                     // £10
+	const rentLM = 24000                                                                    // £10
 	if !SurplusProfitMatchesRent(surplusProfitBP, rentLM) {
 		t.Errorf("surplus-profit %d pence does not match rent %d LM (should both be £10)", surplusProfitBP, rentLM)
 	}

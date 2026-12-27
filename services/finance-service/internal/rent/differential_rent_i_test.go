@@ -5,6 +5,7 @@
 package rent
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -62,7 +63,10 @@ func marxTableIEntries() []DifferentialRentIEntry {
 
 func TestComputeDifferentialRentI_MarxTableI(t *testing.T) {
 	t.Parallel()
-	tbl, entries := ComputeDifferentialRentI(marxTableIEntries())
+	tbl, entries, err := ComputeDifferentialRentI(marxTableIEntries())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if tbl.TotalRentalBP != 1800 {
 		t.Errorf("TotalRentalBP = %d, want 1800", tbl.TotalRentalBP)
@@ -114,7 +118,10 @@ func TestComputeDifferentialRentI_Deterministic(t *testing.T) {
 		{Grade: SoilGradeA, CapitalAdvancedBP: 250, OutputQuarters: 100, PriceOfProductionBP: 300},
 		{Grade: SoilGradeC, CapitalAdvancedBP: 250, OutputQuarters: 300, PriceOfProductionBP: 300},
 	}
-	tbl, entries := ComputeDifferentialRentI(shuffled)
+	tbl, entries, err := ComputeDifferentialRentI(shuffled)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if tbl.TotalRentalBP != 1800 {
 		t.Errorf("TotalRentalBP = %d, want 1800 (order-independent)", tbl.TotalRentalBP)
@@ -141,7 +148,10 @@ func TestComputeDifferentialRentI_AllEqualOutput(t *testing.T) {
 		{Grade: SoilGradeB, CapitalAdvancedBP: 250, OutputQuarters: 200, PriceOfProductionBP: 300},
 		{Grade: SoilGradeC, CapitalAdvancedBP: 250, OutputQuarters: 200, PriceOfProductionBP: 300},
 	}
-	tbl, computed := ComputeDifferentialRentI(entries)
+	tbl, computed, err := ComputeDifferentialRentI(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if tbl.TotalRentalBP != 0 {
 		t.Errorf("TotalRentalBP = %d, want 0 (equal outputs → no surplus)", tbl.TotalRentalBP)
@@ -158,7 +168,7 @@ func TestComputeDifferentialRentI_AllEqualOutput(t *testing.T) {
 
 func TestComputeDifferentialRentI_Empty(t *testing.T) {
 	t.Parallel()
-	tbl, entries := ComputeDifferentialRentI(nil)
+	tbl, entries, _ := ComputeDifferentialRentI(nil)
 	if tbl.TotalRentalBP != 0 || tbl.RegulatingGrade != 0 {
 		t.Errorf("empty input: table = %+v, want zero value", tbl)
 	}
@@ -166,12 +176,28 @@ func TestComputeDifferentialRentI_Empty(t *testing.T) {
 		t.Errorf("empty input: entries = %v, want nil", entries)
 	}
 
-	tbl2, entries2 := ComputeDifferentialRentI([]DifferentialRentIEntry{})
+	tbl2, entries2, _ := ComputeDifferentialRentI([]DifferentialRentIEntry{})
 	if tbl2.TotalRentalBP != 0 {
 		t.Errorf("empty slice: TotalRentalBP = %d, want 0", tbl2.TotalRentalBP)
 	}
 	if entries2 != nil {
 		t.Errorf("empty slice: entries = %v, want nil", entries2)
+	}
+}
+
+// Table I compares equal capitals selling at one price; anything else is
+// refused, and the regulating soil's price holds for every row.
+func TestComputeDifferentialRentI_RefusesUnequalCapitalAndMixedPrice(t *testing.T) {
+	t.Parallel()
+	unequal := marxTableIEntries()
+	unequal[3].CapitalAdvancedBP = 500
+	if _, _, err := ComputeDifferentialRentI(unequal); !errors.Is(err, ErrDR1UnequalCapital) {
+		t.Errorf("unequal capital: err = %v, want ErrDR1UnequalCapital", err)
+	}
+	mixed := marxTableIEntries()
+	mixed[2].PriceOfProductionBP = 250
+	if _, _, err := ComputeDifferentialRentI(mixed); !errors.Is(err, ErrDR1MixedPrice) {
+		t.Errorf("mixed price: err = %v, want ErrDR1MixedPrice", err)
 	}
 }
 

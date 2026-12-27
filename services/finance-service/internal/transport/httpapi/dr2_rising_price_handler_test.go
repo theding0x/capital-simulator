@@ -45,7 +45,7 @@ func TestCreateRisingPriceDR2Outcome_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":3,"total_capital_shillings":600,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
+	body := `{"variant":3,"total_capital_shillings":600,"total_rent_pence":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -67,8 +67,8 @@ func TestCreateRisingPriceDR2Outcome_HappyPath(t *testing.T) {
 	if saved.ID == "" {
 		t.Error("response id must be non-empty")
 	}
-	if saved.TotalRentShillings != 450 || saved.PricePerBushelPence != 90 {
-		t.Errorf("rent %ds at %dd, want 450s at 90d", saved.TotalRentShillings, saved.PricePerBushelPence)
+	if saved.TotalRentPence != 450 || saved.PricePerBushelPence != 90 {
+		t.Errorf("rent %ds at %dd, want 450s at 90d", saved.TotalRentPence, saved.PricePerBushelPence)
 	}
 }
 
@@ -78,7 +78,7 @@ func TestCreateRisingPriceDR2Outcome_VariantZero_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":0,"total_capital_shillings":600,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
+	body := `{"variant":0,"total_capital_shillings":600,"total_rent_pence":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -90,11 +90,11 @@ func TestCreateRisingPriceDR2Outcome_VariantZero_Returns422(t *testing.T) {
 	}
 }
 
-func TestCreateRisingPriceDR2Outcome_VariantSix_Returns422(t *testing.T) {
+func TestCreateRisingPriceDR2Outcome_VariantSeven_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":6,"total_capital_shillings":600,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
+	body := `{"variant":7,"total_capital_shillings":600,"total_rent_pence":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -102,7 +102,7 @@ func TestCreateRisingPriceDR2Outcome_VariantSix_Returns422(t *testing.T) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("status = %d, want 422 for variant=6", res.StatusCode)
+		t.Errorf("status = %d, want 422 for variant=7", res.StatusCode)
 	}
 }
 
@@ -110,7 +110,7 @@ func TestCreateRisingPriceDR2Outcome_ZeroCapital_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":3,"total_capital_shillings":0,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
+	body := `{"variant":3,"total_capital_shillings":0,"total_rent_pence":450,"total_output_bushels":156,"price_per_bushel_pence":90}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -126,7 +126,7 @@ func TestCreateRisingPriceDR2Outcome_ZeroPrice_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"variant":3,"total_capital_shillings":600,"total_rent_shillings":450,"total_output_bushels":156,"price_per_bushel_pence":0}`
+	body := `{"variant":3,"total_capital_shillings":600,"total_rent_pence":450,"total_output_bushels":156,"price_per_bushel_pence":0}`
 	res, err := http.Post(ts.URL+"/v1/rent/rising-price-outcomes", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -284,13 +284,13 @@ func TestListRentSequences_NeverNull(t *testing.T) {
 // ── POST /v1/rent/engels-tables — happy path ─────────────────────────────────
 
 // TestCreateEngelsTableEntry_HappyPath uses Engels Table XI row A:
-// table_number=11, soil_grade_label="A", output_bushels=10, rent_shillings=0,
+// table_number=11, soil_grade_label="A", output_bushels=10, rent_pence=0,
 // capital_shillings=50.
 func TestCreateEngelsTableEntry_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"table_number":11,"soil_grade_label":"A","output_bushels":10,"rent_shillings":0,"capital_shillings":50}`
+	body := `{"table_number":11,"soil_grade_label":"A","output_bushels":10,"rent_pence":0,"capital_shillings":50}`
 	res, err := http.Post(ts.URL+"/v1/rent/engels-tables", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -317,7 +317,7 @@ func TestCreateEngelsTableEntry_EmptySoilGradeLabel_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"table_number":11,"soil_grade_label":"","output_bushels":10,"rent_shillings":0,"capital_shillings":50}`
+	body := `{"table_number":11,"soil_grade_label":"","output_bushels":10,"rent_pence":0,"capital_shillings":50}`
 	res, err := http.Post(ts.URL+"/v1/rent/engels-tables", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -333,7 +333,7 @@ func TestCreateEngelsTableEntry_ZeroOutputBushels_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"table_number":11,"soil_grade_label":"A","output_bushels":0,"rent_shillings":0,"capital_shillings":50}`
+	body := `{"table_number":11,"soil_grade_label":"A","output_bushels":0,"rent_pence":0,"capital_shillings":50}`
 	res, err := http.Post(ts.URL+"/v1/rent/engels-tables", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -349,7 +349,7 @@ func TestCreateEngelsTableEntry_ZeroTableNumber_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2RisingTestServer(t)
 
-	body := `{"table_number":0,"soil_grade_label":"A","output_bushels":10,"rent_shillings":0,"capital_shillings":50}`
+	body := `{"table_number":0,"soil_grade_label":"A","output_bushels":10,"rent_pence":0,"capital_shillings":50}`
 	res, err := http.Post(ts.URL+"/v1/rent/engels-tables", "application/json",
 		strings.NewReader(body))
 	if err != nil {

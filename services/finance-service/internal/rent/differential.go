@@ -69,11 +69,15 @@ func ComputeSurplusProfit(generalBP, individualPriceOfProductionBP int64) int64 
 }
 
 // IndividualPriceOfProduction returns a capital's individual price of production:
-// its individual cost-price plus the average profit it earns. In Ch. 38's
-// waterfall example the waterfall factory's cost-price is £90 (9000 bp) and the
-// absolute average profit £15 (1500 bp), so its individual price of production is
-// £105 (10500 bp) — £10 below the general price of production £115, and that £10
-// is the surplus-profit that becomes differential rent.
+// its individual cost-price plus the average profit, both given by the caller.
+//
+// Ch. 38's waterfall gives two figures. With cost-price £90 and the 15% taken on
+// that cost-price, "His individual price of production would therefore be only
+// 103½ instead of 115 (100:115 = 90:103½)". The chapter's surplus-profit and
+// rent are £10, with the manufacturer left "£15, that is, 15% on the £100". That
+// £10 is 115 − (90 + 15) = 115 − 105, a sum the text does not itself write. The
+// seeded record follows the £10, since that is the surplus-profit that is the
+// rent.
 func IndividualPriceOfProduction(individualCostPriceBP, averageProfitBP int64) int64 {
 	return individualCostPriceBP + averageProfitBP
 }

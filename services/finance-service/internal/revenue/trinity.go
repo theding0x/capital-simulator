@@ -200,6 +200,17 @@ func CheckConservation(streams []RevenueStream, surplusValue int64) error {
 	return nil
 }
 
+// RateOfSurplusValueBP is the surplus-value the streams divide over the variable
+// capital the wages recover, in basis points; 0 when there are no wages. With
+// necessary and surplus-labour both 3 it is 100%; with 9 and 3, 33⅓%.
+func RateOfSurplusValueBP(streams []RevenueStream) int64 {
+	v := VariableCapital(streams)
+	if v <= 0 {
+		return 0
+	}
+	return SumActualSource(streams) * 10000 / v
+}
+
 // newID returns a fresh 96-bit hex string from crypto/rand.
 func newID() string {
 	var b [12]byte

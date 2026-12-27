@@ -75,13 +75,13 @@ func tableIVExclusion() SoilExclusionEvent {
 
 // soilInvestment is the whole capital on one acre: £ × 100, and output and
 // grain-rent in 1/100 qr.
-func soilInvestment(capital, output, grainRent int64) SuccessiveInvestment {
-	return SuccessiveInvestment{ID: NewSuccessiveInvestmentID(), TrancheNumber: 1, CapitalBP: capital, OutputQuarters: output, SurplusProfitBP: grainRent}
+func soilInvestment(capital, output, grainRent int64) FallingPriceInvestment {
+	return FallingPriceInvestment{CapitalBP: capital, OutputQuarters: output, GrainRentQtrs: grainRent}
 }
 
 // tableIVInvestments returns Table IV: £5 on each of B, C and D.
-func tableIVInvestments() []SuccessiveInvestment {
-	return []SuccessiveInvestment{soilInvestment(500, 400, 0), soilInvestment(500, 600, 200), soilInvestment(500, 800, 400)}
+func tableIVInvestments() []FallingPriceInvestment {
+	return []FallingPriceInvestment{soilInvestment(500, 400, 0), soilInvestment(500, 600, 200), soilInvestment(500, 800, 400)}
 }
 
 // ── ComputeFallingPriceDR2 — Tables IV, IVc, IVd ──────────────────────────────
@@ -94,25 +94,67 @@ func TestComputeFallingPriceDR2_Tables(t *testing.T) {
 
 	cases := []struct {
 		name                          string
-		invs                          []SuccessiveInvestment
+		invs                          []FallingPriceInvestment
 		capital, output, grain, money int64
 	}{
 		{"IV", tableIVInvestments(), 1500, 1800, tableIGrainRent, 900},
-		{"IVc", []SuccessiveInvestment{soilInvestment(500, 400, 0), soilInvestment(1500, 1800, 600), soilInvestment(750, 1200, 600)}, 2750, 3400, 2 * tableIGrainRent, tableIRental},
-		{"IVd", []SuccessiveInvestment{soilInvestment(500, 400, 0), soilInvestment(500, 600, 200), soilInvestment(1250, 2000, 1000)}, 2250, 3000, 2 * tableIGrainRent, tableIRental},
+		{"IVc", []FallingPriceInvestment{soilInvestment(500, 400, 0), soilInvestment(1500, 1800, 600), soilInvestment(750, 1200, 600)}, 2750, 3400, 2 * tableIGrainRent, tableIRental},
+		{"IVd", []FallingPriceInvestment{soilInvestment(500, 400, 0), soilInvestment(500, 600, 200), soilInvestment(1250, 2000, 1000)}, 2250, 3000, 2 * tableIGrainRent, tableIRental},
 	}
 	for _, tc := range cases {
 		excl := tableIVExclusion()
-		out := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, tc.invs)
+		out, err := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, tc.invs, tableIGrainRent)
+		if err != nil {
+			t.Fatalf("Table %s: %v", tc.name, err)
+		}
 		if out.TotalCapitalBP != tc.capital || out.TotalOutputQuarters != tc.output ||
 			out.TotalGrainRentQtrs != tc.grain || out.TotalMoneyRentalBP != tc.money {
 			t.Errorf("Table %s: capital %d, output %d, grain-rent %d, money-rent %d; want %d, %d, %d, %d", tc.name,
 				out.TotalCapitalBP, out.TotalOutputQuarters, out.TotalGrainRentQtrs, out.TotalMoneyRentalBP,
 				tc.capital, tc.output, tc.grain, tc.money)
 		}
+		if out.BaselineGrainRentQtrs != tableIGrainRent || out.BaselineMoneyRentalBP != tableIRental {
+			t.Errorf("Table %s: baseline %d, %d", tc.name, out.BaselineGrainRentQtrs, out.BaselineMoneyRentalBP)
+		}
+		// The price is halved, so money-rent holds exactly when grain-rent doubles.
+		if (out.TotalMoneyRentalBP == out.BaselineMoneyRentalBP) != (out.TotalGrainRentQtrs == 2*out.BaselineGrainRentQtrs) {
+			t.Errorf("Table %s: compensation does not follow the ratio", tc.name)
+		}
 		if out.ExclusionEventID != string(excl.ID) || out.Variant != FallingPriceConstantProductivity {
 			t.Errorf("Table %s: event %q variant %d not carried over", tc.name, out.ExclusionEventID, out.Variant)
 		}
+	}
+}
+
+// Table VI: no soil is excluded. A takes added capital and regulates at the
+// average price of its whole yield, £6 over 2⅕ qrs.
+func TestComputeFallingPriceDR2_VariantIII(t *testing.T) {
+	t.Parallel()
+	excl := AveragedPriceEvent(300, []RegulatorTranche{{PriceOfProductionBP: 300, OutputQuarters: 100}, {PriceOfProductionBP: 300, OutputQuarters: 120}})
+	if excl.ExcludedGrade != 0 || excl.NewRegulatingGrade != SoilGradeA || excl.NewPriceOfProductionBP != 273 {
+		t.Fatalf("event = %+v, want A regulating at 273", excl)
+	}
+	if err := excl.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	invs := []FallingPriceInvestment{
+		soilInvestment(500, 220, 0), soilInvestment(500, 440, 220),
+		soilInvestment(500, 660, 440), soilInvestment(500, 880, 660),
+	}
+	out, err := ComputeFallingPriceDR2(FallingPriceRisingProductivity, excl, invs, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.TotalCapitalBP != 2000 || out.TotalOutputQuarters != 2200 || out.TotalGrainRentQtrs != 1320 || out.TotalMoneyRentalBP != 3600 {
+		t.Errorf("got %+v, want 2000, 2200, 1320, 3600", out)
+	}
+	if _, err := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, invs, 0); !errors.Is(err, ErrVariantNeedsExclusion) {
+		t.Errorf("variant 1 with no soil excluded: err = %v", err)
+	}
+	bad := excl
+	bad.NewPriceOfProductionBP = 250
+	if err := bad.Validate(); !errors.Is(err, ErrInvalidAveragedPrice) {
+		t.Errorf("price not the average: err = %v", err)
 	}
 }
 
@@ -122,25 +164,13 @@ func TestComputeFallingPriceDR2_Empty(t *testing.T) {
 	t.Parallel()
 
 	excl := tableIVExclusion()
-	out := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, nil)
-
-	if out.TotalGrainRentQtrs != 0 {
-		t.Errorf("TotalGrainRentQtrs = %d, want 0 on empty investments", out.TotalGrainRentQtrs)
+	out, err := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, nil, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if out.TotalMoneyRentalBP != 0 {
-		t.Errorf("TotalMoneyRentalBP = %d, want 0 on empty investments", out.TotalMoneyRentalBP)
-	}
-	if out.TotalCapitalBP != 0 {
-		t.Errorf("TotalCapitalBP = %d, want 0 on empty investments", out.TotalCapitalBP)
-	}
-	if out.TotalOutputQuarters != 0 {
-		t.Errorf("TotalOutputQuarters = %d, want 0 on empty investments", out.TotalOutputQuarters)
-	}
-	if out.Variant != FallingPriceConstantProductivity {
-		t.Errorf("Variant = %d, want FallingPriceConstantProductivity", out.Variant)
-	}
-	if out.ExclusionEventID != string(excl.ID) {
-		t.Errorf("ExclusionEventID = %q, want %q", out.ExclusionEventID, string(excl.ID))
+	want := FallingPriceDR2Outcome{Variant: FallingPriceConstantProductivity, ExclusionEventID: string(excl.ID)}
+	if out != want {
+		t.Errorf("got %+v, want %+v", out, want)
 	}
 }
 
@@ -150,14 +180,14 @@ func TestComputeFallingPriceDR2_ZeroPriceGuard(t *testing.T) {
 	t.Parallel()
 
 	excl := SoilExclusionEvent{
-		ID:                     NewSoilExclusionEventID(),
-		ExcludedGrade:          SoilGradeA,
-		NewRegulatingGrade:     SoilGradeB,
-		NewPriceOfProductionBP: 0,
+		ID:                 NewSoilExclusionEventID(),
+		ExcludedGrade:      SoilGradeA,
+		NewRegulatingGrade: SoilGradeB,
 	}
-	invs := tableIVInvestments()
-	out := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, invs)
-
+	out, err := ComputeFallingPriceDR2(FallingPriceConstantProductivity, excl, tableIVInvestments(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if out.TotalMoneyRentalBP != 0 {
 		t.Errorf("TotalMoneyRentalBP = %d, want 0 when NewPriceOfProductionBP=0", out.TotalMoneyRentalBP)
 	}

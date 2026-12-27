@@ -8,6 +8,7 @@ import type {
 import "./Ch40DifferentialRentII.css";
 
 const DEFAULT_PARCEL_ID = "5eed000000000000003700";
+const DEFAULT_DR1_TABLE_ID = "5eed000000000000003900";
 
 function poundDisplay(bp: number): string {
   return `£${(bp / 100).toFixed(2)}`;
@@ -23,7 +24,7 @@ export function Ch40DifferentialRentII() {
   const [siTranche, setSiTranche] = useState(1);
   const [siCapital, setSiCapital] = useState(250);
   const [siOutput, setSiOutput] = useState(400);
-  const [siSurplus, setSiSurplus] = useState(900);
+  const [siDr1TableId, setSiDr1TableId] = useState(DEFAULT_DR1_TABLE_ID);
   const [siError, setSiError] = useState<string | null>(null);
   const [lastSi, setLastSi] = useState<SuccessiveInvestment | null>(null);
 
@@ -31,6 +32,7 @@ export function Ch40DifferentialRentII() {
   const [dr2ParcelId, setDr2ParcelId] = useState(DEFAULT_PARCEL_ID);
   const [dr2Result, setDr2Result] = useState<DifferentialRentIITableWithInvestments | null>(null);
   const [dr2Error, setDr2Error] = useState<string | null>(null);
+  const [dr2Year, setDr2Year] = useState("");
 
   // Lease term form
   const [ltParcelId, setLtParcelId] = useState(DEFAULT_PARCEL_ID);
@@ -63,10 +65,10 @@ export function Ch40DifferentialRentII() {
     try {
       const result = await financeApi.createSuccessiveInvestment({
         parcel_id: siParcelId,
+        dr1_table_id: siDr1TableId,
         tranche_number: siTranche,
         capital_bp: siCapital,
         output_quarters: siOutput,
-        surplus_profit_bp: siSurplus,
       });
       setLastSi(result);
       await refreshLists();
@@ -86,7 +88,7 @@ export function Ch40DifferentialRentII() {
     setDr2Error(null);
     setDr2Result(null);
     try {
-      const result = await financeApi.getDR2Table(dr2ParcelId);
+      const result = await financeApi.getDR2Table(dr2ParcelId, dr2Year ? Number(dr2Year) : undefined);
       setDr2Result(result);
     } catch (e) {
       setDr2Error(String(e));
@@ -139,9 +141,11 @@ export function Ch40DifferentialRentII() {
         <h4>1. Successive capital investments</h4>
         <p className="v3-ch40-subintro">
           Each tranche represents an additional application of capital to the same parcel.
-          Capital, surplus-profit and rent are entered in basis-points (100&nbsp;bp = £1). The
-          seed fixture uses two £2.50 (250&nbsp;bp) tranches on parcel&nbsp;3700 each yielding £9
-          (900&nbsp;bp) surplus-profit (total £18).
+          Money is in hundredths of a pound (100 = £1) and output in hundredths of a quarter.
+          The server derives each tranche&apos;s surplus-profit from the regulating soil of a
+          DR&nbsp;I table. The
+          seed fixture uses two £2½ tranches on parcel&nbsp;3700, each yielding 4&nbsp;qrs and £9
+          of surplus-profit (total £18).
         </p>
         <div className="v3-ch40-form">
           <label>
@@ -163,17 +167,17 @@ export function Ch40DifferentialRentII() {
             <span className="v3-ch40-hint">1 = first application, 2 = second, etc.</span>
           </label>
           <label>
-            Capital advanced (basis-points)
+            Capital advanced (hundredths of £)
             <input
               type="number"
               min={1}
               value={siCapital}
               onChange={(e) => setSiCapital(Math.max(1, Number(e.target.value)))}
             />
-            <span className="v3-ch40-hint">100&nbsp;bp = £1. Default £2.50 = 250&nbsp;bp.</span>
+            <span className="v3-ch40-hint">Default 250 = £2½.</span>
           </label>
           <label>
-            Output (quarters)
+            Output (1/100 quarter)
             <input
               type="number"
               min={1}
@@ -182,14 +186,9 @@ export function Ch40DifferentialRentII() {
             />
           </label>
           <label>
-            Surplus-profit (basis-points)
-            <input
-              type="number"
-              min={0}
-              value={siSurplus}
-              onChange={(e) => setSiSurplus(Math.max(0, Number(e.target.value)))}
-            />
-            <span className="v3-ch40-hint">100&nbsp;bp = £1. Default £9 = 900&nbsp;bp.</span>
+            DR&nbsp;I table ID
+            <input value={siDr1TableId} onChange={(e) => setSiDr1TableId(e.target.value)} />
+            <span className="v3-ch40-hint">The seeded Table&nbsp;I; soil&nbsp;A regulates.</span>
           </label>
         </div>
         <button className="v3-ch40-btn" onClick={handleCreateInvestment}>
@@ -204,7 +203,7 @@ export function Ch40DifferentialRentII() {
             </strong>
             <span>
               Capital: {poundDisplay(lastSi.capital_bp)}, output:{" "}
-              {lastSi.output_quarters}&nbsp;qtr, surplus-profit:{" "}
+              {lastSi.output_quarters / 100}&nbsp;qrs, surplus-profit:{" "}
               {poundDisplay(lastSi.surplus_profit_bp)}
             </span>
           </div>
@@ -218,7 +217,7 @@ export function Ch40DifferentialRentII() {
                   <th>Parcel</th>
                   <th>Tranche</th>
                   <th>Capital (£)</th>
-                  <th>Output (qtr)</th>
+                  <th>Output (qrs)</th>
                   <th>Surplus-profit (£)</th>
                 </tr>
               </thead>
@@ -229,7 +228,7 @@ export function Ch40DifferentialRentII() {
                     <td title={inv.parcel_id}>{inv.parcel_id.slice(0, 8)}&hellip;</td>
                     <td>{inv.tranche_number}</td>
                     <td>{(inv.capital_bp / 100).toFixed(2)}</td>
-                    <td>{inv.output_quarters}</td>
+                    <td>{inv.output_quarters / 100}</td>
                     <td>{(inv.surplus_profit_bp / 100).toFixed(2)}</td>
                   </tr>
                 ))}
@@ -244,10 +243,9 @@ export function Ch40DifferentialRentII() {
       <section className="v3-ch40-section" aria-label="DR II aggregate table">
         <h4>2. Differential Rent&nbsp;II aggregate</h4>
         <p className="v3-ch40-subintro">
-          The aggregate sums all tranches on a parcel: total capital, total output, total
-          rent (= sum of surplus-profits across all tranches), and rent per acre
-          (= total rent &divide; acres; parcels with no recorded acreage default to 1 acre
-          for display purposes).
+          The aggregate sums all tranches on a parcel. While a lease runs, the rent is the
+          one fixed in it and the tenant keeps the rest of the surplus-profit. Leave the year
+          empty to take the parcel&apos;s latest lease.
         </p>
         <div className="v3-ch40-form">
           <label>
@@ -257,6 +255,10 @@ export function Ch40DifferentialRentII() {
               onChange={(e) => setDr2ParcelId(e.target.value)}
               placeholder={DEFAULT_PARCEL_ID}
             />
+          </label>
+          <label>
+            Year (optional)
+            <input type="number" min={1} value={dr2Year} onChange={(e) => setDr2Year(e.target.value)} />
           </label>
         </div>
         <button className="v3-ch40-btn" onClick={handleFetchDR2Table}>
@@ -273,7 +275,11 @@ export function Ch40DifferentialRentII() {
               <dt>Total capital</dt>
               <dd>{poundDisplay(dr2Result.table.total_capital_bp)}</dd>
               <dt>Total output</dt>
-              <dd>{dr2Result.table.total_output_quarters}&nbsp;qtr</dd>
+              <dd>{dr2Result.table.total_output_quarters / 100}&nbsp;qrs</dd>
+              <dt>Surplus-profit</dt>
+              <dd>{poundDisplay(dr2Result.table.total_surplus_profit_bp)}</dd>
+              <dt>Kept by tenant</dt>
+              <dd>{poundDisplay(dr2Result.table.tenant_surplus_profit_bp)}</dd>
               <dt>Total rent</dt>
               <dd>{poundDisplay(dr2Result.table.total_rent_bp)}</dd>
               <dt>Rent per acre</dt>
@@ -286,7 +292,7 @@ export function Ch40DifferentialRentII() {
                     <tr>
                       <th>Tranche</th>
                       <th>Capital (£)</th>
-                      <th>Output (qtr)</th>
+                      <th>Output (qrs)</th>
                       <th>Surplus-profit (£)</th>
                     </tr>
                   </thead>
@@ -295,7 +301,7 @@ export function Ch40DifferentialRentII() {
                       <tr key={inv.id}>
                         <td>{inv.tranche_number}</td>
                         <td>{(inv.capital_bp / 100).toFixed(2)}</td>
-                        <td>{inv.output_quarters}</td>
+                        <td>{inv.output_quarters / 100}</td>
                         <td>{(inv.surplus_profit_bp / 100).toFixed(2)}</td>
                       </tr>
                     ))}
@@ -344,14 +350,14 @@ export function Ch40DifferentialRentII() {
             />
           </label>
           <label>
-            Fixed rent (basis-points)
+            Fixed rent (hundredths of £)
             <input
               type="number"
               min={0}
               value={ltFixedRent}
               onChange={(e) => setLtFixedRent(Math.max(0, Number(e.target.value)))}
             />
-            <span className="v3-ch40-hint">100&nbsp;bp = £1. Default £9 = 900&nbsp;bp.</span>
+            <span className="v3-ch40-hint">Default 900 = £9.</span>
           </label>
         </div>
         <button className="v3-ch40-btn" onClick={handleCreateLeaseTerm}>

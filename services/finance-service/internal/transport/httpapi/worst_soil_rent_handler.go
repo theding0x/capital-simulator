@@ -12,6 +12,9 @@ type createRentOnWorstSoilRequest struct {
 	Mechanism              int    `json:"mechanism"`
 	OldPriceOfProductionBP int64  `json:"old_price_of_production_bp"`
 	NewPriceOfProductionBP int64  `json:"new_price_of_production_bp"`
+	// Mechanism 2 only: A's whole output (1/100 qr) and price of production.
+	TotalOutputQuarters    int64 `json:"total_output_quarters,omitempty"`
+	TotalPriceOfProduction int64 `json:"total_price_of_production_bp,omitempty"`
 }
 
 // CreateRentOnWorstSoil handles POST /v1/rent/worst-soil-rents.
@@ -20,6 +23,9 @@ func (h *Handler) CreateRentOnWorstSoil(w http.ResponseWriter, r *http.Request) 
 	var req createRentOnWorstSoilRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if rejectOversize(w, req.OldPriceOfProductionBP, req.NewPriceOfProductionBP, req.TotalOutputQuarters, req.TotalPriceOfProduction) {
 		return
 	}
 	if req.ParcelID == "" {
@@ -38,13 +44,24 @@ func (h *Handler) CreateRentOnWorstSoil(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusUnprocessableEntity, "new_price_of_production_bp must be > 0")
 		return
 	}
-	rentPerAcre := rent.ComputeWorstSoilRentPerAcre(req.OldPriceOfProductionBP, req.NewPriceOfProductionBP)
+	mechanism := rent.RentEmergenceMechanism(req.Mechanism)
+	rentPerAcre, err := rent.ComputeWorstSoilRent(mechanism, req.OldPriceOfProductionBP, req.NewPriceOfProductionBP,
+		req.TotalOutputQuarters, req.TotalPriceOfProduction)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if mechanism != rent.MechanismIncreasingProductivity {
+		req.TotalOutputQuarters, req.TotalPriceOfProduction = 0, 0
+	}
 	rec := rent.RentOnWorstSoil{
 		ParcelID:               req.ParcelID,
 		Mechanism:              rent.RentEmergenceMechanism(req.Mechanism),
 		OldPriceOfProductionBP: req.OldPriceOfProductionBP,
 		NewPriceOfProductionBP: req.NewPriceOfProductionBP,
 		RentPerAcreBP:          rentPerAcre,
+		TotalOutputQuarters:    req.TotalOutputQuarters,
+		TotalPriceOfProduction: req.TotalPriceOfProduction,
 	}
 	saved, err := h.Store.CreateRentOnWorstSoil(r.Context(), rec)
 	if err != nil {

@@ -190,3 +190,21 @@ func TestCheckConservation_PerStreamMismatchRejected(t *testing.T) {
 		t.Errorf("err = %v, want ErrSurplusNotConserved", err)
 	}
 }
+
+// Ch. 48 gives necessary and surplus-labour as 3 and 3 (rate 100%), then 9 and 3
+// (33⅓%). The 20 = 5 + 15 split of the other fixtures is illustrative.
+func TestRateOfSurplusValueBP_TextFigures(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ v, s, want int64 }{{3, 3, 10000}, {9, 3, 3333}} {
+		streams := []RevenueStream{
+			{Source: RevenueSourceLabour, ApparentRevenue: tc.v},
+			{Source: RevenueSourceCapital, ApparentRevenue: tc.s, ActualSource: tc.s},
+		}
+		if got := RateOfSurplusValueBP(streams); got != tc.want {
+			t.Errorf("v %d, s %d: rate = %d, want %d", tc.v, tc.s, got, tc.want)
+		}
+	}
+	if got := RateOfSurplusValueBP(nil); got != 0 {
+		t.Errorf("no wages: rate = %d, want 0", got)
+	}
+}

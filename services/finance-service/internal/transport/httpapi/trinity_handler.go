@@ -11,7 +11,9 @@ import (
 type trinityStreamRequest struct {
 	ApparentRevenue int64 `json:"apparent_revenue"`
 	ActualSource    int64 `json:"actual_source"`
-	IsFetishised    bool  `json:"is_fetishised"`
+	// IsFetishised is accepted and ignored: each of the three relations is
+	// fetishised, whatever the caller says.
+	IsFetishised bool `json:"is_fetishised"`
 }
 
 // createTrinityFormulaRequest is the body for POST /v1/revenue/trinity-formulas.
@@ -95,7 +97,8 @@ func (h *Handler) CreateTrinityFormula(w http.ResponseWriter, r *http.Request) {
 			Source:          in.source,
 			ApparentRevenue: in.stream.ApparentRevenue,
 			ActualSource:    in.stream.ActualSource,
-			IsFetishised:    in.stream.IsFetishised,
+			// Every revenue of the trinity appears as the yield of its own source.
+			IsFetishised: true,
 		})
 		if err != nil {
 			writeStoreError(w, err)

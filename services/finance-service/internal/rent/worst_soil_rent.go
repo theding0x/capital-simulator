@@ -8,6 +8,7 @@ package rent
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -40,7 +41,9 @@ func NewRentOnWorstSoilID() RentOnWorstSoilID {
 }
 
 // RentOnWorstSoil records differential rent emerging on the rentless worst soil A.
-// RentPerAcreBP is computed server-side via ComputeWorstSoilRentPerAcre (never negative).
+// RentPerAcreBP is computed server-side via ComputeWorstSoilRent (never negative).
+// Mechanism 2 also records A's whole output (1/100 qr) and price of production,
+// since there the rent arises without any rise in the regulating price.
 type RentOnWorstSoil struct {
 	ID                     RentOnWorstSoilID      `json:"id"`
 	ParcelID               string                 `json:"parcel_id"`
@@ -48,6 +51,8 @@ type RentOnWorstSoil struct {
 	OldPriceOfProductionBP int64                  `json:"old_price_of_production_bp"`
 	NewPriceOfProductionBP int64                  `json:"new_price_of_production_bp"`
 	RentPerAcreBP          int64                  `json:"rent_per_acre_bp"`
+	TotalOutputQuarters    int64                  `json:"total_output_quarters,omitempty"`
+	TotalPriceOfProduction int64                  `json:"total_price_of_production_bp,omitempty"`
 	CreatedAt              time.Time              `json:"created_at"`
 }
 
@@ -103,8 +108,15 @@ type RegulatingPriceShift struct {
 	CreatedAt  time.Time              `json:"created_at"`
 }
 
-// ComputeWorstSoilRentPerAcre returns the differential rent per acre opened by a
-// shift from oldPriceBP to newPriceBP: the positive gap, or 0 if not positive.
+// Ch. 44 errors.
+var (
+	ErrPriceRoseInMechanism2 = errors.New("rent: mechanism 2 (rising productivity on A) works with the price unchanged or lower, so new_price_of_production_bp must not exceed old_price_of_production_bp")
+	ErrMechanism2NeedsYield  = errors.New("rent: mechanism 2 needs A's total_output_quarters and total_price_of_production_bp")
+)
+
+// ComputeWorstSoilRentPerAcre returns the rent per acre opened by a rise from
+// oldPriceBP to newPriceBP (mechanisms 1 and 3, on an acre yielding one quarter):
+// the positive gap, or 0.
 //
 //	ComputeWorstSoilRentPerAcre(30000, 35000) == 5000 ; (35000, 30000) == 0.
 func ComputeWorstSoilRentPerAcre(oldPriceBP, newPriceBP int64) int64 {
@@ -112,4 +124,23 @@ func ComputeWorstSoilRentPerAcre(oldPriceBP, newPriceBP int64) int64 {
 		return newPriceBP - oldPriceBP
 	}
 	return 0
+}
+
+// ComputeWorstSoilRent returns the rent per acre on soil A by the mechanism
+// named. Under mechanism 2 the price does not rise: "when the additional
+// investment of capital results in surplus-productiveness", A's whole output sold
+// at the regulating price yields a surplus over its whole price of production.
+// Two quarters at £1½ beside one at £3 sell for £9 against £6, a rent of £3.
+// When the price falls to A's average, the surplus and the rent are nil.
+func ComputeWorstSoilRent(m RentEmergenceMechanism, oldPriceBP, newPriceBP, totalOutputQtrs, totalPriceOfProductionBP int64) (int64, error) {
+	if m != MechanismIncreasingProductivity {
+		return ComputeWorstSoilRentPerAcre(oldPriceBP, newPriceBP), nil
+	}
+	if newPriceBP > oldPriceBP {
+		return 0, ErrPriceRoseInMechanism2
+	}
+	if totalOutputQtrs <= 0 || totalPriceOfProductionBP <= 0 {
+		return 0, ErrMechanism2NeedsYield
+	}
+	return max(0, totalOutputQtrs*newPriceBP/100-totalPriceOfProductionBP), nil
 }

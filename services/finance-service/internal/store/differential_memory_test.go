@@ -10,8 +10,8 @@ import (
 
 // Fixtures drawn from Marx, Vol. III Ch. 38:
 //
-//   - Waterfall capital: general PoP 11500 bp, individual 9000 bp → surplus 2500 bp
-//   - Capitalised rent: £10 annual rent (4800 LM) at 5% (500 bp) → 96000 LM land price
+//   - Waterfall capital: general PoP 11500, individual 10500 (£90 + £15) → surplus 1000 (£10)
+//   - Capitalised rent: £10 annual rent (24000 LM) at 5% (500 bp) → 2400000 LM land price
 
 // ── PriceOfProductionSurplusProfit ───────────────────────────────────────────
 
@@ -19,8 +19,8 @@ func ch38PoPSurplusProfit(capitalID string) rent.PriceOfProductionSurplusProfit 
 	return rent.PriceOfProductionSurplusProfit{
 		CapitalID:                     capitalID,
 		GeneralPriceOfProductionBP:    11500,
-		IndividualPriceOfProductionBP: 9000,
-		SurplusProfitBP:               2500,
+		IndividualPriceOfProductionBP: 10500,
+		SurplusProfitBP:               1000,
 	}
 }
 
@@ -47,11 +47,11 @@ func TestMemory_PoPSurplusProfitCreateAndList(t *testing.T) {
 	if created.GeneralPriceOfProductionBP != 11500 {
 		t.Errorf("GeneralPriceOfProductionBP: got %d, want 11500", created.GeneralPriceOfProductionBP)
 	}
-	if created.IndividualPriceOfProductionBP != 9000 {
-		t.Errorf("IndividualPriceOfProductionBP: got %d, want 9000", created.IndividualPriceOfProductionBP)
+	if created.IndividualPriceOfProductionBP != 10500 {
+		t.Errorf("IndividualPriceOfProductionBP: got %d, want 10500", created.IndividualPriceOfProductionBP)
 	}
-	if created.SurplusProfitBP != 2500 {
-		t.Errorf("SurplusProfitBP: got %d, want 2500", created.SurplusProfitBP)
+	if created.SurplusProfitBP != 1000 {
+		t.Errorf("SurplusProfitBP: got %d, want 1000", created.SurplusProfitBP)
 	}
 
 	all, err := m.ListPoPSurplusProfits(ctx)
@@ -166,8 +166,8 @@ func TestMemory_ListMonopolisedNaturalForcesNeverNil(t *testing.T) {
 func ch38DifferentialRent(parcelID string) rent.DifferentialRent {
 	return rent.DifferentialRent{
 		ParcelID:                parcelID,
-		SurplusProfitBP:         2500,
-		AnnualRentLabourMinutes: 4800,
+		SurplusProfitBP:         1000,
+		AnnualRentLabourMinutes: 24000,
 	}
 }
 
@@ -188,11 +188,11 @@ func TestMemory_DifferentialRentCreateAndList(t *testing.T) {
 	if created.CreatedAt.IsZero() {
 		t.Error("expected a created-at timestamp")
 	}
-	if created.SurplusProfitBP != 2500 {
-		t.Errorf("SurplusProfitBP: got %d, want 2500", created.SurplusProfitBP)
+	if created.SurplusProfitBP != 1000 {
+		t.Errorf("SurplusProfitBP: got %d, want 1000", created.SurplusProfitBP)
 	}
-	if created.AnnualRentLabourMinutes != 4800 {
-		t.Errorf("AnnualRentLabourMinutes: got %d, want 4800", created.AnnualRentLabourMinutes)
+	if created.AnnualRentLabourMinutes != 24000 {
+		t.Errorf("AnnualRentLabourMinutes: got %d, want 24000", created.AnnualRentLabourMinutes)
 	}
 
 	all, err := m.ListDifferentialRents(ctx)
@@ -227,9 +227,9 @@ func TestMemory_ListDifferentialRentsNeverNil(t *testing.T) {
 func ch38CapitalisedRentPrice(parcelID string) rent.CapitalisedRentPrice {
 	return rent.CapitalisedRentPrice{
 		ParcelID:                      parcelID,
-		AnnualRentLabourMinutes:       4800,
+		AnnualRentLabourMinutes:       24000,
 		InterestRateBP:                500,
-		CapitalisedPriceLabourMinutes: 96000,
+		CapitalisedPriceLabourMinutes: 480000,
 	}
 }
 
@@ -250,14 +250,14 @@ func TestMemory_CapitalisedRentPriceCreateAndList(t *testing.T) {
 	if created.CreatedAt.IsZero() {
 		t.Error("expected a created-at timestamp")
 	}
-	if created.AnnualRentLabourMinutes != 4800 {
-		t.Errorf("AnnualRentLabourMinutes: got %d, want 4800", created.AnnualRentLabourMinutes)
+	if created.AnnualRentLabourMinutes != 24000 {
+		t.Errorf("AnnualRentLabourMinutes: got %d, want 24000", created.AnnualRentLabourMinutes)
 	}
 	if created.InterestRateBP != 500 {
 		t.Errorf("InterestRateBP: got %d, want 500", created.InterestRateBP)
 	}
-	if created.CapitalisedPriceLabourMinutes != 96000 {
-		t.Errorf("CapitalisedPriceLabourMinutes: got %d, want 96000", created.CapitalisedPriceLabourMinutes)
+	if created.CapitalisedPriceLabourMinutes != 480000 {
+		t.Errorf("CapitalisedPriceLabourMinutes: got %d, want 480000", created.CapitalisedPriceLabourMinutes)
 	}
 
 	all, err := m.ListCapitalisedRentPrices(ctx)

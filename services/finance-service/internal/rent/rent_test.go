@@ -5,14 +5,9 @@ import (
 	"testing"
 )
 
-// Fixtures drawn from Marx, Vol. III Ch. 37 (Moore-Aveling numbering):
-// The canonical three-class picture: Duke of Sutherland as the Landowner,
-// a Scottish tenant-farmer as the AgriculturalCapitalist, and the best
-// Highland parcel (fertility grade A=1, regulating) vs. the better grades.
-//
-// Capital advanced = £10 money-capital ≈ 4800 LabourMinutes.
-// Ground-rent paid by the farmer to the Duke = 2400 LabourMinutes (half the
-// advance — a high differential rent on better soils, per Marx's schematic).
+// Fixtures for Vol. III Ch. 37: a landowner, a capitalist tenant-farmer and a
+// parcel. The chapter names no landlord and states no capital advanced, so those
+// and the small magnitudes below are illustrative.
 
 // ── RentForm.IsValid ──────────────────────────────────────────────────────────
 
@@ -39,8 +34,8 @@ func TestRentFormIsValid(t *testing.T) {
 func TestGroundRentValidate(t *testing.T) {
 	t.Parallel()
 
-	ownerID := "duke-of-sutherland-0001"
-	capitalistID := "highland-tenant-farmer-01"
+	ownerID := "illustrative-landowner-01"
+	capitalistID := "illustrative-farmer-0001"
 
 	t.Run("happy", func(t *testing.T) {
 		t.Parallel()

@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,13 @@ import (
 func newDR2TestServer(t *testing.T) (*httptest.Server, *store.Memory) {
 	t.Helper()
 	st := store.NewMemory()
+	// The DR I table the tranches are measured against: soil A of Table I.
+	if _, _, err := st.CreateDifferentialRentITable(context.Background(),
+		rent.DifferentialRentITable{ID: "dr1", RegulatingGrade: rent.SoilGradeA},
+		[]rent.DifferentialRentIEntry{{ID: "dr1-a", TableID: "dr1", Grade: rent.SoilGradeA, CapitalAdvancedBP: 250, OutputQuarters: 100, PriceOfProductionBP: 300}},
+	); err != nil {
+		t.Fatalf("seed DR I table: %v", err)
+	}
 	h := New(st, slog.Default())
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/rent/successive-investments", h.CreateSuccessiveInvestment)
@@ -37,7 +45,7 @@ func newDR2TestServer(t *testing.T) (*httptest.Server, *store.Memory) {
 
 // marxDR2InvestmentBody returns a valid successive-investment JSON body
 // drawn from Marx Ch. 40 Soil D fixture.
-const marxDR2InvestmentBody = `{"parcel_id":"P1","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
+const marxDR2InvestmentBody = `{"parcel_id":"P1","dr1_table_id":"dr1","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
 
 // ── POST /v1/rent/successive-investments — happy path ────────────────────────
 
@@ -79,7 +87,7 @@ func TestCreateSuccessiveInvestment_EmptyParcelID(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2TestServer(t)
 
-	body := `{"parcel_id":"","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
+	body := `{"parcel_id":"","dr1_table_id":"dr1","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
 	res, err := http.Post(ts.URL+"/v1/rent/successive-investments", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -95,7 +103,7 @@ func TestCreateSuccessiveInvestment_ZeroTranche(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2TestServer(t)
 
-	body := `{"parcel_id":"P1","tranche_number":0,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
+	body := `{"parcel_id":"P1","dr1_table_id":"dr1","tranche_number":0,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
 	res, err := http.Post(ts.URL+"/v1/rent/successive-investments", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -111,7 +119,7 @@ func TestCreateSuccessiveInvestment_ZeroCapital(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2TestServer(t)
 
-	body := `{"parcel_id":"P1","tranche_number":1,"capital_bp":0,"output_quarters":400,"surplus_profit_bp":900}`
+	body := `{"parcel_id":"P1","dr1_table_id":"dr1","tranche_number":1,"capital_bp":0,"output_quarters":400,"surplus_profit_bp":900}`
 	res, err := http.Post(ts.URL+"/v1/rent/successive-investments", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -174,8 +182,8 @@ func TestGetDR2Table_TwoTranches(t *testing.T) {
 	t.Parallel()
 	ts, _ := newDR2TestServer(t)
 
-	tranch1 := `{"parcel_id":"PX","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
-	tranch2 := `{"parcel_id":"PX","tranche_number":2,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
+	tranch1 := `{"parcel_id":"PX","dr1_table_id":"dr1","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
+	tranch2 := `{"parcel_id":"PX","dr1_table_id":"dr1","tranche_number":2,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":900}`
 
 	for i, b := range []string{tranch1, tranch2} {
 		r, err := http.Post(ts.URL+"/v1/rent/successive-investments", "application/json",
@@ -201,7 +209,7 @@ func TestGetDR2Table_TwoTranches(t *testing.T) {
 
 	var body struct {
 		Table       rent.DifferentialRentIITable `json:"table"`
-		Investments []rent.SuccessiveInvestment   `json:"investments"`
+		Investments []rent.SuccessiveInvestment  `json:"investments"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -233,7 +241,7 @@ func TestGetDR2Table_UnknownParcel(t *testing.T) {
 
 	var body struct {
 		Table       rent.DifferentialRentIITable `json:"table"`
-		Investments []rent.SuccessiveInvestment   `json:"investments"`
+		Investments []rent.SuccessiveInvestment  `json:"investments"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)

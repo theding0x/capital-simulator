@@ -112,7 +112,7 @@ func TestCreateSoilExclusionEvent_PriceNotFallen_Returns422(t *testing.T) {
 		t.Fatalf("store old event: %v", err)
 	}
 	res, err := http.Post(ts.URL+"/v1/rent/dr2-falling-outcomes", "application/json",
-		strings.NewReader(`{"variant":1,"exclusion_event_id":"`+string(old.ID)+`","investments":[{"parcel_id":"PC","tranche_number":1,"capital_bp":500,"output_quarters":600,"surplus_profit_bp":200}]}`))
+		strings.NewReader(`{"variant":1,"exclusion_event_id":"`+string(old.ID)+`","investments":[{"parcel_id":"PC","capital_bp":500,"output_quarters":600,"grain_rent_qtrs":200}]}`))
 	if err != nil {
 		t.Fatalf("post outcome: %v", err)
 	}
@@ -224,9 +224,9 @@ func TestCreateFallingPriceDR2Outcome_HappyPath(t *testing.T) {
 		`"variant":1,` +
 		`"exclusion_event_id":"` + string(ev.ID) + `",` +
 		`"investments":[` +
-		`{"parcel_id":"PB","tranche_number":1,"capital_bp":500,"output_quarters":400,"surplus_profit_bp":0},` +
-		`{"parcel_id":"PC","tranche_number":1,"capital_bp":500,"output_quarters":600,"surplus_profit_bp":200},` +
-		`{"parcel_id":"PD","tranche_number":1,"capital_bp":1250,"output_quarters":2000,"surplus_profit_bp":1000}` +
+		`{"parcel_id":"PB","capital_bp":500,"output_quarters":400,"grain_rent_qtrs":0},` +
+		`{"parcel_id":"PC","capital_bp":500,"output_quarters":600,"grain_rent_qtrs":200},` +
+		`{"parcel_id":"PD","capital_bp":1250,"output_quarters":2000,"grain_rent_qtrs":1000}` +
 		`]}`
 	outRes, err := http.Post(ts.URL+"/v1/rent/dr2-falling-outcomes", "application/json",
 		strings.NewReader(outBody))
@@ -264,7 +264,7 @@ func TestCreateFallingPriceDR2Outcome_MissingExclusionEvent_Returns404(t *testin
 		`"variant":1,` +
 		`"exclusion_event_id":"does-not-exist",` +
 		`"investments":[` +
-		`{"parcel_id":"PD","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":125}` +
+		`{"parcel_id":"PD","capital_bp":250,"output_quarters":400,"grain_rent_qtrs":125}` +
 		`]}`
 	res, err := http.Post(ts.URL+"/v1/rent/dr2-falling-outcomes", "application/json",
 		strings.NewReader(body))
@@ -287,7 +287,7 @@ func TestCreateFallingPriceDR2Outcome_InvalidVariant_Returns422(t *testing.T) {
 		`"variant":9,` +
 		`"exclusion_event_id":"some-id",` +
 		`"investments":[` +
-		`{"parcel_id":"PD","tranche_number":1,"capital_bp":250,"output_quarters":400,"surplus_profit_bp":125}` +
+		`{"parcel_id":"PD","capital_bp":250,"output_quarters":400,"grain_rent_qtrs":125}` +
 		`]}`
 	res, err := http.Post(ts.URL+"/v1/rent/dr2-falling-outcomes", "application/json",
 		strings.NewReader(body))

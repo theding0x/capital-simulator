@@ -6,6 +6,7 @@
 package rent
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -46,7 +47,10 @@ func TestComputeDR2Outcome_CaseII(t *testing.T) {
 		{TrancheNumber: 1, CapitalBP: 250, SurplusProfitBP: 900, ParcelID: "PD"},
 		{TrancheNumber: 2, CapitalBP: 250, SurplusProfitBP: 900, ParcelID: "PD"},
 	}
-	out := ComputeDR2Outcome(CaseProportional, invs)
+	out, err := ComputeDR2Outcome(CaseProportional, invs)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if out.TotalRentalBP != 1800 {
 		t.Errorf("TotalRentalBP = %d, want 1800", out.TotalRentalBP)
@@ -71,23 +75,26 @@ func TestComputeDR2Outcome_CaseII(t *testing.T) {
 // ── ComputeDR2Outcome — Case III (Decreasing Rate) ────────────────────────────
 
 // TestComputeDR2Outcome_CaseIII_DecreasingRate mirrors Marx Table III, Soil D:
-// tranche 1 surplus=900bp, tranche 2 surplus=450bp.
-// TotalRentalBP=1350, RateOfSurplusProfitBP=27000.
-// Absolute rent rose (1350 > 900) though the rate fell (27000 < 36000).
+// tranche 1 surplus=900bp, tranche 2 surplus=600 (£6).
+// The rent on D rises "from £9 to £15": TotalRentalBP=1500, rate 30000.
+// Absolute rent rose (1500 > 900) though the rate fell (30000 < 36000).
 func TestComputeDR2Outcome_CaseIII_DecreasingRate(t *testing.T) {
 	t.Parallel()
 
 	invs := []SuccessiveInvestment{
 		{TrancheNumber: 1, CapitalBP: 250, SurplusProfitBP: 900, ParcelID: "PD"},
-		{TrancheNumber: 2, CapitalBP: 250, SurplusProfitBP: 450, ParcelID: "PD"},
+		{TrancheNumber: 2, CapitalBP: 250, SurplusProfitBP: 600, ParcelID: "PD"},
 	}
-	out := ComputeDR2Outcome(CaseDecreasingRate, invs)
+	out, err := ComputeDR2Outcome(CaseDecreasingRate, invs)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	if out.TotalRentalBP != 1350 {
-		t.Errorf("TotalRentalBP = %d, want 1350", out.TotalRentalBP)
+	if out.TotalRentalBP != 1500 {
+		t.Errorf("TotalRentalBP = %d, want 1500", out.TotalRentalBP)
 	}
-	if out.RateOfSurplusProfitBP != 27000 {
-		t.Errorf("RateOfSurplusProfitBP = %d, want 27000", out.RateOfSurplusProfitBP)
+	if out.RateOfSurplusProfitBP != 30000 {
+		t.Errorf("RateOfSurplusProfitBP = %d, want 30000", out.RateOfSurplusProfitBP)
 	}
 	// Absolute rent rose even though rate fell.
 	if !(out.RateOfSurplusProfitBP < 36000) {
@@ -100,18 +107,16 @@ func TestComputeDR2Outcome_CaseIII_DecreasingRate(t *testing.T) {
 
 // ── ComputeDR2Outcome — AdditionalCapital only from tranche ≥2 ───────────────
 
-// TestComputeDR2Outcome_AdditionalCapitalOnlyTranche2Plus verifies that a
-// single tranche-1 investment contributes zero AdditionalCapitalBP.
-func TestComputeDR2Outcome_AdditionalCapitalOnlyTranche2Plus(t *testing.T) {
+// TestComputeDR2Outcome_SingleInvestmentRefused: differential rent II is a
+// matter of successive investments, so one alone is not an outcome.
+func TestComputeDR2Outcome_SingleInvestmentRefused(t *testing.T) {
 	t.Parallel()
 
 	invs := []SuccessiveInvestment{
 		{TrancheNumber: 1, CapitalBP: 250, SurplusProfitBP: 900, ParcelID: "PD"},
 	}
-	out := ComputeDR2Outcome(CaseProportional, invs)
-
-	if out.AdditionalCapitalBP != 0 {
-		t.Errorf("AdditionalCapitalBP = %d, want 0 for single tranche-1", out.AdditionalCapitalBP)
+	if _, err := ComputeDR2Outcome(CaseProportional, invs); !errors.Is(err, ErrDR2NoFirstInvestment) {
+		t.Errorf("err = %v, want ErrDR2NoFirstInvestment", err)
 	}
 }
 
@@ -120,7 +125,10 @@ func TestComputeDR2Outcome_AdditionalCapitalOnlyTranche2Plus(t *testing.T) {
 func TestComputeDR2Outcome_Empty(t *testing.T) {
 	t.Parallel()
 
-	out := ComputeDR2Outcome(CaseProportional, nil)
+	out, err := ComputeDR2Outcome(CaseProportional, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if out.TotalRentalBP != 0 {
 		t.Errorf("TotalRentalBP = %d, want 0 for empty input", out.TotalRentalBP)
@@ -142,27 +150,45 @@ func TestComputeDR2Outcome_Empty(t *testing.T) {
 	}
 
 	// Empty slice is equivalent to nil.
-	out2 := ComputeDR2Outcome(CaseDecreasingRate, []SuccessiveInvestment{})
+	out2, err2 := ComputeDR2Outcome(CaseDecreasingRate, []SuccessiveInvestment{})
+	if err2 != nil {
+		t.Fatal(err2)
+	}
 	if out2.TotalRentalBP != 0 {
 		t.Errorf("TotalRentalBP = %d, want 0 for empty slice", out2.TotalRentalBP)
 	}
 }
 
-// ── ComputeDR2Outcome — divide-by-zero guard ─────────────────────────────────
+// ── CheckDR2Case ─────────────────────────────────────────────────────────────
 
-// TestComputeDR2Outcome_RateGuard verifies that zero total capital yields
-// RateOfSurplusProfitBP==0 (no panic).
-func TestComputeDR2Outcome_RateGuard(t *testing.T) {
+func TestCheckDR2Case(t *testing.T) {
 	t.Parallel()
-
-	invs := []SuccessiveInvestment{
-		{TrancheNumber: 1, CapitalBP: 0, SurplusProfitBP: 0, ParcelID: "PD"},
-		{TrancheNumber: 2, CapitalBP: 0, SurplusProfitBP: 0, ParcelID: "PD"},
+	first := SuccessiveInvestment{ParcelID: "PD", TrancheNumber: 1, CapitalBP: 250, SurplusProfitBP: 900}
+	second := func(capital, surplus int64) []SuccessiveInvestment {
+		return []SuccessiveInvestment{first, {ParcelID: "PD", TrancheNumber: 2, CapitalBP: capital, SurplusProfitBP: surplus}}
 	}
-	out := ComputeDR2Outcome(CaseProportional, invs)
-
-	if out.RateOfSurplusProfitBP != 0 {
-		t.Errorf("RateOfSurplusProfitBP = %d, want 0 when total capital is zero", out.RateOfSurplusProfitBP)
+	cases := []struct {
+		name string
+		c    CapitalProductivityCase
+		invs []SuccessiveInvestment
+		want error
+	}{
+		{"I: only the average profit", CaseAverageOnly, second(250, 0), nil},
+		{"I: but a surplus", CaseAverageOnly, second(250, 100), ErrDR2CaseDoesNotFit},
+		{"II: proportional", CaseProportional, second(500, 1800), nil},
+		{"II: but less than proportional", CaseProportional, second(250, 600), ErrDR2CaseDoesNotFit},
+		{"III: decreasing", CaseDecreasingRate, second(250, 600), nil},
+		{"III: but nothing", CaseDecreasingRate, second(250, 0), ErrDR2CaseDoesNotFit},
+		{"IV: increasing", CaseIncreasingReturn, second(250, 1200), nil},
+		{"IV: but the same", CaseIncreasingReturn, second(250, 900), ErrDR2CaseDoesNotFit},
+		{"no additional investment", CaseProportional, []SuccessiveInvestment{first}, ErrDR2NoFirstInvestment},
+		{"no first investment", CaseProportional, []SuccessiveInvestment{{ParcelID: "PD", TrancheNumber: 2, CapitalBP: 250}}, ErrDR2NoFirstInvestment},
+		{"two parcels", CaseProportional, append(second(250, 900), SuccessiveInvestment{ParcelID: "PC", TrancheNumber: 2}), ErrDR2MixedParcels},
+	}
+	for _, tc := range cases {
+		if err := CheckDR2Case(tc.c, tc.invs); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", tc.name, err, tc.want)
+		}
 	}
 }
 

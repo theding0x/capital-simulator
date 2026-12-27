@@ -19,8 +19,16 @@ package rent
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
+)
+
+// DR I compares "unequal results of equal quantities of capital" sold at the one
+// regulating price of production, so a table may not mix either.
+var (
+	ErrDR1UnequalCapital = errors.New("rent: differential rent I compares equal capitals: every row must advance the same capital_advanced_bp")
+	ErrDR1MixedPrice     = errors.New("rent: one regulating price of production rules the market: every row must carry the same price_of_production_bp")
 )
 
 // SoilGrade enumerates fertility grades A–D (1 = worst, regulates price).
@@ -122,32 +130,39 @@ type LocationRentFactor struct {
 }
 
 // ComputeDifferentialRentI derives SurplusProductQtrs and MoneyRentBP for each
-// entry and returns the filled table header plus the computed entries. The
-// regulating entry is the one with the smallest OutputQuarters (ties broken by
-// lowest Grade), making the result deterministic regardless of input order.
-// The caller's slice is not mutated. Empty input returns a zero table and nil.
-func ComputeDifferentialRentI(entries []DifferentialRentIEntry) (DifferentialRentITable, []DifferentialRentIEntry) {
+// entry and returns the filled table header plus the computed entries. All rows
+// must advance equal capital (ErrDR1UnequalCapital) and carry one price of
+// production (ErrDR1MixedPrice). The regulating entry is the worst soil, the one
+// yielding least for that capital (ties broken by lowest Grade), and its price is
+// the regulating price for every row. The caller's slice is not mutated. Empty
+// input returns a zero table and nil.
+func ComputeDifferentialRentI(entries []DifferentialRentIEntry) (DifferentialRentITable, []DifferentialRentIEntry, error) {
 	if len(entries) == 0 {
-		return DifferentialRentITable{}, nil
+		return DifferentialRentITable{}, nil, nil
 	}
 	regIdx := 0
 	for i := 1; i < len(entries); i++ {
 		e, reg := entries[i], entries[regIdx]
+		if e.CapitalAdvancedBP != entries[0].CapitalAdvancedBP {
+			return DifferentialRentITable{}, nil, ErrDR1UnequalCapital
+		}
+		if e.PriceOfProductionBP != entries[0].PriceOfProductionBP {
+			return DifferentialRentITable{}, nil, ErrDR1MixedPrice
+		}
 		if e.OutputQuarters < reg.OutputQuarters ||
 			(e.OutputQuarters == reg.OutputQuarters && e.Grade < reg.Grade) {
 			regIdx = i
 		}
 	}
-	regulatingOutput := entries[regIdx].OutputQuarters
-	regulatingGrade := entries[regIdx].Grade
+	regulating := entries[regIdx]
 
 	computed := make([]DifferentialRentIEntry, len(entries))
 	var totalRentalBP int64
 	for i, e := range entries {
-		e.SurplusProductQtrs = e.OutputQuarters - regulatingOutput
-		e.MoneyRentBP = e.SurplusProductQtrs * e.PriceOfProductionBP / 100
+		e.SurplusProductQtrs = e.OutputQuarters - regulating.OutputQuarters
+		e.MoneyRentBP = e.SurplusProductQtrs * regulating.PriceOfProductionBP / 100
 		totalRentalBP += e.MoneyRentBP
 		computed[i] = e
 	}
-	return DifferentialRentITable{TotalRentalBP: totalRentalBP, RegulatingGrade: regulatingGrade}, computed
+	return DifferentialRentITable{TotalRentalBP: totalRentalBP, RegulatingGrade: regulating.Grade}, computed, nil
 }

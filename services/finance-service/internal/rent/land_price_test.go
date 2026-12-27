@@ -1,11 +1,12 @@
 // Package rent — unit tests for Vol. III Ch. 46 types: Building Site Rent,
 // Rent in Mining, Price of Land.
 //
-// Fixtures drawn from Marx, Capital Vol. III Ch. 46:
-//   - Monopoly-price rent: Burgundy grand cru vineyard, sale price 400
-//     labour-minutes, value 200 → monopoly_rent = 200.
-//   - Capitalised land price: annual rent 10 bp, interest rate 250 bp (2.5%)
-//     → land price = 400 bp; interest rate 500 bp (5%) → land price = 200 bp.
+// Fixtures from Marx, Capital Vol. III Ch. 46 and, for the falling rate, the
+// £200 rent of Ch. 37:
+//   - land price: a rent of £200 is £4,000 at 5% and £5,000 at 4%.
+//   - building site: £300 a year, made to yield £400 or £450.
+//   - monopoly price: the extraordinary wine names no figures; 400 against a
+//     value of 200 is illustrative.
 //   - Zero interest rate → an error (the price is indeterminate; formerly a silent 0).
 package rent
 
@@ -44,7 +45,7 @@ func TestLandPriceScenarioKindIsValid(t *testing.T) {
 }
 
 // TestComputeMonopolyRent verifies max(0, sale−value).
-// Marx Ch. 46: burgundy grand cru, sale price 400, value 200 → rent 200.
+// Illustrative: sale price 400 against a value of 200 → rent 200.
 func TestComputeMonopolyRent(t *testing.T) {
 	t.Parallel()
 
@@ -54,7 +55,7 @@ func TestComputeMonopolyRent(t *testing.T) {
 		value     int64
 		want      int64
 	}{
-		{"burgundy_grand_cru sale>value", 400, 200, 200},
+		{"extraordinary wine sale>value", 400, 200, 200},
 		{"sale==value no rent", 200, 200, 0},
 		{"sale<value floors at zero", 100, 200, 0},
 	}
@@ -71,33 +72,81 @@ func TestComputeMonopolyRent(t *testing.T) {
 	}
 }
 
-// TestCapitalisedLandPrice verifies annualRent × 10000 ÷ interestRateBP.
-// Marx Ch. 46: rent 10 bp, rate 250 bp (2.5%) → price 400 bp;
-//
-//	rent 10 bp, rate 500 bp (5%)   → price 200 bp;
-//	rate == 0                      → error (formerly a silent 0).
+// TestCapitalisedLandPrice verifies annualRent × 10000 ÷ interestRateBP, money
+// in hundredths of a pound.
 func TestCapitalisedLandPrice(t *testing.T) {
 	t.Parallel()
-
-	cases := []struct {
-		name       string
-		annualRent int64
-		rateBP     int64
-		want       int64
-	}{
-		{"rent10_rate250bp_price400", 10, 250, 400},
-		{"rent10_rate500bp_price200", 10, 500, 200},
+	for _, tc := range []struct{ rent, rateBP, want int64 }{
+		{20000, 500, 400000},
+		{20000, 400, 500000},
+	} {
+		got, err := CapitalisedLandPrice(tc.rent, tc.rateBP)
+		if err != nil || got != tc.want {
+			t.Errorf("CapitalisedLandPrice(%d, %d) = %d, %v, want %d", tc.rent, tc.rateBP, got, err, tc.want)
+		}
 	}
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := CapitalisedLandPrice(tc.annualRent, tc.rateBP)
-			if err != nil || got != tc.want {
-				t.Errorf("CapitalisedLandPrice(%d, %d) = %d, want %d",
-					tc.annualRent, tc.rateBP, got, tc.want)
-			}
-		})
+}
+
+func TestNewLandPriceScenario(t *testing.T) {
+	t.Parallel()
+	// £200 of rent at 5% throughout; each case moves what it names.
+	still := func(k LandPriceScenarioKind) LandPriceScenario {
+		return LandPriceScenario{Kind: k, OldAnnualRentBP: 20000, NewAnnualRentBP: 20000, OldInterestRateBP: 500, NewInterestRateBP: 500}
+	}
+	rate := still(LandPriceFallingInterestRate)
+	rate.NewInterestRateBP = 400
+	improved := still(LandPriceCapitalImprovements)
+	improved.NewIncorporatedInterestBP = 5000
+	dearer := still(LandPriceRentRisesWithProduct)
+	dearer.NewAnnualRentBP, dearer.OldProductPriceBP, dearer.NewProductPriceBP = 25000, 300, 350
+	capital := still(LandPriceRentRisesMoreCapital)
+	capital.NewAnnualRentBP, capital.OldCapitalBP, capital.NewCapitalBP = 25000, 500, 1000
+	cheaper := still(LandPriceRentRisesPriceFalls)
+	cheaper.NewAnnualRentBP, cheaper.OldProductPriceBP, cheaper.NewProductPriceBP = 25000, 300, 250
+
+	for name, tc := range map[string]struct {
+		s    LandPriceScenario
+		want int64
+	}{
+		"1 rate falls": {rate, 500000}, "2 incorporated capital": {improved, 500000},
+		"3 product dearer": {dearer, 500000}, "4 more capital": {capital, 500000}, "5 product cheaper": {cheaper, 500000},
+	} {
+		got, err := NewLandPriceScenario(tc.s)
+		if err != nil || got.OldLandPriceBP != 400000 || got.NewLandPriceBP != tc.want {
+			t.Errorf("%s: %d -> %d, %v; want 400000 -> %d", name, got.OldLandPriceBP, got.NewLandPriceBP, err, tc.want)
+		}
+	}
+
+	rose := rate
+	rose.NewInterestRateBP = 600
+	both := rate
+	both.NewAnnualRentBP = 25000
+	wrongWay := dearer
+	wrongWay.NewProductPriceBP = 250
+	for name, s := range map[string]LandPriceScenario{
+		"nothing moves": still(LandPriceFallingInterestRate), "rate rises": rose,
+		"rent moves in case 1": both, "price falls in case 3": wrongWay, "no such kind": still(9),
+	} {
+		if _, err := NewLandPriceScenario(s); !errors.Is(err, ErrLandPriceScenario) {
+			t.Errorf("%s: err = %v, want ErrLandPriceScenario", name, err)
+		}
+	}
+}
+
+// Capps: a site at £300 a year made to yield £400 gives the builder £100 more.
+func TestBuildingSiteRentImprovement(t *testing.T) {
+	t.Parallel()
+	r := BuildingSiteRent{AnnualRentLabourMinutes: 720000, ImprovedAnnualRentLabourMinutes: 960000}
+	if err := r.Validate(); err != nil || r.ImprovedGroundRent() != 240000 {
+		t.Errorf("improved ground-rent = %d, %v; want 240000", r.ImprovedGroundRent(), err)
+	}
+	r.ImprovedAnnualRentLabourMinutes = 0
+	if err := r.Validate(); err != nil || r.ImprovedGroundRent() != 0 {
+		t.Errorf("unrecorded: %d, %v", r.ImprovedGroundRent(), err)
+	}
+	r.ImprovedAnnualRentLabourMinutes = 1
+	if err := r.Validate(); !errors.Is(err, ErrImprovedRentBelowRent) {
+		t.Errorf("below the rent agreed: err = %v", err)
 	}
 }
 

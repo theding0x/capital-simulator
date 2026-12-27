@@ -3,6 +3,7 @@
 package rent
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -15,6 +16,7 @@ func TestRisingPriceVariantIsValid(t *testing.T) {
 		RisingPriceEventualityBVariant1,
 		RisingPriceEventualityBVariant2,
 		RisingPriceEventualityBVariant3,
+		RisingPriceEventualityAVariant3,
 	}
 	for _, v := range valid {
 		if !v.IsValid() {
@@ -22,7 +24,7 @@ func TestRisingPriceVariantIsValid(t *testing.T) {
 		}
 	}
 
-	invalid := []RisingPriceVariant{0, 6}
+	invalid := []RisingPriceVariant{0, 7}
 	for _, v := range invalid {
 		if v.IsValid() {
 			t.Errorf("variant %d should be invalid", int(v))
@@ -56,38 +58,57 @@ func TestComputeRentSequence_TableXI(t *testing.T) {
 	}
 }
 
-// TestTableXXII works out Engels's Table XXII from its sum, "rent = 15 × 30 = 450
-// shillings": five soils at rents 30, 60, ... 150, each yielding twice the Table
-// XI output for twice the capital, with soil a rentless at the new price.
+// TestTableXXII derives the rents of Engels's Table XXII from the yields: soil a
+// (16 bushels) regulates at 7½s (90d) a bushel on 100s an acre, and the rents
+// sum to "rent = 15 × 30 = 450 shillings".
 func TestTableXXII(t *testing.T) {
 	t.Parallel()
-
-	const (
-		capital           = int64(100)    // 2 × 50s per acre
-		priceOfProduction = int64(2 * 60) // 2 × (50s + 10s profit)
-		pricePence        = int64(90)     // 7½s
-		basePricePence    = int64(6 * 12) // Table XI
-	)
-	output := int64(priceOfProduction * 12 / pricePence) // soil a
-	if output != 16 {
-		t.Fatalf("soil a yields %d bushels, want 16", output)
+	soils := []RisingPriceSoil{}
+	for i, label := range []string{"a", "A", "B", "C", "D", "E"} {
+		soils = append(soils, RisingPriceSoil{Label: label, OutputBushels: int64(16 + 4*i), CapitalShillings: 100})
 	}
-	var totalRent int64
-	totalCapital := capital
-	for i, r := range ComputeRentSequence(30, 30, 5) {
-		yield := int64(2 * (10 + 2*i))
-		if got := yield*pricePence/12 - priceOfProduction; got != r {
-			t.Errorf("soil %c: %d bushels less price of production = %ds, want rent %ds", 'A'+i, yield, got, r)
+	rents, total, err := ComputeRisingPriceRents(soils, "a", 90)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range rents {
+		if want := int64(i * 30 * 12); r != want {
+			t.Errorf("soil %s: rent %dd, want %dd", soils[i].Label, r, want)
 		}
-		output += yield
-		totalRent += r
-		totalCapital += capital
 	}
-	if totalRent != 450 || totalCapital != 600 || output != 156 {
-		t.Errorf("rent %d, capital %d, output %d; want 450, 600, 156", totalRent, totalCapital, output)
+	if total != 450*12 {
+		t.Errorf("total = %dd, want 450s", total)
 	}
-	if pricePence <= basePricePence {
-		t.Error("the price must have risen above Table XI's 6s")
+}
+
+// Tables XXIII and XXIV have rents in pence: sums of 380s and 581¼s.
+func TestComputeRentSequence_TablesXXIIIAndXXIV(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ base, step, sum int64 }{{240, 336, 380 * 12}, {585, 405, 6975}} {
+		var sum int64
+		for _, r := range ComputeRentSequence(tc.base, tc.step, 5) {
+			sum += r
+		}
+		if sum != tc.sum {
+			t.Errorf("base %d step %d: sum %d, want %d", tc.base, tc.step, sum, tc.sum)
+		}
+	}
+}
+
+func TestComputeRisingPriceRents_Errors(t *testing.T) {
+	t.Parallel()
+	soils := []RisingPriceSoil{{Label: "A", OutputBushels: 10, CapitalShillings: 50}, {Label: "B", OutputBushels: 8, CapitalShillings: 50}}
+	if _, _, err := ComputeRisingPriceRents(soils, "a", 90); !errors.Is(err, ErrNoRegulatingSoil) {
+		t.Errorf("no regulator: %v", err)
+	}
+	if _, _, err := ComputeRisingPriceRents(soils, "A", 90); !errors.Is(err, ErrSoilBelowRegulator) {
+		t.Errorf("soil below regulator: %v", err)
+	}
+	if got := RisingPriceEventualityAVariant3.RegulatingLabel(); got != "A" {
+		t.Errorf("A variant 3 regulator = %q", got)
+	}
+	if got := RisingPriceEventualityBVariant1.RegulatingLabel(); got != "a" {
+		t.Errorf("B variant 1 regulator = %q", got)
 	}
 }
 

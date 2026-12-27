@@ -5,6 +5,7 @@ import type {
   ValuePriceGap,
   AbsoluteRent,
   AbsoluteRentLimit,
+  GeneralRateExclusion,
 } from "../../types";
 import "./Ch45AbsoluteRent.css";
 
@@ -20,16 +21,16 @@ export function Ch45AbsoluteRent() {
   const [listError, setListError] = useState<string | null>(null);
 
   // Agricultural composition form
-  const [acConstant, setAcConstant] = useState(60);
-  const [acVariable, setAcVariable] = useState(40);
-  const [acSocialAvg, setAcSocialAvg] = useState(40000);
+  const [acConstant, setAcConstant] = useState(7500);
+  const [acVariable, setAcVariable] = useState(2500);
+  const [acSocialAvg, setAcSocialAvg] = useState(56667);
   const [acError, setAcError] = useState<string | null>(null);
   const [lastAc, setLastAc] = useState<AgriculturalComposition | null>(null);
 
   // Value-price gap form
   const [vpProductId, setVpProductId] = useState("agricultural-output");
-  const [vpValue, setVpValue] = useState(140);
-  const [vpPrice, setVpPrice] = useState(120);
+  const [vpValue, setVpValue] = useState(125);
+  const [vpPrice, setVpPrice] = useState(115);
   const [vpError, setVpError] = useState<string | null>(null);
   const [lastVp, setLastVp] = useState<ValuePriceGap | null>(null);
 
@@ -38,16 +39,38 @@ export function Ch45AbsoluteRent() {
   const [arGapId, setArGapId] = useState("5eed000000000000004501");
   const [arCompositionId, setArCompositionId] = useState("5eed000000000000004500");
   const [arTaken, setArTaken] = useState("");
-  const [arSurplus, setArSurplus] = useState(40);
-  const [arAvgProfit, setArAvgProfit] = useState(20);
+  const [arSurplus, setArSurplus] = useState(25);
+  const [arAvgProfit, setArAvgProfit] = useState(15);
   const [arError, setArError] = useState<string | null>(null);
   const [lastAr, setLastAr] = useState<AbsoluteRent | null>(null);
 
   // Rent limit form
-  const [rlMax, setRlMax] = useState(20);
-  const [rlActual, setRlActual] = useState(20);
+  const [rlMax, setRlMax] = useState(10);
+  const [rlActual, setRlActual] = useState(10);
   const [rlError, setRlError] = useState<string | null>(null);
   const [lastRl, setLastRl] = useState<AbsoluteRentLimit | null>(null);
+
+  // General rate after absolute rent is withdrawn
+  const [geTaken, setGeTaken] = useState("");
+  const [geError, setGeError] = useState<string | null>(null);
+  const [geResult, setGeResult] = useState<GeneralRateExclusion | null>(null);
+
+  async function handleComputeExclusion() {
+    setGeError(null);
+    setGeResult(null);
+    try {
+      setGeResult(
+        await financeApi.computeGeneralRateExclusion({
+          spheres: [{ name: "social capital", c: 100, v: 15, s_rate: 10000 }],
+          agricultural_capital: 100,
+          agricultural_surplus_value: 25,
+          ...(geTaken.trim() === "" ? {} : { rent_taken: Number(geTaken) }),
+        }),
+      );
+    } catch (e) {
+      setGeError(String(e));
+    }
+  }
 
   async function refreshLists() {
     try {
@@ -126,8 +149,8 @@ export function Ch45AbsoluteRent() {
     setLastRl(null);
     try {
       const result = await financeApi.createAbsoluteRentLimit({
-        max_rent_bp: rlMax,
-        actual_rent_bp: rlActual,
+        max_rent_labour_minutes: rlMax,
+        actual_rent_labour_minutes: rlActual,
       });
       setLastRl(result);
       await refreshLists();
@@ -172,8 +195,9 @@ export function Ch45AbsoluteRent() {
           average. The server computes <code>composition_ratio_bp = roundHalfUp(C&times;10000,&nbsp;V)</code>{" "}
           and sets <code>is_below_average</code> when the ratio falls below{" "}
           <code>social_average_ratio_bp</code>. A below-average composition is the necessary
-          condition for absolute rent to exist. Seed fixture: C&nbsp;=&nbsp;60, V&nbsp;=&nbsp;40,
-          ratio&nbsp;=&nbsp;15,000&nbsp;bp (1.5), social average&nbsp;=&nbsp;40,000&nbsp;bp (4.0) — below average.
+          condition for absolute rent to exist. Seed fixture: the chapter&apos;s 75c&nbsp;+&nbsp;25v
+          (7,500 and 2,500&nbsp;bp), ratio&nbsp;30,000&nbsp;bp (3.0), against the social 85c&nbsp;+&nbsp;15v,
+          56,667&nbsp;bp — below average.
         </p>
         <div className="v3-ch45-form">
           <label>
@@ -257,8 +281,8 @@ export function Ch45AbsoluteRent() {
           Record the gap between the value of an agricultural product (in labour-minutes) and its
           price of production. The server computes{" "}
           <code>gap_labour_minutes&nbsp;= value&nbsp;&minus;&nbsp;price</code>. A positive gap
-          is the material basis for absolute rent. Seed fixture: value&nbsp;=&nbsp;140&nbsp;min,
-          price&nbsp;=&nbsp;120&nbsp;min, gap&nbsp;=&nbsp;20&nbsp;min.
+          is the material basis for absolute rent. Seed fixture: value&nbsp;=&nbsp;125,
+          price&nbsp;=&nbsp;115, gap&nbsp;=&nbsp;10.
         </p>
         <div className="v3-ch45-form">
           <label>
@@ -340,8 +364,8 @@ export function Ch45AbsoluteRent() {
           <code>max(0, surplus-value&nbsp;&minus;&nbsp;average&nbsp;profit)</code>, and zero when
           the composition is at or above the social average. State a smaller rent to record that
           only a part of the excess is taken. The server rejects a rent above the referenced
-          value-price gap. Seed fixture: S&nbsp;=&nbsp;40, average&nbsp;profit&nbsp;=&nbsp;20,
-          absolute&nbsp;rent&nbsp;=&nbsp;20.
+          value-price gap. Seed fixture: S&nbsp;=&nbsp;25, average&nbsp;profit&nbsp;=&nbsp;15,
+          absolute&nbsp;rent&nbsp;=&nbsp;10.
         </p>
         <div className="v3-ch45-form">
           <label>
@@ -452,11 +476,11 @@ export function Ch45AbsoluteRent() {
           above the maximum, and flags <code>is_at_limit</code> when the two are equal.
           If agriculture's composition rose to the social average the gap would close and
           the maximum would fall to zero — absolute rent would vanish. Seed fixture:
-          max&nbsp;=&nbsp;20&nbsp;bp, actual&nbsp;=&nbsp;20&nbsp;bp, at limit.
+          max&nbsp;=&nbsp;10, actual&nbsp;=&nbsp;10, at limit.
         </p>
         <div className="v3-ch45-form">
           <label>
-            Maximum rent (bp)
+            Maximum rent (labour-minutes)
             <input
               type="number"
               min={0}
@@ -465,7 +489,7 @@ export function Ch45AbsoluteRent() {
             />
           </label>
           <label>
-            Actual rent (bp)
+            Actual rent (labour-minutes)
             <input
               type="number"
               min={0}
@@ -484,8 +508,8 @@ export function Ch45AbsoluteRent() {
         {lastRl && (
           <div className="v3-ch45-preview">
             <strong>
-              Saved — max&nbsp;{lastRl.max_rent_bp}&nbsp;bp,
-              actual&nbsp;{lastRl.actual_rent_bp}&nbsp;bp,
+              Saved — max&nbsp;{lastRl.max_rent_labour_minutes}&nbsp;min,
+              actual&nbsp;{lastRl.actual_rent_labour_minutes}&nbsp;min,
               at limit:&nbsp;{lastRl.is_at_limit ? "yes" : "no"}
             </strong>
             <span className="v3-ch45-hint">ID: {lastRl.id}</span>
@@ -497,8 +521,8 @@ export function Ch45AbsoluteRent() {
               <thead>
                 <tr>
                   <th>ID</th>
-                  <th>Max rent (bp)</th>
-                  <th>Actual rent (bp)</th>
+                  <th>Max rent (min)</th>
+                  <th>Actual rent (min)</th>
                   <th>At limit?</th>
                 </tr>
               </thead>
@@ -506,13 +530,42 @@ export function Ch45AbsoluteRent() {
                 {rentLimits.map((l) => (
                   <tr key={l.id}>
                     <td title={l.id}>{l.id.slice(0, 8)}&hellip;</td>
-                    <td>{l.max_rent_bp}</td>
-                    <td>{l.actual_rent_bp}</td>
+                    <td>{l.max_rent_labour_minutes}</td>
+                    <td>{l.actual_rent_labour_minutes}</td>
                     <td>{l.is_at_limit ? "yes" : "no"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </section>
+
+      {/* Section 5 — General rate of profit after the rent is withdrawn */}
+      <section className="v3-ch45-section" aria-label="General rate after absolute rent">
+        <h4>5. General rate of profit after the rent</h4>
+        <p className="v3-ch45-subintro">
+          The chapter&apos;s two capitals, 85c&nbsp;+&nbsp;15v and 75c&nbsp;+&nbsp;25v at a
+          rate of surplus-value of 100&nbsp;%. What landed property takes as rent does not
+          enter the general rate; what it leaves does.
+        </p>
+        <div className="v3-ch45-form">
+          <label>
+            Rent taken (empty = the whole excess of 10)
+            <input type="number" min={0} value={geTaken} onChange={(e) => setGeTaken(e.target.value)} />
+          </label>
+        </div>
+        <button className="v3-ch45-btn" onClick={handleComputeExclusion}>
+          Compute general rate
+        </button>
+        {geError && <p className="v3-ch45-error">{geError}</p>}
+        {geResult && (
+          <div className="v3-ch45-preview">
+            <strong>
+              General rate&nbsp;{formatBp(geResult.general_rate_bp)}, rent&nbsp;
+              {geResult.rent_labour_minutes}, left to equalisation&nbsp;
+              {geResult.equalised_excess_labour_minutes}
+            </strong>
           </div>
         )}
       </section>

@@ -203,7 +203,7 @@ func TestCreateAbsoluteRent_Bounds(t *testing.T) {
 func TestCreateAbsoluteRentLimit_AboveMax_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newAbsoluteRentTestServer(t)
-	res, err := http.Post(ts.URL+"/v1/rent/rent-limits", "application/json", strings.NewReader(`{"max_rent_bp":20,"actual_rent_bp":21}`))
+	res, err := http.Post(ts.URL+"/v1/rent/rent-limits", "application/json", strings.NewReader(`{"max_rent_labour_minutes":20,"actual_rent_labour_minutes":21}`))
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -341,7 +341,7 @@ func TestCreateAbsoluteRentLimit_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newAbsoluteRentTestServer(t)
 
-	body := `{"max_rent_bp":20,"actual_rent_bp":20}`
+	body := `{"max_rent_labour_minutes":20,"actual_rent_labour_minutes":20}`
 	res, err := http.Post(ts.URL+"/v1/rent/rent-limits", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -361,7 +361,7 @@ func TestCreateAbsoluteRentLimit_HappyPath(t *testing.T) {
 		t.Error("response id must be non-empty")
 	}
 	if !saved.IsAtLimit {
-		t.Error("is_at_limit must be true when actual_rent_bp == max_rent_bp")
+		t.Error("is_at_limit must be true when actual_rent_labour_minutes == max_rent_labour_minutes")
 	}
 }
 

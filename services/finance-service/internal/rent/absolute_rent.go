@@ -2,7 +2,8 @@
 // rent because agriculture has a LOWER organic composition of capital than the
 // social average, so its products sell above the price of production (near value),
 // generating surplus-value above average profit; landed property captures it.
-// Units: composition/rate in bp (10000=100%); value/price in LabourMinutes.
+// Units: composition shares and rates in bp (10000=100%); value, price and rent,
+// including the limit on rent, in LabourMinutes.
 package rent
 
 import (
@@ -26,7 +27,7 @@ var (
 
 	// ErrAbsoluteRentAboveLimit is returned when a limit record's actual rent is
 	// above its maximum.
-	ErrAbsoluteRentAboveLimit = errors.New("rent: actual_rent_bp must not exceed max_rent_bp")
+	ErrAbsoluteRentAboveLimit = errors.New("rent: actual_rent_labour_minutes must not exceed max_rent_labour_minutes")
 )
 
 type AgriculturalCompositionID string
@@ -106,22 +107,28 @@ func NewAbsoluteRentLimitID() AbsoluteRentLimitID {
 }
 
 // AbsoluteRentLimit bounds absolute rent by the value–price gap: actual <= max,
-// and IsAtLimit = (actual == max).
+// and IsAtLimit = (actual == max). Both are in LabourMinutes, the unit of the gap.
 type AbsoluteRentLimit struct {
-	ID           AbsoluteRentLimitID `json:"id"`
-	MaxRentBP    int64               `json:"max_rent_bp"`
-	ActualRentBP int64               `json:"actual_rent_bp"`
-	IsAtLimit    bool                `json:"is_at_limit"`
-	CreatedAt    time.Time           `json:"created_at"`
+	ID                      AbsoluteRentLimitID `json:"id"`
+	MaxRentLabourMinutes    int64               `json:"max_rent_labour_minutes"`
+	ActualRentLabourMinutes int64               `json:"actual_rent_labour_minutes"`
+	IsAtLimit               bool                `json:"is_at_limit"`
+	CreatedAt               time.Time           `json:"created_at"`
 }
 
 // NewAbsoluteRentLimit builds a limit record, or returns
 // ErrAbsoluteRentAboveLimit when the actual rent is above the maximum.
-func NewAbsoluteRentLimit(maxRentBP, actualRentBP int64) (AbsoluteRentLimit, error) {
-	if actualRentBP > maxRentBP {
+func NewAbsoluteRentLimit(maxRent, actualRent int64) (AbsoluteRentLimit, error) {
+	if actualRent > maxRent {
 		return AbsoluteRentLimit{}, ErrAbsoluteRentAboveLimit
 	}
-	return AbsoluteRentLimit{MaxRentBP: maxRentBP, ActualRentBP: actualRentBP, IsAtLimit: actualRentBP == maxRentBP}, nil
+	return AbsoluteRentLimit{MaxRentLabourMinutes: maxRent, ActualRentLabourMinutes: actualRent, IsAtLimit: actualRent == maxRent}, nil
+}
+
+// ToEqualisation is the part of the excess surplus-value landed property does not
+// take, which "will always enter into the general equalisation".
+func (a AbsoluteRent) ToEqualisation() int64 {
+	return max(0, a.SurplusValueLabourMinutes-a.AverageProfitLabourMinutes-a.AbsoluteRentLabourMinutes)
 }
 
 // ComputeAbsoluteRent returns the largest absolute rent a capital of the given

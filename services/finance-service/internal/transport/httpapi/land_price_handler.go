@@ -12,6 +12,8 @@ type createBuildingSiteRentRequest struct {
 	LocationGrade           int    `json:"location_grade"`
 	AnnualRentLabourMinutes int64  `json:"annual_rent_labour_minutes"`
 	LeaseTermYears          int    `json:"lease_term_years"`
+	// ImprovedAnnualRentLabourMinutes is what the laid-out site yields.
+	ImprovedAnnualRentLabourMinutes int64 `json:"improved_annual_rent_labour_minutes,omitempty"`
 }
 
 // CreateBuildingSiteRent handles POST /v1/rent/building-rents.
@@ -43,6 +45,12 @@ func (h *Handler) CreateBuildingSiteRent(w http.ResponseWriter, r *http.Request)
 		LocationGrade:           req.LocationGrade,
 		AnnualRentLabourMinutes: req.AnnualRentLabourMinutes,
 		LeaseTermYears:          req.LeaseTermYears,
+
+		ImprovedAnnualRentLabourMinutes: req.ImprovedAnnualRentLabourMinutes,
+	}
+	if err := rec.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	saved, err := h.Store.CreateBuildingSiteRent(r.Context(), rec)
 	if err != nil {
@@ -203,10 +211,18 @@ type createLandPriceScenarioRequest struct {
 	NewAnnualRentBP   int64  `json:"new_annual_rent_bp"`
 	OldInterestRateBP int64  `json:"old_interest_rate_bp"`
 	NewInterestRateBP int64  `json:"new_interest_rate_bp"`
-	OldLandPriceBP    int64  `json:"old_land_price_bp"`
+	// Interest on capital incorporated in the land (case 2).
+	OldIncorporatedInterestBP int64 `json:"old_incorporated_interest_bp,omitempty"`
+	NewIncorporatedInterestBP int64 `json:"new_incorporated_interest_bp,omitempty"`
+	// Price of the product (cases 3 and 5) and capital on the land (case 4).
+	OldProductPriceBP int64 `json:"old_product_price_bp,omitempty"`
+	NewProductPriceBP int64 `json:"new_product_price_bp,omitempty"`
+	OldCapitalBP      int64 `json:"old_capital_bp,omitempty"`
+	NewCapitalBP      int64 `json:"new_capital_bp,omitempty"`
 }
 
-// CreateLandPriceScenario handles POST /v1/rent/land-price-scenarios.
+// CreateLandPriceScenario handles POST /v1/rent/land-price-scenarios. Both land
+// prices are capitalised server-side, and the figures must fit the case.
 // Returns 400 on bad JSON, 422 on invalid fields, 201 + Location on success.
 func (h *Handler) CreateLandPriceScenario(w http.ResponseWriter, r *http.Request) {
 	var req createLandPriceScenarioRequest
@@ -222,42 +238,35 @@ func (h *Handler) CreateLandPriceScenario(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusUnprocessableEntity, "parcel_id must not be empty")
 		return
 	}
-	if req.NewInterestRateBP <= 0 {
-		writeError(w, http.StatusUnprocessableEntity, "new_interest_rate_bp must be > 0")
-		return
+	// The bound keeps rent + incorporated interest, x 10,000, inside int64.
+	const maxFigure = 100_000_000_000_000
+	for _, v := range []int64{
+		req.OldAnnualRentBP, req.NewAnnualRentBP, req.OldIncorporatedInterestBP, req.NewIncorporatedInterestBP,
+		req.OldProductPriceBP, req.NewProductPriceBP, req.OldCapitalBP, req.NewCapitalBP,
+	} {
+		if v < 0 || v > maxFigure {
+			writeError(w, http.StatusUnprocessableEntity, "money figures must be between 0 and 100000000000000")
+			return
+		}
 	}
-	if req.OldInterestRateBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "old_interest_rate_bp must be >= 0")
-		return
-	}
-	if req.OldAnnualRentBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "old_annual_rent_bp must be >= 0")
-		return
-	}
-	if req.NewAnnualRentBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "new_annual_rent_bp must be >= 0")
-		return
-	}
-	if req.OldLandPriceBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "old_land_price_bp must be >= 0")
-		return
-	}
-	// Law L-M3 lives in package capitalise; its guard errors (overflow of
-	// rent x 10,000, non-positive rate) are the caller's 422, never a silent 0.
-	newLandPrice, err := rent.CapitalisedLandPrice(req.NewAnnualRentBP, req.NewInterestRateBP)
+	// Law L-M3 lives in package capitalise; its guard errors are the caller's 422.
+	rec, err := rent.NewLandPriceScenario(rent.LandPriceScenario{
+		Kind:                      rent.LandPriceScenarioKind(req.Kind),
+		ParcelID:                  req.ParcelID,
+		OldAnnualRentBP:           req.OldAnnualRentBP,
+		NewAnnualRentBP:           req.NewAnnualRentBP,
+		OldInterestRateBP:         req.OldInterestRateBP,
+		NewInterestRateBP:         req.NewInterestRateBP,
+		OldIncorporatedInterestBP: req.OldIncorporatedInterestBP,
+		NewIncorporatedInterestBP: req.NewIncorporatedInterestBP,
+		OldProductPriceBP:         req.OldProductPriceBP,
+		NewProductPriceBP:         req.NewProductPriceBP,
+		OldCapitalBP:              req.OldCapitalBP,
+		NewCapitalBP:              req.NewCapitalBP,
+	})
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
-	}
-	rec := rent.LandPriceScenario{
-		Kind:              rent.LandPriceScenarioKind(req.Kind),
-		ParcelID:          req.ParcelID,
-		OldAnnualRentBP:   req.OldAnnualRentBP,
-		NewAnnualRentBP:   req.NewAnnualRentBP,
-		OldInterestRateBP: req.OldInterestRateBP,
-		NewInterestRateBP: req.NewInterestRateBP,
-		OldLandPriceBP:    req.OldLandPriceBP,
-		NewLandPriceBP:    newLandPrice,
 	}
 	saved, err := h.Store.CreateLandPriceScenario(r.Context(), rec)
 	if err != nil {

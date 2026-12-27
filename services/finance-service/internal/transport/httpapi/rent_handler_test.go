@@ -31,9 +31,9 @@ func newRentTestServer(t *testing.T) (*httptest.Server, *store.Memory) {
 }
 
 // validParcelBody returns a minimal valid create-parcel JSON body.
-// Fixture: fertility grade 2 Highland parcel owned by the Duke of Sutherland.
+// Fixture: fertility grade 2 Highland parcel owned by an illustrative landowner.
 func validParcelBody() string {
-	return `{"owner_id":"duke-of-sutherland-0001","fertility_grade":2,"area_hectares":50,"location":"Sutherland, Scotland"}`
+	return `{"owner_id":"illustrative-landowner-01","fertility_grade":2,"area_hectares":50,"location":"Illustrative tenant-farm"}`
 }
 
 // validRentBody returns a minimal valid create-rent JSON body.
@@ -80,7 +80,7 @@ func TestCreateLandParcel_FertilityGradeOutOfRange(t *testing.T) {
 	ts, _ := newRentTestServer(t)
 
 	// fertility_grade=5 is outside [1,4]
-	body := `{"owner_id":"duke-of-sutherland-0001","fertility_grade":5,"area_hectares":50,"location":"Sutherland"}`
+	body := `{"owner_id":"illustrative-landowner-01","fertility_grade":5,"area_hectares":50,"location":"Illustrative parcel"}`
 	res, err := http.Post(ts.URL+"/v1/rent/parcels", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -200,7 +200,7 @@ func TestCreateGroundRent_Valid(t *testing.T) {
 	t.Parallel()
 	ts, _ := newRentTestServer(t)
 
-	body := validRentBody("duke-of-sutherland-0001", "highland-tenant-farmer-01")
+	body := validRentBody("illustrative-landowner-01", "highland-tenant-farmer-01")
 	res, err := http.Post(ts.URL+"/v1/rent/rents", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)

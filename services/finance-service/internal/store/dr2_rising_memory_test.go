@@ -17,7 +17,7 @@ func ch43RisingOutcome() rent.RisingPriceDR2Outcome {
 	return rent.RisingPriceDR2Outcome{
 		Variant:               rent.RisingPriceEventualityBVariant1,
 		TotalCapitalShillings: 600,
-		TotalRentShillings:    450,
+		TotalRentPence:        450,
 		TotalOutputBushels:    156,
 		PricePerBushelPence:   90,
 	}
@@ -36,7 +36,7 @@ func ch43EngelsEntry() rent.EngelsTableEntry {
 		TableNumber:      11,
 		SoilGradeLabel:   "A",
 		OutputBushels:    300,
-		RentShillings:    0,
+		RentPence:        0,
 		CapitalShillings: 100,
 	}
 }
