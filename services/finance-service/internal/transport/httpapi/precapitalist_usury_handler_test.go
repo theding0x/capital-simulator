@@ -12,13 +12,13 @@ import (
 // ── POST /v1/credit/usurers-capital ──────────────────────────────────────────
 
 // TestCreateUsurersCapital_AncientRome verifies the Ancient Rome fixture
-// (StageAntiquity, no wage labour, rate=4800 bp) → 201, Location set,
+// (StageAntiquity, no wage labour, rate unstated) → 201, Location set,
 // borrowers is a JSON array of length 2.
 func TestCreateUsurersCapital_AncientRome(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Ancient Roman Usury","stage":1,"wage_labour":false,"borrowers":["plebeians","nobles"],"interest_rate_bp":4800,"subordinated_to":"","description":"Usury in ancient Rome."}`
+	body := `{"name":"Ancient Roman Usury","stage":1,"wage_labour":false,"borrowers":["plebeians","nobles"],"interest_rate_bp":null,"subordinated_to":"","description":"Usury in ancient Rome."}`
 	res, err := http.Post(ts.URL+"/v1/credit/usurers-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -35,6 +35,9 @@ func TestCreateUsurersCapital_AncientRome(t *testing.T) {
 	var u credit.UsurersCapital
 	if err := json.NewDecoder(res.Body).Decode(&u); err != nil {
 		t.Fatalf("decode: %v", err)
+	}
+	if u.InterestRateBP != nil {
+		t.Errorf("InterestRateBP: got %d, want null (unstated)", *u.InterestRateBP)
 	}
 	if u.ID.IsZero() {
 		t.Error("ID must be set")
@@ -162,7 +165,7 @@ func TestListUsurersCapitals_PostThenList(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Ancient Roman Usury","stage":1,"wage_labour":false,"borrowers":["plebeians","nobles"],"interest_rate_bp":4800,"subordinated_to":"","description":"Rome."}`
+	body := `{"name":"Ancient Roman Usury","stage":1,"wage_labour":false,"borrowers":["plebeians","nobles"],"interest_rate_bp":null,"subordinated_to":"","description":"Rome."}`
 	createRes, err := http.Post(ts.URL+"/v1/credit/usurers-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -203,7 +206,7 @@ func TestGetUsurersCapital_PostThenGetByID(t *testing.T) {
 	t.Parallel()
 	ts, _ := newFinanceTestServer(t)
 
-	body := `{"name":"Medieval Church Usury","stage":2,"wage_labour":false,"borrowers":["peasants","feudal lords"],"interest_rate_bp":2400,"subordinated_to":"","description":"Medieval usury."}`
+	body := `{"name":"Medieval Church Usury","stage":2,"wage_labour":false,"borrowers":["peasants","feudal lords"],"interest_rate_bp":2000,"subordinated_to":"","description":"Medieval usury."}`
 	createRes, err := http.Post(ts.URL+"/v1/credit/usurers-capital", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -237,8 +240,8 @@ func TestGetUsurersCapital_PostThenGetByID(t *testing.T) {
 	if fetched.Stage != created.Stage {
 		t.Errorf("Stage mismatch: got %d, want %d", fetched.Stage, created.Stage)
 	}
-	if fetched.InterestRateBP != 2400 {
-		t.Errorf("InterestRateBP: got %d, want 2400", fetched.InterestRateBP)
+	if fetched.InterestRateBP == nil || *fetched.InterestRateBP != 2000 {
+		t.Errorf("InterestRateBP: got %v, want 2000", fetched.InterestRateBP)
 	}
 }
 

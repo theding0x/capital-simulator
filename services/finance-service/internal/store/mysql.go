@@ -4306,7 +4306,7 @@ func scanUsurersCapital(s rowScanner) (credit.UsurersCapital, error) {
 		stage          int64
 		wageLabour     bool
 		borrowersStr   string
-		interestRateBP int64
+		interestRateBP *int64
 		subordinatedTo string
 		description    string
 		createdAt      time.Time

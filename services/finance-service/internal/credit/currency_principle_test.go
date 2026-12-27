@@ -249,9 +249,21 @@ func TestNewGoldDrain_ExportOk(t *testing.T) {
 	}
 }
 
+// An internal drain leaves the reserve without leaving the country.
+func TestNewGoldDrain_Domestic(t *testing.T) {
+	t.Parallel()
+	gd, err := NewGoldDrain(500_000, false, "Gold drawn into domestic circulation and hoards.")
+	if err != nil {
+		t.Fatalf("internal drain must be allowed: %v", err)
+	}
+	if gd.IsExport || gd.Amount != 500_000 {
+		t.Errorf("got %+v, want a 500000 non-export drain", gd)
+	}
+}
+
 func TestNewGoldDrain_ZeroAmount(t *testing.T) {
 	t.Parallel()
-	gd, err := NewGoldDrain(0, false, "no movement")
+	gd, err := NewGoldDrain(0, false, "no internal drain")
 	if err != nil {
 		t.Fatalf("amount=0 must be allowed: %v", err)
 	}

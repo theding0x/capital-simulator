@@ -19,6 +19,9 @@ import (
 // All identifiers carry the ch36 prefix to prevent collisions with other
 // chapter fixtures in the shared package.
 
+// rateBP returns a stated interest rate.
+func rateBP(v int64) *int64 { return &v }
+
 func ch36FixtureAncientRome(t *testing.T) UsurersCapital {
 	t.Helper()
 	u, err := NewUsurersCapital(
@@ -26,7 +29,7 @@ func ch36FixtureAncientRome(t *testing.T) UsurersCapital {
 		StageAntiquity,
 		false,
 		[]string{"plebeians", "small producers", "nobles"},
-		0,
+		nil,
 		"",
 		"Usury in ancient Rome; rate unstated by Marx.",
 	)
@@ -43,7 +46,7 @@ func ch36FixtureMedieval(t *testing.T) UsurersCapital {
 		StageMediaeval,
 		false,
 		[]string{"peasants", "petty producers", "feudal lords"},
-		2000,
+		rateBP(2000),
 		"",
 		"Medieval usury under feudalism, usually not above 20% p.a. (Ch. 36 l.183).",
 	)
@@ -60,7 +63,7 @@ func ch36FixtureSubordinated(t *testing.T) UsurersCapital {
 		StageSubordinated,
 		true,
 		[]string{"industrial capitalists", "commercial capitalists"},
-		800,
+		rateBP(800),
 		"industrial_capital",
 		"Usury subordinated under industrial capital via banking system.",
 	)
@@ -132,8 +135,8 @@ func TestCh36NewUsurersCapital_AncientRome_Ok(t *testing.T) {
 	if len(u.Borrowers) != 3 {
 		t.Errorf("Borrowers length: got %d, want 3", len(u.Borrowers))
 	}
-	if u.InterestRateBP != 0 {
-		t.Errorf("InterestRateBP: got %d, want 0 (unstated)", u.InterestRateBP)
+	if u.InterestRateBP != nil {
+		t.Errorf("InterestRateBP: got %d, want nil (unstated)", *u.InterestRateBP)
 	}
 	if u.SubordinatedTo != "" {
 		t.Errorf("SubordinatedTo: got %q, want empty", u.SubordinatedTo)
@@ -156,8 +159,8 @@ func TestCh36NewUsurersCapital_Medieval_Ok(t *testing.T) {
 	if u.WageLabour {
 		t.Error("WageLabour: got true, want false for StageMediaeval")
 	}
-	if u.InterestRateBP != 2000 {
-		t.Errorf("InterestRateBP: got %d, want 2000", u.InterestRateBP)
+	if u.InterestRateBP == nil || *u.InterestRateBP != 2000 {
+		t.Errorf("InterestRateBP: got %v, want 2000", u.InterestRateBP)
 	}
 }
 
@@ -170,8 +173,8 @@ func TestCh36NewUsurersCapital_Subordinated_Ok(t *testing.T) {
 	if !u.WageLabour {
 		t.Error("WageLabour: got false, want true for StageSubordinated")
 	}
-	if u.InterestRateBP != 800 {
-		t.Errorf("InterestRateBP: got %d, want 800", u.InterestRateBP)
+	if u.InterestRateBP == nil || *u.InterestRateBP != 800 {
+		t.Errorf("InterestRateBP: got %v, want 800", u.InterestRateBP)
 	}
 	if u.SubordinatedTo != "industrial_capital" {
 		t.Errorf("SubordinatedTo: got %q, want \"industrial_capital\"", u.SubordinatedTo)
@@ -182,7 +185,7 @@ func TestCh36NewUsurersCapital_Subordinated_Ok(t *testing.T) {
 
 func TestCh36NewUsurersCapital_InvalidStage_Errors(t *testing.T) {
 	t.Parallel()
-	_, err := NewUsurersCapital("bad", UsuryDevelopmentStage(0), false, nil, 100, "", "")
+	_, err := NewUsurersCapital("bad", UsuryDevelopmentStage(0), false, nil, rateBP(100), "", "")
 	if err != ErrInvalidUsuryStage {
 		t.Errorf("stage=0: got %v, want ErrInvalidUsuryStage", err)
 	}
@@ -190,7 +193,7 @@ func TestCh36NewUsurersCapital_InvalidStage_Errors(t *testing.T) {
 
 func TestCh36NewUsurersCapital_AntiquityWageLabour_Errors(t *testing.T) {
 	t.Parallel()
-	_, err := NewUsurersCapital("bad", StageAntiquity, true, nil, 100, "", "")
+	_, err := NewUsurersCapital("bad", StageAntiquity, true, nil, rateBP(100), "", "")
 	if err != ErrWageLabourInPreCapitalist {
 		t.Errorf("StageAntiquity+wageLabour=true: got %v, want ErrWageLabourInPreCapitalist", err)
 	}
@@ -198,7 +201,7 @@ func TestCh36NewUsurersCapital_AntiquityWageLabour_Errors(t *testing.T) {
 
 func TestCh36NewUsurersCapital_MediaevalWageLabour_Errors(t *testing.T) {
 	t.Parallel()
-	_, err := NewUsurersCapital("bad", StageMediaeval, true, nil, 100, "", "")
+	_, err := NewUsurersCapital("bad", StageMediaeval, true, nil, rateBP(100), "", "")
 	if err != ErrWageLabourInPreCapitalist {
 		t.Errorf("StageMediaeval+wageLabour=true: got %v, want ErrWageLabourInPreCapitalist", err)
 	}
@@ -207,7 +210,7 @@ func TestCh36NewUsurersCapital_MediaevalWageLabour_Errors(t *testing.T) {
 func TestCh36NewUsurersCapital_TransitionWageLabour_Ok(t *testing.T) {
 	t.Parallel()
 	// StageTransition allows wage labour — capitalism is emerging.
-	_, err := NewUsurersCapital("transition", StageTransition, true, nil, 500, "", "")
+	_, err := NewUsurersCapital("transition", StageTransition, true, nil, rateBP(500), "", "")
 	if err != nil {
 		t.Errorf("StageTransition+wageLabour=true must be allowed: %v", err)
 	}
@@ -215,7 +218,7 @@ func TestCh36NewUsurersCapital_TransitionWageLabour_Ok(t *testing.T) {
 
 func TestCh36NewUsurersCapital_NegativeRate_Errors(t *testing.T) {
 	t.Parallel()
-	_, err := NewUsurersCapital("bad", StageAntiquity, false, nil, -1, "", "")
+	_, err := NewUsurersCapital("bad", StageAntiquity, false, nil, rateBP(-1), "", "")
 	if err != ErrNegativeHistoricalRate {
 		t.Errorf("rate=-1: got %v, want ErrNegativeHistoricalRate", err)
 	}
@@ -223,7 +226,7 @@ func TestCh36NewUsurersCapital_NegativeRate_Errors(t *testing.T) {
 
 func TestCh36NewUsurersCapital_SubordinatedEmptySubordinatedTo_Errors(t *testing.T) {
 	t.Parallel()
-	_, err := NewUsurersCapital("bad", StageSubordinated, true, nil, 800, "", "")
+	_, err := NewUsurersCapital("bad", StageSubordinated, true, nil, rateBP(800), "", "")
 	if err != ErrMissingSubordination {
 		t.Errorf("StageSubordinated+subordinated_to=\"\": got %v, want ErrMissingSubordination", err)
 	}
@@ -232,7 +235,7 @@ func TestCh36NewUsurersCapital_SubordinatedEmptySubordinatedTo_Errors(t *testing
 func TestCh36NewUsurersCapital_SubordinatedMerchantCapital_Errors(t *testing.T) {
 	t.Parallel()
 	// Only "industrial_capital" is the admissible value.
-	_, err := NewUsurersCapital("bad", StageSubordinated, true, nil, 800, "merchant_capital", "")
+	_, err := NewUsurersCapital("bad", StageSubordinated, true, nil, rateBP(800), "merchant_capital", "")
 	if err != ErrMissingSubordination {
 		t.Errorf("StageSubordinated+subordinated_to=\"merchant_capital\": got %v, want ErrMissingSubordination", err)
 	}
@@ -241,7 +244,7 @@ func TestCh36NewUsurersCapital_SubordinatedMerchantCapital_Errors(t *testing.T) 
 func TestCh36NewUsurersCapital_AntiquityWithSubordinatedTo_Ok(t *testing.T) {
 	t.Parallel()
 	// subordinated_to is ignored (not checked) for early stages.
-	_, err := NewUsurersCapital("ancient", StageAntiquity, false, nil, 4800, "anything", "")
+	_, err := NewUsurersCapital("ancient", StageAntiquity, false, nil, nil, "anything", "")
 	if err != nil {
 		t.Errorf("StageAntiquity+subordinated_to=\"anything\" must be allowed: %v", err)
 	}
@@ -249,7 +252,7 @@ func TestCh36NewUsurersCapital_AntiquityWithSubordinatedTo_Ok(t *testing.T) {
 
 func TestCh36NewUsurersCapital_ZeroRate_Ok(t *testing.T) {
 	t.Parallel()
-	_, err := NewUsurersCapital("zero-rate", StageAntiquity, false, nil, 0, "", "")
+	_, err := NewUsurersCapital("zero-rate", StageAntiquity, false, nil, rateBP(0), "", "")
 	if err != nil {
 		t.Errorf("rate=0 must be allowed: %v", err)
 	}
@@ -257,17 +260,18 @@ func TestCh36NewUsurersCapital_ZeroRate_Ok(t *testing.T) {
 
 // ── NewHistoricalInterestRate ─────────────────────────────────────────────────
 
-func TestCh36NewHistoricalInterestRate_RomeFourtyEightPct_Ok(t *testing.T) {
+// Lindau 1348: "some local burghers took 216⅔%" (Ch. 36).
+func TestCh36NewHistoricalInterestRate_Lindau_Ok(t *testing.T) {
 	t.Parallel()
-	h, err := NewHistoricalInterestRate("Ancient Rome", 4800, "48% per annum usury in ancient Rome.")
+	h, err := NewHistoricalInterestRate("Lindau 1348", 21667, "Some local burghers took 216 2/3%.")
 	if err != nil {
-		t.Fatalf("rate=4800 must be allowed: %v", err)
+		t.Fatalf("rate=21667 must be allowed: %v", err)
 	}
-	if h.RateBP != 4800 {
-		t.Errorf("RateBP: got %d, want 4800", h.RateBP)
+	if h.RateBP != 21667 {
+		t.Errorf("RateBP: got %d, want 21667", h.RateBP)
 	}
-	if h.Period != "Ancient Rome" {
-		t.Errorf("Period: got %q, want %q", h.Period, "Ancient Rome")
+	if h.Period != "Lindau 1348" {
+		t.Errorf("Period: got %q, want %q", h.Period, "Lindau 1348")
 	}
 }
 
@@ -399,7 +403,7 @@ func TestMarxHistoricalInterestRates(t *testing.T) {
 // the seed records 0 = unstated, which the constructor accepts.
 func TestUsurersCapital_AntiquityRateUnstated(t *testing.T) {
 	t.Parallel()
-	if _, err := NewUsurersCapital("Ancient Roman Usury", StageAntiquity, false, nil, 0, "", "rate unstated"); err != nil {
+	if _, err := NewUsurersCapital("Ancient Roman Usury", StageAntiquity, false, nil, rateBP(0), "", "rate unstated"); err != nil {
 		t.Fatalf("rate 0 must be allowed for antiquity: %v", err)
 	}
 }

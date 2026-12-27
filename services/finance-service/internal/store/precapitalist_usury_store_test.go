@@ -11,7 +11,7 @@ import (
 
 // ch36UsurersCapital returns a valid UsurersCapital using the Ancient Rome
 // fixture (Marx, Vol. III Ch. 36): StageAntiquity, no wage labour,
-// borrowers = ["plebeians","small producers","nobles"], rate = 4800 bp.
+// borrowers = ["plebeians","small producers","nobles"], rate unstated.
 func ch36UsurersCapital(t *testing.T, name string) credit.UsurersCapital {
 	t.Helper()
 	u, err := credit.NewUsurersCapital(
@@ -19,9 +19,9 @@ func ch36UsurersCapital(t *testing.T, name string) credit.UsurersCapital {
 		credit.StageAntiquity,
 		false,
 		[]string{"plebeians", "small producers", "nobles"},
-		4800,
+		nil,
 		"",
-		"Usury in ancient Rome at rates of 48% p.a.",
+		"Usury in ancient Rome; Marx states no rate.",
 	)
 	if err != nil {
 		t.Fatalf("ch36UsurersCapital: %v", err)
@@ -57,8 +57,8 @@ func TestMemory_UsurersCapitalRoundTrip(t *testing.T) {
 	if created.WageLabour {
 		t.Error("WageLabour: got true, want false")
 	}
-	if created.InterestRateBP != 4800 {
-		t.Errorf("InterestRateBP: got %d, want 4800", created.InterestRateBP)
+	if created.InterestRateBP != nil {
+		t.Errorf("InterestRateBP: got %d, want nil (unstated)", *created.InterestRateBP)
 	}
 	if created.SubordinatedTo != "" {
 		t.Errorf("SubordinatedTo: got %q, want empty", created.SubordinatedTo)
@@ -81,7 +81,7 @@ func TestMemory_UsurersCapitalRoundTrip(t *testing.T) {
 		t.Errorf("WageLabour mismatch: got %v, want %v", got.WageLabour, created.WageLabour)
 	}
 	if got.InterestRateBP != created.InterestRateBP {
-		t.Errorf("InterestRateBP mismatch: got %d, want %d", got.InterestRateBP, created.InterestRateBP)
+		t.Errorf("InterestRateBP mismatch: got %v, want %v", got.InterestRateBP, created.InterestRateBP)
 	}
 	if got.SubordinatedTo != created.SubordinatedTo {
 		t.Errorf("SubordinatedTo mismatch: got %q, want %q", got.SubordinatedTo, created.SubordinatedTo)
@@ -132,7 +132,7 @@ func TestMemory_UsurersCapital_NilBorrowersRoundTrip(t *testing.T) {
 		credit.StageAntiquity,
 		false,
 		nil,
-		100,
+		nil,
 		"",
 		"",
 	)

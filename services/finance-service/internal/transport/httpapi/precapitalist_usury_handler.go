@@ -13,7 +13,7 @@ type createUsurersCapitalRequest struct {
 	Stage          int64    `json:"stage"`
 	WageLabour     bool     `json:"wage_labour"`
 	Borrowers      []string `json:"borrowers"`
-	InterestRateBP int64    `json:"interest_rate_bp"`
+	InterestRateBP *int64   `json:"interest_rate_bp"` // null or omitted = unstated
 	SubordinatedTo string   `json:"subordinated_to"`
 	Description    string   `json:"description"`
 }
