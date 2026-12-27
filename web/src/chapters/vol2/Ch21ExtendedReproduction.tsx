@@ -445,8 +445,9 @@ function MoneyRequirementWidget({ scheme, moneyReq }: MoneyRequirementProps) {
       <p className="ch21-section-title">Money Required to Circulate the Extended Commodity Mass</p>
       <p className="ch21-subtitle">
         Accumulation increases the commodity mass in circulation. The additional money
-        comes from the sources identified in Ch. 17: gold production, hoards, and
-        new credit instruments.
+        comes from the sources identified in Ch. 17: greater economy in the use of
+        money, hoards turned into circulation and, when these do not suffice, new
+        gold.
         {moneyReq ? " (from backend)" : " (local estimate)"}
       </p>
       <div className="ch21-money-table">
@@ -467,7 +468,7 @@ function MoneyRequirementWidget({ scheme, moneyReq }: MoneyRequirementProps) {
         At an unchanged velocity the money-stock grows in the same proportion as
         the product of both departments over the coming year: AdditionalMoney =
         base × (next product − product) ÷ product. Linked to Ch. 17: gold
-        production is the source of new money.
+        production is the only source of new money.
       </p>
     </div>
   );

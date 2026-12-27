@@ -209,35 +209,32 @@ function IndustryCard({
 // ── Widget 4 — Interruption effect ──────────────────────────────────────────
 
 function InterruptionTable() {
-  // Capitalist A: base n=10, s/v=100%; show effect of interruptions reducing n.
+  // Capitalist A: n=10, s/v=100%, on Marx's 50-week year. d weeks idle in the
+  // year leave n × (50 − d) / 50 turnovers (TurnoversAfterInterruption).
   const baseN = 10;
+  const yearWeeks = 50;
   const pcRate = 100;
-  const scenarios = [
-    { n: baseN, label: "No interruption (base)" },
-    { n: 8, label: "2-week interruption" },
-    { n: 6, label: "4-week interruption" },
-    { n: 4, label: "6-week interruption" },
-  ];
+  const idleWeeks = [0, 2, 4, 6, 25];
 
   return (
     <table className="ch16-interruption-table">
       <thead>
         <tr>
-          <th>Scenario</th>
+          <th>Idle time in the year</th>
           <th>n</th>
           <th>Annual rate</th>
           <th>Lost surplus</th>
         </tr>
       </thead>
       <tbody>
-        {scenarios.map(({ n, label }) => {
-          const annual = n * pcRate;
-          const lost = (baseN - n) * pcRate;
+        {idleWeeks.map((d) => {
+          const n = (baseN * (yearWeeks - d)) / yearWeeks;
+          const lost = (baseN * d * pcRate) / yearWeeks;
           return (
-            <tr key={n} className={n === baseN ? "ch16-base" : undefined}>
-              <td>{label}</td>
+            <tr key={d} className={d === 0 ? "ch16-base" : undefined}>
+              <td>{d === 0 ? "No interruption (base)" : `${d} weeks`}</td>
               <td>{n}</td>
-              <td>{annual}%</td>
+              <td>{n * pcRate}%</td>
               <td>{lost > 0 ? `−${lost}%` : "—"}</td>
             </tr>
           );

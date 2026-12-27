@@ -199,7 +199,36 @@ func (m *Memory) CreateMultiPeriodScheme(_ context.Context, mp repro.MultiPeriod
 	}
 	m.extendedRepro.mu.Lock()
 	defer m.extendedRepro.mu.Unlock()
+	return m.createMultiPeriodLocked(mp)
+}
 
+func (m *Memory) ProjectMultiPeriodScheme(_ context.Context, mp repro.MultiPeriodScheme, initialID repro.ExtendedReproductionSchemeID, years int64) (repro.MultiPeriodScheme, error) {
+	if mp.ID == "" {
+		mp.ID = repro.NewMultiPeriodSchemeID()
+	}
+	m.extendedRepro.mu.Lock()
+	defer m.extendedRepro.mu.Unlock()
+	row, ok := m.extendedRepro.schemes[initialID]
+	if !ok {
+		return repro.MultiPeriodScheme{}, ErrNotFound
+	}
+	projected, err := repro.ProjectExtendedYears(assembleExtendedScheme(row), years)
+	if err != nil {
+		return repro.MultiPeriodScheme{}, err
+	}
+	mp.SchemeIDs = []repro.ExtendedReproductionSchemeID{initialID}
+	for _, y := range projected {
+		s := y.Next
+		s.DepartmentI, s.DepartmentII = nil, nil
+		m.extendedRepro.schemes[s.ID] = extendedReproSchemeRow{scheme: s, deptI: y.Next.DepartmentI, deptII: y.Next.DepartmentII}
+		m.extendedRepro.reinvestments[s.ID] = []repro.Reinvestment{y.ReinvestmentI, y.ReinvestmentII}
+		mp.SchemeIDs = append(mp.SchemeIDs, s.ID)
+	}
+	return m.createMultiPeriodLocked(mp)
+}
+
+// createMultiPeriodLocked must be called with the write lock held.
+func (m *Memory) createMultiPeriodLocked(mp repro.MultiPeriodScheme) (repro.MultiPeriodScheme, error) {
 	// Verify all linked schemes exist and collect them.
 	schemes := make([]repro.ExtendedReproductionScheme, len(mp.SchemeIDs))
 	for i, sid := range mp.SchemeIDs {

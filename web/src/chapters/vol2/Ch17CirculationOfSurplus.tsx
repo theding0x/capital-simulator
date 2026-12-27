@@ -31,6 +31,8 @@ function basisPointsPct(bp: number): string {
 const SOURCES: { key: string; label: string }[] = [
   { key: "capitalist_consumption", label: "Capitalists' own consumption" },
   { key: "capitalised_surplus",    label: "Capitalised surplus (accumulation)" },
+  { key: "money_economy",          label: "Economy in the use of money" },
+  { key: "hoard_release",          label: "Hoard turned into circulation" },
   { key: "gold_production",        label: "Gold production" },
   { key: "credit",                 label: "Credit / deferred realisation" },
   { key: "foreign_trade",          label: "Foreign trade (external market)" },
@@ -104,6 +106,12 @@ function FlowDiagram() {
         The capitalists throw into circulation both the £5,000 and the money they
         spend on their own consumption, and it is with the latter that the £1,000
         of surplus-value is realised.
+      </p>
+      <p className="ch17-flow-note">
+        Where accumulation calls for more money, it comes first from greater
+        economy in the use of the money already circulating and from hoards
+        turned into a circulating medium. Only when these do not suffice must
+        additional gold be produced.
       </p>
     </div>
   );

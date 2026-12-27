@@ -5,13 +5,20 @@
 // year? Individual-capital analysis cannot answer this — the answer only
 // becomes possible when we treat the total social capital as a whole.
 //
-// The chapter identifies five possible sources through which surplus-value
-// can be realised:
+// The mechanisms recorded here are:
 //   - capitalist consumption (revenue expenditure)
 //   - capitalised surplus (re-investment)
+//   - economy in the use of the circulating money (§II)
+//   - hoards turned into a circulating medium (§II)
 //   - gold production (the only source of new money)
 //   - foreign trade (abstracted away in Vol. II)
 //   - credit (defers realisation; creates a matching claim)
+//
+// Under accumulation (§II) the additional money "must be secured either by
+// greater economy in the use of the circulating quantity of money" or "by the
+// transformation of money from the form of a hoard into that of a circulating
+// medium"; "When all these measures do not suffice, additional gold must be
+// produced".
 //
 // Marx answers the question in Ch. 17 itself. The money needed to circulate
 // commodities does not depend on whether their value was produced
@@ -107,6 +114,15 @@ const (
 	// foreign-exchange inflows. Abstracted away in Vol. II (always 0).
 	SourceForeignTrade RealisationSource = "foreign_trade"
 
+	// SourceMoneyEconomy — greater economy in the use of the money already
+	// circulating: payments balanced against each other, the same coins made to
+	// circulate faster (§II).
+	SourceMoneyEconomy RealisationSource = "money_economy"
+
+	// SourceHoardRelease — money passes from the form of a hoard into that of a
+	// circulating medium, including idle reserve funds (§II).
+	SourceHoardRelease RealisationSource = "hoard_release"
+
 	// SourceGoldProduction — production of gold (the money commodity) is the
 	// only source of new money. It does not follow that the social money-stock
 	// grows by what is produced: in Marx's simple-reproduction case the annual
@@ -124,6 +140,8 @@ var validSources = map[RealisationSource]bool{
 	SourceCapitalistConsumption: true,
 	SourceCapitalisedSurplus:    true,
 	SourceForeignTrade:          true,
+	SourceMoneyEconomy:          true,
+	SourceHoardRelease:          true,
 	SourceGoldProduction:        true,
 	SourceCredit:                true,
 }
