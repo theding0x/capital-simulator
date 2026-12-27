@@ -62,14 +62,6 @@
   color: var(--ink);
 }
 
-.v3-ch47-checkbox-label {
-  flex-direction: row !important;
-  align-items: center;
-  gap: 0.4rem !important;
-  min-width: unset !important;
-  cursor: pointer;
-}
-
 .v3-ch47-hint {
   font-size: 0.78rem;
   color: var(--ink-muted);

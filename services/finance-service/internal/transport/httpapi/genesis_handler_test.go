@@ -4,9 +4,10 @@
 // Fixtures drawn from Marx, Capital Vol. III Ch. 47:
 //   - RentHistoricalForm stage 1: labour-rent, Normandy, 10th–13th c.
 //   - HistoricalRentTransition: labour-rent (1) → product-rent (2);
-//     from_stage must be strictly less than to_stage.
-//   - SmallPeasantProduction: rent=2, profit=1, wages=3 → server computes
-//     total_income_bp=6 (the peasant's undifferentiated gross return).
+//     from_stage must be strictly less than to_stage
+//     (except money-rent into peasant freehold, to_stage 0).
+//   - SmallPeasantProduction: illustrative split → server computes
+//     total_income_bp=10000 (shares of the whole income; illustrative).
 package httpapi
 
 import (
@@ -196,12 +197,12 @@ func TestCreateHistoricalRentTransition_InvalidFromStage_Returns422(t *testing.T
 // ── POST /v1/rent/small-peasant-productions ───────────────────────────────────
 
 // TestCreateSmallPeasantProduction_HappyPath: rent=2, profit=1, wages=3 →
-// 201; server computes total_income_bp=6.
+// 201; server computes total_income_bp=10000.
 func TestCreateSmallPeasantProduction_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newGenesisTestServer(t)
 
-	body := `{"parcel_id":"normandy-plot","rent_component_bp":2,"profit_component_bp":1,"wages_component_bp":3,"is_conflated":true}`
+	body := `{"parcel_id":"normandy-plot","rent_component_bp":3333,"profit_component_bp":1667,"wages_component_bp":5000,"landowner_id":"p","capitalist_id":"p","labourer_id":"p"}`
 	res, err := http.Post(ts.URL+"/v1/rent/small-peasant-productions", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -220,9 +221,11 @@ func TestCreateSmallPeasantProduction_HappyPath(t *testing.T) {
 	if saved.ID == "" {
 		t.Error("response id must be non-empty")
 	}
-	// Server must compute total_income_bp = rent + profit + wages = 6.
-	if saved.TotalIncomeBP != 6 {
-		t.Errorf("total_income_bp = %d, want 6 (server-computed 2+1+3)", saved.TotalIncomeBP)
+	if saved.TotalIncomeBP != 10000 {
+		t.Errorf("total_income_bp = %d, want 10000", saved.TotalIncomeBP)
+	}
+	if !saved.IsConflated || saved.LandownerID != "p" {
+		t.Errorf("one person in all three roles: conflated = %v, landowner = %q", saved.IsConflated, saved.LandownerID)
 	}
 }
 
@@ -231,7 +234,7 @@ func TestCreateSmallPeasantProduction_EmptyParcelID_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newGenesisTestServer(t)
 
-	body := `{"parcel_id":"","rent_component_bp":2,"profit_component_bp":1,"wages_component_bp":3,"is_conflated":true}`
+	body := `{"parcel_id":"","rent_component_bp":3333,"profit_component_bp":1667,"wages_component_bp":5000,"landowner_id":"p","capitalist_id":"p","labourer_id":"p"}`
 	res, err := http.Post(ts.URL+"/v1/rent/small-peasant-productions", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -249,7 +252,7 @@ func TestCreateSmallPeasantProduction_NegativeRentComponent_Returns422(t *testin
 	t.Parallel()
 	ts, _ := newGenesisTestServer(t)
 
-	body := `{"parcel_id":"normandy-plot","rent_component_bp":-1,"profit_component_bp":1,"wages_component_bp":3,"is_conflated":true}`
+	body := `{"parcel_id":"normandy-plot","rent_component_bp":-1,"profit_component_bp":5001,"wages_component_bp":5000,"landowner_id":"p","capitalist_id":"p","labourer_id":"p"}`
 	res, err := http.Post(ts.URL+"/v1/rent/small-peasant-productions", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -377,33 +380,71 @@ func TestCreateRentHistoricalForm_Stage4RequiresThreeClasses(t *testing.T) {
 	}
 }
 
-// TestCreateHistoricalRentTransition_OutcomeBranch: default is capitalist_tenancy;
-// peasant_freehold is stored; an unknown branch is 422.
+// TestCreateHistoricalRentTransition_OutcomeBranch: money-rent forks into
+// capitalist tenancy (the default to stage 4) or peasant freehold (to_stage 0).
 func TestCreateHistoricalRentTransition_OutcomeBranch(t *testing.T) {
 	t.Parallel()
 	ts, _ := newGenesisTestServer(t)
-	post := func(branch string) (*http.Response, rent.HistoricalRentTransition) {
-		extra := ""
-		if branch != "" {
-			extra = `,"outcome_branch":"` + branch + `"`
-		}
-		body := `{"from_stage":3,"to_stage":4,"preconditions":"p","driving_force":"d"` + extra + `}`
+	cases := []struct {
+		name, stages string
+		status       int
+		branch       string
+	}{
+		{"default tenancy", `"from_stage":3,"to_stage":4`, http.StatusCreated, rent.OutcomeCapitalistTenancy},
+		{"freehold", `"from_stage":3,"to_stage":0,"outcome_branch":"peasant_freehold"`, http.StatusCreated, rent.OutcomePeasantFreehold},
+		{"no branch before money-rent", `"from_stage":1,"to_stage":2`, http.StatusCreated, ""},
+		{"freehold as capitalist rent", `"from_stage":3,"to_stage":4,"outcome_branch":"peasant_freehold"`, http.StatusUnprocessableEntity, ""},
+		{"tenancy before money-rent", `"from_stage":1,"to_stage":2,"outcome_branch":"capitalist_tenancy"`, http.StatusUnprocessableEntity, ""},
+		{"to_stage omitted", `"from_stage":3`, http.StatusUnprocessableEntity, ""},
+		{"unknown branch", `"from_stage":3,"to_stage":4,"outcome_branch":"metayer"`, http.StatusUnprocessableEntity, ""},
+	}
+	for _, tc := range cases {
+		body := `{` + tc.stages + `,"preconditions":"p","driving_force":"d"}`
 		res, err := http.Post(ts.URL+"/v1/rent/historical-transitions", "application/json", strings.NewReader(body))
 		if err != nil {
-			t.Fatalf("post: %v", err)
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var got rent.HistoricalRentTransition
+		if res.StatusCode == http.StatusCreated {
+			if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+				t.Fatalf("%s: decode: %v", tc.name, err)
+			}
+		}
+		res.Body.Close()
+		if res.StatusCode != tc.status || got.OutcomeBranch != tc.branch {
+			t.Errorf("%s: status = %d branch = %q, want %d %q", tc.name, res.StatusCode, got.OutcomeBranch, tc.status, tc.branch)
+		}
+	}
+}
+
+// TestCreateSmallPeasantProduction_Invariants: shares that do not make up 10000
+// bp and unnamed parties are refused; distinct parties are stored unconflated.
+func TestCreateSmallPeasantProduction_Invariants(t *testing.T) {
+	t.Parallel()
+	ts, _ := newGenesisTestServer(t)
+	post := func(body string) (int, rent.SmallPeasantProduction) {
+		res, err := http.Post(ts.URL+"/v1/rent/small-peasant-productions", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST: %v", err)
 		}
 		defer res.Body.Close()
-		var got rent.HistoricalRentTransition
-		_ = json.NewDecoder(res.Body).Decode(&got)
-		return res, got
+		var out rent.SmallPeasantProduction
+		if res.StatusCode == http.StatusCreated {
+			if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+		}
+		return res.StatusCode, out
 	}
-	if res, got := post(""); res.StatusCode != http.StatusCreated || got.OutcomeBranch != rent.OutcomeCapitalistTenancy {
-		t.Errorf("default: status=%d branch=%q", res.StatusCode, got.OutcomeBranch)
+	const who = `,"landowner_id":"p","capitalist_id":"p","labourer_id":"p"}`
+	if code, _ := post(`{"parcel_id":"x","rent_component_bp":2,"profit_component_bp":1,"wages_component_bp":3` + who); code != http.StatusUnprocessableEntity {
+		t.Errorf("2+1+3: status = %d, want 422", code)
 	}
-	if res, got := post("peasant_freehold"); res.StatusCode != http.StatusCreated || got.OutcomeBranch != rent.OutcomePeasantFreehold {
-		t.Errorf("freehold: status=%d branch=%q", res.StatusCode, got.OutcomeBranch)
+	if code, _ := post(`{"parcel_id":"x","rent_component_bp":3333,"profit_component_bp":1667,"wages_component_bp":5000}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("no parties: status = %d, want 422", code)
 	}
-	if res, _ := post("metayer"); res.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("unknown branch: status=%d, want 422", res.StatusCode)
+	code, got := post(`{"parcel_id":"x","rent_component_bp":3333,"profit_component_bp":1667,"wages_component_bp":5000,"landowner_id":"lord","capitalist_id":"p","labourer_id":"p"}`)
+	if code != http.StatusCreated || got.IsConflated {
+		t.Errorf("small tenant: status = %d, conflated = %v; want 201, false", code, got.IsConflated)
 	}
 }

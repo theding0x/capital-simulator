@@ -5634,11 +5634,12 @@ export interface RentHistoricalForm { id: string; stage: RentFormStage; name: st
 /** The three distinct parties capitalist ground-rent (stage 4) presupposes; required for stage 4. */
 export interface ThreeClassSeparation { landowner_id: string; capitalist_id: string; labourer_id: string; }
 export interface CreateRentHistoricalFormInput { stage: RentFormStage; name: string; coercion_kind: string; surplus_form: string; example_region: string; example_period: string; classes?: ThreeClassSeparation; }
-export type OutcomeBranch = "capitalist_tenancy" | "peasant_freehold";
-export interface HistoricalRentTransition { id: string; from_stage: RentFormStage; to_stage: RentFormStage; preconditions: string; driving_force: string; outcome_branch: OutcomeBranch; created_at: string; }
-export interface CreateHistoricalRentTransitionInput { from_stage: RentFormStage; to_stage: RentFormStage; preconditions: string; driving_force: string; outcome_branch?: OutcomeBranch; }
-export interface SmallPeasantProduction { id: string; parcel_id: string; total_income_bp: number; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; is_conflated: boolean; created_at: string; }
-export interface CreateSmallPeasantProductionInput { parcel_id: string; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; is_conflated: boolean; }
+/** The fork out of money-rent; "" on every other transition. */
+export type OutcomeBranch = "capitalist_tenancy" | "peasant_freehold" | "";
+export interface HistoricalRentTransition { id: string; from_stage: RentFormStage; to_stage: RentFormStage | 0; preconditions: string; driving_force: string; outcome_branch: OutcomeBranch; created_at: string; }
+export interface CreateHistoricalRentTransitionInput { from_stage: RentFormStage; to_stage: RentFormStage | 0; preconditions: string; driving_force: string; outcome_branch?: OutcomeBranch; }
+export interface SmallPeasantProduction { id: string; parcel_id: string; landowner_id: string; capitalist_id: string; labourer_id: string; total_income_bp: number; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; is_conflated: boolean; created_at: string; }
+export interface CreateSmallPeasantProductionInput extends ThreeClassSeparation { parcel_id: string; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; }
 
 // Vol. III Ch. 48 — The Trinity Formula
 export type RevenueSourceKind = 1 | 2 | 3;

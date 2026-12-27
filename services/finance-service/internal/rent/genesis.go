@@ -25,6 +25,10 @@ var (
 	// progressive (FromStage < ToStage). Rent evolves one way through history.
 	ErrRentTransitionNotProgressive = errors.New("rent: rent-form transition must be progressive (from_stage < to_stage)")
 
+	// ErrOutcomeBranchOnlyAtMoneyRent is returned when a transition names an
+	// outcome branch but is not one of the two ways out of money-rent.
+	ErrOutcomeBranchOnlyAtMoneyRent = errors.New("rent: outcome_branch applies only to money-rent (from_stage 3): capitalist_tenancy to stage 4, or peasant_freehold with to_stage 0")
+
 	// ErrInvalidOutcomeBranch is returned when a transition's outcome branch is
 	// neither capitalist_tenancy nor peasant_freehold.
 	ErrInvalidOutcomeBranch = errors.New("rent: outcome_branch must be capitalist_tenancy or peasant_freehold")
@@ -32,6 +36,19 @@ var (
 	// ErrClassesNotSeparated is returned when the landowner, capitalist and
 	// labourer of a capitalist-rent record are not three distinct, named parties.
 	ErrClassesNotSeparated = errors.New("rent: capitalist ground-rent requires landowner, capitalist and labourer to be three distinct classes")
+
+	// ErrInvalidPeasantIncome is returned when a small peasant's income
+	// components are negative, do not sum to 10000 basis points, or disagree
+	// with the total.
+	ErrInvalidPeasantIncome = errors.New("rent: rent, profit and wages components must be >= 0 and sum to total_income_bp = 10000")
+
+	// ErrPeasantClassesMissing is returned when a small-peasant record does not
+	// name who owns, who is the capitalist and who labours.
+	ErrPeasantClassesMissing = errors.New("rent: landowner_id, capitalist_id and labourer_id are required (at most 64 bytes each)")
+
+	// ErrConflationMismatch is returned when is_conflated disagrees with the
+	// three identities.
+	ErrConflationMismatch = errors.New("rent: is_conflated must be true exactly when landowner, capitalist and labourer are the same person")
 
 	// ErrCapitalistRentSurplusForm is returned when a stage-4 record gives any
 	// surplus form but surplus_profit.
@@ -53,6 +70,11 @@ const (
 	RentFormMoney      RentFormStage = 3 // money payment; transitional to capitalism
 	RentFormCapitalist RentFormStage = 4 // fully developed capitalist ground-rent
 )
+
+// RentFormNone is the ToStage of the transition into peasant freehold: the
+// producer buys himself free of the rent obligation, so no rent form follows.
+// It is not a stage (IsValid reports false).
+const RentFormNone RentFormStage = 0
 
 // IsValid reports whether s is a defined RentFormStage.
 func (s RentFormStage) IsValid() bool {
@@ -154,22 +176,21 @@ func NewHistoricalRentTransitionID() HistoricalRentTransitionID {
 	return HistoricalRentTransitionID(hex.EncodeToString(b[:]))
 }
 
-// Outcome branches of a rent transition (Vol. III Ch. 47 text l.607-615).
+// Outcome branches of money-rent. In its further development money-rent "must
+// lead" either to peasants' freehold or to rent paid by the capitalist tenant
+// farmer (Vol. III Ch. 47, section IV). The two are alternatives: freehold is
+// not a way of arriving at capitalist rent. No other transition has a branch.
 const (
-	// OutcomeCapitalistTenancy: land passes to capitalist farmers renting from
-	// landowners (the English path); the persisted default.
+	// OutcomeCapitalistTenancy: money-rent (3) to capitalist ground-rent (4).
 	OutcomeCapitalistTenancy = "capitalist_tenancy"
-	// OutcomePeasantFreehold: the producer becomes free proprietor of the land.
-	// PARTIAL: this branch, and the metayer form between money-rent and
-	// capitalist rent, are recorded only as an outcome label and in the spec; the
-	// stage model stays 1..4 with one-way progression.
+	// OutcomePeasantFreehold: money-rent (3) to no further rent form
+	// (ToStage RentFormNone); the producer owns the land he tills.
 	OutcomePeasantFreehold = "peasant_freehold"
 )
 
 // HistoricalRentTransition records a progressive movement from one rent form to
-// the next. Transitions are always progressive: FromStage < ToStage. OutcomeBranch
-// says which way the dissolution of money-rent went (see OutcomeCapitalistTenancy,
-// OutcomePeasantFreehold); empty means the default, capitalist_tenancy.
+// the next, or the exit of money-rent into peasant freehold. OutcomeBranch is set
+// only on the two ways out of money-rent and is empty everywhere else.
 type HistoricalRentTransition struct {
 	ID            HistoricalRentTransitionID `json:"id"`
 	FromStage     RentFormStage              `json:"from_stage"`
@@ -180,23 +201,46 @@ type HistoricalRentTransition struct {
 	CreatedAt     time.Time                  `json:"created_at"`
 }
 
-// Validate enforces that a transition is well-formed and progressive: both stages
-// must be defined (1..4) and the movement must advance (FromStage < ToStage). Rent
-// evolves one way — labour → product → money → capitalist — so a transition that
-// stays put or regresses is not a historical-rent transition.
+// Validate enforces that a transition is well-formed. Between rent forms both
+// stages must be defined (1..4) and FromStage < ToStage: rent evolves one way.
+// Peasant freehold is the one transition with no rent form after it: FromStage
+// money-rent, ToStage RentFormNone, OutcomeBranch named explicitly.
+// capitalist_tenancy is accepted only from money-rent to capitalist rent.
 func (tr HistoricalRentTransition) Validate() error {
+	switch tr.OutcomeBranch {
+	case "", OutcomeCapitalistTenancy, OutcomePeasantFreehold:
+	default:
+		return ErrInvalidOutcomeBranch
+	}
+	if tr.OutcomeBranch == OutcomePeasantFreehold {
+		if tr.FromStage != RentFormMoney || tr.ToStage != RentFormNone {
+			return ErrOutcomeBranchOnlyAtMoneyRent
+		}
+		return nil
+	}
 	if !tr.FromStage.IsValid() || !tr.ToStage.IsValid() {
 		return ErrInvalidRentFormStage
 	}
 	if tr.FromStage >= tr.ToStage {
 		return ErrRentTransitionNotProgressive
 	}
-	switch tr.OutcomeBranch {
-	case "", OutcomeCapitalistTenancy, OutcomePeasantFreehold:
-		return nil
-	default:
-		return ErrInvalidOutcomeBranch
+	if tr.OutcomeBranch == OutcomeCapitalistTenancy && !tr.isMoneyToCapitalist() {
+		return ErrOutcomeBranchOnlyAtMoneyRent
 	}
+	return nil
+}
+
+func (tr HistoricalRentTransition) isMoneyToCapitalist() bool {
+	return tr.FromStage == RentFormMoney && tr.ToStage == RentFormCapitalist
+}
+
+// WithDefaultOutcome names capitalist_tenancy on a money-rent to capitalist-rent
+// transition that leaves the branch empty. Other transitions are unchanged.
+func (tr HistoricalRentTransition) WithDefaultOutcome() HistoricalRentTransition {
+	if tr.OutcomeBranch == "" && tr.isMoneyToCapitalist() {
+		tr.OutcomeBranch = OutcomeCapitalistTenancy
+	}
+	return tr
 }
 
 // SmallPeasantProductionID identifies a small-peasant-production record.
@@ -211,22 +255,57 @@ func NewSmallPeasantProductionID() SmallPeasantProductionID {
 	return SmallPeasantProductionID(hex.EncodeToString(b[:]))
 }
 
-// SmallPeasantProduction models the peasant proprietor who is simultaneously
-// labourer, capitalist, and landowner. Rent, profit, and wages are conflated
-// into one undifferentiated income: TotalIncomeBP = Rent + Profit + Wages.
+// PeasantIncomeWholeBP is the whole of a small peasant's income in basis points.
+const PeasantIncomeWholeBP int64 = 10_000
+
+// SmallPeasantProduction models the income of a small producer on a parcel,
+// analysed into rent, profit and wages. The embedded identities say who owns the
+// land, who is the capitalist and who labours; where all three are one person
+// (the peasant proprietor) the three revenues are conflated into one
+// undifferentiated income and IsConflated is true, otherwise it is false.
 //
-// Units: the *_bp components are basis points of the peasant's total income and
-// sum to 10000 (100%). Marx gives no peasant figures; the seed split is
-// illustrative.
+// Units: the *_bp components are basis points of total income and sum to 10000
+// (100%). Marx gives no peasant figures; the seed split is illustrative.
 type SmallPeasantProduction struct {
-	ID                SmallPeasantProductionID `json:"id"`
-	ParcelID          string                   `json:"parcel_id"`
-	TotalIncomeBP     int64                    `json:"total_income_bp"`
-	RentComponentBP   int64                    `json:"rent_component_bp"`
-	ProfitComponentBP int64                    `json:"profit_component_bp"`
-	WagesComponentBP  int64                    `json:"wages_component_bp"`
-	IsConflated       bool                     `json:"is_conflated"`
-	CreatedAt         time.Time                `json:"created_at"`
+	ID       SmallPeasantProductionID `json:"id"`
+	ParcelID string                   `json:"parcel_id"`
+	ThreeClassSeparation
+	TotalIncomeBP     int64     `json:"total_income_bp"`
+	RentComponentBP   int64     `json:"rent_component_bp"`
+	ProfitComponentBP int64     `json:"profit_component_bp"`
+	WagesComponentBP  int64     `json:"wages_component_bp"`
+	IsConflated       bool      `json:"is_conflated"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+// Conflated reports whether one person is at once landowner, capitalist and
+// labourer. Unnamed parties are never conflated.
+func (c ThreeClassSeparation) Conflated() bool {
+	return c.LandownerID != "" && c.LandownerID == c.CapitalistID && c.LandownerID == c.LabourerID
+}
+
+// Validate enforces the Ch. 47 invariants: the three parties are named, the
+// components are non-negative shares summing to the whole (10000 bp) and equal
+// to the total, and IsConflated holds iff the three parties are one person.
+func (p SmallPeasantProduction) Validate() error {
+	for _, id := range []string{p.LandownerID, p.CapitalistID, p.LabourerID} {
+		if id == "" || len(id) > 64 {
+			return ErrPeasantClassesMissing
+		}
+	}
+	for _, c := range []int64{p.RentComponentBP, p.ProfitComponentBP, p.WagesComponentBP} {
+		if c < 0 || c > PeasantIncomeWholeBP {
+			return ErrInvalidPeasantIncome
+		}
+	}
+	total := ComputeTotalIncome(p.RentComponentBP, p.ProfitComponentBP, p.WagesComponentBP)
+	if total != PeasantIncomeWholeBP || p.TotalIncomeBP != total {
+		return ErrInvalidPeasantIncome
+	}
+	if p.IsConflated != p.Conflated() {
+		return ErrConflationMismatch
+	}
+	return nil
 }
 
 // ComputeTotalIncome returns the sum of the rent, profit, and wage components —
