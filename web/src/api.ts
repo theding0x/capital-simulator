@@ -2425,7 +2425,7 @@ export const financeApi = {
     http<{ items: import("./types").ProductionSphereResponse[] }>("/v1/avgprofit/spheres").then((r) => r.items),
   getProductionSphere: (id: string) =>
     http<import("./types").ProductionSphereResponse>(`/v1/avgprofit/spheres/${id}`),
-  createProductionSphere: (input: { name: string; c: number; v: number; s_rate: number }) =>
+  createProductionSphere: (input: import("./types").ProductionSphereInput) =>
     http<import("./types").ProductionSphereResponse>("/v1/avgprofit/spheres", { method: "POST", body: JSON.stringify(input) }),
 
   // Vol. III Ch. 9 — Formation of a General Rate of Profit
@@ -2558,12 +2558,7 @@ export const financeApi = {
     http<import("./types").CounteractingScenarioResponse>(`/v1/tendency/scenario/${id}`),
 
   // Vol. III Ch. 15 — Internal Contradictions of the Law
-  createCrisis: (body: {
-    constant_capital_writedown: number;
-    constant_capital: number;
-    variable_capital: number;
-    surplus_value: number;
-  }) =>
+  createCrisis: (body: import("./types").CreateCrisisInput) =>
     http<import("./types").CrisisResponse>("/v1/tendency/crisis", {
       method: "POST",
       body: JSON.stringify(body),

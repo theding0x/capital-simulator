@@ -48,19 +48,18 @@ func NewRevenueStreamID() RevenueStreamID {
 }
 
 // RevenueStream is one branch of the trinity formula: a source and its revenue.
-// Despite the suffix, the *BP fields here and on TrinityFormula hold magnitudes
-// of value (s = 20, wages 80, on 100 of new value), not rates in basis points;
-// the names are kept for the wire format.
-// ApparentRevenueBP is the revenue as it appears, the yield of its source
-// (capital's is profit after rent); ActualSourceBP is the portion of surplus-value the revenue really represents
+// The amounts here and on TrinityFormula are magnitudes of value (s = 20, wages
+// 80, on 100 of new value), not rates.
+// ApparentRevenue is the revenue as it appears, the yield of its source
+// (capital's is profit after rent); ActualSource is the portion of surplus-value the revenue really represents
 // (zero for wages, which recover variable capital, not surplus-value).
 type RevenueStream struct {
-	ID                RevenueStreamID   `json:"id"`
-	Source            RevenueSourceKind `json:"source"`
-	ApparentRevenueBP int64             `json:"apparent_revenue_bp"`
-	ActualSourceBP    int64             `json:"actual_source_bp"`
-	IsFetishised      bool              `json:"is_fetishised"`
-	CreatedAt         time.Time         `json:"created_at"`
+	ID              RevenueStreamID   `json:"id"`
+	Source          RevenueSourceKind `json:"source"`
+	ApparentRevenue int64             `json:"apparent_revenue"`
+	ActualSource    int64             `json:"actual_source"`
+	IsFetishised    bool              `json:"is_fetishised"`
+	CreatedAt       time.Time         `json:"created_at"`
 }
 
 // TrinityFormulaID identifies a trinity-formula record.
@@ -72,18 +71,18 @@ func NewTrinityFormulaID() TrinityFormulaID {
 }
 
 // TrinityFormula binds the three revenue streams and the undivided surplus-value
-// that actually lies behind them. TotalApparentRevenueBP is the sum of the three
-// streams' apparent yields; TotalSurplusValueBP is the sum of the portions of
+// that actually lies behind them. TotalApparentRevenue is the sum of the three
+// streams' apparent yields; TotalSurplusValue is the sum of the portions of
 // surplus-value they really represent — the formula partitions surplus-value, it
 // does not create it anew.
 type TrinityFormula struct {
-	ID                     TrinityFormulaID `json:"id"`
-	CapitalStreamID        string           `json:"capital_stream_id"`
-	LandStreamID           string           `json:"land_stream_id"`
-	LabourStreamID         string           `json:"labour_stream_id"`
-	TotalSurplusValueBP    int64            `json:"total_surplus_value_bp"`
-	TotalApparentRevenueBP int64            `json:"total_apparent_revenue_bp"`
-	CreatedAt              time.Time        `json:"created_at"`
+	ID                   TrinityFormulaID `json:"id"`
+	CapitalStreamID      string           `json:"capital_stream_id"`
+	LandStreamID         string           `json:"land_stream_id"`
+	LabourStreamID       string           `json:"labour_stream_id"`
+	TotalSurplusValue    int64            `json:"total_surplus_value"`
+	TotalApparentRevenue int64            `json:"total_apparent_revenue"`
+	CreatedAt            time.Time        `json:"created_at"`
 }
 
 // RevenueFetishFormID identifies a revenue-fetish-form record.
@@ -106,96 +105,96 @@ type RevenueFetishForm struct {
 	CreatedAt         time.Time           `json:"created_at"`
 }
 
-// SumApparentRevenueBP returns the total apparent (fetishised) revenue across streams.
-func SumApparentRevenueBP(streams []RevenueStream) int64 {
+// SumApparentRevenue returns the total apparent (fetishised) revenue across streams.
+func SumApparentRevenue(streams []RevenueStream) int64 {
 	var sum int64
 	for _, s := range streams {
-		sum += s.ApparentRevenueBP
+		sum += s.ApparentRevenue
 	}
 	return sum
 }
 
-// SumActualSourceBP returns the total surplus-value the streams really represent.
-func SumActualSourceBP(streams []RevenueStream) int64 {
+// SumActualSource returns the total surplus-value the streams really represent.
+func SumActualSource(streams []RevenueStream) int64 {
 	var sum int64
 	for _, s := range streams {
-		sum += s.ActualSourceBP
+		sum += s.ActualSource
 	}
 	return sum
 }
 
-// VariableCapitalBP returns the variable capital recovered by the labour streams —
+// VariableCapital returns the variable capital recovered by the labour streams —
 // the wages, which are not surplus-value. Returns 0 when no labour stream is present.
-func VariableCapitalBP(streams []RevenueStream) int64 {
+func VariableCapital(streams []RevenueStream) int64 {
 	var v int64
 	for _, s := range streams {
 		if s.Source == RevenueSourceLabour {
-			v += s.ApparentRevenueBP
+			v += s.ApparentRevenue
 		}
 	}
 	return v
 }
 
-// ProfitBP returns the capital streams' actual share of surplus-value — the
+// Profit returns the capital streams' actual share of surplus-value — the
 // profit of enterprise plus interest the capitalist retains *after* ground-rent
 // is deducted. It is a part of the single social surplus-value, not an addition.
-func ProfitBP(streams []RevenueStream) int64 {
+func ProfitShare(streams []RevenueStream) int64 {
 	var p int64
 	for _, s := range streams {
 		if s.Source == RevenueSourceCapital {
-			p += s.ActualSourceBP
+			p += s.ActualSource
 		}
 	}
 	return p
 }
 
-// RentBP returns the land streams' actual share of surplus-value — the portion
+// RentShare returns the land streams' actual share of surplus-value — the portion
 // the landed-property barrier redirects to the landlord. Rent is a deduction
 // from the single social surplus-value, not value newly created by the land.
-func RentBP(streams []RevenueStream) int64 {
+func RentShare(streams []RevenueStream) int64 {
 	var r int64
 	for _, s := range streams {
 		if s.Source == RevenueSourceLand {
-			r += s.ActualSourceBP
+			r += s.ActualSource
 		}
 	}
 	return r
 }
 
-// NewValueBP returns the newly-created value v + s: the variable capital the
+// NewValue returns the newly-created value v + s: the variable capital the
 // wages recover plus the undivided surplus-value the streams partition
 // (profit + rent). This is all the living labour added — nothing more exists to
 // be distributed.
-func NewValueBP(streams []RevenueStream) int64 {
-	return VariableCapitalBP(streams) + SumActualSourceBP(streams)
+func NewValue(streams []RevenueStream) int64 {
+	return VariableCapital(streams) + SumActualSource(streams)
 }
 
-// CheckConservation reports whether the streams divide surplusValueBP, the
+// CheckConservation reports whether the streams divide surplusValue, the
 // surplus-value produced, without remainder or double count. Returns
 // ErrSurplusNotConserved unless
 //
 //   - capital's and land's apparent revenues each equal the part of
 //     surplus-value they really are,
 //   - the labour stream claims no surplus-value, and
-//   - those parts add up to surplusValueBP.
+//   - those parts add up to surplusValue.
 //
 // The three revenues then sum to v + s. Ch. 48 takes capital's revenue after
 // rent: "the deduction of rent is assumed" (#403). So 17 + 3 + 80 = 100 holds
 // for s = 20 and 20 + 3 + 80 = 103 does not. The fetish is that parts of one
 // value appear to come from three independent sources; it adds nothing to the sum.
-func CheckConservation(streams []RevenueStream, surplusValueBP int64) error {
+func CheckConservation(streams []RevenueStream, surplusValue int64) error {
 	for _, s := range streams {
 		if s.Source == RevenueSourceLabour {
-			if s.ActualSourceBP != 0 {
+			if s.ActualSource != 0 {
 				return ErrSurplusNotConserved
 			}
 			continue
 		}
-		if s.ApparentRevenueBP != s.ActualSourceBP {
+		if s.ApparentRevenue != s.ActualSource {
 			return ErrSurplusNotConserved
 		}
 	}
-	if SumActualSourceBP(streams) != surplusValueBP {
+	if SumActualSource(streams) != surplusValue {
 		return ErrSurplusNotConserved
 	}
 	return nil

@@ -15,9 +15,9 @@ const trinitySurplus = int64(20)
 // Revenues 17 + 3 + 80 = 100 = v + s.
 func trinityFixture() []RevenueStream {
 	return []RevenueStream{
-		{Source: RevenueSourceCapital, ApparentRevenueBP: 17, ActualSourceBP: 17, IsFetishised: true},
-		{Source: RevenueSourceLand, ApparentRevenueBP: 3, ActualSourceBP: 3, IsFetishised: true},
-		{Source: RevenueSourceLabour, ApparentRevenueBP: 80, ActualSourceBP: 0, IsFetishised: true},
+		{Source: RevenueSourceCapital, ApparentRevenue: 17, ActualSource: 17, IsFetishised: true},
+		{Source: RevenueSourceLand, ApparentRevenue: 3, ActualSource: 3, IsFetishised: true},
+		{Source: RevenueSourceLabour, ApparentRevenue: 80, ActualSource: 0, IsFetishised: true},
 	}
 }
 
@@ -36,30 +36,30 @@ func TestRevenueSourceKindIsValid(t *testing.T) {
 	}
 }
 
-func TestSumApparentRevenueBP(t *testing.T) {
+func TestSumApparentRevenue(t *testing.T) {
 	t.Parallel()
-	got := SumApparentRevenueBP(trinityFixture())
+	got := SumApparentRevenue(trinityFixture())
 	if want := int64(100); got != want {
-		t.Errorf("SumApparentRevenueBP = %d, want %d", got, want)
+		t.Errorf("SumApparentRevenue = %d, want %d", got, want)
 	}
-	if got := SumApparentRevenueBP(nil); got != 0 {
-		t.Errorf("SumApparentRevenueBP(nil) = %d, want 0", got)
+	if got := SumApparentRevenue(nil); got != 0 {
+		t.Errorf("SumApparentRevenue(nil) = %d, want 0", got)
 	}
 }
 
-func TestSumActualSourceBP(t *testing.T) {
+func TestSumActualSource(t *testing.T) {
 	t.Parallel()
-	got := SumActualSourceBP(trinityFixture())
+	got := SumActualSource(trinityFixture())
 	if want := int64(20); got != want {
-		t.Errorf("SumActualSourceBP = %d, want %d (profit 17 + rent 3 = one s, no double-count)", got, want)
+		t.Errorf("SumActualSource = %d, want %d (profit 17 + rent 3 = one s, no double-count)", got, want)
 	}
 }
 
-func TestVariableCapitalBP(t *testing.T) {
+func TestVariableCapital(t *testing.T) {
 	t.Parallel()
 	// Wages (the labour stream's apparent revenue) are the variable capital.
-	if got, want := VariableCapitalBP(trinityFixture()), int64(80); got != want {
-		t.Errorf("VariableCapitalBP = %d, want %d", got, want)
+	if got, want := VariableCapital(trinityFixture()), int64(80); got != want {
+		t.Errorf("VariableCapital = %d, want %d", got, want)
 	}
 }
 
@@ -68,26 +68,26 @@ func TestTrinityInvariants(t *testing.T) {
 	t.Parallel()
 	streams := trinityFixture()
 	tf := TrinityFormula{
-		TotalApparentRevenueBP: SumApparentRevenueBP(streams),
-		TotalSurplusValueBP:    SumActualSourceBP(streams),
+		TotalApparentRevenue: SumApparentRevenue(streams),
+		TotalSurplusValue:    SumActualSource(streams),
 	}
 
 	// Invariant 1: total apparent revenue is the sum of the streams' apparent yields.
-	if tf.TotalApparentRevenueBP != SumApparentRevenueBP(streams) {
-		t.Errorf("TotalApparentRevenueBP = %d, want %d", tf.TotalApparentRevenueBP, SumApparentRevenueBP(streams))
+	if tf.TotalApparentRevenue != SumApparentRevenue(streams) {
+		t.Errorf("TotalApparentRevenue = %d, want %d", tf.TotalApparentRevenue, SumApparentRevenue(streams))
 	}
 	// Invariant 2: total surplus-value is partitioned, not created — sum of actual sources.
-	if tf.TotalSurplusValueBP != SumActualSourceBP(streams) {
-		t.Errorf("TotalSurplusValueBP = %d, want %d", tf.TotalSurplusValueBP, SumActualSourceBP(streams))
+	if tf.TotalSurplusValue != SumActualSource(streams) {
+		t.Errorf("TotalSurplusValue = %d, want %d", tf.TotalSurplusValue, SumActualSource(streams))
 	}
 	// Invariant 3: the three revenues are together the newly-created value v + s.
-	if got, want := tf.TotalApparentRevenueBP, NewValueBP(streams); got != want {
+	if got, want := tf.TotalApparentRevenue, NewValue(streams); got != want {
 		t.Errorf("apparent revenue = %d, want v + s = %d", got, want)
 	}
 	// Invariant 4: wages recover only variable capital — no surplus-value.
 	for _, s := range streams {
-		if s.Source == RevenueSourceLabour && s.ActualSourceBP != 0 {
-			t.Errorf("labour stream ActualSourceBP = %d, want 0 (wages are v, not s)", s.ActualSourceBP)
+		if s.Source == RevenueSourceLabour && s.ActualSource != 0 {
+			t.Errorf("labour stream ActualSource = %d, want 0 (wages are v, not s)", s.ActualSource)
 		}
 	}
 	// Invariant 5: every surface stream is fetishised.
@@ -103,14 +103,14 @@ func TestTrinityInvariants(t *testing.T) {
 func TestProfitRentPartitionSurplus(t *testing.T) {
 	t.Parallel()
 	streams := trinityFixture()
-	if got, want := ProfitBP(streams), int64(17); got != want {
-		t.Errorf("ProfitBP = %d, want 17 (profit of enterprise 12 + interest 5)", got)
+	if got, want := ProfitShare(streams), int64(17); got != want {
+		t.Errorf("Profit = %d, want 17 (profit of enterprise 12 + interest 5)", got)
 	}
-	if got, want := RentBP(streams), int64(3); got != want {
-		t.Errorf("RentBP = %d, want 3", got)
+	if got, want := RentShare(streams), int64(3); got != want {
+		t.Errorf("RentShare = %d, want 3", got)
 	}
 	// profit + rent == the single surplus-value s (nothing added on top).
-	if got, want := ProfitBP(streams)+RentBP(streams), SumActualSourceBP(streams); got != want {
+	if got, want := ProfitShare(streams)+RentShare(streams), SumActualSource(streams); got != want {
 		t.Errorf("profit+rent = %d, want = s %d", got, want)
 	}
 }
@@ -120,11 +120,11 @@ func TestProfitRentPartitionSurplus(t *testing.T) {
 func TestNewValueAndConservation(t *testing.T) {
 	t.Parallel()
 	streams := trinityFixture()
-	if got, want := VariableCapitalBP(streams)+ProfitBP(streams)+RentBP(streams), NewValueBP(streams); got != want {
+	if got, want := VariableCapital(streams)+ProfitShare(streams)+RentShare(streams), NewValue(streams); got != want {
 		t.Errorf("wages+profit+rent = %d, want v+s = %d", got, want)
 	}
-	if got := NewValueBP(streams); got != 100 {
-		t.Errorf("NewValueBP = %d, want 100 (v 80 + s 20)", got)
+	if got := NewValue(streams); got != 100 {
+		t.Errorf("NewValue = %d, want 100 (v 80 + s 20)", got)
 	}
 	if err := CheckConservation(streams, trinitySurplus); err != nil {
 		t.Errorf("CheckConservation(faithful trinity) = %v, want nil", err)
@@ -138,9 +138,9 @@ func TestCheckConservation_DoubleCountRejected(t *testing.T) {
 	t.Parallel()
 	trinity := func(apparent, actual, labourActual int64) []RevenueStream {
 		return []RevenueStream{
-			{Source: RevenueSourceCapital, ApparentRevenueBP: apparent, ActualSourceBP: actual},
-			{Source: RevenueSourceLand, ApparentRevenueBP: 3, ActualSourceBP: 3},
-			{Source: RevenueSourceLabour, ApparentRevenueBP: 80, ActualSourceBP: labourActual},
+			{Source: RevenueSourceCapital, ApparentRevenue: apparent, ActualSource: actual},
+			{Source: RevenueSourceLand, ApparentRevenue: 3, ActualSource: 3},
+			{Source: RevenueSourceLabour, ApparentRevenue: 80, ActualSource: labourActual},
 		}
 	}
 	cases := map[string][]RevenueStream{
@@ -148,7 +148,7 @@ func TestCheckConservation_DoubleCountRejected(t *testing.T) {
 		"20 apparent, 20 actual":         trinity(20, 20, 0),
 		"part of s unaccounted for":      trinity(12, 12, 0),
 		"wages credited with surplus":    trinity(14, 14, 3),
-		"offsetting apparent and actual": {{Source: RevenueSourceCapital, ApparentRevenueBP: 20, ActualSourceBP: 17}, {Source: RevenueSourceLand, ApparentRevenueBP: 0, ActualSourceBP: 3}, {Source: RevenueSourceLabour, ApparentRevenueBP: 80}},
+		"offsetting apparent and actual": {{Source: RevenueSourceCapital, ApparentRevenue: 20, ActualSource: 17}, {Source: RevenueSourceLand, ApparentRevenue: 0, ActualSource: 3}, {Source: RevenueSourceLabour, ApparentRevenue: 80}},
 	}
 	for name, bad := range cases {
 		if err := CheckConservation(bad, trinitySurplus); !errors.Is(err, ErrSurplusNotConserved) {
@@ -182,9 +182,9 @@ func TestNewIDsUniqueAndHex(t *testing.T) {
 func TestCheckConservation_PerStreamMismatchRejected(t *testing.T) {
 	t.Parallel()
 	err := CheckConservation([]RevenueStream{
-		{Source: RevenueSourceCapital, ApparentRevenueBP: 17, ActualSourceBP: 17},
-		{Source: RevenueSourceLand, ApparentRevenueBP: 6, ActualSourceBP: 3},
-		{Source: RevenueSourceLabour, ApparentRevenueBP: 80},
+		{Source: RevenueSourceCapital, ApparentRevenue: 17, ActualSource: 17},
+		{Source: RevenueSourceLand, ApparentRevenue: 6, ActualSource: 3},
+		{Source: RevenueSourceLabour, ApparentRevenue: 80},
 	}, 20)
 	if !errors.Is(err, ErrSurplusNotConserved) {
 		t.Errorf("err = %v, want ErrSurplusNotConserved", err)

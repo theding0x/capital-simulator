@@ -9,18 +9,18 @@ import (
 
 // trinityStreamRequest is one branch of a trinity-formula creation request.
 type trinityStreamRequest struct {
-	ApparentRevenueBP int64 `json:"apparent_revenue_bp"`
-	ActualSourceBP    int64 `json:"actual_source_bp"`
-	IsFetishised      bool  `json:"is_fetishised"`
+	ApparentRevenue int64 `json:"apparent_revenue"`
+	ActualSource    int64 `json:"actual_source"`
+	IsFetishised    bool  `json:"is_fetishised"`
 }
 
 // createTrinityFormulaRequest is the body for POST /v1/revenue/trinity-formulas.
 // The three slots fix the source of each stream (capital/land/labour).
-// TotalSurplusValueBP is the surplus-value produced, which the capital and land
+// TotalSurplusValue is the surplus-value produced, which the capital and land
 // streams divide. It is required: 20 + 3 may be a surplus-value of 23 or one of
 // 20 with the rent counted twice, and the streams alone cannot tell which.
 type createTrinityFormulaRequest struct {
-	TotalSurplusValueBP *int64 `json:"total_surplus_value_bp"`
+	TotalSurplusValue *int64 `json:"total_surplus_value"`
 
 	CapitalStream trinityStreamRequest `json:"capital_stream"`
 	LandStream    trinityStreamRequest `json:"land_stream"`
@@ -43,36 +43,36 @@ func (h *Handler) CreateTrinityFormula(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.TotalSurplusValueBP == nil || *req.TotalSurplusValueBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "total_surplus_value_bp (the surplus-value the streams divide) is required and must be >= 0")
+	if req.TotalSurplusValue == nil || *req.TotalSurplusValue < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "total_surplus_value (the surplus-value the streams divide) is required and must be >= 0")
 		return
 	}
-	if req.CapitalStream.ApparentRevenueBP < 0 || req.CapitalStream.ActualSourceBP < 0 {
+	if req.CapitalStream.ApparentRevenue < 0 || req.CapitalStream.ActualSource < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "capital_stream amounts must be >= 0")
 		return
 	}
-	if req.LandStream.ApparentRevenueBP < 0 || req.LandStream.ActualSourceBP < 0 {
+	if req.LandStream.ApparentRevenue < 0 || req.LandStream.ActualSource < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "land_stream amounts must be >= 0")
 		return
 	}
-	if req.LabourStream.ApparentRevenueBP < 0 || req.LabourStream.ActualSourceBP < 0 {
+	if req.LabourStream.ApparentRevenue < 0 || req.LabourStream.ActualSource < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "labour_stream amounts must be >= 0")
 		return
 	}
 	// Invariant: wages recover only variable capital — they are not surplus-value.
-	if req.LabourStream.ActualSourceBP != 0 {
-		writeError(w, http.StatusUnprocessableEntity, "labour_stream.actual_source_bp must be 0 (wages recover variable capital, not surplus-value)")
+	if req.LabourStream.ActualSource != 0 {
+		writeError(w, http.StatusUnprocessableEntity, "labour_stream.actual_source must be 0 (wages recover variable capital, not surplus-value)")
 		return
 	}
 
 	// Conservation: profit after rent and ground-rent divide the one surplus-value.
 	// Validate before persisting so a malformed trinity leaves no orphan streams.
 	reqStreams := []revenue.RevenueStream{
-		{Source: revenue.RevenueSourceCapital, ApparentRevenueBP: req.CapitalStream.ApparentRevenueBP, ActualSourceBP: req.CapitalStream.ActualSourceBP},
-		{Source: revenue.RevenueSourceLand, ApparentRevenueBP: req.LandStream.ApparentRevenueBP, ActualSourceBP: req.LandStream.ActualSourceBP},
-		{Source: revenue.RevenueSourceLabour, ApparentRevenueBP: req.LabourStream.ApparentRevenueBP, ActualSourceBP: req.LabourStream.ActualSourceBP},
+		{Source: revenue.RevenueSourceCapital, ApparentRevenue: req.CapitalStream.ApparentRevenue, ActualSource: req.CapitalStream.ActualSource},
+		{Source: revenue.RevenueSourceLand, ApparentRevenue: req.LandStream.ApparentRevenue, ActualSource: req.LandStream.ActualSource},
+		{Source: revenue.RevenueSourceLabour, ApparentRevenue: req.LabourStream.ApparentRevenue, ActualSource: req.LabourStream.ActualSource},
 	}
-	if err := revenue.CheckConservation(reqStreams, *req.TotalSurplusValueBP); err != nil {
+	if err := revenue.CheckConservation(reqStreams, *req.TotalSurplusValue); err != nil {
 		if errors.Is(err, revenue.ErrSurplusNotConserved) {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return
@@ -92,10 +92,10 @@ func (h *Handler) CreateTrinityFormula(w http.ResponseWriter, r *http.Request) {
 	streams := make([]revenue.RevenueStream, 0, len(inputs))
 	for _, in := range inputs {
 		saved, err := h.Store.CreateRevenueStream(r.Context(), revenue.RevenueStream{
-			Source:            in.source,
-			ApparentRevenueBP: in.stream.ApparentRevenueBP,
-			ActualSourceBP:    in.stream.ActualSourceBP,
-			IsFetishised:      in.stream.IsFetishised,
+			Source:          in.source,
+			ApparentRevenue: in.stream.ApparentRevenue,
+			ActualSource:    in.stream.ActualSource,
+			IsFetishised:    in.stream.IsFetishised,
 		})
 		if err != nil {
 			writeStoreError(w, err)
@@ -105,11 +105,11 @@ func (h *Handler) CreateTrinityFormula(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tf := revenue.TrinityFormula{
-		CapitalStreamID:        string(streams[0].ID),
-		LandStreamID:           string(streams[1].ID),
-		LabourStreamID:         string(streams[2].ID),
-		TotalSurplusValueBP:    revenue.SumActualSourceBP(streams),
-		TotalApparentRevenueBP: revenue.SumApparentRevenueBP(streams),
+		CapitalStreamID:      string(streams[0].ID),
+		LandStreamID:         string(streams[1].ID),
+		LabourStreamID:       string(streams[2].ID),
+		TotalSurplusValue:    revenue.SumActualSource(streams),
+		TotalApparentRevenue: revenue.SumApparentRevenue(streams),
 	}
 	saved, err := h.Store.CreateTrinityFormula(r.Context(), tf)
 	if err != nil {

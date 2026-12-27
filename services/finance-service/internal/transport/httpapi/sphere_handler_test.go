@@ -188,3 +188,38 @@ func TestCreateThenGetProductionSphere(t *testing.T) {
 		t.Errorf("fetched = %+v, want id %s and rate 1600", fetched, created.ID)
 	}
 }
+
+// Ch. 8's second case and Engels's note, through the API.
+func TestCreateProductionSphere_TechniqueAndTurnover(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	post := func(body string, want int) avgprofit.ProductionSphere {
+		res, err := http.Post(ts.URL+"/v1/avgprofit/spheres", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("%s: status = %d, want %d", body, res.StatusCode, want)
+		}
+		var sp avgprofit.ProductionSphere
+		if want == http.StatusCreated {
+			if err := json.NewDecoder(res.Body).Decode(&sp); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+		}
+		return sp
+	}
+	b := post(`{"name":"B","s_rate":10000,"technical_composition":{"means_of_production":200,"workers":100,"unit_value":2,"wage":1}}`, http.StatusCreated)
+	if b.C != 500 || b.V != 100 || b.IndividualProfitRate != 2000 || b.Technique == nil || b.Technique.MpPerWorker != 2 {
+		t.Errorf("B = %+v", b)
+	}
+	a := post(`{"name":"A","c":100,"v":10,"s_rate":10000,"turnovers_tenths":20}`, http.StatusCreated)
+	if a.IndividualProfitRate != 1000 || a.AnnualProfitRate != 2000 {
+		t.Errorf("A rates = %d %d", a.IndividualProfitRate, a.AnnualProfitRate)
+	}
+	// c and v, if given beside a technique, must agree with it.
+	post(`{"name":"x","c":300,"v":100,"s_rate":10000,"technical_composition":{"means_of_production":200,"workers":100,"unit_value":2,"wage":1}}`, http.StatusUnprocessableEntity)
+	post(`{"name":"x","s_rate":10000,"technical_composition":{"means_of_production":200,"workers":0,"unit_value":2,"wage":1}}`, http.StatusUnprocessableEntity)
+	post(`{"name":"x","c":100,"v":10,"s_rate":10000,"turnovers_tenths":-1}`, http.StatusUnprocessableEntity)
+}

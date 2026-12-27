@@ -15,9 +15,9 @@ import (
 // trinityValidBody is the Ch. 48 trinity: profit after rent 17 (profit of
 // enterprise 12 + interest 5) + ground-rent 3 = s = 20; with wages 80 the three
 // revenues are v + s = 100.
-const trinityValidBody = `{"total_surplus_value_bp":20,"capital_stream":{"apparent_revenue_bp":17,"actual_source_bp":17,"is_fetishised":true},` +
-	`"land_stream":{"apparent_revenue_bp":3,"actual_source_bp":3,"is_fetishised":true},` +
-	`"labour_stream":{"apparent_revenue_bp":80,"actual_source_bp":0,"is_fetishised":true}}`
+const trinityValidBody = `{"total_surplus_value":20,"capital_stream":{"apparent_revenue":17,"actual_source":17,"is_fetishised":true},` +
+	`"land_stream":{"apparent_revenue":3,"actual_source":3,"is_fetishised":true},` +
+	`"labour_stream":{"apparent_revenue":80,"actual_source":0,"is_fetishised":true}}`
 
 func TestCreateTrinityFormulaCreated(t *testing.T) {
 	t.Parallel()
@@ -35,11 +35,11 @@ func TestCreateTrinityFormulaCreated(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if resp.Formula.TotalApparentRevenueBP != 100 {
-		t.Errorf("TotalApparentRevenueBP = %d, want 100 (v + s)", resp.Formula.TotalApparentRevenueBP)
+	if resp.Formula.TotalApparentRevenue != 100 {
+		t.Errorf("TotalApparentRevenue = %d, want 100 (v + s)", resp.Formula.TotalApparentRevenue)
 	}
-	if resp.Formula.TotalSurplusValueBP != 20 {
-		t.Errorf("TotalSurplusValueBP = %d, want 20 (profit 17 + rent 3, one s)", resp.Formula.TotalSurplusValueBP)
+	if resp.Formula.TotalSurplusValue != 20 {
+		t.Errorf("TotalSurplusValue = %d, want 20 (profit 17 + rent 3, one s)", resp.Formula.TotalSurplusValue)
 	}
 	if len(resp.Streams) != 3 {
 		t.Fatalf("streams = %d, want 3", len(resp.Streams))
@@ -52,12 +52,12 @@ func TestCreateTrinityFormulaCreated(t *testing.T) {
 func TestCreateTrinityFormulaDoubleCountRejected(t *testing.T) {
 	t.Parallel()
 	h := New(store.NewMemory(), nil)
-	rest := `"land_stream":{"apparent_revenue_bp":3,"actual_source_bp":3,"is_fetishised":true},` +
-		`"labour_stream":{"apparent_revenue_bp":80,"actual_source_bp":0,"is_fetishised":true}}`
+	rest := `"land_stream":{"apparent_revenue":3,"actual_source":3,"is_fetishised":true},` +
+		`"labour_stream":{"apparent_revenue":80,"actual_source":0,"is_fetishised":true}}`
 	for name, body := range map[string]string{
-		"actual 17":  `{"total_surplus_value_bp":20,"capital_stream":{"apparent_revenue_bp":20,"actual_source_bp":17,"is_fetishised":true},` + rest,
-		"actual 20":  `{"total_surplus_value_bp":20,"capital_stream":{"apparent_revenue_bp":20,"actual_source_bp":20,"is_fetishised":true},` + rest,
-		"s unstated": `{"capital_stream":{"apparent_revenue_bp":17,"actual_source_bp":17,"is_fetishised":true},` + rest,
+		"actual 17":  `{"total_surplus_value":20,"capital_stream":{"apparent_revenue":20,"actual_source":17,"is_fetishised":true},` + rest,
+		"actual 20":  `{"total_surplus_value":20,"capital_stream":{"apparent_revenue":20,"actual_source":20,"is_fetishised":true},` + rest,
+		"s unstated": `{"capital_stream":{"apparent_revenue":17,"actual_source":17,"is_fetishised":true},` + rest,
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/v1/revenue/trinity-formulas", strings.NewReader(body))
 		rec := httptest.NewRecorder()
@@ -82,9 +82,9 @@ func TestCreateTrinityFormulaBadJSON(t *testing.T) {
 func TestCreateTrinityFormulaLabourSurplusRejected(t *testing.T) {
 	t.Parallel()
 	h := New(store.NewMemory(), nil)
-	body := `{"total_surplus_value_bp":20,"capital_stream":{"apparent_revenue_bp":17,"actual_source_bp":17,"is_fetishised":true},` +
-		`"land_stream":{"apparent_revenue_bp":3,"actual_source_bp":3,"is_fetishised":true},` +
-		`"labour_stream":{"apparent_revenue_bp":80,"actual_source_bp":5,"is_fetishised":true}}`
+	body := `{"total_surplus_value":20,"capital_stream":{"apparent_revenue":17,"actual_source":17,"is_fetishised":true},` +
+		`"land_stream":{"apparent_revenue":3,"actual_source":3,"is_fetishised":true},` +
+		`"labour_stream":{"apparent_revenue":80,"actual_source":5,"is_fetishised":true}}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/revenue/trinity-formulas", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	h.CreateTrinityFormula(rec, req)

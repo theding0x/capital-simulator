@@ -273,3 +273,8 @@
   color: var(--colour-muted, #555);
   min-width: 9rem;
 }
+
+.v3-ch15-form input[type="checkbox"] {
+  appearance: auto;
+  width: auto;
+}

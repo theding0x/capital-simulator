@@ -49,20 +49,20 @@ export function Ch48Trinity() {
     setResult(null);
     try {
       const r = await financeApi.createTrinityFormula({
-        total_surplus_value_bp: surplusValue,
+        total_surplus_value: surplusValue,
         capital_stream: {
-          apparent_revenue_bp: capApparent,
-          actual_source_bp: capActual,
+          apparent_revenue: capApparent,
+          actual_source: capActual,
           is_fetishised: true,
         },
         land_stream: {
-          apparent_revenue_bp: landApparent,
-          actual_source_bp: landActual,
+          apparent_revenue: landApparent,
+          actual_source: landActual,
           is_fetishised: true,
         },
         labour_stream: {
-          apparent_revenue_bp: labApparent,
-          actual_source_bp: 0,
+          apparent_revenue: labApparent,
+          actual_source: 0,
           is_fetishised: true,
         },
       });
@@ -189,8 +189,8 @@ export function Ch48Trinity() {
           <>
             <div className="v3-ch48-preview">
               <strong>
-                Bound — apparent revenue {result.formula.total_apparent_revenue_bp},
-                surplus-value {result.formula.total_surplus_value_bp}
+                Bound — apparent revenue {result.formula.total_apparent_revenue},
+                surplus-value {result.formula.total_surplus_value}
               </strong>
               <span className="v3-ch48-hint">Formula ID: {result.formula.id}</span>
             </div>
@@ -208,8 +208,8 @@ export function Ch48Trinity() {
                   {result.streams.map((s) => (
                     <tr key={s.id}>
                       <td>{SOURCE_LABELS[s.source]}</td>
-                      <td>{s.apparent_revenue_bp}</td>
-                      <td>{s.actual_source_bp}</td>
+                      <td>{s.apparent_revenue}</td>
+                      <td>{s.actual_source}</td>
                       <td>{s.is_fetishised ? "yes" : "no"}</td>
                     </tr>
                   ))}

@@ -23,9 +23,9 @@ func (h *Handler) ListCompetitionIllusions(w http.ResponseWriter, r *http.Reques
 
 // createCostPriceFetishRequest is the body for POST /v1/revenue/cost-price-fetishes.
 type createCostPriceFetishRequest struct {
-	ConstantCapitalBP int64 `json:"constant_capital_bp"`
-	VariableCapitalBP int64 `json:"variable_capital_bp"`
-	ProfitBP          int64 `json:"profit_bp"`
+	ConstantCapital int64 `json:"constant_capital"`
+	VariableCapital int64 `json:"variable_capital"`
+	Profit          int64 `json:"profit"`
 }
 
 // CreateCostPriceFetish handles POST /v1/revenue/cost-price-fetishes. It computes the
@@ -36,17 +36,17 @@ func (h *Handler) CreateCostPriceFetish(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.ConstantCapitalBP < 0 || req.VariableCapitalBP < 0 || req.ProfitBP < 0 {
+	if req.ConstantCapital < 0 || req.VariableCapital < 0 || req.Profit < 0 {
 		writeError(w, http.StatusUnprocessableEntity, "c, v, and profit must be >= 0")
 		return
 	}
-	cost := revenue.ComputeCostPrice(req.ConstantCapitalBP, req.VariableCapitalBP)
+	cost := revenue.ComputeCostPrice(req.ConstantCapital, req.VariableCapital)
 	saved, err := h.Store.CreateCostPriceFetish(r.Context(), revenue.CostPriceFetish{
-		ConstantCapitalBP: req.ConstantCapitalBP,
-		VariableCapitalBP: req.VariableCapitalBP,
-		CostPriceBP:       cost,
-		ProfitBP:          req.ProfitBP,
-		ActualValueBP:     revenue.ComputeActualValue(cost, req.ProfitBP),
+		ConstantCapital: req.ConstantCapital,
+		VariableCapital: req.VariableCapital,
+		CostPrice:       cost,
+		Profit:          req.Profit,
+		ActualValue:     revenue.ComputeActualValue(cost, req.Profit),
 	})
 	if err != nil {
 		writeStoreError(w, err)

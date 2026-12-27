@@ -40,21 +40,18 @@ func NewCostPriceFetishID() CostPriceFetishID {
 	return CostPriceFetishID(newID())
 }
 
-// CostPriceFetish's *BP fields, despite the suffix, hold magnitudes of value or
-// money (the fixture's £70c, £30v, £20 profit), not rates in basis points. The
-// names are kept for the wire format.
-//
 // CostPriceFetish records the individual capitalist's view: cost-price (c+v) appears
 // as the commodity's "real value", and profit appears as an addition made in exchange.
-// CostPriceBP = c + v; ActualValueBP = cost-price + profit (= c + v + s).
+// CostPrice = c + v; ActualValue = cost-price + profit (= c + v + s). The
+// amounts are sums of money (the fixture's £70c, £30v, £20 profit).
 type CostPriceFetish struct {
-	ID                CostPriceFetishID `json:"id"`
-	ConstantCapitalBP int64             `json:"constant_capital_bp"`
-	VariableCapitalBP int64             `json:"variable_capital_bp"`
-	CostPriceBP       int64             `json:"cost_price_bp"`
-	ProfitBP          int64             `json:"profit_bp"`
-	ActualValueBP     int64             `json:"actual_value_bp"`
-	CreatedAt         time.Time         `json:"created_at"`
+	ID              CostPriceFetishID `json:"id"`
+	ConstantCapital int64             `json:"constant_capital"`
+	VariableCapital int64             `json:"variable_capital"`
+	CostPrice       int64             `json:"cost_price"`
+	Profit          int64             `json:"profit"`
+	ActualValue     int64             `json:"actual_value"`
+	CreatedAt       time.Time         `json:"created_at"`
 }
 
 // AnnualRevenueAccountID identifies an annual-revenue-account record.
@@ -98,13 +95,13 @@ type ValueAppearanceContrast struct {
 }
 
 // ComputeCostPrice returns the cost-price c + v that appears as the commodity's "real value".
-func ComputeCostPrice(constantBP, variableBP int64) int64 {
-	return constantBP + variableBP
+func ComputeCostPrice(constant, variable int64) int64 {
+	return constant + variable
 }
 
 // ComputeActualValue returns the actual value cost-price + profit (= c + v + s).
-func ComputeActualValue(costPriceBP, profitBP int64) int64 {
-	return costPriceBP + profitBP
+func ComputeActualValue(costPrice, profit int64) int64 {
+	return costPrice + profit
 }
 
 // ErrWagesExceedNewValue is returned when wages are said to exceed the newly
