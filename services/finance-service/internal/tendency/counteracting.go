@@ -26,6 +26,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 )
 
 // Sentinel errors for invariant violations in Ch. 14.
@@ -147,12 +149,12 @@ type ExploitationIntensityEffect struct {
 
 // BaselineProfitRate is p′ at the old rate of surplus-value, in basis points.
 func (e ExploitationIntensityEffect) BaselineProfitRate() int64 {
-	return profitRateBP(e.OldSRate*e.V/basisPoints, e.C, e.V)
+	return profitRateBP(surplusrate.RoundHalfUpDiv(e.OldSRate*e.V, basisPoints), e.C, e.V)
 }
 
 // ModifiedProfitRate is p′ at the new (higher) rate of surplus-value, in basis points.
 func (e ExploitationIntensityEffect) ModifiedProfitRate() int64 {
-	return profitRateBP(e.NewSRate*e.V/basisPoints, e.C, e.V)
+	return profitRateBP(surplusrate.RoundHalfUpDiv(e.NewSRate*e.V, basisPoints), e.C, e.V)
 }
 
 // Validate enforces non-negativity and that the modified rate exceeds the baseline.
@@ -273,10 +275,10 @@ func ComputeForeignTradeEffect(referenceC, referenceV, referenceSRate, cheapenin
 	if err := f.Validate(); err != nil {
 		return ForeignTradeEffect{}, err
 	}
-	baselineRate := profitRateBP(f.ReferenceSRate*f.ReferenceV/basisPoints, f.ReferenceC, f.ReferenceV)
+	baselineRate := profitRateBP(surplusrate.RoundHalfUpDiv(f.ReferenceSRate*f.ReferenceV, basisPoints), f.ReferenceC, f.ReferenceV)
 	cheapenedC := f.ReferenceC * f.CheapeningFactor / 100
 	boostedSRate := f.ReferenceSRate + f.SRateBoost
-	boostedS := boostedSRate * f.ReferenceV / basisPoints
+	boostedS := surplusrate.RoundHalfUpDiv(boostedSRate*f.ReferenceV, basisPoints)
 	modifiedRate := profitRateBP(boostedS, cheapenedC, f.ReferenceV)
 	f.NetProfitRateEffect = modifiedRate - baselineRate
 	return f, nil
