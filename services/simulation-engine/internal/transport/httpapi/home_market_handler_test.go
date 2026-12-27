@@ -335,7 +335,12 @@ func TestGetHomeMarket_ExpropriatedQuery(t *testing.T) {
 	if got := decode(get("?expropriated=0")); got.CommoditisedOutputPence != 0 {
 		t.Errorf("?expropriated=0: want no market, got %+v", got)
 	}
-	for _, q := range []string{"?expropriated=-1", "?expropriated=abc"} {
+	if w := get("?expropriated=40000"); w.Code != http.StatusOK {
+		t.Errorf("the stage's own figure: want 200, got %d", w.Code)
+	}
+	// The override cannot report more wage-labourers than the stage separated
+	// from their means of production (#614, R-c42068).
+	for _, q := range []string{"?expropriated=-1", "?expropriated=abc", "?expropriated=40001"} {
 		if w := get(q); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: want 400, got %d", q, w.Code)
 		}

@@ -163,6 +163,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("GET /v1/colonial-markets/{id}", h.GetColonialMarket)
 	s.HandleFunc("POST /v1/colonial-markets/{id}/regulate", h.RegulateColonialMarket)
 	s.HandleFunc("POST /v1/colonial-markets/{id}/independence", h.ComputeIndependence)
+	s.HandleFunc("POST /v1/colonial-markets/{id}/land-sales", h.RecordColonialLandSale)
 
 	// Vol. II Ch. 9 — The Aggregate Turnover of Advanced Capital. Cycles of Turnover.
 	s.HandleFunc("POST /v1/aggregate-turnovers", h.CreateAggregateTurnover)

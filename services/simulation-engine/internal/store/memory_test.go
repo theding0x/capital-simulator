@@ -282,6 +282,7 @@ func TestMemory_RegulateColonialLabourMarket_AtomicReadComputeWrite(t *testing.T
 			PricePerAcrePence: 240,
 			DesiredAcres:      50,
 		},
+		ReplacementYears: 5, // illustrative
 	})
 	if err != nil {
 		t.Fatalf("regulate: %v", err)

@@ -1999,6 +1999,13 @@ export interface ColonialLabourMarket {
   wakefield_scheme_applied: boolean;
   independence_years: number;
   surplus_labour_extractable: boolean;
+  /** Zero where no scheme has stated it. */
+  price_per_acre_pence: number;
+  desired_acres: number;
+  replacement_years: number;
+  land_sales_completed: number;
+  land_fund_pence: number;
+  imported_labourers: number;
   created_at?: string;
 }
 
@@ -2016,8 +2023,8 @@ export interface SufficientPriceInput {
 
 export interface RegulateColonialMarketInput {
   sufficient_price: SufficientPriceInput;
-  /** Lag before the land fund ships in replacement labourers; effective minimum 1. */
-  replacement_years?: number;
+  /** Years until others follow to take a departing labourer's place; at least 1. */
+  replacement_years: number;
 }
 
 export interface ComputeIndependenceInput {

@@ -1219,12 +1219,17 @@ func (m *MySQL) CreateColonialLabourMarket(ctx context.Context, market simulatio
 	}
 	const q = `INSERT INTO colonial_labour_markets
 		(id, colony, free_labourers, annual_wage_pence, land_available,
-		 wakefield_scheme_applied, independence_years, surplus_labour_extractable, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 wakefield_scheme_applied, independence_years, surplus_labour_extractable,
+		 price_per_acre_pence, desired_acres, replacement_years,
+		 land_sales_completed, land_fund_pence, imported_labourers, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if _, err := m.db.ExecContext(ctx, q,
 		string(market.ID), market.Colony, market.FreeLabourers, int64(market.AnnualWagePence),
 		market.LandAvailable, market.WakefieldSchemeApplied,
-		market.IndependenceYears, market.SurplusLabourExtractable, market.CreatedAt); err != nil {
+		market.IndependenceYears, market.SurplusLabourExtractable,
+		int64(market.PricePerAcrePence), market.DesiredAcres, market.ReplacementYears,
+		market.LandSalesCompleted, int64(market.LandFundPence), market.ImportedLabourers,
+		market.CreatedAt); err != nil {
 		if isDuplicateKey(err) {
 			return simulation.ColonialLabourMarket{}, ErrAlreadyExists
 		}
@@ -1236,7 +1241,9 @@ func (m *MySQL) CreateColonialLabourMarket(ctx context.Context, market simulatio
 // GetColonialLabourMarket returns the market or ErrNotFound.
 func (m *MySQL) GetColonialLabourMarket(ctx context.Context, id simulation.ColonialLabourMarketID) (simulation.ColonialLabourMarket, error) {
 	const q = `SELECT id, colony, free_labourers, annual_wage_pence, land_available,
-			wakefield_scheme_applied, independence_years, surplus_labour_extractable, created_at
+			wakefield_scheme_applied, independence_years, surplus_labour_extractable,
+			price_per_acre_pence, desired_acres, replacement_years,
+			land_sales_completed, land_fund_pence, imported_labourers, created_at
 		FROM colonial_labour_markets WHERE id = ?`
 	row := m.db.QueryRowContext(ctx, q, string(id))
 	market, err := scanColonialLabourMarket(row)
@@ -1252,7 +1259,9 @@ func (m *MySQL) GetColonialLabourMarket(ctx context.Context, id simulation.Colon
 // ListColonialLabourMarkets returns markets ordered by created_at, colony.
 func (m *MySQL) ListColonialLabourMarkets(ctx context.Context) ([]simulation.ColonialLabourMarket, error) {
 	const q = `SELECT id, colony, free_labourers, annual_wage_pence, land_available,
-			wakefield_scheme_applied, independence_years, surplus_labour_extractable, created_at
+			wakefield_scheme_applied, independence_years, surplus_labour_extractable,
+			price_per_acre_pence, desired_acres, replacement_years,
+			land_sales_completed, land_fund_pence, imported_labourers, created_at
 		FROM colonial_labour_markets ORDER BY created_at ASC, colony ASC`
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -1289,7 +1298,9 @@ func (m *MySQL) UpdateColonialLabourMarket(ctx context.Context, id simulation.Co
 	defer func() { _ = tx.Rollback() }()
 
 	const sel = `SELECT id, colony, free_labourers, annual_wage_pence, land_available,
-			wakefield_scheme_applied, independence_years, surplus_labour_extractable, created_at
+			wakefield_scheme_applied, independence_years, surplus_labour_extractable,
+			price_per_acre_pence, desired_acres, replacement_years,
+			land_sales_completed, land_fund_pence, imported_labourers, created_at
 		FROM colonial_labour_markets WHERE id = ? FOR UPDATE`
 	row := tx.QueryRowContext(ctx, sel, string(id))
 	cur, err := scanColonialLabourMarket(row)
@@ -1335,7 +1346,9 @@ func (m *MySQL) RegulateColonialLabourMarket(ctx context.Context, id simulation.
 	defer func() { _ = tx.Rollback() }()
 
 	const sel = `SELECT id, colony, free_labourers, annual_wage_pence, land_available,
-			wakefield_scheme_applied, independence_years, surplus_labour_extractable, created_at
+			wakefield_scheme_applied, independence_years, surplus_labour_extractable,
+			price_per_acre_pence, desired_acres, replacement_years,
+			land_sales_completed, land_fund_pence, imported_labourers, created_at
 		FROM colonial_labour_markets WHERE id = ? FOR UPDATE`
 	row := tx.QueryRowContext(ctx, sel, string(id))
 	cur, err := scanColonialLabourMarket(row)
@@ -1347,10 +1360,12 @@ func (m *MySQL) RegulateColonialLabourMarket(ctx context.Context, id simulation.
 	}
 	regulated := simulation.ColonialLabourRegulation(cur, scheme)
 	const upd = `UPDATE colonial_labour_markets
-		SET wakefield_scheme_applied = ?, independence_years = ?, surplus_labour_extractable = ?
+		SET wakefield_scheme_applied = ?, independence_years = ?, surplus_labour_extractable = ?,
+			price_per_acre_pence = ?, desired_acres = ?, replacement_years = ?
 		WHERE id = ?`
 	if _, err := tx.ExecContext(ctx, upd,
 		regulated.WakefieldSchemeApplied, regulated.IndependenceYears, regulated.SurplusLabourExtractable,
+		int64(regulated.PricePerAcrePence), regulated.DesiredAcres, regulated.ReplacementYears,
 		string(regulated.ID)); err != nil {
 		return simulation.ColonialLabourMarket{}, err
 	}
@@ -1358,6 +1373,45 @@ func (m *MySQL) RegulateColonialLabourMarket(ctx context.Context, id simulation.
 		return simulation.ColonialLabourMarket{}, err
 	}
 	return regulated, nil
+}
+
+// RecordColonialLandSale records one land sale: the row is locked, the ransom
+// is added to the land fund and the replacement counted, in one transaction.
+func (m *MySQL) RecordColonialLandSale(ctx context.Context, id simulation.ColonialLabourMarketID) (simulation.ColonialLabourMarket, error) {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return simulation.ColonialLabourMarket{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	const sel = `SELECT id, colony, free_labourers, annual_wage_pence, land_available,
+			wakefield_scheme_applied, independence_years, surplus_labour_extractable,
+			price_per_acre_pence, desired_acres, replacement_years,
+			land_sales_completed, land_fund_pence, imported_labourers, created_at
+		FROM colonial_labour_markets WHERE id = ? FOR UPDATE`
+	cur, err := scanColonialLabourMarket(tx.QueryRowContext(ctx, sel, string(id)))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return simulation.ColonialLabourMarket{}, ErrNotFound
+		}
+		return simulation.ColonialLabourMarket{}, err
+	}
+	sold, err := simulation.RecordColonialLandSale(cur)
+	if err != nil {
+		return simulation.ColonialLabourMarket{}, err
+	}
+	const upd = `UPDATE colonial_labour_markets
+		SET land_sales_completed = ?, land_fund_pence = ?, imported_labourers = ?
+		WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, upd,
+		sold.LandSalesCompleted, int64(sold.LandFundPence), sold.ImportedLabourers,
+		string(sold.ID)); err != nil {
+		return simulation.ColonialLabourMarket{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return simulation.ColonialLabourMarket{}, err
+	}
+	return sold, nil
 }
 
 // rowScanner is the minimal interface satisfied by *sql.Row and *sql.Rows
@@ -1375,6 +1429,8 @@ func scanColonialLabourMarket(r rowScanner) (simulation.ColonialLabourMarket, er
 	if err := r.Scan(
 		&rawID, &market.Colony, &market.FreeLabourers, &annual, &market.LandAvailable,
 		&market.WakefieldSchemeApplied, &market.IndependenceYears, &market.SurplusLabourExtractable,
+		&market.PricePerAcrePence, &market.DesiredAcres, &market.ReplacementYears,
+		&market.LandSalesCompleted, &market.LandFundPence, &market.ImportedLabourers,
 		&market.CreatedAt,
 	); err != nil {
 		return simulation.ColonialLabourMarket{}, err

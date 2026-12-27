@@ -115,7 +115,7 @@ type HomeMarketSize struct {
 
 // ComputeMarketFormation converts domestic producers into wage workers and
 // subsistence goods into commodities. Every expropriated household reappears
-// as a new wage worker, and only the expropriated households' share of the
+// as a new wage worker (never more than the industry engaged), and only the expropriated households' share of the
 // annual output becomes the commoditised market: "With the setting free of a
 // part of the agricultural population, therefore, their former means of
 // nourishment were also set free" (Ch. 30). The peasant still on the land
@@ -127,16 +127,18 @@ type HomeMarketSize struct {
 //
 // Invariants:
 //   - NewWageLabourers == LabourersProletarianised (conservation law).
+//   - LabourersProletarianised == min(expropriated, engaged).
 //   - MarketSizePence == AnnualOutputPence × min(expropriated, engaged) / engaged.
 func ComputeMarketFormation(di DomesticIndustry, expropriated int64) HomeMarketFormation {
 	if expropriated < 0 {
 		expropriated = 0
 	}
+	released := min(expropriated, max(di.HouseholdsEngaged, 0))
 	return HomeMarketFormation{
 		Period:                    di.Name,
-		LabourersProletarianised:  expropriated,
+		LabourersProletarianised:  released,
 		DomesticIndustryDestroyed: expropriated >= di.HouseholdsEngaged,
-		NewWageLabourers:          expropriated,
+		NewWageLabourers:          released,
 		MarketSizePence:           commoditisedShare(di, expropriated),
 	}
 }

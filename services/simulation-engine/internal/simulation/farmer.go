@@ -80,6 +80,7 @@ var (
 	ErrFarmTenureLandlordShareInvalid = errors.New("simulation: a metayer tenure needs landlord_share_bp in 1..9999")
 	ErrFarmTenureRentShareMismatch    = errors.New("simulation: a metayer's rent_pence must equal round(revenue_pence x landlord_share_bp / 10000)")
 	ErrFarmTenureCapitalistCapital    = errors.New("simulation: a capitalist farmer must advance capital (capital_advanced_pence > 0)")
+	ErrFarmTenureCapitalistWages      = errors.New("simulation: a capitalist farmer must employ wage labour (wage_costs_pence > 0)")
 	ErrFarmTenureCapitalistShare      = errors.New("simulation: a capitalist farmer pays a money rent, so landlord_share_bp must be 0")
 	ErrFarmTenureShareOutOfRange      = errors.New("simulation: landlord_share_bp must be in 0..9999")
 	ErrFarmingWageCostsNegative       = errors.New("simulation: wage_costs_pence cannot be negative")
@@ -167,6 +168,10 @@ func (f FarmTenure) validateForm() error {
 		if f.CapitalAdvancedPence <= 0 {
 			return ErrFarmTenureCapitalistCapital
 		}
+		// "makes his own capital breed by employing wage labourers" (Ch. 29).
+		if f.WageCostsPence <= 0 {
+			return ErrFarmTenureCapitalistWages
+		}
 		if f.LandlordShareBP != 0 {
 			return ErrFarmTenureCapitalistShare
 		}
@@ -223,11 +228,11 @@ type FarmersWindfall struct {
 }
 
 // ComputeFarmersWindfall returns the erosion of the nominal rent and of the wage
-// bill under money depreciation. With a DepreciationFactor f (0.5 = prices
-// doubled), a nominal sum N is worth N x f in the old money, so the erosion
-// measured in the farmer's favour is N/f - N (math.Round). It returns
-// ErrDepreciationFactorInvalid unless f is in (0, 1], and rejects negative
-// amounts.
+// bill under money depreciation, in the same old money as ComputeRealRent: with
+// a DepreciationFactor f (0.5 = prices doubled) a nominal sum N is worth
+// ComputeRealRent(N), so the erosion in the farmer's favour is the difference,
+// never more than N. It returns ErrDepreciationFactorInvalid unless f is in
+// (0, 1], and rejects negative amounts.
 func ComputeFarmersWindfall(nominalRent, wageCosts Pence, md MoneyDepreciation) (FarmersWindfall, error) {
 	f := md.DepreciationFactor
 	if f <= 0 || f > 1 {
@@ -239,7 +244,7 @@ func ComputeFarmersWindfall(nominalRent, wageCosts Pence, md MoneyDepreciation) 
 	if wageCosts < 0 {
 		return FarmersWindfall{}, ErrFarmingWageCostsNegative
 	}
-	rent := Pence(math.Round(float64(nominalRent)/f)) - nominalRent
-	wage := Pence(math.Round(float64(wageCosts)/f)) - wageCosts
+	rent := nominalRent - ComputeRealRent(nominalRent, md)
+	wage := wageCosts - ComputeRealRent(wageCosts, md)
 	return FarmersWindfall{RentErosion: rent, WageErosion: wage, Total: rent + wage}, nil
 }
