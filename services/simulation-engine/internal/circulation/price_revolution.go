@@ -9,9 +9,8 @@
 // materials of production drop to half" the £900 "is therefore reduced to £360
 // plus £180, or £540. A sum of £360 is therefore released."
 //
-// Not modelled: §§I-IV of the chapter, on the additional capital needed to keep
-// production going through the circulation period and on the periodic release
-// of part of it. That is the chapter's main argument; only §V is here.
+// §§I-IV, on the additional capital needed to keep production going while
+// commodity-capital circulates, are in circulation_period.go.
 package circulation
 
 import (

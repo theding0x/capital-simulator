@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"io/fs"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -2800,6 +2801,9 @@ func (m *MySQL) GetIndustrialCapital(ctx context.Context, id circulation.Industr
 	if sdErr == nil {
 		ic.Latest = &sd
 	}
+	if ic.Parts, err = capitalParts(ctx, m.db, id); err != nil {
+		return circulation.IndustrialCapital{}, err
+	}
 	// Populate open StageBlocks.
 	const sbQ = `SELECT id, industrial_capital_id, stage, reason, opened_at, closed_at
 		FROM stage_blocks WHERE industrial_capital_id = ? AND closed_at IS NULL`
@@ -2889,19 +2893,22 @@ func (m *MySQL) openBlocks(ctx context.Context) (map[circulation.IndustrialCapit
 func capitalParts(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, id circulation.IndustrialCapitalID) ([]circulation.CapitalPart, error) {
-	rows, err := q.QueryContext(ctx, `SELECT pence, stage FROM capital_parts WHERE industrial_capital_id = ?`, string(id))
+	rows, err := q.QueryContext(ctx, `SELECT id, pence, stage, entered_stage_at FROM capital_parts
+		WHERE industrial_capital_id = ? ORDER BY entered_stage_at, id`, string(id))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []circulation.CapitalPart
 	for rows.Next() {
+		var rawID, stage string
 		var pence int64
-		var stage string
-		if err := rows.Scan(&pence, &stage); err != nil {
+		var entered time.Time
+		if err := rows.Scan(&rawID, &pence, &stage, &entered); err != nil {
 			return nil, err
 		}
-		out = append(out, circulation.CapitalPart{Pence: circulation.Pence(pence), Stage: circulation.CapitalStage(stage)})
+		out = append(out, circulation.CapitalPart{ID: circulation.CapitalPartID(rawID), IndustrialCapitalID: id,
+			Pence: circulation.Pence(pence), Stage: circulation.CapitalStage(stage), EnteredStageAt: entered})
 	}
 	return out, rows.Err()
 }
@@ -2958,24 +2965,73 @@ func (m *MySQL) RecordCapitalPart(ctx context.Context, id circulation.Industrial
 	return part, tx.Commit()
 }
 
+// lockedCapital is one capital with the state its stage rules read, locked for
+// the life of tx.
+type lockedCapital struct {
+	ic       circulation.IndustrialCapital
+	parts    []circulation.CapitalPart
+	previous *circulation.StageDistribution
+	blocks   []circulation.StageBlock
+}
+
+func lockCapital(ctx context.Context, tx *sql.Tx, id circulation.IndustrialCapitalID) (lockedCapital, error) {
+	var lc lockedCapital
+	var total int64
+	if err := tx.QueryRowContext(ctx, `SELECT total_pence FROM industrial_capitals WHERE id = ? FOR UPDATE`, string(id)).Scan(&total); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return lc, ErrNotFound
+		}
+		return lc, err
+	}
+	lc.ic = circulation.IndustrialCapital{ID: id, TotalPence: circulation.Pence(total)}
+	var err error
+	if lc.parts, err = capitalParts(ctx, tx, id); err != nil {
+		return lc, err
+	}
+	sd, err := scanStageDistribution(tx.QueryRowContext(ctx, `SELECT id, industrial_capital_id, at_time, money_pence, production_pence, commodity_pence
+		FROM stage_distributions WHERE industrial_capital_id = ? ORDER BY at_time DESC LIMIT 1`, string(id)).Scan)
+	switch {
+	case err == nil:
+		lc.previous = &sd
+	case !errors.Is(err, sql.ErrNoRows):
+		return lc, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, industrial_capital_id, stage, reason, opened_at, closed_at
+		FROM stage_blocks WHERE industrial_capital_id = ? AND closed_at IS NULL`, string(id))
+	if err != nil {
+		return lc, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		b, err := scanStageBlock(rows.Scan)
+		if err != nil {
+			return lc, err
+		}
+		lc.blocks = append(lc.blocks, b)
+	}
+	return lc, rows.Err()
+}
+
+func insertStageDistribution(ctx context.Context, tx *sql.Tx, sd circulation.StageDistribution) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO stage_distributions
+		(id, industrial_capital_id, at_time, money_pence, production_pence, commodity_pence)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		string(sd.ID), string(sd.IndustrialCapitalID), sd.At,
+		int64(sd.MoneyPence), int64(sd.ProductionPence), int64(sd.CommodityPence))
+	return err
+}
+
 func (m *MySQL) Snapshot(ctx context.Context, id circulation.IndustrialCapitalID, sd circulation.StageDistribution) (circulation.StageDistribution, error) {
-	ic, err := m.GetIndustrialCapital(ctx, id)
+	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return circulation.StageDistribution{}, err
 	}
-	if sd.Total() == 0 && sd.MoneyPence == 0 && sd.ProductionPence == 0 {
-		parts, err := capitalParts(ctx, m.db, id)
-		if err != nil {
-			return circulation.StageDistribution{}, err
-		}
-		computed, err := circulation.DistributionFromParts(parts, ic.TotalPence)
-		if err != nil {
-			return circulation.StageDistribution{}, err
-		}
-		computed.ID, computed.At = sd.ID, sd.At
-		sd = computed
+	defer func() { _ = tx.Rollback() }()
+	lc, err := lockCapital(ctx, tx, id)
+	if err != nil {
+		return circulation.StageDistribution{}, err
 	}
-	if err := sd.Validate(ic.TotalPence); err != nil {
+	if sd, err = lc.ic.Snapshot(sd, lc.parts, lc.previous, lc.blocks); err != nil {
 		return circulation.StageDistribution{}, err
 	}
 	if sd.ID.IsZero() {
@@ -2985,17 +3041,58 @@ func (m *MySQL) Snapshot(ctx context.Context, id circulation.IndustrialCapitalID
 	if sd.At.IsZero() {
 		sd.At = m.now().UTC()
 	}
-	const q = `INSERT INTO stage_distributions
-		(id, industrial_capital_id, at_time, money_pence, production_pence, commodity_pence)
-		VALUES (?, ?, ?, ?, ?, ?)`
-	_, err = m.db.ExecContext(ctx, q,
-		string(sd.ID), string(id), sd.At,
-		int64(sd.MoneyPence), int64(sd.ProductionPence), int64(sd.CommodityPence),
-	)
-	if err != nil {
+	if err := insertStageDistribution(ctx, tx, sd); err != nil {
 		return circulation.StageDistribution{}, err
 	}
-	return sd, nil
+	return sd, tx.Commit()
+}
+
+func (m *MySQL) MoveCapitalPart(ctx context.Context, id circulation.IndustrialCapitalID, partID circulation.CapitalPartID, pence circulation.Pence, to circulation.CapitalStage, at time.Time) (circulation.PartMove, *circulation.StageDistribution, error) {
+	var none circulation.PartMove
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return none, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	lc, err := lockCapital(ctx, tx, id)
+	if err != nil {
+		return none, nil, err
+	}
+	if !slices.ContainsFunc(lc.parts, func(p circulation.CapitalPart) bool { return p.ID == partID }) {
+		return none, nil, ErrNotFound
+	}
+	if at.IsZero() {
+		at = m.now().UTC()
+	}
+	mv, err := lc.ic.MovePart(lc.parts, lc.blocks, partID, pence, to, at)
+	if err != nil {
+		return none, nil, err
+	}
+	const update = `UPDATE capital_parts SET pence = ?, stage = ?, entered_stage_at = ? WHERE id = ?`
+	if mv.Source != nil {
+		if _, err := tx.ExecContext(ctx, update, int64(mv.Source.Pence), string(mv.Source.Stage), mv.Source.EnteredStageAt, string(partID)); err != nil {
+			return none, nil, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO capital_parts (id, industrial_capital_id, pence, stage, entered_stage_at)
+			VALUES (?, ?, ?, ?, ?)`, string(mv.Moved.ID), string(id), int64(mv.Moved.Pence), string(mv.Moved.Stage), mv.Moved.EnteredStageAt); err != nil {
+			return none, nil, err
+		}
+	} else if _, err := tx.ExecContext(ctx, update, int64(mv.Moved.Pence), string(mv.Moved.Stage), mv.Moved.EnteredStageAt, string(partID)); err != nil {
+		return none, nil, err
+	}
+	parts, err := capitalParts(ctx, tx, id)
+	if err != nil {
+		return none, nil, err
+	}
+	var dist *circulation.StageDistribution
+	if sd, err := circulation.DistributionFromParts(parts, lc.ic.TotalPence); err == nil {
+		sd.ID, sd.IndustrialCapitalID, sd.At = circulation.NewStageDistributionID(), id, at
+		if err := insertStageDistribution(ctx, tx, sd); err != nil {
+			return none, nil, err
+		}
+		dist = &sd
+	}
+	return mv, dist, tx.Commit()
 }
 
 func (m *MySQL) OpenBlock(ctx context.Context, id circulation.IndustrialCapitalID, b circulation.StageBlock) (circulation.StageBlock, error) {
@@ -3149,11 +3246,12 @@ func (m *MySQL) RecordSupplyDemand(ctx context.Context, sdi circulation.SupplyDe
 		sdi.ID = circulation.NewSupplyDemandImbalanceID()
 	}
 	const q = `INSERT INTO supply_demand_imbalances
-		(id, industrial_capital_id, period, demand_pence, supply_pence, excess_pence)
-		VALUES (?, ?, ?, ?, ?, ?)`
+		(id, industrial_capital_id, period, demand_pence, supply_pence, excess_pence, productive_circuit_id, turnovers)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := m.db.ExecContext(ctx, q,
 		string(sdi.ID), string(sdi.IndustrialCapitalID), sdi.Period,
 		int64(sdi.DemandPence), int64(sdi.SupplyPence), int64(sdi.ExcessPence),
+		string(sdi.ProductiveCircuitID), sdi.Turnovers,
 	)
 	if err != nil {
 		if isDuplicateKey(err) {
@@ -3165,7 +3263,7 @@ func (m *MySQL) RecordSupplyDemand(ctx context.Context, sdi circulation.SupplyDe
 }
 
 func (m *MySQL) GetSupplyDemand(ctx context.Context, id circulation.IndustrialCapitalID, period string) (circulation.SupplyDemandImbalance, error) {
-	const q = `SELECT id, industrial_capital_id, period, demand_pence, supply_pence, excess_pence
+	const q = `SELECT id, industrial_capital_id, period, demand_pence, supply_pence, excess_pence, productive_circuit_id, turnovers
 		FROM supply_demand_imbalances WHERE industrial_capital_id = ? AND period = ? LIMIT 1`
 	row := m.db.QueryRowContext(ctx, q, string(id), period)
 	var (
@@ -3175,8 +3273,11 @@ func (m *MySQL) GetSupplyDemand(ctx context.Context, id circulation.IndustrialCa
 		demand int64
 		supply int64
 		excess int64
+
+		circuit   string
+		turnovers int64
 	)
-	err := row.Scan(&rawID, &rawCap, &per, &demand, &supply, &excess)
+	err := row.Scan(&rawID, &rawCap, &per, &demand, &supply, &excess, &circuit, &turnovers)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return circulation.SupplyDemandImbalance{}, ErrNotFound
@@ -3190,6 +3291,8 @@ func (m *MySQL) GetSupplyDemand(ctx context.Context, id circulation.IndustrialCa
 		DemandPence:         circulation.Pence(demand),
 		SupplyPence:         circulation.Pence(supply),
 		ExcessPence:         circulation.Pence(excess),
+		ProductiveCircuitID: circulation.ProductiveCircuitID(circuit),
+		Turnovers:           turnovers,
 	}, nil
 }
 
@@ -3477,9 +3580,26 @@ func (m *MySQL) AccumulateCapital(ctx context.Context, id circulation.Industrial
 		d := enlarge(circulation.Pence(demand), circulation.Pence(newTotal), circulation.Pence(oldTotal))
 		e := enlarge(circulation.Pence(excess), circulation.Pence(newTotal), circulation.Pence(oldTotal))
 		if _, err = tx.ExecContext(ctx,
-			`UPDATE supply_demand_imbalances SET demand_pence = ?, supply_pence = ?, excess_pence = ? WHERE id = ?`,
+			`UPDATE supply_demand_imbalances SET demand_pence = ?, supply_pence = ?, excess_pence = ?,
+			 productive_circuit_id = '', turnovers = 0 WHERE id = ?`,
 			int64(d), int64(d+e), int64(e), sdiID); err != nil {
 			return circulation.IndustrialCapital{}, err
+		}
+	}
+
+	// Recorded parts grow with the capital, and then say how it is distributed.
+	recorded, err := capitalParts(ctx, tx, id)
+	if err != nil {
+		return circulation.IndustrialCapital{}, err
+	}
+	if parts, ok := circulation.EnlargeParts(recorded, circulation.Pence(oldTotal), circulation.Pence(newTotal)); ok {
+		for _, p := range parts {
+			if _, err = tx.ExecContext(ctx, `UPDATE capital_parts SET pence = ? WHERE id = ?`, int64(p.Pence), string(p.ID)); err != nil {
+				return circulation.IndustrialCapital{}, err
+			}
+		}
+		if sd, derr := circulation.DistributionFromParts(parts, circulation.Pence(newTotal)); derr == nil {
+			money, prod, comm = int64(sd.MoneyPence), int64(sd.ProductionPence), int64(sd.CommodityPence)
 		}
 	}
 

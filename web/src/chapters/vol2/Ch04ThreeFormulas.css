@@ -221,3 +221,33 @@
   color: var(--ink);
   max-width: 72ch;
 }
+
+/* Capital parts and their movement between forms */
+.ch04-parts {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.ch04-parts label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--ink-muted);
+}
+
+.ch04-parts input {
+  width: 7rem;
+}
+
+.ch04-parts ul {
+  list-style: none;
+  margin: 0.4rem 0;
+  padding: 0;
+}
+
+.ch04-parts li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+}

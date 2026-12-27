@@ -27,6 +27,7 @@ type industrialCapitalResponse struct {
 	Status                   string                `json:"status"`
 	LatestDistribution       *stageDistributionDTO `json:"latest_distribution,omitempty"`
 	OpenBlocks               []stageBlockDTO       `json:"open_blocks"`
+	Parts                    []capitalPartDTO      `json:"parts,omitempty"`
 	CreatedAt                string                `json:"created_at"`
 	UpdatedAt                string                `json:"updated_at"`
 }
@@ -101,6 +102,8 @@ type supplyDemandImbalanceDTO struct {
 	DemandPence         int64  `json:"demand_pence"`
 	SupplyPence         int64  `json:"supply_pence"`
 	ExcessPence         int64  `json:"excess_pence"`
+	ProductiveCircuitID string `json:"productive_circuit_id,omitempty"`
+	Turnovers           int64  `json:"turnovers,omitempty"`
 }
 
 type aggregateSupplyDemandDTO struct {
@@ -140,6 +143,9 @@ func toIndustrialCapitalResponse(ic circulation.IndustrialCapital) industrialCap
 	if ic.Latest != nil {
 		dto := toStageDistributionDTO(*ic.Latest)
 		resp.LatestDistribution = &dto
+	}
+	for _, p := range ic.Parts {
+		resp.Parts = append(resp.Parts, toCapitalPartDTO(p))
 	}
 	for _, b := range ic.OpenBlocks {
 		resp.OpenBlocks = append(resp.OpenBlocks, toStageBlockDTO(b))
@@ -212,6 +218,94 @@ func toSinkingFundDTO(sf circulation.SinkingFund) sinkingFundDTO {
 		AccumulatedPence:    int64(sf.AccumulatedPence),
 		UndepreciatedPence:  int64(sf.UndepreciatedPence()),
 	}
+}
+
+func toCapitalPartDTO(p circulation.CapitalPart) capitalPartDTO {
+	return capitalPartDTO{
+		ID:                  string(p.ID),
+		IndustrialCapitalID: string(p.IndustrialCapitalID),
+		Pence:               int64(p.Pence),
+		Stage:               string(p.Stage),
+		EnteredStageAt:      p.EnteredStageAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func toSupplyDemandDTO(s circulation.SupplyDemandImbalance) supplyDemandImbalanceDTO {
+	return supplyDemandImbalanceDTO{
+		ID:                  string(s.ID),
+		IndustrialCapitalID: string(s.IndustrialCapitalID),
+		Period:              s.Period,
+		DemandPence:         int64(s.DemandPence),
+		SupplyPence:         int64(s.SupplyPence),
+		ExcessPence:         int64(s.ExcessPence),
+		ProductiveCircuitID: string(s.ProductiveCircuitID),
+		Turnovers:           s.Turnovers,
+	}
+}
+
+// stageRuleStatus maps the stage rules' refusals to a status, or 0.
+func stageRuleStatus(err error) int {
+	switch {
+	case errors.Is(err, circulation.ErrStageBlocked), errors.Is(err, circulation.ErrPartsExceedCapital),
+		errors.Is(err, circulation.ErrSnapshotDisagrees),
+		errors.Is(err, circulation.ErrStagesNotCoexisting):
+		return http.StatusConflict
+	case errors.Is(err, circulation.ErrBadStageMove), errors.Is(err, circulation.ErrBadPartPence):
+		return http.StatusBadRequest
+	}
+	return 0
+}
+
+// MoveCapitalPart handles POST /v1/industrial-capitals/{id}/parts/{part_id}/move.
+func (h *Handler) MoveCapitalPart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Stage string `json:"stage"`
+		// Pence moves only that much of the part; omitted or zero, all of it.
+		Pence int64  `json:"pence,omitempty"`
+		At    string `json:"at,omitempty"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var at time.Time
+	if req.At != "" {
+		t, err := time.Parse(time.RFC3339, req.At)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid at: "+err.Error())
+			return
+		}
+		at = t
+	}
+	mv, dist, err := h.IndustrialCapitals.MoveCapitalPart(r.Context(),
+		circulation.IndustrialCapitalID(r.PathValue("id")), circulation.CapitalPartID(r.PathValue("part_id")),
+		circulation.Pence(req.Pence), circulation.CapitalStage(req.Stage), at)
+	if err != nil {
+		if code := stageRuleStatus(err); code != 0 {
+			writeError(w, code, err.Error())
+			return
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "capital part not found")
+			return
+		}
+		h.writeServerError(w, err)
+		return
+	}
+	resp := struct {
+		Moved        capitalPartDTO        `json:"moved"`
+		Source       *capitalPartDTO       `json:"source,omitempty"`
+		Distribution *stageDistributionDTO `json:"distribution,omitempty"`
+	}{Moved: toCapitalPartDTO(mv.Moved)}
+	if mv.Source != nil {
+		s := toCapitalPartDTO(*mv.Source)
+		resp.Source = &s
+	}
+	if dist != nil {
+		d := toStageDistributionDTO(*dist)
+		resp.Distribution = &d
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // ----- handlers --------------------------------------------------------------
@@ -340,13 +434,7 @@ func (h *Handler) RecordCapitalPart(w http.ResponseWriter, r *http.Request) {
 		h.writeServerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, capitalPartDTO{
-		ID:                  string(created.ID),
-		IndustrialCapitalID: string(created.IndustrialCapitalID),
-		Pence:               int64(created.Pence),
-		Stage:               string(created.Stage),
-		EnteredStageAt:      created.EnteredStageAt.UTC().Format(time.RFC3339),
-	})
+	writeJSON(w, http.StatusCreated, toCapitalPartDTO(created))
 }
 
 // SnapshotStageDistribution handles POST /v1/industrial-capitals/{id}/snapshot.
@@ -379,6 +467,10 @@ func (h *Handler) SnapshotStageDistribution(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "industrial capital not found")
+			return
+		}
+		if code := stageRuleStatus(err); code != 0 {
+			writeError(w, code, err.Error())
 			return
 		}
 		if isValidationError(err) {
@@ -535,13 +627,17 @@ func (h *Handler) RecordInterlock(w http.ResponseWriter, r *http.Request) {
 }
 
 // ComputeAndRecordSupplyDemand handles POST /v1/industrial-capitals/{id}/supply-demand.
+// The figures are the productive circuit's, over the turnovers that fall in the
+// period; any c, v or s the caller states must agree with them.
 func (h *Handler) ComputeAndRecordSupplyDemand(w http.ResponseWriter, r *http.Request) {
 	id := circulation.IndustrialCapitalID(r.PathValue("id"))
 	var req struct {
-		ConstantPence int64  `json:"constant_pence"`
-		VariablePence int64  `json:"variable_pence"`
-		SurplusPence  int64  `json:"surplus_pence"`
-		Period        string `json:"period"`
+		ProductiveCircuitID string `json:"productive_circuit_id,omitempty"`
+		Turnovers           *int64 `json:"turnovers,omitempty"`
+		ConstantPence       *int64 `json:"constant_pence,omitempty"`
+		VariablePence       *int64 `json:"variable_pence,omitempty"`
+		SurplusPence        *int64 `json:"surplus_pence,omitempty"`
+		Period              string `json:"period"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -551,15 +647,54 @@ func (h *Handler) ComputeAndRecordSupplyDemand(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, "period is required")
 		return
 	}
-	oc := circulation.OrganicComposition{
-		ConstantPence: circulation.Pence(req.ConstantPence),
-		VariablePence: circulation.Pence(req.VariablePence),
-	}
-	if err := circulation.ValidateSupplyDemandInput(oc, circulation.Pence(req.SurplusPence)); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	ic, err := h.IndustrialCapitals.GetIndustrialCapital(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "industrial capital not found")
+			return
+		}
+		h.writeServerError(w, err)
 		return
 	}
-	sdi := circulation.ComputeSupplyDemandImbalance(id, req.Period, oc, circulation.Pence(req.SurplusPence))
+	circuitID := ic.ProductiveCircuitID
+	if asked := circulation.ProductiveCircuitID(req.ProductiveCircuitID); !asked.IsZero() {
+		if !circuitID.IsZero() && asked != circuitID {
+			writeError(w, http.StatusBadRequest, circulation.ErrOtherProductiveCircuit.Error())
+			return
+		}
+		circuitID = asked
+	}
+	if circuitID.IsZero() {
+		writeError(w, http.StatusUnprocessableEntity, circulation.ErrNoProductiveCircuit.Error())
+		return
+	}
+	pc, err := h.ProductiveCircuits.GetProductiveCircuit(r.Context(), circuitID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "productive circuit not found")
+			return
+		}
+		h.writeServerError(w, err)
+		return
+	}
+	turnovers := int64(1)
+	if req.Turnovers != nil {
+		turnovers = *req.Turnovers
+	}
+	pence := func(p *int64) *circulation.Pence { return (*circulation.Pence)(p) }
+	sdi, err := circulation.SupplyDemandFromCircuit(id, req.Period, pc, turnovers, circulation.SupplyDemandStatement{
+		ConstantPence: pence(req.ConstantPence),
+		VariablePence: pence(req.VariablePence),
+		SurplusPence:  pence(req.SurplusPence),
+	})
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, circulation.ErrNoCircuitSurplus) || errors.Is(err, circulation.ErrSupplyDemandDisagrees) {
+			code = http.StatusConflict
+		}
+		writeError(w, code, err.Error())
+		return
+	}
 	saved, err := h.IndustrialCapitals.RecordSupplyDemand(r.Context(), sdi)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -569,14 +704,7 @@ func (h *Handler) ComputeAndRecordSupplyDemand(w http.ResponseWriter, r *http.Re
 		h.writeServerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, supplyDemandImbalanceDTO{
-		ID:                  string(saved.ID),
-		IndustrialCapitalID: string(saved.IndustrialCapitalID),
-		Period:              saved.Period,
-		DemandPence:         int64(saved.DemandPence),
-		SupplyPence:         int64(saved.SupplyPence),
-		ExcessPence:         int64(saved.ExcessPence),
-	})
+	writeJSON(w, http.StatusCreated, toSupplyDemandDTO(saved))
 }
 
 // GetSupplyDemand handles GET /v1/industrial-capitals/{id}/supply-demand.
@@ -596,14 +724,7 @@ func (h *Handler) GetSupplyDemand(w http.ResponseWriter, r *http.Request) {
 		h.writeServerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, supplyDemandImbalanceDTO{
-		ID:                  string(sdi.ID),
-		IndustrialCapitalID: string(sdi.IndustrialCapitalID),
-		Period:              sdi.Period,
-		DemandPence:         int64(sdi.DemandPence),
-		SupplyPence:         int64(sdi.SupplyPence),
-		ExcessPence:         int64(sdi.ExcessPence),
-	})
+	writeJSON(w, http.StatusOK, toSupplyDemandDTO(sdi))
 }
 
 // AggregateSupplyDemand handles GET /v1/industrial-capitals/supply-demand/aggregate.

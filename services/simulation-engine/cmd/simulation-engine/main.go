@@ -57,6 +57,7 @@ type machineryStore interface {
 	store.WorkingPeriodStore
 	store.ProductionTimeStore
 	store.PriceRevolutionStore
+	store.CirculationCapitalStore
 	store.AnnualSurplusRateStore
 	store.SurplusCirculationStore
 	store.MoneyCapitalStore
@@ -156,6 +157,7 @@ func main() {
 		WorkingPeriods:        st,
 		ProductionTime:        st,
 		PriceRevolutions:      st,
+		CirculationCapitals:   st,
 		AnnualSurplusRates:    st,
 		SurplusCirculations:   st,
 		MoneyCapital:          st,

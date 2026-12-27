@@ -2472,8 +2472,74 @@ export interface IndustrialCapital {
   status: IndustrialCapitalStatus;
   latest_distribution?: StageDistribution;
   open_blocks: StageBlock[];
+  /** Recorded capital parts; present on a single-capital GET. */
+  parts?: CapitalPart[];
   created_at: string;
   updated_at: string;
+}
+
+export interface CapitalPartMove {
+  moved: CapitalPart;
+  source?: CapitalPart;
+  distribution?: StageDistribution;
+}
+
+// Vol. II Ch. 15 §§I-IV. Money is pence at 100 to the pound.
+export interface CreateCirculationCapitalInput {
+  label?: string;
+  weekly_outlay_pence: number;
+  weekly_variable_pence?: number;
+  working_period_minutes: number;
+  circulation_period_minutes: number;
+  year_minutes?: number;
+}
+
+export interface CapitalPortion {
+  pence: number;
+  start_minute: number;
+  turned_over_pence: number;
+}
+
+export interface WorkingPeriodRow {
+  number: number;
+  start_minute: number;
+  end_minute: number;
+  return_minute: number;
+  released_pence: number;
+}
+
+export interface CirculationSchedule {
+  capital_one_pence: number;
+  additional_pence: number;
+  total_pence: number;
+  reduced_weekly_outlay_pence: number;
+  released_pence: number;
+  released_money_minimum_pence: number;
+  annual_product_pence: number;
+  annual_turned_over_pence: number;
+  turnover_number_basis_points: number;
+  portions: CapitalPortion[];
+  rows: WorkingPeriodRow[];
+}
+
+export interface CirculationCapital {
+  id: string;
+  label: string;
+  weekly_outlay_pence: number;
+  weekly_variable_pence: number;
+  working_period_minutes: number;
+  circulation_period_minutes: number;
+  year_minutes: number;
+  created_at: string;
+  schedule: CirculationSchedule;
+}
+
+export interface CirculationChange {
+  circulation_period_minutes: number;
+  old_total_pence: number;
+  new_total_pence: number;
+  set_free_pence: number;
+  tied_up_pence: number;
 }
 
 export interface CapitalPart {
@@ -2528,6 +2594,9 @@ export interface SupplyDemandImbalance {
   demand_pence: number;
   supply_pence: number;
   excess_pence: number;
+  /** The circuit the figures come from, over this many turnovers. */
+  productive_circuit_id?: string;
+  turnovers?: number;
 }
 
 export interface AggregateSupplyDemand {
@@ -2684,6 +2753,7 @@ export interface TurnoverCycle {
   returned_pence: number;
   production_minutes: number;
   circulation_minutes: number;
+  returned_form: "money" | "productive";
 }
 
 export interface TurnoverNumber {

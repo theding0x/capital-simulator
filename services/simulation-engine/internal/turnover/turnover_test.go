@@ -168,9 +168,14 @@ func TestTurnoverCycle_Validate_Complete(t *testing.T) {
 		ReturnedPence:      1200,
 		ProductionMinutes:  8000,
 		CirculationMinutes: 2080,
+		ReturnedForm:       turnover.LensProductive,
 	}
 	if err := c.Validate(); err != nil {
 		t.Errorf("complete cycle invalid: %v", err)
+	}
+	c.ReturnedForm = ""
+	if err := c.Validate(); !errors.Is(err, turnover.ErrCycleNotInStartingForm) {
+		t.Errorf("unstated form: %v", err)
 	}
 }
 

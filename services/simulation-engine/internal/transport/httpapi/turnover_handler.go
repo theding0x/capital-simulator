@@ -90,21 +90,6 @@ func (h *Handler) RecordCycle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.ReturnedForm != "" {
-		t, err := h.Turnovers.GetTurnover(r.Context(), id)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				writeError(w, http.StatusNotFound, err.Error())
-				return
-			}
-			h.writeServerError(w, err)
-			return
-		}
-		if err := tv.CheckReturnedForm(t.Lens, req.ReturnedForm); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
 	c := tv.TurnoverCycle{
 		StartedAt:          req.StartedAt,
 		EndedAt:            req.EndedAt,
@@ -112,10 +97,11 @@ func (h *Handler) RecordCycle(w http.ResponseWriter, r *http.Request) {
 		ReturnedPence:      req.ReturnedPence,
 		ProductionMinutes:  req.ProductionMinutes,
 		CirculationMinutes: req.CirculationMinutes,
+		ReturnedForm:       req.ReturnedForm,
 	}
 	created, err := h.Turnovers.RecordCycle(r.Context(), id, c)
 	if err != nil {
-		if errors.Is(err, tv.ErrCycleNotComplete) {
+		if errors.Is(err, tv.ErrCycleNotComplete) || errors.Is(err, tv.ErrCycleNotInStartingForm) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

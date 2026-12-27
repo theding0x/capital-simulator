@@ -1744,7 +1744,7 @@ export const turnoversApi = {
       returned_pence: number;
       production_minutes: number;
       circulation_minutes: number;
-      returned_form?: "money" | "productive";
+      returned_form: "money" | "productive";
     },
   ) =>
     http<import("./types").TurnoverCycle>(`/v1/turnovers/${id}/cycles`, {
@@ -1918,6 +1918,37 @@ export const circulationTimeV2Api = {
   getAnnualSurplusPenalty: (turnoverID: string, period: string) =>
     http<import("./types").AnnualSurplusPenalty>(
       `/v1/turnover-time/${turnoverID}/annual-surplus-penalty?period=${encodeURIComponent(period)}`
+    ),
+};
+
+// ── Vol. II Ch. 4 — capital parts and supply/demand ─────────────────────────
+
+export const industrialCapitalApi = {
+  list: () => http<import("./types").IndustrialCapital[]>("/v1/industrial-capitals"),
+  get: (id: string) => http<import("./types").IndustrialCapital>(`/v1/industrial-capitals/${id}`),
+  movePart: (id: string, partId: string, input: { stage: import("./types").CapitalStage; pence?: number }) =>
+    http<import("./types").CapitalPartMove>(`/v1/industrial-capitals/${id}/parts/${partId}/move`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  getSupplyDemand: (id: string, period: string) =>
+    http<import("./types").SupplyDemandImbalance>(
+      `/v1/industrial-capitals/${id}/supply-demand?period=${encodeURIComponent(period)}`
+    ),
+};
+
+// ── Vol. II Ch. 15 §§I-IV — capital for the time of circulation ─────────────
+
+export const circulationCapitalApi = {
+  list: () => http<{ items: import("./types").CirculationCapital[] }>("/v1/circulation-capitals"),
+  create: (input: import("./types").CreateCirculationCapitalInput) =>
+    http<import("./types").CirculationCapital>("/v1/circulation-capitals", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  change: (id: string, circulationPeriodMinutes: number) =>
+    http<import("./types").CirculationChange>(
+      `/v1/circulation-capitals/${id}/change?circulation_period_minutes=${circulationPeriodMinutes}`
     ),
 };
 

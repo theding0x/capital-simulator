@@ -285,3 +285,26 @@
   border-radius: 3px;
   background: var(--code-bg, rgba(255, 255, 255, 0.06));
 }
+
+/* §§I-IV — capital for the time of circulation */
+.ch15-circ-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.ch15-circ-table th,
+.ch15-circ-table td {
+  text-align: right;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border, #333);
+}
+
+.ch15-circ-table th:first-child,
+.ch15-circ-table td:first-child {
+  text-align: left;
+}
+
+.ch15-circ-scroll {
+  overflow-x: auto;
+}

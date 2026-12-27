@@ -66,8 +66,12 @@ func (m *Memory) RecordCycle(_ context.Context, id tv.TurnoverID, c tv.TurnoverC
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.turnovers[id]; !ok {
+	t, ok := m.turnovers[id]
+	if !ok {
 		return tv.TurnoverCycle{}, ErrNotFound
+	}
+	if err := tv.CheckReturnedForm(t.Lens, c.ReturnedForm); err != nil {
+		return tv.TurnoverCycle{}, err
 	}
 	if c.ID == "" {
 		c.ID = tv.NewTurnoverCycleID()

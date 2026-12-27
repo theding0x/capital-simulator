@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +19,8 @@ import (
 
 // Memory is the in-memory implementation of all store interfaces.
 type Memory struct {
+	circulationCapitals map[circulation.CirculationCapitalID]circulation.CirculationCapital
+
 	mu                    sync.RWMutex
 	machines              map[machinery.MachineID]machinery.Machine
 	factories             map[machinery.FactoryID]machinery.Factory
@@ -70,38 +73,39 @@ type Memory struct {
 
 func NewMemory() *Memory {
 	return &Memory{
-		machines:           make(map[machinery.MachineID]machinery.Machine),
-		factories:          make(map[machinery.FactoryID]machinery.Factory),
-		ticks:              make(map[machinery.FactoryID][]engine.Tick),
-		generalLaw:         make(map[simulation.GeneralLawScenarioID]simulation.GeneralLawScenario),
-		historicalStages:   make(map[simulation.HistoricalStageID]simulation.HistoricalStage),
-		stageNames:         make(map[string]simulation.HistoricalStageID),
-		trajectories:       make(map[simulation.AccumulationTrajectoryID]simulation.AccumulationTrajectory),
-		colonialMarkets:    make(map[simulation.ColonialLabourMarketID]simulation.ColonialLabourMarket),
-		colonyNames:        make(map[string]simulation.ColonialLabourMarketID),
-		productiveCircuits: make(map[circulation.ProductiveCircuitID]circulation.ProductiveCircuit),
-		commodityCircuits:  make(map[circulation.CommodityCircuitID]circulation.CommodityCircuit),
-		moneyCircuits:      make(map[circulation.MoneyCircuitID]circulation.MoneyCircuit),
-		industrialCapitals: make(map[circulation.IndustrialCapitalID]circulation.IndustrialCapital),
-		capitalParts:       make(map[circulation.IndustrialCapitalID][]circulation.CapitalPart),
-		stageDistributions: make(map[circulation.IndustrialCapitalID][]circulation.StageDistribution),
-		stageBlocks:        make(map[circulation.IndustrialCapitalID][]circulation.StageBlock),
-		valueRevolutions:   make(map[circulation.IndustrialCapitalID][]circulation.ValueRevolutionResult),
-		interlocks:         make(map[circulation.IndustrialCapitalID][]circulation.MetamorphosisInterlock),
-		supplyDemand:       make(map[circulation.IndustrialCapitalID][]circulation.SupplyDemandImbalance),
-		sinkingFunds:       make(map[circulation.IndustrialCapitalID]circulation.SinkingFund),
-		turnovers:          make(map[tv.TurnoverID]tv.Turnover),
-		turnoverCycles:     make(map[tv.TurnoverID][]tv.TurnoverCycle),
-		turnoverNumbers:    make(map[tv.TurnoverID]tv.TurnoverNumber),
-		composition:        newMemoryComposition(),
-		aggregateTurnovers: newMemoryAggregateTurnover(),
-		workingPeriod:      newMemoryWorkingPeriod(),
-		productionTime:     newMemoryProductionTime(),
-		priceRevolution:    newMemoryPriceRevolution(),
-		valorisation:       newMemoryValorisation(),
-		moneyCapital:       newMemoryMoneyCapital(),
-		simpleRepro:        newMemorySimpleReproduction(),
-		extendedRepro:      newMemoryExtendedReproduction(),
+		circulationCapitals: make(map[circulation.CirculationCapitalID]circulation.CirculationCapital),
+		machines:            make(map[machinery.MachineID]machinery.Machine),
+		factories:           make(map[machinery.FactoryID]machinery.Factory),
+		ticks:               make(map[machinery.FactoryID][]engine.Tick),
+		generalLaw:          make(map[simulation.GeneralLawScenarioID]simulation.GeneralLawScenario),
+		historicalStages:    make(map[simulation.HistoricalStageID]simulation.HistoricalStage),
+		stageNames:          make(map[string]simulation.HistoricalStageID),
+		trajectories:        make(map[simulation.AccumulationTrajectoryID]simulation.AccumulationTrajectory),
+		colonialMarkets:     make(map[simulation.ColonialLabourMarketID]simulation.ColonialLabourMarket),
+		colonyNames:         make(map[string]simulation.ColonialLabourMarketID),
+		productiveCircuits:  make(map[circulation.ProductiveCircuitID]circulation.ProductiveCircuit),
+		commodityCircuits:   make(map[circulation.CommodityCircuitID]circulation.CommodityCircuit),
+		moneyCircuits:       make(map[circulation.MoneyCircuitID]circulation.MoneyCircuit),
+		industrialCapitals:  make(map[circulation.IndustrialCapitalID]circulation.IndustrialCapital),
+		capitalParts:        make(map[circulation.IndustrialCapitalID][]circulation.CapitalPart),
+		stageDistributions:  make(map[circulation.IndustrialCapitalID][]circulation.StageDistribution),
+		stageBlocks:         make(map[circulation.IndustrialCapitalID][]circulation.StageBlock),
+		valueRevolutions:    make(map[circulation.IndustrialCapitalID][]circulation.ValueRevolutionResult),
+		interlocks:          make(map[circulation.IndustrialCapitalID][]circulation.MetamorphosisInterlock),
+		supplyDemand:        make(map[circulation.IndustrialCapitalID][]circulation.SupplyDemandImbalance),
+		sinkingFunds:        make(map[circulation.IndustrialCapitalID]circulation.SinkingFund),
+		turnovers:           make(map[tv.TurnoverID]tv.Turnover),
+		turnoverCycles:      make(map[tv.TurnoverID][]tv.TurnoverCycle),
+		turnoverNumbers:     make(map[tv.TurnoverID]tv.TurnoverNumber),
+		composition:         newMemoryComposition(),
+		aggregateTurnovers:  newMemoryAggregateTurnover(),
+		workingPeriod:       newMemoryWorkingPeriod(),
+		productionTime:      newMemoryProductionTime(),
+		priceRevolution:     newMemoryPriceRevolution(),
+		valorisation:        newMemoryValorisation(),
+		moneyCapital:        newMemoryMoneyCapital(),
+		simpleRepro:         newMemorySimpleReproduction(),
+		extendedRepro:       newMemoryExtendedReproduction(),
 		reproduction: func() *memoryReproduction {
 			r := newMemoryReproduction()
 			// Seed the canonical Ch. 17 realisation puzzle and Marx's figures:
@@ -1350,6 +1354,7 @@ func (m *Memory) GetIndustrialCapital(_ context.Context, id circulation.Industri
 		latest := sds[len(sds)-1]
 		ic.Latest = &latest
 	}
+	ic.Parts = append([]circulation.CapitalPart{}, m.capitalParts[id]...)
 	ic.OpenBlocks = nil
 	for _, b := range m.stageBlocks[id] {
 		if b.IsOpen() {
@@ -1411,15 +1416,8 @@ func (m *Memory) Snapshot(_ context.Context, id circulation.IndustrialCapitalID,
 	if !ok {
 		return circulation.StageDistribution{}, ErrNotFound
 	}
-	if sd.Total() == 0 && sd.MoneyPence == 0 && sd.ProductionPence == 0 {
-		computed, err := circulation.DistributionFromParts(m.capitalParts[id], ic.TotalPence)
-		if err != nil {
-			return circulation.StageDistribution{}, err
-		}
-		computed.ID, computed.At = sd.ID, sd.At
-		sd = computed
-	}
-	if err := sd.Validate(ic.TotalPence); err != nil {
+	sd, err := ic.Snapshot(sd, m.capitalParts[id], m.latestDistribution(id), m.stageBlocks[id])
+	if err != nil {
 		return circulation.StageDistribution{}, err
 	}
 	if sd.ID.IsZero() {
@@ -1431,6 +1429,54 @@ func (m *Memory) Snapshot(_ context.Context, id circulation.IndustrialCapitalID,
 	}
 	m.stageDistributions[id] = append(m.stageDistributions[id], sd)
 	return sd, nil
+}
+
+// latestDistribution returns the distribution of the greatest time, or nil.
+func (m *Memory) latestDistribution(id circulation.IndustrialCapitalID) *circulation.StageDistribution {
+	var latest *circulation.StageDistribution
+	for _, sd := range m.stageDistributions[id] {
+		if latest == nil || !sd.At.Before(latest.At) {
+			latest = &sd
+		}
+	}
+	return latest
+}
+
+func (m *Memory) MoveCapitalPart(_ context.Context, id circulation.IndustrialCapitalID, partID circulation.CapitalPartID, pence circulation.Pence, to circulation.CapitalStage, at time.Time) (circulation.PartMove, *circulation.StageDistribution, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ic, ok := m.industrialCapitals[id]
+	if !ok || !slices.ContainsFunc(m.capitalParts[id], func(p circulation.CapitalPart) bool { return p.ID == partID }) {
+		return circulation.PartMove{}, nil, ErrNotFound
+	}
+	if at.IsZero() {
+		at = m.now().UTC()
+	}
+	mv, err := ic.MovePart(m.capitalParts[id], m.stageBlocks[id], partID, pence, to, at)
+	if err != nil {
+		return circulation.PartMove{}, nil, err
+	}
+	parts := append([]circulation.CapitalPart(nil), m.capitalParts[id]...)
+	for i := range parts {
+		switch {
+		case parts[i].ID != partID:
+		case mv.Source != nil:
+			parts[i] = *mv.Source
+		default:
+			parts[i] = mv.Moved
+		}
+	}
+	if mv.Source != nil {
+		parts = append(parts, mv.Moved)
+	}
+	m.capitalParts[id] = parts
+	sd, err := circulation.DistributionFromParts(parts, ic.TotalPence)
+	if err != nil {
+		return mv, nil, nil // parts for only some of the capital
+	}
+	sd.ID, sd.IndustrialCapitalID, sd.At = circulation.NewStageDistributionID(), id, at
+	m.stageDistributions[id] = append(m.stageDistributions[id], sd)
+	return mv, &sd, nil
 }
 
 func (m *Memory) OpenBlock(_ context.Context, id circulation.IndustrialCapitalID, b circulation.StageBlock) (circulation.StageBlock, error) {
@@ -1651,6 +1697,16 @@ func (m *Memory) AccumulateCapital(_ context.Context, id circulation.IndustrialC
 		last.DemandPence = enlarge(last.DemandPence, newTotal, oldTotal)
 		last.ExcessPence = enlarge(last.ExcessPence, newTotal, oldTotal)
 		last.SupplyPence = last.DemandPence + last.ExcessPence
+		// The enlarged figures are no longer the circuit's own.
+		last.ProductiveCircuitID, last.Turnovers = "", 0
+	}
+
+	// Recorded parts grow with the capital, and then say how it is distributed.
+	if parts, ok := circulation.EnlargeParts(m.capitalParts[id], oldTotal, newTotal); ok {
+		m.capitalParts[id] = parts
+		if sd, err := circulation.DistributionFromParts(parts, newTotal); err == nil {
+			money, prod, comm = sd.MoneyPence, sd.ProductionPence, sd.CommodityPence
+		}
 	}
 
 	ic.TotalPence = newTotal

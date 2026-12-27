@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	pkgturnover "github.com/theding0x/capital-simulator/pkg/turnover"
 	tv "github.com/theding0x/capital-simulator/services/simulation-engine/internal/turnover"
@@ -98,20 +97,24 @@ func (s *MySQL) RecordCycle(ctx context.Context, id tv.TurnoverID, c tv.Turnover
 	if err := c.Validate(); err != nil {
 		return tv.TurnoverCycle{}, err
 	}
-	if _, err := s.GetTurnover(ctx, id); err != nil {
+	t, err := s.GetTurnover(ctx, id)
+	if err != nil {
+		return tv.TurnoverCycle{}, err
+	}
+	if err := tv.CheckReturnedForm(t.Lens, c.ReturnedForm); err != nil {
 		return tv.TurnoverCycle{}, err
 	}
 	if c.ID == "" {
 		c.ID = tv.NewTurnoverCycleID()
 	}
 	c.TurnoverID = id
-	_, err := s.db.ExecContext(ctx,
+	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO turnover_cycles
-		 (id, turnover_id, started_at, ended_at, advance_pence, returned_pence, production_minutes, circulation_minutes)
-		 VALUES (?,?,?,?,?,?,?,?)`,
+		 (id, turnover_id, started_at, ended_at, advance_pence, returned_pence, production_minutes, circulation_minutes, returned_form)
+		 VALUES (?,?,?,?,?,?,?,?,?)`,
 		string(c.ID), string(id),
-		c.StartedAt.UTC().Format(time.RFC3339Nano), c.EndedAt.UTC().Format(time.RFC3339Nano),
-		int64(c.AdvancePence), int64(c.ReturnedPence), c.ProductionMinutes, c.CirculationMinutes)
+		c.StartedAt.UTC(), c.EndedAt.UTC(),
+		int64(c.AdvancePence), int64(c.ReturnedPence), c.ProductionMinutes, c.CirculationMinutes, string(c.ReturnedForm))
 	if err != nil {
 		return tv.TurnoverCycle{}, err
 	}

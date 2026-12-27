@@ -59,6 +59,7 @@ type Handler struct {
 	Scheduler             *engine.Scheduler
 	Observatory           *observatory.Manager
 	EngineTicks           store.EngineTickStore
+	CirculationCapitals   store.CirculationCapitalStore
 }
 
 // Deps is the dependency bag passed to New. Each field maps to the
@@ -106,6 +107,7 @@ type Deps struct {
 	Scheduler             *engine.Scheduler
 	Observatory           *observatory.Manager
 	EngineTicks           store.EngineTickStore
+	CirculationCapitals   store.CirculationCapitalStore
 }
 
 func New(logger *slog.Logger, d Deps) *Handler {
@@ -153,6 +155,7 @@ func New(logger *slog.Logger, d Deps) *Handler {
 		Scheduler:             d.Scheduler,
 		Observatory:           d.Observatory,
 		EngineTicks:           d.EngineTicks,
+		CirculationCapitals:   d.CirculationCapitals,
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/bits"
 	"time"
 )
 
@@ -35,6 +36,14 @@ var (
 	ErrInterlockCounterparty     = errors.New("circulation: interlock seller must be another recorded industrial capital")
 	ErrSinkingFundComplete       = errors.New("circulation: the sinking fund already holds the whole fixed capital")
 	ErrBadSupplyDemand           = errors.New("circulation: constant, variable and surplus pence must be non-negative, c + v positive and c + v + s within range")
+	ErrNoProductiveCircuit       = errors.New("circulation: supply and demand need a productive circuit; the capital names none")
+	ErrOtherProductiveCircuit    = errors.New("circulation: productive_circuit_id is not the capital's productive circuit")
+	ErrNoCircuitSurplus          = errors.New("circulation: the productive circuit has recorded no C', so it has no surplus-value yet")
+	ErrSupplyDemandDisagrees     = errors.New("circulation: stated c, v or s differ from the productive circuit's over the stated turnovers")
+	ErrBadStageMove              = errors.New("circulation: a part moves only to the next form of the circuit (money, production, commodity, money)")
+	ErrBadPartPence              = errors.New("circulation: pence to move must be positive and no more than the part holds")
+	ErrSnapshotDisagrees         = errors.New("circulation: stated distribution disagrees with the recorded capital parts")
+	ErrStagesNotCoexisting       = errors.New("circulation: with no stagnation block open, a capital that holds all three forms cannot empty one of them")
 )
 
 // --- CapitalStage -----------------------------------------------------------
@@ -226,6 +235,8 @@ type IndustrialCapital struct {
 	EconomyMode              EconomyMode             `json:"economy_mode"`
 	StagnationToleranceTicks int64                   `json:"stagnation_tolerance_ticks"`
 	Status                   IndustrialCapitalStatus `json:"status"`
+	// Parts are the recorded CapitalParts, populated on Get.
+	Parts []CapitalPart `json:"parts,omitempty"`
 	// Latest is the most recent StageDistribution, populated on Get.
 	Latest *StageDistribution `json:"latest_distribution,omitempty"`
 	// OpenBlocks are the currently open stagnation blocks, populated on Get.
@@ -345,6 +356,162 @@ func DistributionFromParts(parts []CapitalPart, total Pence) (StageDistribution,
 		return StageDistribution{}, ErrPartsIncomplete
 	}
 	return sd, nil
+}
+
+// Next returns the functional form a part passes into from s: money buys the
+// elements of production, production yields commodities, commodities are sold
+// for money.
+func (s CapitalStage) Next() CapitalStage {
+	switch s {
+	case StageMoney:
+		return StageProduction
+	case StageProduction:
+		return StageCommodity
+	case StageCommodity:
+		return StageMoney
+	}
+	return ""
+}
+
+// Coexists reports whether all three forms are present at once.
+func (sd StageDistribution) Coexists() bool {
+	return sd.MoneyPence > 0 && sd.ProductionPence > 0 && sd.CommodityPence > 0
+}
+
+// sumByStage adds up the parts stage by stage.
+func sumByStage(parts []CapitalPart) StageDistribution {
+	var sd StageDistribution
+	for _, p := range parts {
+		switch p.Stage {
+		case StageMoney:
+			sd.MoneyPence += p.Pence
+		case StageProduction:
+			sd.ProductionPence += p.Pence
+		case StageCommodity:
+			sd.CommodityPence += p.Pence
+		}
+	}
+	return sd
+}
+
+func anyOpen(blocks []StageBlock) bool {
+	for _, b := range blocks {
+		if b.IsOpen() {
+			return true
+		}
+	}
+	return false
+}
+
+// PartMove is the result of passing capital from one form into the next.
+// Source is what stays behind when only a share of the part moved.
+type PartMove struct {
+	Moved  CapitalPart  `json:"moved"`
+	Source *CapitalPart `json:"source,omitempty"`
+}
+
+// MovePart passes pence of part into stage to at time at; zero pence moves the
+// whole part, anything less divides it. The destination must be the next form
+// of the circuit and not blocked. While no stagnation block is open, a capital
+// whose parts hold all three forms may not empty one of them (Vol. II Ch. 4,
+// "present simultaneously in all three circuits").
+func (ic IndustrialCapital) MovePart(parts []CapitalPart, blocks []StageBlock, id CapitalPartID, pence Pence, to CapitalStage, at time.Time) (PartMove, error) {
+	i := 0
+	for i < len(parts) && parts[i].ID != id {
+		i++
+	}
+	if i == len(parts) {
+		return PartMove{}, fmt.Errorf("circulation: unknown capital part %q", id)
+	}
+	part := parts[i]
+	if to != part.Stage.Next() {
+		return PartMove{}, ErrBadStageMove
+	}
+	if pence == 0 {
+		pence = part.Pence
+	}
+	if pence < 0 || pence > part.Pence {
+		return PartMove{}, ErrBadPartPence
+	}
+	for _, b := range blocks {
+		if b.IsOpen() && b.Stage == to {
+			return PartMove{}, ErrStageBlocked
+		}
+	}
+	after := append([]CapitalPart(nil), parts...)
+	var mv PartMove
+	if pence == part.Pence {
+		part.Stage, part.EnteredStageAt = to, at
+		after[i] = part
+		mv.Moved = part
+	} else {
+		rest := part
+		rest.Pence -= pence
+		after[i] = rest
+		mv.Source = &rest
+		mv.Moved = CapitalPart{ID: NewCapitalPartID(), IndustrialCapitalID: part.IndustrialCapitalID, Pence: pence, Stage: to, EnteredStageAt: at}
+		after = append(after, mv.Moved)
+	}
+	if !anyOpen(blocks) && sumByStage(parts).Coexists() && !sumByStage(after).Coexists() {
+		return PartMove{}, ErrStagesNotCoexisting
+	}
+	return mv, nil
+}
+
+// Snapshot settles the distribution to record. Stated all zero, it is computed
+// from the parts, which must account for the whole capital. Otherwise the
+// stated amounts must agree with the parts: equal to them when they account for
+// the whole capital, and containing them when they account for only some of it.
+// In steady state (the previous distribution held all three forms and no block
+// is open) the new one must hold all three too.
+func (ic IndustrialCapital) Snapshot(stated StageDistribution, parts []CapitalPart, previous *StageDistribution, blocks []StageBlock) (StageDistribution, error) {
+	sd := stated
+	computed, partsErr := DistributionFromParts(parts, ic.TotalPence)
+	if stated.MoneyPence == 0 && stated.ProductionPence == 0 && stated.CommodityPence == 0 {
+		if partsErr != nil {
+			return StageDistribution{}, partsErr
+		}
+		sd.MoneyPence, sd.ProductionPence, sd.CommodityPence = computed.MoneyPence, computed.ProductionPence, computed.CommodityPence
+	} else {
+		if err := sd.Validate(ic.TotalPence); err != nil {
+			return StageDistribution{}, err
+		}
+		held := sumByStage(parts)
+		if sd.MoneyPence < held.MoneyPence || sd.ProductionPence < held.ProductionPence || sd.CommodityPence < held.CommodityPence {
+			return StageDistribution{}, ErrSnapshotDisagrees
+		}
+	}
+	if previous != nil && previous.Coexists() && !anyOpen(blocks) && !sd.Coexists() {
+		return StageDistribution{}, ErrStagesNotCoexisting
+	}
+	return sd, nil
+}
+
+// EnlargeParts rescales parts that account for oldTotal so that they account
+// for newTotal in the same proportions; the last part in circuit order absorbs
+// the rounding. ok is false, and nothing changes, if the parts do not account
+// for oldTotal.
+func EnlargeParts(parts []CapitalPart, oldTotal, newTotal Pence) ([]CapitalPart, bool) {
+	if _, err := DistributionFromParts(parts, oldTotal); err != nil || len(parts) == 0 || oldTotal <= 0 || newTotal < oldTotal {
+		return nil, false
+	}
+	out := make([]CapitalPart, 0, len(parts))
+	for _, stage := range []CapitalStage{StageMoney, StageProduction, StageCommodity} {
+		for _, p := range parts {
+			if p.Stage == stage {
+				out = append(out, p)
+			}
+		}
+	}
+	room := newTotal
+	for i := range out[:len(out)-1] {
+		hi, lo := bits.Mul64(uint64(out[i].Pence), uint64(newTotal))
+		q, _ := bits.Div64(hi, lo, uint64(oldTotal))
+		out[i].Pence = Pence(q)
+		room -= out[i].Pence
+	}
+	out[len(out)-1].Pence = room
+	return out, true
 }
 
 // --- CapitalPart ------------------------------------------------------------
@@ -567,6 +734,52 @@ type SupplyDemandImbalance struct {
 	DemandPence         Pence                   `json:"demand_pence"`
 	SupplyPence         Pence                   `json:"supply_pence"`
 	ExcessPence         Pence                   `json:"excess_pence"`
+	// ProductiveCircuitID is the circuit the figures are taken from, over
+	// Turnovers of it. Empty on records that state their own magnitudes.
+	ProductiveCircuitID ProductiveCircuitID `json:"productive_circuit_id,omitempty"`
+	Turnovers           int64               `json:"turnovers,omitempty"`
+}
+
+// SupplyDemandStatement is what a caller says it expects; a nil field says
+// nothing.
+type SupplyDemandStatement struct {
+	ConstantPence, VariablePence, SurplusPence *Pence
+}
+
+// SupplyDemandFromCircuit takes the period's supply and demand from the
+// productive circuit: turnovers of it fall within the period, so demand is
+// (c + v) x turnovers and the excess of supply is its surplus-value x turnovers.
+// Anything stated must agree.
+func SupplyDemandFromCircuit(ic IndustrialCapitalID, period string, pc ProductiveCircuit, turnovers int64, stated SupplyDemandStatement) (SupplyDemandImbalance, error) {
+	if pc.ExitCommodity == nil {
+		return SupplyDemandImbalance{}, ErrNoCircuitSurplus
+	}
+	if turnovers <= 0 {
+		return SupplyDemandImbalance{}, ErrBadSupplyDemand
+	}
+	times := func(p Pence) (Pence, bool) {
+		if p < 0 || int64(p) > math.MaxInt64/turnovers {
+			return 0, false
+		}
+		return p * Pence(turnovers), true
+	}
+	c, ok1 := times(pc.ConstantPence)
+	v, ok2 := times(pc.VariablePence)
+	s, ok3 := times(pc.ExitCommodity.ValueSurplus)
+	if !ok1 || !ok2 || !ok3 {
+		return SupplyDemandImbalance{}, ErrBadSupplyDemand
+	}
+	oc := OrganicComposition{ConstantPence: c, VariablePence: v}
+	if err := ValidateSupplyDemandInput(oc, s); err != nil {
+		return SupplyDemandImbalance{}, err
+	}
+	differs := func(said *Pence, got Pence) bool { return said != nil && *said != got }
+	if differs(stated.ConstantPence, c) || differs(stated.VariablePence, v) || differs(stated.SurplusPence, s) {
+		return SupplyDemandImbalance{}, ErrSupplyDemandDisagrees
+	}
+	sdi := ComputeSupplyDemandImbalance(ic, period, oc, s)
+	sdi.ProductiveCircuitID, sdi.Turnovers = pc.ID, turnovers
+	return sdi, nil
 }
 
 // ComputeSupplyDemandImbalance derives a SupplyDemandImbalance from an
@@ -587,10 +800,6 @@ func ComputeSupplyDemandImbalance(ic IndustrialCapitalID, period string, oc Orga
 
 // ValidateSupplyDemandInput rejects magnitudes under which supply could fall
 // short of demand, or wrap.
-//
-// Limit: nothing here ties s to the linked ProductiveCircuit's surplus-value.
-// A circuit records one turnover and carries no period, while c, v and s are
-// stated for a named period, so the two are not comparable.
 func ValidateSupplyDemandInput(oc OrganicComposition, surplusPence Pence) error {
 	c, v := oc.ConstantPence, oc.VariablePence
 	if c < 0 || v < 0 || surplusPence < 0 ||

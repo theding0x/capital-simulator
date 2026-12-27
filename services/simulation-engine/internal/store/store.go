@@ -227,7 +227,13 @@ type IndustrialCapitalStore interface {
 	GetIndustrialCapital(ctx context.Context, id circulation.IndustrialCapitalID) (circulation.IndustrialCapital, error)
 	ListIndustrialCapitals(ctx context.Context, agentID, status, economyMode string) ([]circulation.IndustrialCapital, error)
 	RecordCapitalPart(ctx context.Context, id circulation.IndustrialCapitalID, part circulation.CapitalPart) (circulation.CapitalPart, error)
+	// Snapshot records a distribution computed from the parts, or one that
+	// agrees with them (see circulation.IndustrialCapital.Snapshot).
 	Snapshot(ctx context.Context, id circulation.IndustrialCapitalID, sd circulation.StageDistribution) (circulation.StageDistribution, error)
+	// MoveCapitalPart passes a part, or pence of it, into the next form. When
+	// the parts account for the whole capital the new distribution is recorded
+	// with it and returned; otherwise it is nil.
+	MoveCapitalPart(ctx context.Context, id circulation.IndustrialCapitalID, partID circulation.CapitalPartID, pence circulation.Pence, to circulation.CapitalStage, at time.Time) (circulation.PartMove, *circulation.StageDistribution, error)
 	OpenBlock(ctx context.Context, id circulation.IndustrialCapitalID, b circulation.StageBlock) (circulation.StageBlock, error)
 	CloseBlock(ctx context.Context, id circulation.IndustrialCapitalID, blockID circulation.StageBlockID) (circulation.StageBlock, error)
 	RecordValueRevolution(ctx context.Context, res circulation.ValueRevolutionResult) (circulation.ValueRevolutionResult, error)
@@ -553,4 +559,13 @@ type ExtendedReproductionStore interface {
 type EngineTickStore interface {
 	RecordEngineTick(ctx context.Context, t engine.ScheduledTick) (engine.ScheduledTick, error)
 	ListEngineTicks(ctx context.Context, limit int) ([]engine.ScheduledTick, error)
+}
+
+// CirculationCapitalStore is the persistence contract for Vol. II Ch. 15
+// §§I-IV: businesses whose schedules of additional and released capital are
+// derived from their weekly outlay, working period and time of circulation.
+type CirculationCapitalStore interface {
+	CreateCirculationCapital(ctx context.Context, c circulation.CirculationCapital) (circulation.CirculationCapital, error)
+	GetCirculationCapital(ctx context.Context, id circulation.CirculationCapitalID) (circulation.CirculationCapital, error)
+	ListCirculationCapitals(ctx context.Context) ([]circulation.CirculationCapital, error)
 }

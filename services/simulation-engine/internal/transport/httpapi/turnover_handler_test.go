@@ -184,6 +184,7 @@ func TestTurnover_RoundTrip_SpinningMill(t *testing.T) {
 			"returned_pence":      57600,
 			"production_minutes":  8000,
 			"circulation_minutes": 2080,
+			"returned_form":       "productive",
 		})
 		req := httptest.NewRequest(http.MethodPost, "/v1/turnovers/"+string(turnover.ID)+"/cycles", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
