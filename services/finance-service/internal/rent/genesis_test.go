@@ -4,10 +4,8 @@
 // Fixtures drawn from Marx, Capital Vol. III Ch. 47:
 //   - Historical rent stages 1–4: labour-rent, product-rent, money-rent,
 //     capitalist ground-rent (Marx's own ordering).
-//   - Small peasant proprietor (Normandy, 10th–13th c): conflates rent, profit,
-//     and wages into one undifferentiated income.
-//   - ComputeTotalIncome: (2+1+3)=6 basis points — the unit Marx uses when
-//     decomposing the peasant's gross return.
+//   - Small peasant proprietor: conflates rent, profit, and wages into one
+//     undifferentiated income. Marx gives no figures; splits are illustrative.
 package rent
 
 import (
@@ -51,9 +49,9 @@ func TestComputeTotalIncome(t *testing.T) {
 		rent, profit, wages int64
 		want                int64
 	}{
-		{2, 1, 3, 6},     // Normandy small-peasant, normalised to 6 bp
-		{0, 0, 0, 0},     // degenerate: zero income
-		{10, 20, 30, 60}, // proportional scaling
+		{3333, 1667, 5000, 10000}, // illustrative split of the whole income
+		{0, 0, 0, 0},              // degenerate: zero income
+		{10, 20, 30, 60},          // proportional scaling
 	}
 
 	for _, tc := range cases {
@@ -192,27 +190,83 @@ func TestRentHistoricalForm_CapitalistStageRequiresSeparation(t *testing.T) {
 	}
 }
 
-// TestHistoricalRentTransition_OutcomeBranch: both branches of Ch. 47 l.607-615
-// validate; an unknown branch does not; empty means the default.
+// TestHistoricalRentTransition_OutcomeBranch: money-rent forks into capitalist
+// tenancy (to stage 4) or peasant freehold (no further rent form); no other
+// transition has a branch (Ch. 47, section IV).
 func TestHistoricalRentTransition_OutcomeBranch(t *testing.T) {
 	t.Parallel()
-	for _, b := range []string{"", OutcomeCapitalistTenancy, OutcomePeasantFreehold} {
-		tr := HistoricalRentTransition{FromStage: RentFormMoney, ToStage: RentFormCapitalist, OutcomeBranch: b}
-		if err := tr.Validate(); err != nil {
-			t.Errorf("branch %q: %v", b, err)
-		}
+	const tenancy, freehold = OutcomeCapitalistTenancy, OutcomePeasantFreehold
+	cases := []struct {
+		name     string
+		from, to RentFormStage
+		branch   string
+		want     error
+	}{
+		{"money to tenancy", 3, 4, tenancy, nil},
+		{"money to capitalist, unnamed", 3, 4, "", nil},
+		{"money to freehold", 3, RentFormNone, freehold, nil},
+		{"labour to product", 1, 2, "", nil},
+		{"freehold is not capitalist rent", 3, 4, freehold, ErrOutcomeBranchOnlyAtMoneyRent},
+		{"freehold from product-rent", 2, RentFormNone, freehold, ErrOutcomeBranchOnlyAtMoneyRent},
+		{"freehold on labour to product", 1, 2, freehold, ErrOutcomeBranchOnlyAtMoneyRent},
+		{"tenancy on labour to product", 1, 2, tenancy, ErrOutcomeBranchOnlyAtMoneyRent},
+		{"no rent form without naming freehold", 3, RentFormNone, "", ErrInvalidRentFormStage},
+		{"unknown branch", 3, 4, "metayer", ErrInvalidOutcomeBranch},
 	}
-	bad := HistoricalRentTransition{FromStage: RentFormMoney, ToStage: RentFormCapitalist, OutcomeBranch: "metayer"}
-	if err := bad.Validate(); !errors.Is(err, ErrInvalidOutcomeBranch) {
-		t.Errorf("got %v, want ErrInvalidOutcomeBranch", err)
+	for _, tc := range cases {
+		err := HistoricalRentTransition{FromStage: tc.from, ToStage: tc.to, OutcomeBranch: tc.branch}.Validate()
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
 	}
 }
 
-// TestSmallPeasantIncomeSumsToWhole: the seed split (illustrative; Marx gives no
-// peasant figures) is basis points of total income and sums to 10000.
-func TestSmallPeasantIncomeSumsToWhole(t *testing.T) {
+// TestHistoricalRentTransition_WithDefaultOutcome: only money-rent to capitalist
+// rent gets a branch by default.
+func TestHistoricalRentTransition_WithDefaultOutcome(t *testing.T) {
 	t.Parallel()
-	if got := ComputeTotalIncome(3333, 1667, 5000); got != 10000 {
-		t.Errorf("total = %d, want 10000", got)
+	got := HistoricalRentTransition{FromStage: 3, ToStage: 4}.WithDefaultOutcome()
+	if got.OutcomeBranch != OutcomeCapitalistTenancy {
+		t.Errorf("3->4: branch = %q", got.OutcomeBranch)
+	}
+	if got := (HistoricalRentTransition{FromStage: 1, ToStage: 2}).WithDefaultOutcome(); got.OutcomeBranch != "" {
+		t.Errorf("1->2: branch = %q, want empty", got.OutcomeBranch)
+	}
+}
+
+// TestSmallPeasantProduction_Validate: components are shares of 10000 bp, and
+// IsConflated holds iff one person is owner, capitalist and labourer. The splits
+// are illustrative.
+func TestSmallPeasantProduction_Validate(t *testing.T) {
+	t.Parallel()
+	one := ThreeClassSeparation{LandownerID: "peasant", CapitalistID: "peasant", LabourerID: "peasant"}
+	tenant := ThreeClassSeparation{LandownerID: "landlord", CapitalistID: "peasant", LabourerID: "peasant"}
+	mk := func(sep ThreeClassSeparation, r, p, w int64, conflated bool) SmallPeasantProduction {
+		return SmallPeasantProduction{
+			ThreeClassSeparation: sep, RentComponentBP: r, ProfitComponentBP: p, WagesComponentBP: w,
+			TotalIncomeBP: r + p + w, IsConflated: conflated,
+		}
+	}
+	wrongTotal := mk(one, 3333, 1667, 5000, true)
+	wrongTotal.TotalIncomeBP = 9999
+	cases := []struct {
+		name string
+		in   SmallPeasantProduction
+		want error
+	}{
+		{"proprietor", mk(one, 3333, 1667, 5000, true), nil},
+		{"small tenant is not conflated", mk(tenant, 3333, 1667, 5000, false), nil},
+		{"proprietor must be conflated", mk(one, 3333, 1667, 5000, false), ErrConflationMismatch},
+		{"tenant cannot be conflated", mk(tenant, 3333, 1667, 5000, true), ErrConflationMismatch},
+		{"shares of six, not bp", mk(one, 2, 1, 3, true), ErrInvalidPeasantIncome},
+		{"over the whole", mk(one, 5000, 5000, 1, true), ErrInvalidPeasantIncome},
+		{"negative", mk(one, -1, 5001, 5000, true), ErrInvalidPeasantIncome},
+		{"total disagrees", wrongTotal, ErrInvalidPeasantIncome},
+		{"unnamed", mk(ThreeClassSeparation{}, 3333, 1667, 5000, false), ErrPeasantClassesMissing},
+	}
+	for _, tc := range cases {
+		if err := tc.in.Validate(); !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
 	}
 }
