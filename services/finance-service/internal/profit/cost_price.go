@@ -61,16 +61,19 @@ func NewCostPriceID() CostPriceID {
 // IsZero reports whether id is the empty CostPriceID.
 func (id CostPriceID) IsZero() bool { return id == "" }
 
-// CapitalOutlay is the capital a commodity's production consumes, decomposed so
-// that the cost-price can separate the fixed and circulating components.
+// CapitalOutlay is one period's production outlay, decomposed so that the
+// cost-price can separate the fixed and circulating components. Constant and
+// Variable are what the period consumes; FixedAdvanced is what stands behind
+// the wear-and-tear, and with the circulating capital makes the capital
+// advanced.
 //
 // Constant is the total constant capital consumed this period (c). Of it,
 // FixedWearAndTear is the depreciation of the instruments of labour — the only
 // part of fixed capital that enters the cost-price — and the remainder
 // (Constant − FixedWearAndTear) is circulating constant capital (raw and
 // auxiliary materials). FixedAdvanced is the full value of the instruments of
-// labour; it is informational, recording that only its wear-and-tear, not its
-// whole value, enters the product (£20 of £1,200 in Marx's example).
+// labour: only its wear-and-tear enters the product (£20 of £1,200 in Marx's
+// example), the rest remaining with the capitalist as productive capital.
 type CapitalOutlay struct {
 	Constant         ConstantCapital `json:"constant"`
 	Variable         VariableCapital `json:"variable"`
@@ -102,6 +105,26 @@ func (o CapitalOutlay) CirculatingConstant() ConstantCapital {
 	return o.Constant - o.FixedWearAndTear
 }
 
+// CapitalAdvanced is the fixed capital advanced plus the circulating capital,
+// taken as advanced once for the period (Ch. 1: £1,200 + £480 = £1,680). It is
+// 0, meaning unstated, when wear-and-tear is charged but no fixed capital is
+// given.
+func (o CapitalOutlay) CapitalAdvanced() LabourMinutes {
+	if o.FixedAdvanced == 0 && o.FixedWearAndTear > 0 {
+		return 0
+	}
+	return LabourMinutes(o.FixedAdvanced) + LabourMinutes(o.CirculatingConstant()) + LabourMinutes(o.Variable)
+}
+
+// FixedRemaining is the fixed capital-value not passed into the product (Ch. 1:
+// £1,200 − £20 = £1,180); 0 when no fixed capital advanced is given.
+func (o CapitalOutlay) FixedRemaining() LabourMinutes {
+	if o.FixedAdvanced == 0 {
+		return 0
+	}
+	return LabourMinutes(o.FixedAdvanced - o.FixedWearAndTear)
+}
+
 // CostPrice (k) is the portion of a commodity's value that merely replaces the
 // capital consumed in its production: k = c + v. It is what the commodity costs
 // the capitalist, as distinct from what it costs in labour (its value).
@@ -115,6 +138,8 @@ type CostPrice struct {
 	K                    LabourMinutes `json:"k"`
 	FixedComponent       LabourMinutes `json:"fixed_component"`
 	CirculatingComponent LabourMinutes `json:"circulating_component"`
+	CapitalAdvanced      LabourMinutes `json:"capital_advanced"` // derived; 0 = unstated
+	FixedRemaining       LabourMinutes `json:"fixed_remaining"`  // derived
 	CreatedAt            time.Time     `json:"created_at"`
 }
 
@@ -130,6 +155,8 @@ func ComputeCostPrice(outlay CapitalOutlay) CostPrice {
 		K:                    k,
 		FixedComponent:       fixed,
 		CirculatingComponent: k - fixed,
+		CapitalAdvanced:      outlay.CapitalAdvanced(),
+		FixedRemaining:       outlay.FixedRemaining(),
 	}
 }
 

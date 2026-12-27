@@ -30,6 +30,8 @@ import (
 	"math"
 	"math/big"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 )
 
 // basisPoints is the fixed-point scale: 1% = 100 bp, so s′ of 100% = 10000 bp.
@@ -183,7 +185,7 @@ type FallingProfitRateLaw struct {
 // s = surplusValueRateBP·v/10000; p′ = round_half_up(s·10000/(c+v)).
 // For all c > 0 the result satisfies ProfitRate < SurplusValueRate.
 func ComputeFallingProfitRateLaw(c, v, surplusValueRateBP int64) FallingProfitRateLaw {
-	s := surplusValueRateBP * v / basisPoints
+	s := surplusrate.RoundHalfUpDiv(surplusValueRateBP*v, basisPoints)
 	return FallingProfitRateLaw{
 		ConstantCapital:  c,
 		VariableCapital:  v,
@@ -203,7 +205,7 @@ func BuildCompositionTrajectory(label string, surplusValueRateBP int64, steps []
 	rates := make([]int64, 0, len(steps))
 	for _, step := range steps {
 		c, v := step[0], step[1]
-		s := surplusValueRateBP * v / basisPoints
+		s := surplusrate.RoundHalfUpDiv(surplusValueRateBP*v, basisPoints)
 		rate := profitRateBP(s, c, v)
 		periods = append(periods, TrajectoryPeriod{
 			ConstantCapital: c,

@@ -148,6 +148,7 @@ func TestComputeAllowlistAudited(t *testing.T) {
 		"/v1/profit/profit-form",
 		"/v1/profit/compare",
 		"/v1/avgprofit/social-aggregate",
+		"/v1/avgprofit/social-equalisation",
 		"/v1/avgprofit/compensation-ground",
 		"/v1/merchant/turnover-effect",
 		"/v1/merchant/price-formation",

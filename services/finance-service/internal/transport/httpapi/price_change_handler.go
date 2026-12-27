@@ -8,8 +8,8 @@ import (
 
 // priceChangeRequest is the body for POST /v1/avgprofit/price-change. The caller
 // supplies the sphere name, the cause of the change, and the old/new prices for
-// context. The rate_changed/value_changed/price_changed flags are derived from
-// the cause server-side.
+// context. rate_changed and value_changed are derived from the cause
+// server-side, price_changed from the two prices.
 type priceChangeRequest struct {
 	SphereName string `json:"sphere_name"`
 	Cause      string `json:"cause"`
@@ -27,7 +27,8 @@ type compensationGroundRequest struct {
 }
 
 // CreatePriceOfProductionChange handles POST /v1/avgprofit/price-change.
-// Returns 400 on bad JSON, 422 on negative price, 201 + Location on success.
+// Returns 400 on bad JSON, 422 on a negative price or a cause other than
+// Marx's two (or both), 201 + Location on success.
 func (h *Handler) CreatePriceOfProductionChange(w http.ResponseWriter, r *http.Request) {
 	var req priceChangeRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -45,6 +46,10 @@ func (h *Handler) CreatePriceOfProductionChange(w http.ResponseWriter, r *http.R
 		avgprofit.ProductionPrice(req.OldPrice),
 		avgprofit.ProductionPrice(req.NewPrice),
 	)
+	if err := change.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	saved, err := h.Store.CreatePriceOfProductionChange(r.Context(), change)
 	if err != nil {
 		writeStoreError(w, err)

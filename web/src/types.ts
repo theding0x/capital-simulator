@@ -3629,6 +3629,8 @@ export interface CostPriceResponse {
   k: number;
   fixed_component: number;
   circulating_component: number;
+  capital_advanced: number; // 0 = unstated
+  fixed_remaining: number;
   created_at: string;
 }
 
@@ -4101,6 +4103,25 @@ export interface EqualisationStepResponse {
   market_price: number;
   rate: number;          // bp
   capital_moved: number; // signed: + inflow, − outflow
+}
+
+// SocialEqualisationResponse mirrors avgprofit.SocialEqualisation: the social
+// capital redistributed among all the spheres. Rates are basis points.
+export interface SocialEqualisationResponse {
+  spheres: {
+    sphere_name: string;
+    initial_capital: number;
+    initial_rate: number;
+    initial_profit: number;
+    final_capital: number;
+    capital_moved: number; // positive inflow, negative outflow
+    final_profit: number;
+    final_rate: number;
+    direction: "inflow" | "outflow" | "stable";
+  }[];
+  general_rate: number;
+  total_capital: number;
+  total_profit: number;
 }
 
 // EqualisationResponse mirrors avgprofit.Equalisation.

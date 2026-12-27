@@ -19,15 +19,15 @@ function money(n: number): string {
 }
 
 // Client-side mirrors of the Go integer formulas, so the live slider matches
-// the server to the last basis point. Inputs are non-negative, so truncating
-// division is Math.floor.
+// the server to the last basis point. Inputs are non-negative, so Math.round
+// is the server's round-half-up.
 function profitRateBp(c: number, v: number, sRateBp: number): number {
   const total = c + v;
-  return total > 0 ? Math.floor((sRateBp * v) / total) : 0;
+  return total > 0 ? Math.round((sRateBp * v) / total) : 0;
 }
 function compositionBp(c: number, v: number): number {
   const total = c + v;
-  return total > 0 ? Math.floor((v * 10000) / total) : 0;
+  return total > 0 ? Math.round((v * 10000) / total) : 0;
 }
 
 const CASE_LABEL: Record<VariationCase, string> = {

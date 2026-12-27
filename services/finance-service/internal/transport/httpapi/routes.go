@@ -67,6 +67,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("GET /v1/avgprofit/surplus-profit/{id}", h.GetSurplusProfit)
 	s.HandleFunc("POST /v1/avgprofit/capital-flow", h.CreateCapitalFlow)
 	s.HandleFunc("GET /v1/avgprofit/equalisation/{id}", h.GetEqualisation)
+	s.HandleFunc("POST /v1/avgprofit/social-equalisation", h.ComputeSocialEqualisation)
 
 	// Vol. III Ch. 11 — Effects of General Wage Fluctuations on Prices of Production
 	s.HandleFunc("POST /v1/avgprofit/wage-effect", h.CreateWageEffectAnalysis)

@@ -76,3 +76,25 @@ func (h *Handler) GetEqualisation(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, eq)
 }
+
+// socialEqualisationRequest is the body for POST /v1/avgprofit/social-equalisation.
+type socialEqualisationRequest struct {
+	Spheres []avgprofit.SocialSphere `json:"spheres"`
+}
+
+// ComputeSocialEqualisation handles POST /v1/avgprofit/social-equalisation: the
+// redistribution of the social capital among the spheres (not persisted).
+// Returns 400 on bad JSON and 422 on inputs it refuses.
+func (h *Handler) ComputeSocialEqualisation(w http.ResponseWriter, r *http.Request) {
+	var req socialEqualisationRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	out, err := avgprofit.ComputeSocialEqualisation(req.Spheres)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}

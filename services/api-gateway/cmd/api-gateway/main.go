@@ -402,6 +402,7 @@ func main() {
 	srv.Handle("/v1/avgprofit/surplus-profit/{rest...}", financeProxy)
 	srv.Handle("/v1/avgprofit/capital-flow", financeProxy)
 	srv.Handle("/v1/avgprofit/equalisation/{rest...}", financeProxy)
+	srv.Handle("/v1/avgprofit/social-equalisation", financeProxy)
 	// Vol. III Ch. 11 — Effects of General Wage Fluctuations on Prices of Production → finance-service
 	srv.Handle("/v1/avgprofit/wage-effect", financeProxy)
 	srv.Handle("/v1/avgprofit/wage-effect/{rest...}", financeProxy)

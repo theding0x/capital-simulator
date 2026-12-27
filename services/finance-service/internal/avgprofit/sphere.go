@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/theding0x/capital-simulator/pkg/money"
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 	"github.com/theding0x/capital-simulator/pkg/turnover"
 	"github.com/theding0x/capital-simulator/pkg/value"
 )
@@ -123,10 +124,10 @@ func (s ProductionSphere) Validate() error {
 	return nil
 }
 
-// surplusValue computes s = s′·v / 10000.
-// Integer division is exact for all of Marx's worked fixtures.
+// surplusValue computes s = s′·v / 10000, rounded half-up as
+// simulation-engine's MassByRate does (surplusrate: never truncate).
 func surplusValue(sRate RateOfSurplusValue, v VariableCapital) SurplusValue {
-	return SurplusValue(int64(sRate) * int64(v) / basisPoints)
+	return SurplusValue(surplusrate.RoundHalfUpDiv(int64(sRate)*int64(v), basisPoints))
 }
 
 // individualProfitRate computes p′ = s/C in basis points, rounded half-up.

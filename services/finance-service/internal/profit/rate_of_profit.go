@@ -87,7 +87,11 @@ type RateOfProfit struct {
 }
 
 // ComputeRateOfProfit forms p' = s / C in basis points from the surplus-value
-// and the capital decomposition. A zero total capital (c = v = 0) yields a zero
+// and the capital decomposition. c and v are the capital ADVANCED, not merely
+// consumed: "the value of the total fixed capital enters into the calculation,
+// quite the same as the circulating capital" (Ch. 2). Marx's 400c + 100v reads
+// as p' = 20% only for a capital wholly consumed in the period; see
+// ComputeAdvancedRateOfProfit for the other case. A zero total capital (c = v = 0) yields a zero
 // rate: with nothing advanced there is no rate of self-expansion to express.
 func ComputeRateOfProfit(s SurplusValue, c ConstantCapital, v VariableCapital) RateOfProfit {
 	total := TotalCapital(int64(c) + int64(v))
@@ -96,6 +100,18 @@ func ComputeRateOfProfit(s SurplusValue, c ConstantCapital, v VariableCapital) R
 		bp = roundHalfUp(int64(s)*basisPoints, int64(total))
 	}
 	return RateOfProfit{SurplusValue: s, TotalCapital: total, BasisPoints: bp}
+}
+
+// ComputeAdvancedRateOfProfit is the rate of profit on an outlay's advanced
+// capital: s over the fixed capital in full plus the circulating capital. On
+// Ch. 1's figures, £100 on £1,680 (595 bp), not on the £500 consumed. It is 0
+// when the capital advanced is unstated.
+func ComputeAdvancedRateOfProfit(s SurplusValue, o CapitalOutlay) RateOfProfit {
+	advanced := o.CapitalAdvanced()
+	if advanced == 0 {
+		return RateOfProfit{SurplusValue: s}
+	}
+	return ComputeRateOfProfit(s, ConstantCapital(advanced)-ConstantCapital(o.Variable), o.Variable)
 }
 
 // ComputeRateOfSurplusValue forms s' = s / v in basis points. A zero variable

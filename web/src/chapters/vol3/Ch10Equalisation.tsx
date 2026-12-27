@@ -3,6 +3,7 @@ import { financeApi } from "../../api";
 import type {
   EqualisationResponse,
   MarketValueResponse,
+  SocialEqualisationResponse,
   SurplusProfitResponse,
 } from "../../types";
 import "./Ch10Equalisation.css";
@@ -36,6 +37,12 @@ const COTTON_MV = {
   worst_condition_value: 130, worst_qty: 200,
 };
 
+// Illustrative capitals: the two spheres of the flow panel taken together.
+const SOCIAL_SPHERES = [
+  { sphere_name: "cotton", sphere_capital: 100000, initial_rate: 3000 },
+  { sphere_name: "iron", sphere_capital: 100000, initial_rate: 1500 },
+];
+
 const CASE_LABEL: Record<MarketValueResponse["case"], string> = {
   average: "case I: extremes balance, the average lot regulates",
   worse: "case II: the worse lot is weighty and pulls market-value up",
@@ -50,6 +57,7 @@ export function Ch10Equalisation() {
   const [equalisation, setEqualisation] = useState<EqualisationResponse | null>(null);
   const [surplusProfit, setSurplusProfit] = useState<SurplusProfitResponse | null>(null);
   const [marketValue, setMarketValue] = useState<MarketValueResponse | null>(null);
+  const [social, setSocial] = useState<SocialEqualisationResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Capital-flow form state.
@@ -71,6 +79,10 @@ export function Ch10Equalisation() {
         setSurplusProfit(sp);
         setMarketValue(mv);
       })
+      .catch(() => {});
+    financeApi
+      .computeSocialEqualisation({ spheres: SOCIAL_SPHERES })
+      .then(setSocial)
       .catch(() => {});
   }, []);
 
@@ -215,6 +227,45 @@ export function Ch10Equalisation() {
           </table>
         )}
       </section>
+
+      {social && (
+        <section className="v3-ch10-section" aria-label="Redistribution of the social capital">
+          <h4>All spheres together (illustrative capitals)</h4>
+          <p>
+            The visualiser above follows one sphere toward a general rate given
+            to it. Taken together, the capital that leaves one sphere enters
+            another, and the general rate of {pct(social.general_rate)} is the
+            result: capital stays {money(social.total_capital)} and total profit{" "}
+            {money(social.total_profit)}.
+          </p>
+          <table className="v3-ch10-path">
+            <thead>
+              <tr>
+                <th>Sphere</th>
+                <th>Capital before</th>
+                <th>Profit before</th>
+                <th>Capital moved</th>
+                <th>Capital after</th>
+                <th>Profit after</th>
+                <th>Rate after</th>
+              </tr>
+            </thead>
+            <tbody>
+              {social.spheres.map((s) => (
+                <tr key={s.sphere_name}>
+                  <td>{s.sphere_name}</td>
+                  <td>{money(s.initial_capital)}</td>
+                  <td>{money(s.initial_profit)}</td>
+                  <td>{s.capital_moved > 0 ? "+" : ""}{s.capital_moved.toLocaleString("en-GB")}</td>
+                  <td>{money(s.final_capital)}</td>
+                  <td>{money(s.final_profit)}</td>
+                  <td>{pct(s.final_rate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       {/* Surplus-profit calculator */}
       <section className="v3-ch10-section" aria-label="Surplus-profit calculator">

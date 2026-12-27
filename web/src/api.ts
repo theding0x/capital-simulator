@@ -264,6 +264,7 @@ const COMPUTE_PATHS: string[] = [
   "/v1/colonial-markets/{id}/independence",
   "/v1/profit/profit-form",
   "/v1/profit/compare",
+  "/v1/avgprofit/social-equalisation",
   "/v1/avgprofit/social-aggregate",
   "/v1/avgprofit/compensation-ground",
   "/v1/merchant/turnover-effect",
@@ -2469,6 +2470,8 @@ export const financeApi = {
     http<import("./types").EqualisationResponse>("/v1/avgprofit/capital-flow", { method: "POST", body: JSON.stringify(input) }),
   getEqualisation: (id: string) =>
     http<import("./types").EqualisationResponse>(`/v1/avgprofit/equalisation/${id}`),
+  computeSocialEqualisation: (input: { spheres: { sphere_name: string; sphere_capital: number; initial_rate: number }[] }) =>
+    http<import("./types").SocialEqualisationResponse>("/v1/avgprofit/social-equalisation", { method: "POST", body: JSON.stringify(input) }),
 
   // Vol. III Ch. 11 — Effects of General Wage Fluctuations on Prices of Production
   createWageEffectAnalysis: (input: {

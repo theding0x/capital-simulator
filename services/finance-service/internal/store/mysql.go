@@ -594,14 +594,17 @@ func scanCostPrice(s rowScanner) (profit.CostPrice, error) {
 		}
 		return profit.CostPrice{}, err
 	}
+	outlay := profit.CapitalOutlay{
+		Constant:         profit.ConstantCapital(constant),
+		Variable:         profit.VariableCapital(variable),
+		FixedWearAndTear: profit.ConstantCapital(fixedWear),
+		FixedAdvanced:    profit.ConstantCapital(fixedAdvanced),
+	}
 	return profit.CostPrice{
-		ID: profit.CostPriceID(id),
-		Outlay: profit.CapitalOutlay{
-			Constant:         profit.ConstantCapital(constant),
-			Variable:         profit.VariableCapital(variable),
-			FixedWearAndTear: profit.ConstantCapital(fixedWear),
-			FixedAdvanced:    profit.ConstantCapital(fixedAdvanced),
-		},
+		ID:                   profit.CostPriceID(id),
+		Outlay:               outlay,
+		CapitalAdvanced:      outlay.CapitalAdvanced(),
+		FixedRemaining:       outlay.FixedRemaining(),
 		K:                    profit.LabourMinutes(k),
 		FixedComponent:       profit.LabourMinutes(fixedComponent),
 		CirculatingComponent: profit.LabourMinutes(circulatingComponent),
