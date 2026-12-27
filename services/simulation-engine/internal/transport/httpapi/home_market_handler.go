@@ -175,8 +175,12 @@ func (h *Handler) formationWithinStage(w http.ResponseWriter, r *http.Request, d
 	}
 	// The pre-capitalist population is not an input here: take it as the
 	// stage's own dispossessed, so only Free <= Displaced is exercised.
-	total := stage.TotalLabourersExpropriated()
-	sep, err := simulation.SeparationFromStage(stage, total)
+	linked, err := h.enclosureEventsForStage(r.Context(), stage.ID)
+	if err != nil {
+		h.writeServerError(w, err)
+		return simulation.HomeMarketFormation{}, nil, false
+	}
+	sep, err := simulation.SeparationForStage(stage, linked, stage.TotalLabourersExpropriated())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return simulation.HomeMarketFormation{}, nil, false
@@ -196,7 +200,7 @@ func (h *Handler) formationWithinStage(w http.ResponseWriter, r *http.Request, d
 // GetHomeMarket handles GET /v1/historical-stages/{id}/home-market.
 // Returns the aggregate home market created across the domestic industries
 // registered for the stage by the households expropriated. The count defaults
-// to the stage's labourers_expropriated; ?expropriated=N overrides it.
+// to the stage's free proletarians; ?expropriated=N overrides it.
 func (h *Handler) GetHomeMarket(w http.ResponseWriter, r *http.Request) {
 	stageID := simulation.HistoricalStageID(r.PathValue("id"))
 	if stageID.IsZero() {
@@ -214,7 +218,17 @@ func (h *Handler) GetHomeMarket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	expropriated := stage.TotalLabourersExpropriated()
+	linked, err := h.enclosureEventsForStage(r.Context(), stage.ID)
+	if err != nil {
+		h.writeServerError(w, err)
+		return
+	}
+	sep, err := simulation.SeparationForStage(stage, linked, stage.TotalLabourersExpropriated())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	expropriated := sep.FreeProletarians
 	if q := r.URL.Query().Get("expropriated"); q != "" {
 		n, perr := strconv.ParseInt(q, 10, 64)
 		if perr != nil || n < 0 {

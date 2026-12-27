@@ -238,7 +238,8 @@ export function Ch27EnclosureEvents() {
         <p className="description">
           Post an enclosure event, optionally linked to a historical stage. Linked events cannot
           displace more than the stage&#8217;s labourers expropriated. Defaults are Marx&#8217;s
-          Sutherland clearances (15,000 inhabitants, 794,000 acres, 1814&#8211;1820).
+          Sutherland clearances (15,000 inhabitants, 794,000 acres, 1814&#8211;1820). Leave new
+          proletarians at 0 where no figure is recorded, as Marx gives none for Sutherland.
         </p>
         <form className="form-grid" onSubmit={handlePostEvent}>
           <label className="span2">

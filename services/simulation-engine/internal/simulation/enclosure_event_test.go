@@ -111,7 +111,8 @@ func TestNewEnclosureEventID(t *testing.T) {
 	}
 }
 // Marx, Ch. 27: 3,511,770 acres of common land stolen 1801-1831 (l.43);
-// Sutherland, 15,000 inhabitants, 794,000 acres, 1814-1820 (l.47).
+// Sutherland, 15,000 inhabitants, 794,000 acres, 1814-1820 (l.47). The text
+// gives no number who became wage-labourers, so new_proletarians is unrecorded.
 func TestEnclosureEvent_Projections(t *testing.T) {
 	t.Parallel()
 	parliamentary := simulation.EnclosureEvent{
@@ -126,9 +127,9 @@ func TestEnclosureEvent_Projections(t *testing.T) {
 
 	sutherland := simulation.EnclosureEvent{
 		Period: "1814–1820", AcresEnclosed: 794000, PopulationDisplaced: 15000,
-		NewProletarians: 15000, Beneficiary: "Countess of Sutherland",
+		Beneficiary: "Duchess of Sutherland",
 	}
-	if got := sutherland.Episode(); got.PeasantsDispossessed != 15000 || got.NewProletarians != 15000 || got.Period != "1814–1820" {
+	if got := sutherland.Episode(); got.PeasantsDispossessed != 15000 || got.NewProletarians != 0 || got.Period != "1814–1820" {
 		t.Errorf("Episode() = %+v", got)
 	}
 }
@@ -148,11 +149,11 @@ func TestEnclosureEvent_ValidateRejectsMoreProletariansThanDisplaced(t *testing.
 	}
 }
 
-// Sutherland plus a second, ILLUSTRATIVE episode fold into one AgrarianTransition.
+// Two ILLUSTRATIVE episodes fold into one AgrarianTransition.
 func TestTransitionFromEvents(t *testing.T) {
 	t.Parallel()
 	events := []simulation.EnclosureEvent{
-		{Period: "1814–1820", AcresEnclosed: 794000, PopulationDisplaced: 15000, NewProletarians: 15000, Beneficiary: "Countess of Sutherland"},
+		{Period: "illustrative A", AcresEnclosed: 794000, PopulationDisplaced: 15000, NewProletarians: 15000, Beneficiary: "illustrative landlord"},
 		{Period: "illustrative", AcresEnclosed: 1000, PopulationDisplaced: 400, NewProletarians: 300, Beneficiary: "illustrative landlord"},
 	}
 	tr, err := simulation.TransitionFromEvents(events)
