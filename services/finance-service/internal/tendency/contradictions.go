@@ -336,12 +336,6 @@ func NewCrisisID() CrisisID {
 // IsZero reports whether id is the empty CrisisID.
 func (id CrisisID) IsZero() bool { return id == "" }
 
-// Limit: nothing derives a Crisis from Overproduction, Overaccumulation or the
-// §IV values. Ch. 15 makes unrealised commodities and excess capital the source
-// of crisis ("Hence the crises"), but here they are computed on their own and
-// the caller states the writedown. The path from contradiction to crisis is not
-// simulated.
-//
 // Crisis is the persisted entity exhibiting the violent resolution of the law's
 // contradiction (Vol. III Ch. 15): a crisis devalues (writes down) a percentage
 // of constant capital, which shrinks c in p′ = s/(c+v) and so tends to raise the
@@ -350,14 +344,19 @@ func (id CrisisID) IsZero() bool { return id == "" }
 // capital and surplus-value are held as they were, so only c shrinks. Both rates
 // are derived from c, v, s and the writedown.
 type Crisis struct {
-	ID                       CrisisID  `json:"id"`
-	ConstantCapitalWritedown int64     `json:"constant_capital_writedown"` // percent of c; integer 1–99
-	ConstantCapital          int64     `json:"constant_capital"`           // c before the writedown; LabourMinutes
-	VariableCapital          int64     `json:"variable_capital"`           // v; LabourMinutes
-	SurplusValue             int64     `json:"surplus_value"`              // s; LabourMinutes
-	PreCrisisProfitRate      int64     `json:"pre_crisis_profit_rate"`     // bp; derived: s/(c+v)
-	PostCrisisProfitRate     int64     `json:"post_crisis_profit_rate"`    // bp; derived: s/((1−w)c+v)
-	CreatedAt                time.Time `json:"created_at"`
+	ID                       CrisisID `json:"id"`
+	ConstantCapitalWritedown int64    `json:"constant_capital_writedown"` // percent of c; integer 1–99
+	ConstantCapital          int64    `json:"constant_capital"`           // c before the writedown; LabourMinutes
+	VariableCapital          int64    `json:"variable_capital"`           // v; LabourMinutes
+	SurplusValue             int64    `json:"surplus_value"`              // s; LabourMinutes
+	PreCrisisProfitRate      int64    `json:"pre_crisis_profit_rate"`     // bp; derived: s/(c+v)
+	PostCrisisProfitRate     int64    `json:"post_crisis_profit_rate"`    // bp; derived: s/((1−w)c+v)
+	// Signal is empty where the writedown was stated; otherwise the
+	// contradiction it was derived from (crisis_signal.go).
+	Signal          CrisisSignalKind `json:"signal"`
+	UnrealisedValue int64            `json:"unrealised_value"` // LabourMinutes
+	ExcessCapital   int64            `json:"excess_capital"`   // LabourMinutes
+	CreatedAt       time.Time        `json:"created_at"`
 }
 
 // profitRateAfterWritedown is the rate of profit once w percent of constant

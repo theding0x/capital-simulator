@@ -68,9 +68,9 @@ func (m *MySQL) CreateCostPriceFetish(ctx context.Context, f revenue.CostPriceFe
 		f.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `cost_price_fetishes`" +
-		" (`id`, `constant_capital_bp`, `variable_capital_bp`, `cost_price_bp`, `profit_bp`, `actual_value_bp`, `created_at`)" +
+		" (`id`, `constant_capital`, `variable_capital`, `cost_price`, `profit`, `actual_value`, `created_at`)" +
 		" VALUES (?,?,?,?,?,?,?)"
-	_, err := m.db.ExecContext(ctx, q, string(f.ID), f.ConstantCapitalBP, f.VariableCapitalBP, f.CostPriceBP, f.ProfitBP, f.ActualValueBP, f.CreatedAt)
+	_, err := m.db.ExecContext(ctx, q, string(f.ID), f.ConstantCapital, f.VariableCapital, f.CostPrice, f.Profit, f.ActualValue, f.CreatedAt)
 	if err != nil {
 		if isDuplicate(err) {
 			return revenue.CostPriceFetish{}, ErrAlreadyExists
@@ -82,7 +82,7 @@ func (m *MySQL) CreateCostPriceFetish(ctx context.Context, f revenue.CostPriceFe
 
 // ListCostPriceFetishes returns all stored cost-price fetishes, newest first (Vol. III Ch. 50).
 func (m *MySQL) ListCostPriceFetishes(ctx context.Context) ([]revenue.CostPriceFetish, error) {
-	const q = "SELECT `id`, `constant_capital_bp`, `variable_capital_bp`, `cost_price_bp`, `profit_bp`, `actual_value_bp`, `created_at`" +
+	const q = "SELECT `id`, `constant_capital`, `variable_capital`, `cost_price`, `profit`, `actual_value`, `created_at`" +
 		" FROM `cost_price_fetishes` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -101,13 +101,13 @@ func (m *MySQL) ListCostPriceFetishes(ctx context.Context) ([]revenue.CostPriceF
 			return nil, err
 		}
 		out = append(out, revenue.CostPriceFetish{
-			ID:                revenue.CostPriceFetishID(id),
-			ConstantCapitalBP: constant,
-			VariableCapitalBP: variable,
-			CostPriceBP:       cost,
-			ProfitBP:          profit,
-			ActualValueBP:     actual,
-			CreatedAt:         createdAt,
+			ID:              revenue.CostPriceFetishID(id),
+			ConstantCapital: constant,
+			VariableCapital: variable,
+			CostPrice:       cost,
+			Profit:          profit,
+			ActualValue:     actual,
+			CreatedAt:       createdAt,
 		})
 	}
 	return out, rows.Err()

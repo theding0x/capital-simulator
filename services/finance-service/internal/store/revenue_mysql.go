@@ -22,10 +22,10 @@ func (m *MySQL) CreateRevenueStream(ctx context.Context, s revenue.RevenueStream
 		fetished = 1
 	}
 	const q = "INSERT INTO `revenue_streams`" +
-		" (`id`, `source`, `apparent_revenue_bp`, `actual_source_bp`, `is_fetishised`, `created_at`)" +
+		" (`id`, `source`, `apparent_revenue`, `actual_source`, `is_fetishised`, `created_at`)" +
 		" VALUES (?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
-		string(s.ID), int(s.Source), s.ApparentRevenueBP, s.ActualSourceBP, fetished, s.CreatedAt,
+		string(s.ID), int(s.Source), s.ApparentRevenue, s.ActualSource, fetished, s.CreatedAt,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -38,7 +38,7 @@ func (m *MySQL) CreateRevenueStream(ctx context.Context, s revenue.RevenueStream
 
 // ListRevenueStreams returns all stored revenue streams, newest first (Vol. III Ch. 48).
 func (m *MySQL) ListRevenueStreams(ctx context.Context) ([]revenue.RevenueStream, error) {
-	const q = "SELECT `id`, `source`, `apparent_revenue_bp`, `actual_source_bp`, `is_fetishised`, `created_at`" +
+	const q = "SELECT `id`, `source`, `apparent_revenue`, `actual_source`, `is_fetishised`, `created_at`" +
 		" FROM `revenue_streams` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -73,12 +73,12 @@ func scanRevenueStream(s rowScanner) (revenue.RevenueStream, error) {
 		return revenue.RevenueStream{}, err
 	}
 	return revenue.RevenueStream{
-		ID:                revenue.RevenueStreamID(id),
-		Source:            revenue.RevenueSourceKind(source),
-		ApparentRevenueBP: apparent,
-		ActualSourceBP:    actual,
-		IsFetishised:      fetished != 0,
-		CreatedAt:         createdAt,
+		ID:              revenue.RevenueStreamID(id),
+		Source:          revenue.RevenueSourceKind(source),
+		ApparentRevenue: apparent,
+		ActualSource:    actual,
+		IsFetishised:    fetished != 0,
+		CreatedAt:       createdAt,
 	}, nil
 }
 
@@ -91,11 +91,11 @@ func (m *MySQL) CreateTrinityFormula(ctx context.Context, tf revenue.TrinityForm
 		tf.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `trinity_formulas`" +
-		" (`id`, `capital_stream_id`, `land_stream_id`, `labour_stream_id`, `total_surplus_value_bp`, `total_apparent_revenue_bp`, `created_at`)" +
+		" (`id`, `capital_stream_id`, `land_stream_id`, `labour_stream_id`, `total_surplus_value`, `total_apparent_revenue`, `created_at`)" +
 		" VALUES (?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
 		string(tf.ID), tf.CapitalStreamID, tf.LandStreamID, tf.LabourStreamID,
-		tf.TotalSurplusValueBP, tf.TotalApparentRevenueBP, tf.CreatedAt,
+		tf.TotalSurplusValue, tf.TotalApparentRevenue, tf.CreatedAt,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -108,7 +108,7 @@ func (m *MySQL) CreateTrinityFormula(ctx context.Context, tf revenue.TrinityForm
 
 // GetTrinityFormula returns the trinity formula with the given ID, or ErrNotFound (Vol. III Ch. 48).
 func (m *MySQL) GetTrinityFormula(ctx context.Context, id revenue.TrinityFormulaID) (revenue.TrinityFormula, error) {
-	const q = "SELECT `id`, `capital_stream_id`, `land_stream_id`, `labour_stream_id`, `total_surplus_value_bp`, `total_apparent_revenue_bp`, `created_at`" +
+	const q = "SELECT `id`, `capital_stream_id`, `land_stream_id`, `labour_stream_id`, `total_surplus_value`, `total_apparent_revenue`, `created_at`" +
 		" FROM `trinity_formulas` WHERE `id` = ?"
 	return scanTrinityFormula(m.db.QueryRowContext(ctx, q, string(id)))
 }
@@ -130,13 +130,13 @@ func scanTrinityFormula(s rowScanner) (revenue.TrinityFormula, error) {
 		return revenue.TrinityFormula{}, err
 	}
 	return revenue.TrinityFormula{
-		ID:                     revenue.TrinityFormulaID(id),
-		CapitalStreamID:        capitalID,
-		LandStreamID:           landID,
-		LabourStreamID:         labourID,
-		TotalSurplusValueBP:    totalSV,
-		TotalApparentRevenueBP: totalApp,
-		CreatedAt:              createdAt,
+		ID:                   revenue.TrinityFormulaID(id),
+		CapitalStreamID:      capitalID,
+		LandStreamID:         landID,
+		LabourStreamID:       labourID,
+		TotalSurplusValue:    totalSV,
+		TotalApparentRevenue: totalApp,
+		CreatedAt:            createdAt,
 	}, nil
 }
 

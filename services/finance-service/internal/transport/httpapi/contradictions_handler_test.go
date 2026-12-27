@@ -411,3 +411,37 @@ func rawJSON(m map[string]json.RawMessage) []byte {
 	b, _ := json.Marshal(m)
 	return b
 }
+
+// A crisis derived from Ch. 15 §III's figures: 1,000 increased to 1,500
+// yielding no more than before.
+func TestCreateCrisis_FromContradiction(t *testing.T) {
+	t.Parallel()
+	ts, _ := newFinanceTestServer(t)
+	post := func(body string, want int) tendency.Crisis {
+		res, err := http.Post(ts.URL+"/v1/tendency/crisis", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("%s: status = %d, want %d", body, res.StatusCode, want)
+		}
+		var c tendency.Crisis
+		if want == http.StatusCreated {
+			if err := json.NewDecoder(res.Body).Decode(&c); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+		}
+		return c
+	}
+	c := post(`{"constant_capital":1200,"variable_capital":300,"surplus_value":100,"overaccumulation":{"excess_capital":500,"average_profit_rate":1000,"actual_profit_rate":0}}`, http.StatusCreated)
+	if c.Signal != tendency.SignalAbsoluteOveraccumulation || c.ConstantCapitalWritedown != 42 || c.ExcessCapital != 500 {
+		t.Errorf("got %+v", c)
+	}
+	u := post(`{"constant_capital":80,"variable_capital":20,"surplus_value":10,"overproduction":{"excess_commodity_value":50,"realisable_value":40}}`, http.StatusCreated)
+	if u.Signal != tendency.SignalRealisationFailure || u.ConstantCapitalWritedown != 13 {
+		t.Errorf("got %+v", u)
+	}
+	post(`{"constant_capital":80,"variable_capital":20,"surplus_value":10,"overproduction":{"excess_commodity_value":40,"realisable_value":40}}`, http.StatusUnprocessableEntity)
+	post(`{"constant_capital_writedown":30,"constant_capital":80,"variable_capital":20,"surplus_value":10,"overproduction":{"excess_commodity_value":50,"realisable_value":40}}`, http.StatusUnprocessableEntity)
+}

@@ -55,9 +55,9 @@ export function Ch50Illusions() {
     setFetishResult(null);
     try {
       const r = await financeApi.createCostPriceFetish({
-        constant_capital_bp: c,
-        variable_capital_bp: v,
-        profit_bp: profit,
+        constant_capital: c,
+        variable_capital: v,
+        profit: profit,
       });
       setFetishResult(r);
     } catch (e) {
@@ -172,8 +172,8 @@ export function Ch50Illusions() {
         {fetishResult && (
           <div className="v3-ch50-preview">
             <strong>
-              Saved — cost-price £{fetishResult.cost_price_bp}, actual value{" "}
-              £{fetishResult.actual_value_bp}
+              Saved — cost-price £{fetishResult.cost_price}, actual value{" "}
+              £{fetishResult.actual_value}
             </strong>
             <span className="v3-ch50-hint">ID: {fetishResult.id}</span>
           </div>

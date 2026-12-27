@@ -48,7 +48,7 @@ func TestListCompetitionIllusionsNonEmpty(t *testing.T) {
 func TestCreateCostPriceFetishCreated(t *testing.T) {
 	t.Parallel()
 	h := New(store.NewMemory(), nil)
-	body := `{"constant_capital_bp":70,"variable_capital_bp":30,"profit_bp":20}`
+	body := `{"constant_capital":70,"variable_capital":30,"profit":20}`
 	rec := httptest.NewRecorder()
 	h.CreateCostPriceFetish(rec, httptest.NewRequest(http.MethodPost, "/v1/revenue/cost-price-fetishes", strings.NewReader(body)))
 	if rec.Code != http.StatusCreated {
@@ -58,11 +58,11 @@ func TestCreateCostPriceFetishCreated(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if got.CostPriceBP != 100 {
-		t.Errorf("cost-price = %d, want 100", got.CostPriceBP)
+	if got.CostPrice != 100 {
+		t.Errorf("cost-price = %d, want 100", got.CostPrice)
 	}
-	if got.ActualValueBP != 120 {
-		t.Errorf("actual value = %d, want 120", got.ActualValueBP)
+	if got.ActualValue != 120 {
+		t.Errorf("actual value = %d, want 120", got.ActualValue)
 	}
 }
 
@@ -80,7 +80,7 @@ func TestCreateCostPriceFetishNegative(t *testing.T) {
 	t.Parallel()
 	h := New(store.NewMemory(), nil)
 	rec := httptest.NewRecorder()
-	body := `{"constant_capital_bp":-1,"variable_capital_bp":30,"profit_bp":20}`
+	body := `{"constant_capital":-1,"variable_capital":30,"profit":20}`
 	h.CreateCostPriceFetish(rec, httptest.NewRequest(http.MethodPost, "/v1/revenue/cost-price-fetishes", strings.NewReader(body)))
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422", rec.Code)

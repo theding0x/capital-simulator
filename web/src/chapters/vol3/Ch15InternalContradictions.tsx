@@ -3,6 +3,7 @@ import { financeApi } from "../../api";
 import type {
   ContradictionKind,
   CrisisResponse,
+  CrisisSignalKind,
   InternalContradictionResponse,
   PartIIISummaryResponse,
 } from "../../types";
@@ -31,6 +32,13 @@ interface KindMeta {
   label: string;
   description: string;
 }
+
+const SIGNAL_LABELS: Record<CrisisSignalKind, string> = {
+  "": "stated writedown",
+  realisation_failure: "unsold commodities",
+  relative_overaccumulation: "relative over-accumulation",
+  absolute_overaccumulation: "absolute over-accumulation",
+};
 
 // The four faces of the law's internal contradiction, §I–§IV, in Marx's order.
 const KINDS: KindMeta[] = [
@@ -109,6 +117,14 @@ export function Ch15InternalContradictions() {
   const [crisisC, setCrisisC] = useState(80);
   const [crisisV, setCrisisV] = useState(20);
   const [crisisS, setCrisisS] = useState(10);
+  // Derive the writedown from the contradiction figures (default: §III's
+  // capital of 1,000 increased to 1,500 and yielding no more).
+  const [derive, setDerive] = useState(false);
+  const [commodityValue, setCommodityValue] = useState(0);
+  const [realisableValue, setRealisableValue] = useState(0);
+  const [excessCapital, setExcessCapital] = useState(500);
+  const [avgRate, setAvgRate] = useState(1000);
+  const [excessRate, setExcessRate] = useState(0);
   const [crises, setCrises] = useState<CrisisResponse[]>([]);
   const [crisisError, setCrisisError] = useState<string | null>(null);
 
@@ -155,7 +171,16 @@ export function Ch15InternalContradictions() {
     setCrisisError(null);
     try {
       await financeApi.createCrisis({
-        constant_capital_writedown: writedown,
+        ...(derive
+          ? {
+              overproduction: { excess_commodity_value: commodityValue, realisable_value: realisableValue },
+              overaccumulation: {
+                excess_capital: excessCapital,
+                average_profit_rate: avgRate,
+                actual_profit_rate: excessRate,
+              },
+            }
+          : { constant_capital_writedown: writedown }),
         constant_capital: crisisC,
         variable_capital: crisisV,
         surplus_value: crisisS,
@@ -244,6 +269,34 @@ export function Ch15InternalContradictions() {
         </p>
         <div className="v3-ch15-form">
           <label>
+            <input type="checkbox" checked={derive} onChange={(e) => setDerive(e.target.checked)} />{" "}
+            Derive the writedown from over-production / over-accumulation
+          </label>
+          {derive ? (
+            <>
+              <label>
+                Commodity value
+                <input type="number" min={0} value={commodityValue} onChange={(e) => setCommodityValue(whole(e.target.value))} />
+              </label>
+              <label>
+                Realisable value
+                <input type="number" min={0} value={realisableValue} onChange={(e) => setRealisableValue(whole(e.target.value))} />
+              </label>
+              <label>
+                Excess capital ΔC
+                <input type="number" min={0} value={excessCapital} onChange={(e) => setExcessCapital(whole(e.target.value))} />
+              </label>
+              <label>
+                Average rate of profit (bp)
+                <input type="number" min={0} value={avgRate} onChange={(e) => setAvgRate(whole(e.target.value))} />
+              </label>
+              <label>
+                Rate on the excess capital (bp)
+                <input type="number" min={0} value={excessRate} onChange={(e) => setExcessRate(whole(e.target.value))} />
+              </label>
+            </>
+          ) : (
+          <label>
             Constant-capital writedown (%)
             <input
               type="number"
@@ -253,6 +306,7 @@ export function Ch15InternalContradictions() {
               onChange={(e) => setWritedown(Number(e.target.value))}
             />
           </label>
+          )}
           <label>
             Constant capital c
             <input
@@ -283,7 +337,9 @@ export function Ch15InternalContradictions() {
           <div className="v3-ch15-preview">
             <span className="v3-ch15-preview-label">Restored p′</span>
             <span className="v3-ch15-preview-figure">
-              {previewPre === null || previewPost === null
+              {derive
+                ? "derived on recording"
+                : previewPre === null || previewPost === null
                 ? "—"
                 : `${pct(previewPre)} → ${pct(previewPost)}`}
             </span>
@@ -292,6 +348,15 @@ export function Ch15InternalContradictions() {
             Record crisis
           </button>
         </div>
+        {derive && (
+          <p className="v3-ch15-subintro">
+            The chapter gives no formula or threshold. This model&rsquo;s own
+            assumptions: any unsold value signals a failure of realisation;
+            excess capital earning below the average rate signals relative
+            over-accumulation, earning nothing absolute; the larger of the two
+            amounts is written off constant capital, from 1% to 99%.
+          </p>
+        )}
         {crisisError && <p className="v3-ch15-error">{crisisError}</p>}
 
         {crises.length > 0 && (
@@ -299,6 +364,7 @@ export function Ch15InternalContradictions() {
             <thead>
               <tr>
                 <th>Capital struck</th>
+                <th>Derived from</th>
                 <th>Writedown of c</th>
                 <th>Pre-crisis p′</th>
                 <th>Post-crisis p′</th>
@@ -311,6 +377,7 @@ export function Ch15InternalContradictions() {
                   <td>
                     {num(c.constant_capital)}c + {num(c.variable_capital)}v + {num(c.surplus_value)}s
                   </td>
+                  <td>{SIGNAL_LABELS[c.signal]}</td>
                   <td>{c.constant_capital_writedown}%</td>
                   <td className="v3-ch15-rate-base">{pct(c.pre_crisis_profit_rate)}</td>
                   <td className="v3-ch15-rate">{pct(c.post_crisis_profit_rate)}</td>

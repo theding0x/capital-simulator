@@ -9,12 +9,23 @@ import (
 
 // crisisRequest is the body for POST /v1/tendency/crisis. The caller supplies a
 // constant-capital writedown (percent, 1–99) and the c, v and s of the capital
-// struck; the rates of profit before and after are derived server-side.
+// struck; the rates of profit before and after are derived server-side. In place
+// of the writedown the caller may give overproduction and/or overaccumulation,
+// from which the signal and the writedown are derived.
 type crisisRequest struct {
 	ConstantCapitalWritedown int64 `json:"constant_capital_writedown"`
 	ConstantCapital          int64 `json:"constant_capital"` // LabourMinutes
 	VariableCapital          int64 `json:"variable_capital"` // LabourMinutes
 	SurplusValue             int64 `json:"surplus_value"`    // LabourMinutes
+
+	Overproduction   *tendency.Overproduction `json:"overproduction"`
+	Overaccumulation *overaccumulationRequest `json:"overaccumulation"`
+}
+
+type overaccumulationRequest struct {
+	ExcessCapital     int64 `json:"excess_capital"`      // LabourMinutes
+	AverageProfitRate int64 `json:"average_profit_rate"` // bp
+	ActualProfitRate  int64 `json:"actual_profit_rate"`  // bp, on the excess capital
 }
 
 // contradictionRequest is the body for POST /v1/tendency/contradiction. The
@@ -29,7 +40,8 @@ type contradictionRequest struct {
 }
 
 // CreateCrisis handles POST /v1/tendency/crisis. Returns 400 on bad JSON, 422 on
-// an invalid writedown, a negative magnitude or no capital advanced, 201 + Location on success.
+// an invalid writedown, a negative magnitude, no capital advanced, figures that
+// signal no crisis, or a writedown given beside them; 201 + Location on success.
 func (h *Handler) CreateCrisis(w http.ResponseWriter, r *http.Request) {
 	var req crisisRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -37,7 +49,7 @@ func (h *Handler) CreateCrisis(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	crisis, err := tendency.NewCrisis(req.ConstantCapitalWritedown, req.ConstantCapital, req.VariableCapital, req.SurplusValue)
+	crisis, err := newCrisis(req)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -50,6 +62,30 @@ func (h *Handler) CreateCrisis(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/v1/tendency/crisis/"+string(saved.ID))
 	writeJSON(w, http.StatusCreated, saved)
+}
+
+// newCrisis takes the writedown as stated, or derives it from the
+// contradiction figures.
+func newCrisis(req crisisRequest) (tendency.Crisis, error) {
+	if req.Overproduction == nil && req.Overaccumulation == nil {
+		return tendency.NewCrisis(req.ConstantCapitalWritedown, req.ConstantCapital, req.VariableCapital, req.SurplusValue)
+	}
+	if req.ConstantCapitalWritedown != 0 {
+		return tendency.Crisis{}, errors.New("give either constant_capital_writedown or the contradiction figures")
+	}
+	var oa *tendency.Overaccumulation
+	if o := req.Overaccumulation; o != nil {
+		oa = &tendency.Overaccumulation{
+			ExcessCapital:     o.ExcessCapital,
+			AverageProfitRate: o.AverageProfitRate,
+			ActualProfitRate:  o.ActualProfitRate,
+		}
+	}
+	signal, err := tendency.DeriveCrisisSignal(req.Overproduction, oa)
+	if err != nil {
+		return tendency.Crisis{}, err
+	}
+	return tendency.NewCrisisFromSignal(signal, req.ConstantCapital, req.VariableCapital, req.SurplusValue)
 }
 
 // ListCrises handles GET /v1/tendency/crisis. It returns a JSON object with an
