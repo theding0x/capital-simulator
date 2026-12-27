@@ -110,12 +110,16 @@ export function Ch34CurrencyPrinciple() {
           symptom lethal.
         </p>
         <p>
-          <strong>Hubbard's refutation</strong> of the quantity theory was empirical.
-          He showed that gold and note circulation moved <em>with</em> the rate of
-          interest, not against the price level: when interest rose, gold flowed{" "}
-          <em>in</em>, not out, because a high rate of return attracted foreign capital.
-          The Currency School's chain (too many notes → rising prices → gold outflow)
-          simply did not appear in the data.
+          <strong>Hubbard's evidence</strong> against the quantity theory was
+          empirical. His tables for 1834–1843 and 1845–1853 show the prices of
+          fifteen major commodities moving independently of the export and import of
+          gold, while gold movements are closely connected with the rate of
+          interest. The chapter draws the direction of that connection: less gold{" "}
+          <em>raises</em> the rate of interest and more gold <em>lowers</em> it.
+          Commodity prices feel these movements only in so far as interest enters
+          into cost-prices, or into demand and supply. The Currency School's chain
+          (less gold → fewer notes → lower commodity prices) does not appear in the
+          data.
         </p>
       </section>
 
