@@ -250,7 +250,7 @@ func stageRuleStatus(err error) int {
 		errors.Is(err, circulation.ErrSnapshotDisagrees),
 		errors.Is(err, circulation.ErrStagesNotCoexisting):
 		return http.StatusConflict
-	case errors.Is(err, circulation.ErrBadStageMove), errors.Is(err, circulation.ErrBadPartPence):
+	case errors.Is(err, circulation.ErrBackdatedMove), errors.Is(err, circulation.ErrBadStageMove), errors.Is(err, circulation.ErrBadPartPence):
 		return http.StatusBadRequest
 	}
 	return 0
@@ -661,6 +661,20 @@ func (h *Handler) ComputeAndRecordSupplyDemand(w http.ResponseWriter, r *http.Re
 		if !circuitID.IsZero() && asked != circuitID {
 			writeError(w, http.StatusBadRequest, circulation.ErrOtherProductiveCircuit.Error())
 			return
+		}
+		if circuitID.IsZero() {
+			// An unlinked capital may name a circuit, but not another capital's.
+			all, err := h.IndustrialCapitals.ListIndustrialCapitals(r.Context(), "", "", "")
+			if err != nil {
+				h.writeServerError(w, err)
+				return
+			}
+			for _, other := range all {
+				if other.ID != ic.ID && other.ProductiveCircuitID == asked {
+					writeError(w, http.StatusBadRequest, circulation.ErrOtherProductiveCircuit.Error())
+					return
+				}
+			}
 		}
 		circuitID = asked
 	}

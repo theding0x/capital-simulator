@@ -308,3 +308,11 @@
 .ch15-circ-scroll {
   overflow-x: auto;
 }
+
+/* Let wide tables scroll inside their column on narrow screens. */
+.ch15-root > section,
+.ch15-layout > section,
+.ch15-circ-scroll {
+  min-width: 0;
+  max-width: 100%;
+}

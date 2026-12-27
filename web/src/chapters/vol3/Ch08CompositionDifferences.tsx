@@ -57,7 +57,7 @@ export function Ch08CompositionDifferences() {
 
   const variable = fromTechnique ? workers * wage : v;
   const total = fromTechnique ? mp * unitValue + variable : c;
-  const tenths = Math.max(1, Math.round(turnovers * 10));
+  const tenths = Math.round(turnovers * 10);
   const s = clientSurplusValue(sRate, variable);
   const profitRate = clientProfitRate(s, total);
   const annualRate = total > 0 ? Math.round((s * 10000 * tenths) / (total * 10)) : 0;
@@ -80,6 +80,10 @@ export function Ch08CompositionDifferences() {
 
   async function recordSphere() {
     setError(null);
+    if (!(tenths >= 1)) {
+      setError("Turnovers per year must be at least 0.1.");
+      return;
+    }
     try {
       await financeApi.createProductionSphere({
         name,

@@ -3064,6 +3064,9 @@ func (m *MySQL) MoveCapitalPart(ctx context.Context, id circulation.IndustrialCa
 	if at.IsZero() {
 		at = m.now().UTC()
 	}
+	if lc.previous != nil && at.Before(lc.previous.At) {
+		return none, nil, circulation.ErrBackdatedMove
+	}
 	mv, err := lc.ic.MovePart(lc.parts, lc.blocks, partID, pence, to, at)
 	if err != nil {
 		return none, nil, err

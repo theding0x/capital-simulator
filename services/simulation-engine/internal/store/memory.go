@@ -1452,6 +1452,9 @@ func (m *Memory) MoveCapitalPart(_ context.Context, id circulation.IndustrialCap
 	if at.IsZero() {
 		at = m.now().UTC()
 	}
+	if last := m.latestDistribution(id); last != nil && at.Before(last.At) {
+		return circulation.PartMove{}, nil, circulation.ErrBackdatedMove
+	}
 	mv, err := ic.MovePart(m.capitalParts[id], m.stageBlocks[id], partID, pence, to, at)
 	if err != nil {
 		return circulation.PartMove{}, nil, err

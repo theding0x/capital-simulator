@@ -40,6 +40,7 @@ var (
 	ErrOtherProductiveCircuit    = errors.New("circulation: productive_circuit_id is not the capital's productive circuit")
 	ErrNoCircuitSurplus          = errors.New("circulation: the productive circuit has recorded no C', so it has no surplus-value yet")
 	ErrSupplyDemandDisagrees     = errors.New("circulation: stated c, v or s differ from the productive circuit's over the stated turnovers")
+	ErrBackdatedMove             = errors.New("circulation: a move cannot be dated before the latest stage distribution")
 	ErrBadStageMove              = errors.New("circulation: a part moves only to the next form of the circuit (money, production, commodity, money)")
 	ErrBadPartPence              = errors.New("circulation: pence to move must be positive and no more than the part holds")
 	ErrSnapshotDisagrees         = errors.New("circulation: stated distribution disagrees with the recorded capital parts")

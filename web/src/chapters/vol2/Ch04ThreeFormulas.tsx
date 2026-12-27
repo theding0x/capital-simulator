@@ -62,10 +62,16 @@ function CapitalParts({ capital, onMoved }: { capital: IndustrialCapital; onMove
 
   async function move(partId: string, stage: CapitalStage) {
     setError(null);
+    const pence = pounds ? Math.round(Number(pounds) * 100) : undefined;
+    // The server reads 0 as "the whole part", so never send it.
+    if (pence !== undefined && !(pence > 0)) {
+      setError("Enter an amount of at least £0.01, or leave it empty to move the whole part.");
+      return;
+    }
     try {
       await industrialCapitalApi.movePart(capital.id, partId, {
         stage: NEXT_STAGE[stage],
-        pence: pounds ? Math.round(Number(pounds) * 100) : undefined,
+        pence,
       });
       await onMoved();
     } catch (e) {

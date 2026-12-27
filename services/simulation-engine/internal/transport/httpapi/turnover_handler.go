@@ -90,6 +90,13 @@ func (h *Handler) RecordCycle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// An unstated date is today: MySQL cannot store the zero time.
+	if req.EndedAt.IsZero() {
+		req.EndedAt = time.Now().UTC()
+	}
+	if req.StartedAt.IsZero() {
+		req.StartedAt = req.EndedAt
+	}
 	c := tv.TurnoverCycle{
 		StartedAt:          req.StartedAt,
 		EndedAt:            req.EndedAt,
