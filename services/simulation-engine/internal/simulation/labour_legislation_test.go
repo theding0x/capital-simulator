@@ -111,9 +111,10 @@ func TestWageStatute_MaxLessThanMin(t *testing.T) {
 
 func TestWageStatute_EqualMaxMin(t *testing.T) {
 	t.Parallel()
-	// A fixed wage (max == min) is valid — it is both a ceiling and a floor.
+	// A fixed wage (max == min) is consistent only after the 1813 repeal; the
+	// date and figures are illustrative.
 	w := simulation.WageStatute{
-		Period:             "1750",
+		Period:             "1909",
 		Jurisdiction:       "England",
 		MaxWageHalfpence:   20,
 		MinWageHalfpence:   20,
@@ -291,11 +292,33 @@ func TestWageStatute_CompareToMarket_UnstatedCeilingRefused(t *testing.T) {
 	}
 }
 
-func TestWageStatute_UnstatedCeilingWithFloorValid(t *testing.T) {
+func TestWageStatute_UnstatedCeilingValid(t *testing.T) {
 	t.Parallel()
-	w := statuteOfLabourers
-	w.MinWageHalfpence = 0
-	if err := w.Validate(); err != nil {
+	if err := statuteOfLabourers.Validate(); err != nil {
 		t.Fatalf("unstated ceiling should validate: %v", err)
+	}
+}
+
+// Ch. 28: "a maximum of wages is dictated by the State, but on no account a
+// minimum". The floor figures below are illustrative.
+func TestWageStatute_NoFloorUpToRepeal(t *testing.T) {
+	t.Parallel()
+	for _, period := range []string{"1349", "1740s", "1750", "1796", "1813", "15th century", ""} {
+		for _, max := range []int64{0, 63} {
+			w := georgeIITailors
+			w.Period, w.MaxWageHalfpence, w.MinWageHalfpence = period, max, 20
+			want := simulation.ErrWageStatuteFloor
+			if period == "" {
+				want = simulation.ErrWageStatutePeriodRequired
+			}
+			if err := w.Validate(); err != want {
+				t.Errorf("period %q max %d: want %v, got %v", period, max, want, err)
+			}
+		}
+	}
+	after := georgeIITailors
+	after.Period, after.MaxWageHalfpence, after.MinWageHalfpence = "1909", 0, 20
+	if err := after.Validate(); err != nil {
+		t.Errorf("a floor dated after 1813 is outside the chapter's rule: %v", err)
 	}
 }

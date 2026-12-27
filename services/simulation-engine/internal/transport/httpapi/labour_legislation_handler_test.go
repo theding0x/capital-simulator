@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/simulation"
@@ -108,6 +109,24 @@ func TestCreateWageStatute_InvalidBounds(t *testing.T) {
 	}
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/v1/historical-stages/"+string(stageID)+"/wage-statutes", bytes.NewReader(b))
+	req.SetPathValue("id", string(stageID))
+	w := httptest.NewRecorder()
+	h.CreateWageStatute(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", w.Code)
+	}
+}
+
+// "on no account a minimum" (Ch. 28); the figures are illustrative.
+func TestCreateWageStatute_FloorRefused(t *testing.T) {
+	t.Parallel()
+	st := store.NewMemory()
+	stageID := seedStage(t, st)
+	h := httpapi.New(nil, httpapi.Deps{HistoricalStages: st, WageStatutes: st, VagrancyLaws: st})
+
+	body := `{"period":"1750","jurisdiction":"England","max_wage_halfpence":20,"min_wage_halfpence":20,"enforcement_penalty":"fine"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/historical-stages/"+string(stageID)+"/wage-statutes", strings.NewReader(body))
 	req.SetPathValue("id", string(stageID))
 	w := httptest.NewRecorder()
 	h.CreateWageStatute(w, req)

@@ -10,9 +10,11 @@ import (
 // § Westphalian flax (Ch. 30): peasants who all spun flax are forcibly
 // expropriated; large flax-spinning and weaving establishments arise in
 // their place. Their output, once self-consumed, enters the commodity market.
+// These are Prussian peasants under Frederick II, not part of the English
+// stage; households and output are illustrative (Marx gives no magnitudes).
 var westphalianFlax = simulation.DomesticIndustry{
 	ID:                simulation.DomesticIndustryID("5eed000000000000003001"),
-	HistoricalStageID: simulation.HistoricalStageID("5eed000000000000002601"),
+	HistoricalStageID: simulation.HistoricalStageID("5eed000000000000003002"),
 	Name:              "Westphalian flax spinning",
 	HouseholdsEngaged: 2000,
 	AnnualOutputPence: 48000,
@@ -103,6 +105,10 @@ func TestComputeMarketFormation(t *testing.T) {
 		if f.MarketSizePence != westphalianFlax.AnnualOutputPence {
 			t.Errorf("market size must not exceed domestic output %d, got %d",
 				westphalianFlax.AnnualOutputPence, f.MarketSizePence)
+		}
+		if f.NewWageLabourers != 2000 || f.LabourersProletarianised != 2000 {
+			t.Errorf("an industry of 2000 households cannot release more: got %d/%d",
+				f.LabourersProletarianised, f.NewWageLabourers)
 		}
 	})
 

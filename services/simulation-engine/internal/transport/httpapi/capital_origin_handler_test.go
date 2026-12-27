@@ -12,18 +12,20 @@ import (
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/transport/httpapi"
 )
 
-// § Bank of England founding — 8% to private bankers.
+// § Bank of England founding — 8% to private bankers. The principal is
+// illustrative: Marx gives none.
 const bankOfEnglandDebtBody = `{
   "amount_pence": 2400000,
   "interest_rate_bps": 800,
   "creditor_class": "private-bankers"
 }`
 
-// § Liverpool slave trade, 1730 — 15 ships.
+// A slave-trade transfer; the value is illustrative (Marx gives Liverpool's
+// ship counts, not the wealth transferred).
 const liverpoolSlaveTransferBody = `{
   "from": "West Africa",
   "to": "England",
-  "value_pence": 15000,
+  "value_pence": 40000,
   "method": "slave-trade"
 }`
 
@@ -200,8 +202,8 @@ func TestCreateColonialTransfer_Success(t *testing.T) {
 	if resp.ID == "" {
 		t.Error("response missing id")
 	}
-	if resp.ValuePence != 15000 {
-		t.Errorf("value_pence = %d, want 15000", resp.ValuePence)
+	if resp.ValuePence != 40000 {
+		t.Errorf("value_pence = %d, want 40000", resp.ValuePence)
 	}
 	if resp.Method != "slave-trade" {
 		t.Errorf("method = %q, want slave-trade", resp.Method)
@@ -378,7 +380,7 @@ func TestGetIndustrialCapitalGenesis_Success(t *testing.T) {
 		HistoricalStageID: stageID,
 		From:              "West Africa",
 		To:                "England",
-		ValuePence:        15000,
+		ValuePence:        40000,
 		Method:            "slave-trade",
 	})
 	_, _ = st.CreateNationalDebt(t.Context(), simulation.NationalDebt{
@@ -418,7 +420,7 @@ func TestGetIndustrialCapitalGenesis_Success(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	// Invariant: total = sum(origins) + sum(transfers); national debts excluded
-	want := int64(40000 + 15000)
+	want := int64(40000 + 40000)
 	if resp.TotalCapitalFormedPence != want {
 		t.Errorf("total_capital_formed_pence = %d, want %d", resp.TotalCapitalFormedPence, want)
 	}

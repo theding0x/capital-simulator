@@ -267,8 +267,8 @@ func TestComputeRealRent_Windfall(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Windfall.RentErosion != 960 || resp.Windfall.WageErosion != 600 || resp.Windfall.Total != 1560 {
-		t.Fatalf("want 960/600/1560, got %+v", resp.Windfall)
+	if resp.Windfall.RentErosion != 480 || resp.Windfall.WageErosion != 300 || resp.Windfall.Total != 780 {
+		t.Fatalf("want 480/300/780, got %+v", resp.Windfall)
 	}
 }
 

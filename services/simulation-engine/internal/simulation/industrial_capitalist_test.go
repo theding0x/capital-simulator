@@ -71,13 +71,13 @@ func TestCapitalOriginValidate(t *testing.T) {
 func TestColonialTransferValidate(t *testing.T) {
 	t.Parallel()
 
-	t.Run("valid slave trade transfer — Liverpool 1730", func(t *testing.T) {
+	t.Run("valid slave trade transfer", func(t *testing.T) {
 		t.Parallel()
-		// Liverpool employed in the slave-trade, in 1730, 15 ships
+		// Illustrative value: Marx gives none.
 		tr := simulation.ColonialTransfer{
 			From:       "West Africa",
 			To:         "England",
-			ValuePence: 120000,
+			ValuePence: 40000,
 			Method:     "slave-trade",
 		}
 		if err := tr.Validate(); err != nil {
@@ -123,7 +123,8 @@ func TestNationalDebtValidate(t *testing.T) {
 
 	t.Run("Bank of England founding — 8% to private bankers", func(t *testing.T) {
 		t.Parallel()
-		// Bank of England began with lending its money to the Government at 8%
+		// Bank of England began with lending its money to the Government at 8%.
+		// The principal is illustrative: Marx gives none.
 		d := simulation.NationalDebt{
 			AmountPence:     2400000,
 			InterestRateBps: 800, // 8% = 800 basis points
@@ -224,23 +225,20 @@ func TestComputeGenesis(t *testing.T) {
 		}
 	})
 
-	t.Run("Liverpool slave trade series — 1730 through 1792", func(t *testing.T) {
+	t.Run("several slave-trade transfers are summed", func(t *testing.T) {
 		t.Parallel()
-		// Liverpool employed in the slave-trade, in 1730, 15 ships; 1751, 53; 1760, 74; 1770, 96; 1792, 132
+		// Illustrative values: Marx gives Liverpool's ship counts, not the
+		// wealth transferred (see SlaveTradeFleet).
 		transfers := []simulation.ColonialTransfer{
-			{From: "West Africa", To: "England", ValuePence: 15000, Method: "slave-trade"},
-			{From: "West Africa", To: "England", ValuePence: 53000, Method: "slave-trade"},
-			{From: "West Africa", To: "England", ValuePence: 74000, Method: "slave-trade"},
-			{From: "West Africa", To: "England", ValuePence: 96000, Method: "slave-trade"},
-			{From: "West Africa", To: "England", ValuePence: 132000, Method: "slave-trade"},
+			{From: "West Africa", To: "England", ValuePence: 20000, Method: "slave-trade"},
+			{From: "West Africa", To: "England", ValuePence: 30000, Method: "slave-trade"},
 		}
 		g := simulation.ComputeGenesis(stageID, nil, transfers, nil, nil)
-		want := simulation.Pence(15000 + 53000 + 74000 + 96000 + 132000)
-		if g.TotalCapitalFormedPence != want {
-			t.Errorf("TotalCapitalFormedPence = %d, want %d", g.TotalCapitalFormedPence, want)
+		if g.TotalCapitalFormedPence != 50000 {
+			t.Errorf("TotalCapitalFormedPence = %d, want 50000", g.TotalCapitalFormedPence)
 		}
-		if len(g.ColonialTransfers) != 5 {
-			t.Errorf("ColonialTransfers len = %d, want 5", len(g.ColonialTransfers))
+		if len(g.ColonialTransfers) != 2 {
+			t.Errorf("ColonialTransfers len = %d, want 2", len(g.ColonialTransfers))
 		}
 	})
 }

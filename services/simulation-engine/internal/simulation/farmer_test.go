@@ -93,6 +93,7 @@ func TestFarmTenure_Validate_LongLease(t *testing.T) {
 		LeasePeriodYears:     99,
 		RentPence:            960,
 		CapitalAdvancedPence: 5760,
+		WageCostsPence:       600, // illustrative, as seed 00017
 	}
 	if err := ft.Validate(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -248,7 +249,7 @@ func TestFarmTenure_Validate_CapitalistFarmerPaysNoShare(t *testing.T) {
 	t.Parallel()
 	ft := simulation.FarmTenure{
 		Form: simulation.TenantFormCapitalistFarmer, LeasePeriodYears: 99,
-		RentPence: 960, CapitalAdvancedPence: 5760, LandlordShareBP: 5000,
+		RentPence: 960, CapitalAdvancedPence: 5760, LandlordShareBP: 5000, WageCostsPence: 600,
 	}
 	if err := ft.Validate(); err != simulation.ErrFarmTenureCapitalistShare {
 		t.Fatalf("want ErrFarmTenureCapitalistShare, got %v", err)
@@ -256,16 +257,17 @@ func TestFarmTenure_Validate_CapitalistFarmerPaysNoShare(t *testing.T) {
 }
 
 // Ch. 29 l.21: 99-year leases while the precious metals fell and wages were
-// lowered. Prices doubled (factor 0.5): the fixed rent of 960 (Harrison) loses
-// 960 of real value; the 600 wage bill (illustrative) loses 600.
+// lowered. Prices doubled (factor 0.5): the fixed rent of 960 (Harrison) is
+// worth 480 in old money and so loses 480; the 600 wage bill (illustrative)
+// loses 300.
 func TestComputeFarmersWindfall_PricesDoubled(t *testing.T) {
 	t.Parallel()
 	got, err := simulation.ComputeFarmersWindfall(960, 600, simulation.MoneyDepreciation{DepreciationFactor: 0.5})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.RentErosion != 960 || got.WageErosion != 600 || got.Total != 1560 {
-		t.Fatalf("want 960/600/1560, got %+v", got)
+	if got.RentErosion != 480 || got.WageErosion != 300 || got.Total != 780 {
+		t.Fatalf("want 480/300/780, got %+v", got)
 	}
 }
 
@@ -286,5 +288,30 @@ func TestComputeFarmersWindfall_Invalid(t *testing.T) {
 	}
 	if _, err := simulation.ComputeFarmersWindfall(-1, 0, simulation.MoneyDepreciation{DepreciationFactor: 0.5}); err == nil {
 		t.Error("negative rent must be rejected")
+	}
+}
+
+func TestFarmTenure_Validate_CapitalistFarmerNeedsWageLabour(t *testing.T) {
+	t.Parallel()
+	ft := simulation.FarmTenure{
+		Form: simulation.TenantFormCapitalistFarmer, LeasePeriodYears: 99,
+		RentPence: 960, CapitalAdvancedPence: 5760,
+	}
+	if err := ft.Validate(); err != simulation.ErrFarmTenureCapitalistWages {
+		t.Fatalf("want ErrFarmTenureCapitalistWages, got %v", err)
+	}
+}
+
+// The erosion is measured in the same money as the real rent, so it never
+// exceeds the nominal sum, however far prices rise.
+func TestComputeFarmersWindfall_NeverExceedsNominal(t *testing.T) {
+	t.Parallel()
+	md := simulation.MoneyDepreciation{DepreciationFactor: 0.25}
+	got, err := simulation.ComputeFarmersWindfall(960, 0, md)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.RentErosion != 720 || got.RentErosion+simulation.ComputeRealRent(960, md) != 960 {
+		t.Fatalf("want erosion 720 = 960 - real rent, got %+v", got)
 	}
 }

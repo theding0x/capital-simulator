@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -54,6 +56,7 @@ var (
 	ErrWageStatutePenaltyRequired      = errors.New("simulation: wage statute enforcement_penalty is required")
 	ErrWageStatuteNegativeHalfpence    = errors.New("simulation: wage halfpence values cannot be negative")
 	ErrWageStatuteBoundsInconsistent   = errors.New("simulation: max_wage_halfpence must be >= min_wage_halfpence")
+	ErrWageStatuteFloor                = errors.New("simulation: no wage floor was enacted up to the 1813 repeal; min_wage_halfpence must be 0 unless the period is dated after 1813")
 
 	// VagrancyLaw errors
 	ErrVagrancyPeriodRequired       = errors.New("simulation: vagrancy law period is required")
@@ -67,8 +70,10 @@ var (
 )
 
 // WageStatute is a legal maximum or minimum wage fixed by Act of Parliament.
-// Until the 1813 repeal the state always set a ceiling (max) and no floor;
-// max_wage_halfpence is the legal cap, min_wage_halfpence is the legal floor (0 = none).
+// Up to the 1813 repeal "a maximum of wages is dictated by the State, but on no
+// account a minimum" (Ch. 28); Whitbread's minimum of 1796 was only proposed.
+// max_wage_halfpence is the legal cap, min_wage_halfpence is the legal floor
+// (0 = none; only a statute dated after 1813 may carry one).
 type WageStatute struct {
 	ID                 WageStatuteID     `json:"id"`
 	HistoricalStageID  HistoricalStageID `json:"historical_stage_id"`
@@ -97,7 +102,22 @@ func (w WageStatute) Validate() error {
 	if w.MaxWageHalfpence > 0 && w.MaxWageHalfpence < w.MinWageHalfpence {
 		return ErrWageStatuteBoundsInconsistent
 	}
+	if w.MinWageHalfpence > 0 && !datedAfterRepeal(w.Period) {
+		return ErrWageStatuteFloor
+	}
 	return nil
+}
+
+// wageLawRepealYear is the year the laws regulating wages were repealed.
+const wageLawRepealYear = 1813
+
+var periodYear = regexp.MustCompile(`\d{4}`)
+
+// datedAfterRepeal reports whether the first year named in period is later
+// than the 1813 repeal. A period naming no year ("15th century") is not.
+func datedAfterRepeal(period string) bool {
+	year, err := strconv.Atoi(periodYear.FindString(period))
+	return err == nil && year > wageLawRepealYear
 }
 
 // VagrancyLaw is a statute coercing the dispossessed into wage labour by

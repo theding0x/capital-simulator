@@ -196,7 +196,8 @@ func (h *Handler) formationWithinStage(w http.ResponseWriter, r *http.Request, d
 // GetHomeMarket handles GET /v1/historical-stages/{id}/home-market.
 // Returns the aggregate home market created across the domestic industries
 // registered for the stage by the households expropriated. The count defaults
-// to the stage's labourers_expropriated; ?expropriated=N overrides it.
+// to the stage's labourers_expropriated; ?expropriated=N overrides it with no
+// more than that number (400 otherwise).
 func (h *Handler) GetHomeMarket(w http.ResponseWriter, r *http.Request) {
 	stageID := simulation.HistoricalStageID(r.PathValue("id"))
 	if stageID.IsZero() {
@@ -219,6 +220,10 @@ func (h *Handler) GetHomeMarket(w http.ResponseWriter, r *http.Request) {
 		n, perr := strconv.ParseInt(q, 10, 64)
 		if perr != nil || n < 0 {
 			writeError(w, http.StatusBadRequest, "expropriated must be a non-negative integer")
+			return
+		}
+		if n > expropriated {
+			writeError(w, http.StatusBadRequest, simulation.ErrExpropriatedExceedsSeparation.Error())
 			return
 		}
 		expropriated = n
