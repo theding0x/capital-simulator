@@ -8,7 +8,10 @@ import { CapitalCompositionForm } from "../CapitalCompositionForm";
 import type { CapitalCompositionValues } from "../CapitalCompositionForm";
 
 export function Ch25GeneralLaw() {
-  const fmt = usePounds(PENCE_PER_POUND.POUNDS);
+  // The general-law endpoints take and return old pence (240 to the pound).
+  // Capital is entered in pounds and converted on the way out.
+  const fmt = usePounds(PENCE_PER_POUND.PRE_DECIMAL);
+  const toPence = (pounds: number) => Math.round(pounds * PENCE_PER_POUND.PRE_DECIMAL);
 
   // Organic composition calculator
   const [ocConstant, setOcConstant] = useState(8000);
@@ -42,7 +45,7 @@ export function Ch25GeneralLaw() {
   const [scenAccumRate, setScenAccumRate] = useState(1.0);
   const [scenProductivity, setScenProductivity] = useState(0.0);
   const [scenWage, setScenWage] = useState(200);
-  const [scenSupply, setScenSupply] = useState(11);
+  const [scenSupply, setScenSupply] = useState(2640);
   const [scenSupplyGrowth, setScenSupplyGrowth] = useState(8000);
   const [scenResult, setScenResult] = useState<GeneralLawScenarioResult | null>(null);
   const [scenLoading, setScenLoading] = useState(false);
@@ -54,19 +57,19 @@ export function Ch25GeneralLaw() {
     setScenAccumRate(1.0);
     setScenProductivity(0.0);
     setScenWage(200);
-    setScenSupply(11);
+    setScenSupply(2640);
     setScenSupplyGrowth(8000);
     setScenResult(null);
     setScenError("");
   }
 
   function applySection2() {
-    setScenName("§2 Rising OC — reserve army swells as machinery displaces labour");
+    setScenName("§2 Rising OC — demand for labour lags capital (no repulsion)");
     setScenCv({ constant: 8000, variable: 2000, surplusRate: 1.0, periods: 10 });
     setScenAccumRate(1.0);
     setScenProductivity(0.05);
     setScenWage(200);
-    setScenSupply(50);
+    setScenSupply(12000);
     setScenSupplyGrowth(10000);
     setScenResult(null);
     setScenError("");
@@ -79,8 +82,8 @@ export function Ch25GeneralLaw() {
     setOcLoading(true);
     try {
       const r = await api.computeOrganicComposition({
-        constant_capital: ocConstant,
-        variable_capital: ocVariable,
+        constant_capital: toPence(ocConstant),
+        variable_capital: toPence(ocVariable),
       });
       setOcResult(r);
     } catch (err) {
@@ -97,7 +100,7 @@ export function Ch25GeneralLaw() {
     setLdLoading(true);
     try {
       const r = await api.computeLabourDemand({
-        total_capital: ldTotalCapital,
+        total_capital: toPence(ldTotalCapital),
         organic_composition_ratio: ldOcRatio,
         wage_pence: ldWage,
       });
@@ -138,8 +141,8 @@ export function Ch25GeneralLaw() {
     try {
       const r = await api.createGeneralLawScenario({
         name: scenName,
-        constant_capital: scenCv.constant,
-        variable_capital: scenCv.variable,
+        constant_capital: toPence(scenCv.constant),
+        variable_capital: toPence(scenCv.variable),
         surplus_rate: scenCv.surplusRate,
         accumulation_rate: scenAccumRate,
         productivity_growth: scenProductivity,
@@ -371,6 +374,13 @@ export function Ch25GeneralLaw() {
         <h2 className="ch-section-title">Multi-Period Simulation</h2>
         <p className="ch-description">
           Simulate accumulation over time with fixed or rising organic composition.
+          Capital is entered in pounds, the wage in old pence (240 to the pound).
+        </p>
+        <p className="ch-description">
+          This series models attraction only: new capital is added at a higher
+          composition, but the old capital is not renewed, so no employed worker is
+          displaced. A reserve army that swells here does so because the assumed
+          population grows faster than the demand for labour.
         </p>
         <div className="preset-row">
           <button type="button" className="preset-btn" onClick={applySection1}>§1 Unchanged OC</button>

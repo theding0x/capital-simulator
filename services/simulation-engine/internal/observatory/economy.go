@@ -160,7 +160,7 @@ func newCalibratedEconomy(seed simulation.AbodeState, field []circulation.FieldC
 }
 
 func (e *economy) setSupply(workersMilli int64) {
-	e.supplyMilli = min(workersMilli, simulation.LondonWorkingPopulation*milli)
+	e.supplyMilli = min(workersMilli, simulation.IllustrativeSocietyPopulation*milli)
 	e.abode.WorkerSupply = e.supplyMilli / milli
 }
 
@@ -350,7 +350,7 @@ func (e economy) readout(a assessment, wage int64) simulation.AbodeReadout {
 		ReserveArmyPressureBP:  RateBP(idleMilli, e.supplyMilli),
 		EmployedCount:          employed,
 		WagePence:              wage,
-		TotalPopulation:        simulation.LondonWorkingPopulation,
+		TotalPopulation:        simulation.IllustrativeSocietyPopulation,
 	}
 }
 

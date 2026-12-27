@@ -26,12 +26,13 @@ export function fmtHoursLong(m: number): string {
 // scale, and the web deliberately does not rescale wire values; each call site
 // names the scale of the field it formats.
 //
-//   POUNDS      1    amount is already in whole pounds (Vol. I Ch.23-25
+//   POUNDS      1    amount is already in whole pounds (Vol. I Ch.23-24
 //                    reproduction schemes).
 //   DECIMAL     100  100 pence to the pound (decimal pence), e.g. agent
 //                    balances and the circulation chapters.
 //   PRE_DECIMAL 240  240 pence to the pound, i.e. pkg/money.Pence
-//                    (£1 = 20s = 240d).
+//                    (£1 = 20s = 240d), e.g. the Vol. I Ch.25 general law
+//                    and Ch.32-33.
 //   FARTHINGS   960  960 farthings to the pound (Vol. I Ch.21 piece-wage
 //                    fields, despite their `_pence` JSON names).
 //
