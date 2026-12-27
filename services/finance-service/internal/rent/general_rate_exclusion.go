@@ -8,33 +8,27 @@ import (
 // for the average-profit-at-the-general-rate computation below.
 const basisPoints = 10000
 
-// GeneralRateExclusion expresses the defining law of Part VI: ground-rent is the
-// agricultural surplus-profit that the landed-property barrier bars from entering
-// the general-rate-of-profit equalisation.
-//
-// The general rate p̄′ is fixed by industry (Part II, Ch. 9): competing
-// industrial capitals pool their surplus-value and each draws average profit at
-// p̄′ = ΣS / ΣC. Agricultural capital sits behind the landed-property barrier —
-// it draws the same average profit at p̄′ on its advance, but the EXCESS of the
-// surplus-value it actually produces over that average profit is NOT thrown back
-// into the pool. Were it pooled, competition would equalise it away and lift p̄′;
-// landed property prevents that, capturing the excess — the surplus-profit — as
-// ground-rent. That is precisely why agricultural surplus-profit is *not*
-// competed away into p̄′: rent does not enter the equalisation.
+// GeneralRateExclusion expresses the law of Ch. 45: what landed property takes
+// as absolute rent is barred from the equalisation of the general rate of profit,
+// and what it leaves of the excess enters it. "So long as the rent does not equal
+// the excess of the value of agricultural products over their price of
+// production, a portion of this excess will always enter into the general
+// equalisation".
 type GeneralRateExclusion struct {
-	// GeneralRateBP is p̄′ in basis points, computed over the INDUSTRIAL spheres
-	// alone (agriculture never enters the equalisation).
+	// GeneralRateBP is p̄′ in basis points over all the capitals, agriculture's
+	// included, after the rent is withdrawn.
 	GeneralRateBP int64 `json:"general_rate_bp"`
-	// AgriculturalCapital is C_agri (LabourMinutes) advanced behind the barrier.
+	// AgriculturalCapital is C_agri advanced behind the barrier.
 	AgriculturalCapital int64 `json:"agricultural_capital"`
-	// AgriculturalSurplusValue is s_agri actually produced (LabourMinutes).
+	// AgriculturalSurplusValue is s_agri actually produced.
 	AgriculturalSurplusValue int64 `json:"agricultural_surplus_value"`
-	// AverageProfitAtGeneralRate is C_agri × p̄′ — all the agricultural capital
-	// would receive if its surplus-profit entered the pool.
+	// AverageProfitAtGeneralRate is C_agri × p̄′.
 	AverageProfitAtGeneralRate int64 `json:"average_profit_at_general_rate"`
-	// RentLabourMinutes is the surplus-profit above average profit
-	// (s_agri − average profit) captured as ground-rent.
+	// RentLabourMinutes is the surplus-value withdrawn as ground-rent.
 	RentLabourMinutes int64 `json:"rent_labour_minutes"`
+	// EqualisedExcessLabourMinutes is the part of the excess over the
+	// non-agricultural rate's average profit that was not taken as rent.
+	EqualisedExcessLabourMinutes int64 `json:"equalised_excess_labour_minutes"`
 	// RentEntersGeneralRate is always false: the law made explicit.
 	RentEntersGeneralRate bool `json:"rent_enters_general_rate"`
 }
@@ -47,26 +41,38 @@ func AverageProfitAtRate(capital, rateBP int64) int64 {
 }
 
 // ComputeGeneralRateExclusion wires the Part VI rent law to the Part II general
-// rate. It computes p̄′ over the INDUSTRIAL spheres alone — agriculture's
-// surplus-profit never enters the equalisation — then derives the agricultural
-// capital's average profit at p̄′ and the rent it pays: the surplus-profit above
-// average profit that landed property excludes from the pool. Rent is clamped at
-// 0 (the regulating worst soil yields no differential surplus-profit, hence no
-// differential rent).
-func ComputeGeneralRateExclusion(industrialSpheres []avgprofit.ProductionSphere, agriculturalCapital, agriculturalSurplusValue int64) GeneralRateExclusion {
+// rate. The whole excess is what agriculture produces above average profit at the
+// rate of the non-agricultural spheres alone; taken is the part landed property
+// takes, nil meaning all of it, and it returns ErrAbsoluteRentAboveExcess when
+// that is more than the excess. The general rate is then (ΣS + s_agri − rent) /
+// (ΣC + C_agri). With nothing taken, agriculture's surplus-value is equalised
+// like any other; with all taken, the rate is the non-agricultural one.
+func ComputeGeneralRateExclusion(industrialSpheres []avgprofit.ProductionSphere, agriculturalCapital, agriculturalSurplusValue int64, taken *int64) (GeneralRateExclusion, error) {
 	g := avgprofit.ComputeGeneralProfitRate(industrialSpheres)
-	rate := int64(g.Rate)
-	avgProfit := AverageProfitAtRate(agriculturalCapital, rate)
-	rent := agriculturalSurplusValue - avgProfit
-	if rent < 0 {
-		rent = 0
+	industrialRate := int64(g.Rate)
+	excess := max(0, agriculturalSurplusValue-AverageProfitAtRate(agriculturalCapital, industrialRate))
+	rent := excess
+	if taken != nil {
+		rent = *taken
+	}
+	if rent > excess {
+		return GeneralRateExclusion{}, ErrAbsoluteRentAboveExcess
+	}
+	rate := industrialRate
+	// Anything left in the pool (or no excess at all) is equalised with the rest.
+	if rent < excess || excess == 0 {
+		total := int64(g.SumTotalCapitals) + agriculturalCapital
+		if total > 0 {
+			rate = (int64(g.SumSurplusValues) + agriculturalSurplusValue - rent) * basisPoints / total
+		}
 	}
 	return GeneralRateExclusion{
-		GeneralRateBP:              rate,
-		AgriculturalCapital:        agriculturalCapital,
-		AgriculturalSurplusValue:   agriculturalSurplusValue,
-		AverageProfitAtGeneralRate: avgProfit,
-		RentLabourMinutes:          rent,
-		RentEntersGeneralRate:      false,
-	}
+		GeneralRateBP:                rate,
+		AgriculturalCapital:          agriculturalCapital,
+		AgriculturalSurplusValue:     agriculturalSurplusValue,
+		AverageProfitAtGeneralRate:   AverageProfitAtRate(agriculturalCapital, rate),
+		RentLabourMinutes:            rent,
+		EqualisedExcessLabourMinutes: excess - rent,
+		RentEntersGeneralRate:        false,
+	}, nil
 }

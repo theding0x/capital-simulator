@@ -244,13 +244,13 @@ func TestCreateMonopolyPriceRent_MalformedJSON_Returns400(t *testing.T) {
 
 // ── POST /v1/rent/land-price-scenarios ────────────────────────────────────────
 
-// TestCreateLandPriceScenario_HappyPath: kind=1 (falling interest), rent=10 bp,
-// old rate=500 bp, new rate=250 bp → server computes new_land_price_bp=400.
+// TestCreateLandPriceScenario_HappyPath: kind=1 (falling interest), rent £200,
+// old rate 5%, new rate 4% → server computes £4,000 and £5,000.
 func TestCreateLandPriceScenario_HappyPath(t *testing.T) {
 	t.Parallel()
 	ts, _ := newLandPriceTestServer(t)
 
-	body := `{"kind":1,"parcel_id":"P1","old_annual_rent_bp":10,"new_annual_rent_bp":10,"old_interest_rate_bp":500,"new_interest_rate_bp":250,"old_land_price_bp":200}`
+	body := `{"kind":1,"parcel_id":"P1","old_annual_rent_bp":20000,"new_annual_rent_bp":20000,"old_interest_rate_bp":500,"new_interest_rate_bp":400}`
 	res, err := http.Post(ts.URL+"/v1/rent/land-price-scenarios", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -269,9 +269,9 @@ func TestCreateLandPriceScenario_HappyPath(t *testing.T) {
 	if saved.ID == "" {
 		t.Error("response id must be non-empty")
 	}
-	if saved.NewLandPriceBP != 400 {
-		t.Errorf("new_land_price_bp = %d, want 400 (server-computed via CapitalisedLandPrice(10,250))",
-			saved.NewLandPriceBP)
+	if saved.OldLandPriceBP != 400000 || saved.NewLandPriceBP != 500000 {
+		t.Errorf("land price %d -> %d, want 400000 -> 500000 (both server-computed)",
+			saved.OldLandPriceBP, saved.NewLandPriceBP)
 	}
 }
 
@@ -279,7 +279,7 @@ func TestCreateLandPriceScenario_InvalidKind_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newLandPriceTestServer(t)
 
-	body := `{"kind":9,"parcel_id":"P1","old_annual_rent_bp":10,"new_annual_rent_bp":10,"old_interest_rate_bp":500,"new_interest_rate_bp":250,"old_land_price_bp":200}`
+	body := `{"kind":9,"parcel_id":"P1","old_annual_rent_bp":10,"new_annual_rent_bp":10,"old_interest_rate_bp":500,"new_interest_rate_bp":250}`
 	res, err := http.Post(ts.URL+"/v1/rent/land-price-scenarios", "application/json",
 		strings.NewReader(body))
 	if err != nil {
@@ -295,7 +295,7 @@ func TestCreateLandPriceScenario_ZeroNewInterestRate_Returns422(t *testing.T) {
 	t.Parallel()
 	ts, _ := newLandPriceTestServer(t)
 
-	body := `{"kind":1,"parcel_id":"P1","old_annual_rent_bp":10,"new_annual_rent_bp":10,"old_interest_rate_bp":500,"new_interest_rate_bp":0,"old_land_price_bp":200}`
+	body := `{"kind":1,"parcel_id":"P1","old_annual_rent_bp":10,"new_annual_rent_bp":10,"old_interest_rate_bp":500,"new_interest_rate_bp":0}`
 	res, err := http.Post(ts.URL+"/v1/rent/land-price-scenarios", "application/json",
 		strings.NewReader(body))
 	if err != nil {

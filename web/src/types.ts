@@ -5368,8 +5368,11 @@ export interface DifferentialRentIITable {
   parcel_id: string;
   total_capital_bp: number;
   total_output_quarters: number;
+  total_surplus_profit_bp: number;
   total_rent_bp: number;
+  tenant_surplus_profit_bp: number;
   rent_per_acre_bp: number;
+  lease_term_id?: string;
 }
 export interface DifferentialRentIITableWithInvestments {
   table: DifferentialRentIITable;
@@ -5385,10 +5388,11 @@ export interface LeaseTerm {
 }
 export interface CreateSuccessiveInvestmentInput {
   parcel_id: string;
+  /** The DR I table whose regulating soil the tranche is measured against. */
+  dr1_table_id: string;
   tranche_number: number;
   capital_bp: number;
   output_quarters: number;
-  surplus_profit_bp: number;
 }
 export interface CreateLeaseTermInput {
   parcel_id: string;
@@ -5443,6 +5447,9 @@ export interface SoilExclusionEvent {
   /** 0 on events recorded before the old price was kept. */
   old_price_of_production_bp: number;
   new_price_of_production_bp: number;
+  /** Variant III: soil A's whole price of production and output, when none is excluded. */
+  regulator_price_of_production_bp?: number;
+  regulator_output_quarters?: number;
   created_at: string;
 }
 export interface FallingPriceDR2Outcome {
@@ -5453,6 +5460,9 @@ export interface FallingPriceDR2Outcome {
   total_grain_rent_qtrs: number;
   total_output_quarters: number;
   total_capital_bp: number;
+  /** The rent before the price fell; 0 when not recorded. */
+  baseline_grain_rent_qtrs: number;
+  baseline_money_rental_bp: number;
   created_at: string;
 }
 export interface NormalCapitalPerAcre {
@@ -5465,18 +5475,19 @@ export interface CreateSoilExclusionEventInput {
   excluded_grade: number;
   new_regulating_grade: number;
   old_price_of_production_bp: number;
-  new_price_of_production_bp: number;
+  new_price_of_production_bp?: number;
+  regulator_tranches?: Array<{ price_of_production_bp: number; output_quarters: number }>;
 }
 export interface CreateFallingPriceDR2OutcomeInput {
   variant: FallingPriceVariant;
   exclusion_event_id: string;
   investments: Array<{
     parcel_id: string;
-    tranche_number: number;
     capital_bp: number;
     output_quarters: number;
-    surplus_profit_bp: number;
+    grain_rent_qtrs: number;
   }>;
+  baseline_grain_rent_qtrs?: number;
 }
 export interface CreateNormalCapitalPerAcreInput {
   period_label: string;
@@ -5484,12 +5495,13 @@ export interface CreateNormalCapitalPerAcreInput {
 }
 
 // Vol. III Ch. 43 — DR II Rising Price of Production
-export type RisingPriceVariant = 1 | 2 | 3 | 4 | 5;
+export type RisingPriceVariant = 1 | 2 | 3 | 4 | 5 | 6;
 export interface RisingPriceDR2Outcome {
   id: string;
   variant: RisingPriceVariant;
   total_capital_shillings: number;
-  total_rent_shillings: number;
+  /** Old pence, 12 to the shilling. */
+  total_rent_pence: number;
   total_output_bushels: number;
   /** Old pence, 12 to the shilling: 7½s = 90. */
   price_per_bushel_pence: number;
@@ -5498,7 +5510,8 @@ export interface RisingPriceDR2Outcome {
 export interface CreateRisingPriceDR2OutcomeInput {
   variant: RisingPriceVariant;
   total_capital_shillings: number;
-  total_rent_shillings: number;
+  /** Old pence, 12 to the shilling. */
+  total_rent_pence: number;
   total_output_bushels: number;
   /** Old pence, 12 to the shilling: 7½s = 90. */
   price_per_bushel_pence: number;
@@ -5523,7 +5536,7 @@ export interface EngelsTableEntry {
   table_number: number;
   soil_grade_label: string;
   output_bushels: number;
-  rent_shillings: number;
+  rent_pence: number;
   capital_shillings: number;
   created_at: string;
 }
@@ -5531,7 +5544,7 @@ export interface CreateEngelsTableEntryInput {
   table_number: number;
   soil_grade_label: string;
   output_bushels: number;
-  rent_shillings: number;
+  rent_pence: number;
   capital_shillings: number;
 }
 
@@ -5544,6 +5557,8 @@ export interface RentOnWorstSoil {
   old_price_of_production_bp: number;
   new_price_of_production_bp: number;
   rent_per_acre_bp: number;
+  total_output_quarters?: number;
+  total_price_of_production_bp?: number;
   created_at: string;
 }
 export interface CreateRentOnWorstSoilInput {
@@ -5551,6 +5566,9 @@ export interface CreateRentOnWorstSoilInput {
   mechanism: RentEmergenceMechanism;
   old_price_of_production_bp: number;
   new_price_of_production_bp: number;
+  /** Mechanism 2 only: A's whole output (1/100 qr) and price of production. */
+  total_output_quarters?: number;
+  total_price_of_production_bp?: number;
 }
 export interface SoilImprovementCapital {
   id: string;
@@ -5633,26 +5651,41 @@ export interface CreateAbsoluteRentInput {
 }
 export interface AbsoluteRentLimit {
   id: string;
-  max_rent_bp: number;
-  actual_rent_bp: number;
+  max_rent_labour_minutes: number;
+  actual_rent_labour_minutes: number;
   is_at_limit: boolean;
   created_at: string;
 }
 export interface CreateAbsoluteRentLimitInput {
-  max_rent_bp: number;
-  actual_rent_bp: number;
+  max_rent_labour_minutes: number;
+  actual_rent_labour_minutes: number;
+}
+export interface GeneralRateExclusionInput {
+  spheres: Array<{ name: string; c: number; v: number; s_rate: number }>;
+  agricultural_capital: number;
+  agricultural_surplus_value: number;
+  rent_taken?: number;
+}
+export interface GeneralRateExclusion {
+  general_rate_bp: number;
+  agricultural_capital: number;
+  agricultural_surplus_value: number;
+  average_profit_at_general_rate: number;
+  rent_labour_minutes: number;
+  equalised_excess_labour_minutes: number;
+  rent_enters_general_rate: boolean;
 }
 
 // Vol. III Ch. 46 — Building Site Rent, Rent in Mining, Price of Land
 export type LandPriceScenarioKind = 1 | 2 | 3 | 4 | 5;
-export interface BuildingSiteRent { id: string; parcel_id: string; location_grade: number; annual_rent_labour_minutes: number; lease_term_years: number; created_at: string; }
-export interface CreateBuildingSiteRentInput { parcel_id: string; location_grade: number; annual_rent_labour_minutes: number; lease_term_years: number; }
+export interface BuildingSiteRent { id: string; parcel_id: string; location_grade: number; annual_rent_labour_minutes: number; lease_term_years: number; improved_annual_rent_labour_minutes?: number; created_at: string; }
+export interface CreateBuildingSiteRentInput { parcel_id: string; location_grade: number; annual_rent_labour_minutes: number; lease_term_years: number; improved_annual_rent_labour_minutes?: number; }
 export interface MiningRent { id: string; parcel_id: string; ore_grade: number; annual_rent_labour_minutes: number; surplus_profit_bp: number; created_at: string; }
 export interface CreateMiningRentInput { parcel_id: string; ore_grade: number; annual_rent_labour_minutes: number; surplus_profit_bp: number; }
 export interface MonopolyPriceRent { id: string; parcel_id: string; product_kind: string; value_labour_minutes: number; monopoly_sale_price_labour_minutes: number; monopoly_rent_labour_minutes: number; created_at: string; }
 export interface CreateMonopolyPriceRentInput { parcel_id: string; product_kind: string; value_labour_minutes: number; monopoly_sale_price_labour_minutes: number; }
-export interface LandPriceScenario { id: string; kind: LandPriceScenarioKind; parcel_id: string; old_annual_rent_bp: number; new_annual_rent_bp: number; old_interest_rate_bp: number; new_interest_rate_bp: number; old_land_price_bp: number; new_land_price_bp: number; created_at: string; }
-export interface CreateLandPriceScenarioInput { kind: LandPriceScenarioKind; parcel_id: string; old_annual_rent_bp: number; new_annual_rent_bp: number; old_interest_rate_bp: number; new_interest_rate_bp: number; old_land_price_bp: number; }
+export interface LandPriceScenario { id: string; kind: LandPriceScenarioKind; parcel_id: string; old_annual_rent_bp: number; new_annual_rent_bp: number; old_interest_rate_bp: number; new_interest_rate_bp: number; old_incorporated_interest_bp: number; new_incorporated_interest_bp: number; old_product_price_bp: number; new_product_price_bp: number; old_capital_bp: number; new_capital_bp: number; old_land_price_bp: number; new_land_price_bp: number; created_at: string; }
+export interface CreateLandPriceScenarioInput { kind: LandPriceScenarioKind; parcel_id: string; old_annual_rent_bp: number; new_annual_rent_bp: number; old_interest_rate_bp: number; new_interest_rate_bp: number; old_incorporated_interest_bp?: number; new_incorporated_interest_bp?: number; old_product_price_bp?: number; new_product_price_bp?: number; old_capital_bp?: number; new_capital_bp?: number; }
 
 // Vol. III Ch. 47 — Genesis of Capitalist Ground-Rent
 export type RentFormStage = 1 | 2 | 3 | 4;

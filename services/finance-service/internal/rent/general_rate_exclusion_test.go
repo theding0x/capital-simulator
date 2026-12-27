@@ -1,86 +1,48 @@
 package rent
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 )
 
-// industrialSpheres is the Part II equalisation pool: two competing industrial
-// branches of differing organic composition, same s′ = 100%. ΣS = 60, ΣC = 200,
-// so the general rate p̄′ = 30%.
-func industrialSpheres() []avgprofit.ProductionSphere {
-	return []avgprofit.ProductionSphere{
-		avgprofit.ComputeProductionSphere("textiles", 100, 20, 10000),  // s = 20
-		avgprofit.ComputeProductionSphere("machinery", 100, 40, 10000), // s = 40
-	}
+// The chapter's own example: industrial capital 85c + 15v, agricultural
+// 75c + 25v, s′ = 100%.
+func ch45Industry() []avgprofit.ProductionSphere {
+	return []avgprofit.ProductionSphere{avgprofit.ComputeProductionSphere("industry", 100, 15, 10000)}
 }
 
-// TestRentIsSurplusProfitAboveAverageProfit pins the first half of the Part VI
-// law (#368): ground-rent is the agricultural surplus-value in excess of the
-// average profit the capital draws at the general rate.
-func TestRentIsSurplusProfitAboveAverageProfit(t *testing.T) {
+func TestGeneralRateExclusion(t *testing.T) {
 	t.Parallel()
-	// p̄′ = ΣS/ΣC = 60/200 = 30% over industry; agriculture advances C = 100 and
-	// produces s = 50 (a lower-composition, naturally-favoured branch).
-	excl := ComputeGeneralRateExclusion(industrialSpheres(), 100, 50)
-	if excl.GeneralRateBP != 3000 {
-		t.Fatalf("general rate = %d bp, want 3000 (30%%)", excl.GeneralRateBP)
+	part := func(n int64) *int64 { return &n }
+	cases := []struct {
+		name                         string
+		surplus                      int64
+		taken                        *int64
+		rate, profit, rent, equalise int64
+		wantErr                      error
+	}{
+		// Without landed property the two capitals share 40 on 200.
+		{"no rent: all equalised, 20%", 25, part(0), 2000, 20, 0, 10, nil},
+		{"whole excess taken, 15%", 25, nil, 1500, 15, 10, 0, nil},
+		{"whole excess stated", 25, part(10), 1500, 15, 10, 0, nil},
+		{"a part taken: the rest enters the rate", 25, part(4), 1800, 18, 4, 6, nil},
+		{"no excess, no rent", 15, nil, 1500, 15, 0, 0, nil},
+		{"more than the excess", 25, part(11), 0, 0, 0, 0, ErrAbsoluteRentAboveExcess},
 	}
-	if excl.AverageProfitAtGeneralRate != 30 {
-		t.Errorf("average profit = %d, want 30 (C 100 × 30%%)", excl.AverageProfitAtGeneralRate)
-	}
-	// Rent = surplus-profit above average profit = 50 − 30 = 20.
-	if excl.RentLabourMinutes != 20 {
-		t.Errorf("rent = %d, want 20 (agri surplus 50 − average profit 30)", excl.RentLabourMinutes)
-	}
-}
-
-// TestRentDoesNotEnterGeneralRateEqualisation pins the defining Part VI law: the
-// agricultural surplus-profit is barred from the general-rate pool. The rate is
-// computed over industry alone; had agriculture entered, the rate would rise and
-// the surplus-profit would be competed away.
-func TestRentDoesNotEnterGeneralRateEqualisation(t *testing.T) {
-	t.Parallel()
-	industry := industrialSpheres()
-	excl := ComputeGeneralRateExclusion(industry, 100, 50)
-
-	// The law, made explicit.
-	if excl.RentEntersGeneralRate {
-		t.Error("RentEntersGeneralRate = true, want false (rent is excluded from equalisation)")
-	}
-
-	// The exclusion rate is exactly the Part II general rate over industry alone —
-	// the two are wired, not independent.
-	industryRate := int64(avgprofit.ComputeGeneralProfitRate(industry).Rate)
-	if excl.GeneralRateBP != industryRate {
-		t.Errorf("exclusion rate %d != industry-only general rate %d", excl.GeneralRateBP, industryRate)
-	}
-
-	// Proof the exclusion is load-bearing: had the agricultural surplus-value
-	// entered the pool, the general rate would rise — competing the surplus-profit
-	// away. Excluding it is exactly what lets landed property capture it as rent.
-	agriSphere := avgprofit.ComputeProductionSphere("agriculture", 100, 50, 10000) // s = 50
-	pooled := append(append([]avgprofit.ProductionSphere{}, industry...), agriSphere)
-	pooledRate := int64(avgprofit.ComputeGeneralProfitRate(pooled).Rate)
-	if pooledRate <= industryRate {
-		t.Fatalf("pooled rate %d should exceed industry rate %d (agri surplus-profit would lift p̄′)", pooledRate, industryRate)
-	}
-
-	// The rent the law preserves is the surplus-value above average profit at the
-	// UNCHANGED industry rate — not at the pooled rate that would erase it.
-	if excl.RentLabourMinutes != excl.AgriculturalSurplusValue-excl.AverageProfitAtGeneralRate {
-		t.Errorf("rent %d != agri surplus %d − average profit %d", excl.RentLabourMinutes, excl.AgriculturalSurplusValue, excl.AverageProfitAtGeneralRate)
-	}
-}
-
-// TestWorstSoilNoRent: on the regulating worst soil the agricultural capital
-// produces no surplus-value above average profit, so there is no surplus-profit
-// and no differential rent (clamped at 0).
-func TestWorstSoilNoRent(t *testing.T) {
-	t.Parallel()
-	excl := ComputeGeneralRateExclusion(industrialSpheres(), 100, 30) // s == average profit
-	if excl.RentLabourMinutes != 0 {
-		t.Errorf("rent = %d, want 0 (worst soil yields no surplus-profit)", excl.RentLabourMinutes)
+	for _, tc := range cases {
+		got, err := ComputeGeneralRateExclusion(ch45Industry(), 100, tc.surplus, tc.taken)
+		if !errors.Is(err, tc.wantErr) {
+			t.Fatalf("%s: err = %v, want %v", tc.name, err, tc.wantErr)
+		}
+		if got.GeneralRateBP != tc.rate || got.AverageProfitAtGeneralRate != tc.profit ||
+			got.RentLabourMinutes != tc.rent || got.EqualisedExcessLabourMinutes != tc.equalise {
+			t.Errorf("%s: got %+v, want rate %d, profit %d, rent %d, equalised %d",
+				tc.name, got, tc.rate, tc.profit, tc.rent, tc.equalise)
+		}
+		if got.RentEntersGeneralRate {
+			t.Errorf("%s: the rent itself never enters the general rate", tc.name)
+		}
 	}
 }

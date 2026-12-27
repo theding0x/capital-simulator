@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/rent"
 )
 
@@ -232,8 +233,8 @@ func (h *Handler) ListAbsoluteRents(w http.ResponseWriter, r *http.Request) {
 
 // createAbsoluteRentLimitRequest is the body for POST /v1/rent/rent-limits.
 type createAbsoluteRentLimitRequest struct {
-	MaxRentBP    int64 `json:"max_rent_bp"`
-	ActualRentBP int64 `json:"actual_rent_bp"`
+	MaxRentLabourMinutes    int64 `json:"max_rent_labour_minutes"`
+	ActualRentLabourMinutes int64 `json:"actual_rent_labour_minutes"`
 }
 
 // CreateAbsoluteRentLimit handles POST /v1/rent/rent-limits.
@@ -244,15 +245,15 @@ func (h *Handler) CreateAbsoluteRentLimit(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.MaxRentBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "max_rent_bp must be >= 0")
+	if req.MaxRentLabourMinutes < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "max_rent_labour_minutes must be >= 0")
 		return
 	}
-	if req.ActualRentBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "actual_rent_bp must be >= 0")
+	if req.ActualRentLabourMinutes < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "actual_rent_labour_minutes must be >= 0")
 		return
 	}
-	rec, err := rent.NewAbsoluteRentLimit(req.MaxRentBP, req.ActualRentBP)
+	rec, err := rent.NewAbsoluteRentLimit(req.MaxRentLabourMinutes, req.ActualRentLabourMinutes)
 	if err != nil {
 		writeAbsoluteRentError(w, err)
 		return
@@ -278,4 +279,58 @@ func (h *Handler) ListAbsoluteRentLimits(w http.ResponseWriter, r *http.Request)
 		items = []rent.AbsoluteRentLimit{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// generalRateExclusionSphere is one non-agricultural capital: c + v and s′.
+type generalRateExclusionSphere struct {
+	Name    string `json:"name"`
+	C       int64  `json:"c"`
+	V       int64  `json:"v"`
+	SRateBP int64  `json:"s_rate"`
+}
+
+type generalRateExclusionRequest struct {
+	Spheres                  []generalRateExclusionSphere `json:"spheres"`
+	AgriculturalCapital      int64                        `json:"agricultural_capital"`
+	AgriculturalSurplusValue int64                        `json:"agricultural_surplus_value"`
+	// RentTaken is the part of the excess taken as rent; omitted, all of it.
+	RentTaken *int64 `json:"rent_taken,omitempty"`
+}
+
+// ComputeGeneralRateExclusion handles POST /v1/rent/general-rate-exclusions. It
+// computes, and stores nothing: how much of agriculture's excess surplus-value
+// is withdrawn as rent, how much is left to the general equalisation, and the
+// general rate that results.
+func (h *Handler) ComputeGeneralRateExclusion(w http.ResponseWriter, r *http.Request) {
+	var req generalRateExclusionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// The bound keeps every product and sum far inside int64.
+	const maxFigure = 1_000_000_000
+	if len(req.Spheres) == 0 || len(req.Spheres) > 100 {
+		writeError(w, http.StatusUnprocessableEntity, "spheres must hold 1 to 100 capitals")
+		return
+	}
+	if req.AgriculturalCapital <= 0 || req.AgriculturalCapital > maxFigure ||
+		req.AgriculturalSurplusValue < 0 || req.AgriculturalSurplusValue > maxFigure ||
+		(req.RentTaken != nil && *req.RentTaken < 0) {
+		writeError(w, http.StatusUnprocessableEntity, "agricultural_capital must be > 0, and no figure may be negative or above 1000000000")
+		return
+	}
+	spheres := make([]avgprofit.ProductionSphere, len(req.Spheres))
+	for i, s := range req.Spheres {
+		if s.C <= 0 || s.C > maxFigure || s.V < 0 || s.V > s.C || s.SRateBP < 0 || s.SRateBP > 100*10000 {
+			writeError(w, http.StatusUnprocessableEntity, "spheres["+itoa(i)+"]: need 0 < c <= 1000000000, 0 <= v <= c and 0 <= s_rate <= 1000000")
+			return
+		}
+		spheres[i] = avgprofit.ComputeProductionSphere(s.Name, avgprofit.TotalCapital(s.C), avgprofit.VariableCapital(s.V), avgprofit.RateOfSurplusValue(s.SRateBP))
+	}
+	out, err := rent.ComputeGeneralRateExclusion(spheres, req.AgriculturalCapital, req.AgriculturalSurplusValue, req.RentTaken)
+	if err != nil {
+		writeAbsoluteRentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

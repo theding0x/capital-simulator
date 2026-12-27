@@ -289,6 +289,7 @@ func Register(s *httpx.Server, h *Handler) {
 	s.HandleFunc("GET /v1/rent/compositions", h.ListAgriculturalCompositions)
 	s.HandleFunc("POST /v1/rent/value-gaps", h.CreateValuePriceGap)
 	s.HandleFunc("GET /v1/rent/value-gaps", h.ListValuePriceGaps)
+	s.HandleFunc("POST /v1/rent/general-rate-exclusions", h.ComputeGeneralRateExclusion)
 	s.HandleFunc("POST /v1/rent/absolute-rents", h.CreateAbsoluteRent)
 	s.HandleFunc("GET /v1/rent/absolute-rents", h.ListAbsoluteRents)
 	s.HandleFunc("GET /v1/rent/absolute-rents/{id}", h.GetAbsoluteRent)

@@ -33,8 +33,8 @@ func ch45ValuePriceGap() rent.ValuePriceGap {
 
 func ch45AbsoluteRent() rent.AbsoluteRent {
 	return rent.AbsoluteRent{
-		ParcelID:        "parcel-alpha",
-		ValuePriceGapID: "vg-001",
+		ParcelID:                   "parcel-alpha",
+		ValuePriceGapID:            "vg-001",
 		SurplusValueLabourMinutes:  40,
 		AverageProfitLabourMinutes: 20,
 		AbsoluteRentLabourMinutes:  20,
@@ -43,9 +43,9 @@ func ch45AbsoluteRent() rent.AbsoluteRent {
 
 func ch45AbsoluteRentLimit() rent.AbsoluteRentLimit {
 	return rent.AbsoluteRentLimit{
-		MaxRentBP:    20,
-		ActualRentBP: 20,
-		IsAtLimit:    true,
+		MaxRentLabourMinutes:    20,
+		ActualRentLabourMinutes: 20,
+		IsAtLimit:               true,
 	}
 }
 
@@ -342,11 +342,11 @@ func TestMemory_Ch45_CreateAbsoluteRentLimit_RoundTrip(t *testing.T) {
 	if !saved.IsAtLimit {
 		t.Error("IsAtLimit must be preserved as true when actual >= max")
 	}
-	if saved.MaxRentBP != 20 {
-		t.Errorf("MaxRentBP = %d, want 20", saved.MaxRentBP)
+	if saved.MaxRentLabourMinutes != 20 {
+		t.Errorf("MaxRentLabourMinutes = %d, want 20", saved.MaxRentLabourMinutes)
 	}
-	if saved.ActualRentBP != 20 {
-		t.Errorf("ActualRentBP = %d, want 20", saved.ActualRentBP)
+	if saved.ActualRentLabourMinutes != 20 {
+		t.Errorf("ActualRentLabourMinutes = %d, want 20", saved.ActualRentLabourMinutes)
 	}
 }
 
@@ -373,9 +373,9 @@ func TestMemory_Ch45_CreateAbsoluteRentLimit_IsAtLimitPreserved(t *testing.T) {
 
 	// below limit: actual < max
 	below := rent.AbsoluteRentLimit{
-		MaxRentBP:    30,
-		ActualRentBP: 15,
-		IsAtLimit:    false,
+		MaxRentLabourMinutes:    30,
+		ActualRentLabourMinutes: 15,
+		IsAtLimit:               false,
 	}
 	saved, err := m.CreateAbsoluteRentLimit(ctx, below)
 	if err != nil {

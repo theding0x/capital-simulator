@@ -10,9 +10,12 @@ import (
 type createRisingPriceDR2OutcomeRequest struct {
 	Variant               int   `json:"variant"`
 	TotalCapitalShillings int64 `json:"total_capital_shillings"`
-	TotalRentShillings    int64 `json:"total_rent_shillings"`
+	TotalRentPence        int64 `json:"total_rent_pence"`
 	TotalOutputBushels    int64 `json:"total_output_bushels"`
 	PricePerBushelPence   int64 `json:"price_per_bushel_pence"`
+	// Soils, when given, are the table's rows: the totals of capital, output and
+	// rent are derived from them, and any total also given must agree.
+	Soils []rent.RisingPriceSoil `json:"soils,omitempty"`
 }
 
 // CreateRisingPriceDR2Outcome handles POST /v1/rent/rising-price-outcomes.
@@ -23,10 +26,45 @@ func (h *Handler) CreateRisingPriceDR2Outcome(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if rejectOversize(w, req.PricePerBushelPence) {
+		return
+	}
+	for _, x := range req.Soils {
+		if rejectOversize(w, x.OutputBushels, x.CapitalShillings) {
+			return
+		}
+	}
 	variant := rent.RisingPriceVariant(req.Variant)
 	if !variant.IsValid() {
-		writeError(w, http.StatusUnprocessableEntity, "variant must be 1–5")
+		writeError(w, http.StatusUnprocessableEntity, "variant must be 1–6")
 		return
+	}
+	if len(req.Soils) > 0 {
+		if req.PricePerBushelPence <= 0 {
+			writeError(w, http.StatusUnprocessableEntity, "price_per_bushel_pence must be > 0")
+			return
+		}
+		var capital, output int64
+		for i, soil := range req.Soils {
+			if soil.OutputBushels <= 0 || soil.CapitalShillings <= 0 {
+				writeError(w, http.StatusUnprocessableEntity, "soils["+itoa(i)+"]: output_bushels and capital_shillings must be > 0")
+				return
+			}
+			capital += soil.CapitalShillings
+			output += soil.OutputBushels
+		}
+		_, total, err := rent.ComputeRisingPriceRents(req.Soils, variant.RegulatingLabel(), req.PricePerBushelPence)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if (req.TotalCapitalShillings != 0 && req.TotalCapitalShillings != capital) ||
+			(req.TotalOutputBushels != 0 && req.TotalOutputBushels != output) ||
+			(req.TotalRentPence != 0 && req.TotalRentPence != total) {
+			writeError(w, http.StatusUnprocessableEntity, "a total given disagrees with the soils")
+			return
+		}
+		req.TotalCapitalShillings, req.TotalOutputBushels, req.TotalRentPence = capital, output, total
 	}
 	if req.TotalCapitalShillings <= 0 {
 		writeError(w, http.StatusUnprocessableEntity, "total_capital_shillings must be > 0")
@@ -40,14 +78,14 @@ func (h *Handler) CreateRisingPriceDR2Outcome(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusUnprocessableEntity, "price_per_bushel_pence must be > 0")
 		return
 	}
-	if req.TotalRentShillings < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "total_rent_shillings must be >= 0")
+	if req.TotalRentPence < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "total_rent_pence must be >= 0")
 		return
 	}
 	o := rent.RisingPriceDR2Outcome{
 		Variant:               variant,
 		TotalCapitalShillings: req.TotalCapitalShillings,
-		TotalRentShillings:    req.TotalRentShillings,
+		TotalRentPence:        req.TotalRentPence,
 		TotalOutputBushels:    req.TotalOutputBushels,
 		PricePerBushelPence:   req.PricePerBushelPence,
 	}
@@ -96,6 +134,13 @@ func (h *Handler) CreateRentSequence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if rejectOversize(w, req.BaseRent, req.Increment) {
+		return
+	}
+	if req.NumGrades > 1000 {
+		writeError(w, http.StatusUnprocessableEntity, "num_grades must be <= 1000")
+		return
+	}
 	if req.NumGrades < 1 {
 		writeError(w, http.StatusUnprocessableEntity, "num_grades must be >= 1")
 		return
@@ -138,7 +183,7 @@ type createEngelsTableEntryRequest struct {
 	TableNumber      int    `json:"table_number"`
 	SoilGradeLabel   string `json:"soil_grade_label"`
 	OutputBushels    int64  `json:"output_bushels"`
-	RentShillings    int64  `json:"rent_shillings"`
+	RentPence        int64  `json:"rent_pence"`
 	CapitalShillings int64  `json:"capital_shillings"`
 }
 
@@ -166,15 +211,20 @@ func (h *Handler) CreateEngelsTableEntry(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusUnprocessableEntity, "capital_shillings must be > 0")
 		return
 	}
-	if req.RentShillings < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "rent_shillings must be >= 0")
+	if req.RentPence < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "rent_pence must be >= 0")
+		return
+	}
+	// Soil a enters only to regulate the price, and the regulator pays no rent.
+	if req.SoilGradeLabel == "a" && req.RentPence != 0 {
+		writeError(w, http.StatusUnprocessableEntity, "soil a regulates the price and yields no rent")
 		return
 	}
 	e := rent.EngelsTableEntry{
 		TableNumber:      req.TableNumber,
 		SoilGradeLabel:   req.SoilGradeLabel,
 		OutputBushels:    req.OutputBushels,
-		RentShillings:    req.RentShillings,
+		RentPence:        req.RentPence,
 		CapitalShillings: req.CapitalShillings,
 	}
 	saved, err := h.Store.CreateEngelsTableEntry(r.Context(), e)

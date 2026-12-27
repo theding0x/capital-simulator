@@ -15,6 +15,7 @@ package rent
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -33,6 +34,13 @@ const (
 func (c CapitalProductivityCase) IsValid() bool {
 	return c >= CaseAverageOnly && c <= CaseIncreasingReturn
 }
+
+// Ch. 41 errors: the tranches must be the case they are labelled.
+var (
+	ErrDR2NoFirstInvestment = errors.New("rent: a DR II outcome needs a first investment (tranche_number 1) and at least one additional one")
+	ErrDR2MixedParcels      = errors.New("rent: a DR II outcome is for one parcel")
+	ErrDR2CaseDoesNotFit    = errors.New("rent: the additional investments do not fit the case")
+)
 
 // DifferentialRentIIOutcomeID identifies a DR II constant-price outcome.
 type DifferentialRentIIOutcomeID string
@@ -83,15 +91,62 @@ type IntensiveExtensiveComparison struct {
 	CreatedAt              time.Time                      `json:"created_at"`
 }
 
+// CheckDR2Case reports whether the additional investments (tranche_number >= 2)
+// are of the case named, comparing each one's surplus-profit per unit of capital
+// with that of the first investment: none (case 1), the same (case 2), lower but
+// positive (case 3), higher (case 4). With case 2 it follows that rent grows in
+// proportion to capital, NewRent == OldRent × NewCapital / OldCapital.
+func CheckDR2Case(c CapitalProductivityCase, investments []SuccessiveInvestment) error {
+	var firstSurplus, firstCapital int64
+	var additional []SuccessiveInvestment
+	for _, inv := range investments {
+		if inv.ParcelID != investments[0].ParcelID {
+			return ErrDR2MixedParcels
+		}
+		if inv.TrancheNumber == 1 {
+			firstSurplus += inv.SurplusProfitBP
+			firstCapital += inv.CapitalBP
+			continue
+		}
+		additional = append(additional, inv)
+	}
+	if firstCapital <= 0 || len(additional) == 0 {
+		return ErrDR2NoFirstInvestment
+	}
+	for _, inv := range additional {
+		// inv.surplus/inv.capital against first.surplus/first.capital.
+		lhs, rhs := inv.SurplusProfitBP*firstCapital, firstSurplus*inv.CapitalBP
+		var fits bool
+		switch c {
+		case CaseAverageOnly:
+			fits = inv.SurplusProfitBP == 0
+		case CaseProportional:
+			fits = lhs == rhs
+		case CaseDecreasingRate:
+			fits = inv.SurplusProfitBP > 0 && lhs < rhs
+		case CaseIncreasingReturn:
+			fits = lhs > rhs
+		}
+		if !fits {
+			return fmt.Errorf("%w %d (tranche %d)", ErrDR2CaseDoesNotFit, c, inv.TrancheNumber)
+		}
+	}
+	return nil
+}
+
 // ComputeDR2Outcome aggregates successive investments under a CapitalProductivityCase.
 // TotalRentalBP = Σ SurplusProfitBP; AdditionalCapitalBP = Σ CapitalBP of tranches
 // with TrancheNumber>=2; NewRentPerAcreBP = TotalRentalBP (1-acre normalisation);
 // RateOfSurplusProfitBP = roundHalfUp(TotalRentalBP*10000, ΣCapitalBP) when ΣCapitalBP>0
 // else 0. ParcelID from the first investment. Empty input → zero outcome with Case set.
-func ComputeDR2Outcome(c CapitalProductivityCase, investments []SuccessiveInvestment) DifferentialRentIIOutcome {
+// Non-empty input must pass CheckDR2Case.
+func ComputeDR2Outcome(c CapitalProductivityCase, investments []SuccessiveInvestment) (DifferentialRentIIOutcome, error) {
 	out := DifferentialRentIIOutcome{Case: c}
 	if len(investments) == 0 {
-		return out
+		return out, nil
+	}
+	if err := CheckDR2Case(c, investments); err != nil {
+		return DifferentialRentIIOutcome{}, err
 	}
 	out.ParcelID = investments[0].ParcelID
 	var totalCapital, totalRental, additionalCapital int64
@@ -108,5 +163,5 @@ func ComputeDR2Outcome(c CapitalProductivityCase, investments []SuccessiveInvest
 	if totalCapital > 0 {
 		out.RateOfSurplusProfitBP = roundHalfUp(totalRental*10000, totalCapital)
 	}
-	return out
+	return out, nil
 }

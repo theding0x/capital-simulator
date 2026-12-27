@@ -2,6 +2,7 @@
 package rent
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -22,6 +23,31 @@ func TestComputeWorstSoilRentPerAcre(t *testing.T) {
 		if got != c.want {
 			t.Errorf("ComputeWorstSoilRentPerAcre(%d, %d) = %d, want %d",
 				c.old, c.new, got, c.want)
+		}
+	}
+}
+
+func TestComputeWorstSoilRent(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name                string
+		m                   RentEmergenceMechanism
+		old, newP, out, pop int64
+		want                int64
+		wantErr             error
+	}{
+		{"1: the price rises", MechanismBetterSoilRegulates, 30000, 35000, 0, 0, 5000, nil},
+		{"3: £3 to £3¾", MechanismDecreasingProductivity, 30000, 37500, 0, 0, 7500, nil},
+		// Three quarters sell for £9 against a price of production of £6.
+		{"2: price unchanged", MechanismIncreasingProductivity, 30000, 30000, 300, 60000, 30000, nil},
+		{"2: price falls to A's average", MechanismIncreasingProductivity, 30000, 20000, 300, 60000, 0, nil},
+		{"2: price rises", MechanismIncreasingProductivity, 30000, 35000, 300, 60000, 0, ErrPriceRoseInMechanism2},
+		{"2: no yield given", MechanismIncreasingProductivity, 30000, 30000, 0, 0, 0, ErrMechanism2NeedsYield},
+	}
+	for _, c := range cases {
+		got, err := ComputeWorstSoilRent(c.m, c.old, c.newP, c.out, c.pop)
+		if got != c.want || !errors.Is(err, c.wantErr) {
+			t.Errorf("%s: got %d, %v; want %d, %v", c.name, got, err, c.want, c.wantErr)
 		}
 	}
 }

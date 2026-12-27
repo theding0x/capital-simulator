@@ -11,7 +11,7 @@ import (
 
 // Fixtures drawn from Marx, Vol. III Ch. 37:
 //
-//   - Landowner  : Duke of Sutherland (historically cleared the Highland crofters)
+//   - Landowner  : illustrative (Ch. 37 names no landlord)
 //   - Capitalist : the tenant-farmer who advances capital and pays rent
 //   - Parcel     : Highland grade-B soil (fertility 2 of 4), 50 ha
 //   - GroundRent : 2400 LabourMinutes differential rent, period 7 years
@@ -32,7 +32,7 @@ func ch37LandParcel(ownerID string) rent.LandParcel {
 		OwnerID:        ownerID,
 		FertilityGrade: 2,
 		AreaHectares:   50,
-		Location:       "Sutherland, Scotland",
+		Location:       "Illustrative tenant-farm",
 	}
 }
 
@@ -169,7 +169,7 @@ func TestMemory_LandownerRoundTrip(t *testing.T) {
 	m := NewMemory()
 	ctx := context.Background()
 
-	lo := ch37Landowner("Duke of Sutherland")
+	lo := ch37Landowner("Illustrative landowner")
 
 	created, err := m.CreateLandowner(ctx, lo)
 	if err != nil {
@@ -181,8 +181,8 @@ func TestMemory_LandownerRoundTrip(t *testing.T) {
 	if created.CreatedAt.IsZero() {
 		t.Error("expected a created-at timestamp")
 	}
-	if created.Name != "Duke of Sutherland" {
-		t.Errorf("Name: got %q, want %q", created.Name, "Duke of Sutherland")
+	if created.Name != "Illustrative landowner" {
+		t.Errorf("Name: got %q, want %q", created.Name, "Illustrative landowner")
 	}
 
 	got, err := m.GetLandowner(ctx, created.ID)

@@ -16,8 +16,16 @@ package rent
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
+)
+
+// DR II "presupposes DR I": a tranche's surplus-profit is reckoned against the
+// regulating soil of a DR I table.
+var (
+	ErrBelowRegulatingProductivity = errors.New("rent: the tranche yields less per unit of capital than the regulating soil; at an unchanged price it would not repay average profit (a rising price is Ch. 43)")
+	ErrNoRegulatingEntry           = errors.New("rent: the DR I table has no usable regulating soil")
 )
 
 // SuccessiveInvestmentID identifies one capital tranche on a parcel.
@@ -61,13 +69,22 @@ func NewDifferentialRentIITableID() DifferentialRentIITableID {
 // DifferentialRentIITable is the computed aggregate for all successive
 // investments on one parcel. NOT persisted; built on demand by
 // ComputeDifferentialRentII and returned in the GET dr2-tables response.
+//
+// Surplus-profit and rent are one magnitude only when no lease intervenes. While
+// a lease runs, the landlord's TotalRentBP is the rent fixed in it and the tenant
+// keeps the rest, TenantSurplusProfitBP (negative when the surplus-profit falls
+// short of the fixed rent, which then comes out of the tenant's profit).
 type DifferentialRentIITable struct {
-	ID                  DifferentialRentIITableID `json:"id"`
-	ParcelID            string                    `json:"parcel_id"`
-	TotalCapitalBP      int64                     `json:"total_capital_bp"`
-	TotalOutputQuarters int64                     `json:"total_output_quarters"`
-	TotalRentBP         int64                     `json:"total_rent_bp"`
-	RentPerAcreBP       int64                     `json:"rent_per_acre_bp"`
+	ID                    DifferentialRentIITableID `json:"id"`
+	ParcelID              string                    `json:"parcel_id"`
+	TotalCapitalBP        int64                     `json:"total_capital_bp"`
+	TotalOutputQuarters   int64                     `json:"total_output_quarters"`
+	TotalSurplusProfitBP  int64                     `json:"total_surplus_profit_bp"`
+	TotalRentBP           int64                     `json:"total_rent_bp"`
+	TenantSurplusProfitBP int64                     `json:"tenant_surplus_profit_bp"`
+	RentPerAcreBP         int64                     `json:"rent_per_acre_bp"`
+	// LeaseTermID names the lease fixing the rent; empty when none is running.
+	LeaseTermID string `json:"lease_term_id,omitempty"`
 }
 
 // LeaseTermID identifies a lease-term record.
@@ -94,25 +111,65 @@ type LeaseTerm struct {
 	CreatedAt     time.Time   `json:"created_at"`
 }
 
+// InForce reports whether the lease runs in the given year.
+func (l LeaseTerm) InForce(year int) bool {
+	return year >= l.StartYear && year < l.StartYear+l.DurationYears
+}
+
+// LeaseInForce returns the parcel's lease running in year, the latest-begun
+// if several cover it, or nil. Year 0 means no year was asked for, and the
+// parcel's latest-begun lease is taken to be running.
+func LeaseInForce(leases []LeaseTerm, parcelID string, year int) *LeaseTerm {
+	var found *LeaseTerm
+	for i := range leases {
+		l := leases[i]
+		if l.ParcelID != parcelID || (year != 0 && !l.InForce(year)) {
+			continue
+		}
+		if found == nil || l.StartYear > found.StartYear {
+			found = &l
+		}
+	}
+	return found
+}
+
+// TrancheSurplusProfit returns the surplus-profit of a tranche of capital: its
+// output above what the same capital yields on the regulating soil, at that
+// soil's price of production. Returns ErrBelowRegulatingProductivity when the
+// tranche yields less.
+func TrancheSurplusProfit(capitalBP, outputQuarters int64, regulating DifferentialRentIEntry) (int64, error) {
+	if regulating.CapitalAdvancedBP <= 0 {
+		return 0, ErrNoRegulatingEntry
+	}
+	// (output − regOutput × capital/regCapital) × price / 100, in one division.
+	excess := outputQuarters*regulating.CapitalAdvancedBP - regulating.OutputQuarters*capitalBP
+	if excess < 0 {
+		return 0, ErrBelowRegulatingProductivity
+	}
+	return roundHalfUp(excess*regulating.PriceOfProductionBP, regulating.CapitalAdvancedBP*100), nil
+}
+
 // ComputeDifferentialRentII aggregates successive investments on one parcel
-// into a DifferentialRentIITable. acres is the parcel size for rent-per-acre;
-// acres <= 0 is treated as 1 (divide-by-zero guard). The caller sets the
-// result ID (NewDifferentialRentIITableID()). The input slice is not mutated.
-func ComputeDifferentialRentII(parcelID string, investments []SuccessiveInvestment, acres int64) DifferentialRentIITable {
+// into a DifferentialRentIITable. lease is the lease running on the parcel, or
+// nil. acres is the parcel size for rent-per-acre; acres <= 0 is treated as 1
+// (divide-by-zero guard). The caller sets the result ID
+// (NewDifferentialRentIITableID()). The input slice is not mutated.
+func ComputeDifferentialRentII(parcelID string, investments []SuccessiveInvestment, lease *LeaseTerm, acres int64) DifferentialRentIITable {
 	if acres <= 0 {
 		acres = 1
 	}
-	var totalCapital, totalOutput, totalRent int64
+	out := DifferentialRentIITable{ParcelID: parcelID}
 	for _, inv := range investments {
-		totalCapital += inv.CapitalBP
-		totalOutput += inv.OutputQuarters
-		totalRent += inv.SurplusProfitBP
+		out.TotalCapitalBP += inv.CapitalBP
+		out.TotalOutputQuarters += inv.OutputQuarters
+		out.TotalSurplusProfitBP += inv.SurplusProfitBP
 	}
-	return DifferentialRentIITable{
-		ParcelID:            parcelID,
-		TotalCapitalBP:      totalCapital,
-		TotalOutputQuarters: totalOutput,
-		TotalRentBP:         totalRent,
-		RentPerAcreBP:       totalRent / acres,
+	out.TotalRentBP = out.TotalSurplusProfitBP
+	if lease != nil {
+		out.TotalRentBP = lease.FixedRentBP
+		out.LeaseTermID = string(lease.ID)
 	}
+	out.TenantSurplusProfitBP = out.TotalSurplusProfitBP - out.TotalRentBP
+	out.RentPerAcreBP = out.TotalRentBP / acres
+	return out
 }

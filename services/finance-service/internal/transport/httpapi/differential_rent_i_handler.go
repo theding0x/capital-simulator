@@ -30,6 +30,11 @@ func (h *Handler) CreateDifferentialRentITable(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	for _, x := range req.Entries {
+		if rejectOversize(w, x.CapitalAdvancedBP, x.OutputQuarters, x.PriceOfProductionBP) {
+			return
+		}
+	}
 	if req.Description == "" {
 		writeError(w, http.StatusUnprocessableEntity, "description must not be empty")
 		return
@@ -69,7 +74,11 @@ func (h *Handler) CreateDifferentialRentITable(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	tbl, computed := rent.ComputeDifferentialRentI(raw)
+	tbl, computed, err := rent.ComputeDifferentialRentI(raw)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	tbl.ID = rent.NewDifferentialRentITableID()
 	tbl.Description = req.Description
 	tbl.CreatedAt = time.Now().UTC()

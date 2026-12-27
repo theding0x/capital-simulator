@@ -3136,8 +3136,10 @@ export const financeApi = {
     http<{ items: import("./types").SuccessiveInvestment[] }>("/v1/rent/successive-investments").then(
       (r) => r.items ?? [],
     ),
-  getDR2Table: (parcelId: string) =>
-    http<import("./types").DifferentialRentIITableWithInvestments>(`/v1/rent/dr2-tables/${parcelId}`),
+  getDR2Table: (parcelId: string, year?: number) =>
+    http<import("./types").DifferentialRentIITableWithInvestments>(
+      `/v1/rent/dr2-tables/${parcelId}${year ? `?year=${year}` : ""}`,
+    ),
   createLeaseTerm: (body: import("./types").CreateLeaseTermInput) =>
     http<import("./types").LeaseTerm>("/v1/rent/lease-terms", {
       method: "POST",
@@ -3287,6 +3289,11 @@ export const financeApi = {
     http<import("./types").AbsoluteRent>(`/v1/rent/absolute-rents/${id}`),
   createAbsoluteRentLimit: (body: import("./types").CreateAbsoluteRentLimitInput) =>
     http<import("./types").AbsoluteRentLimit>("/v1/rent/rent-limits", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  computeGeneralRateExclusion: (body: import("./types").GeneralRateExclusionInput) =>
+    http<import("./types").GeneralRateExclusion>("/v1/rent/general-rate-exclusions", {
       method: "POST",
       body: JSON.stringify(body),
     }),

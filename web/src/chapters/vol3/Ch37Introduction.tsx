@@ -28,10 +28,10 @@ export function Ch37Introduction() {
   const [listError, setListError] = useState<string | null>(null);
 
   // Parcel form state
-  const [ownerId, setOwnerId] = useState("Duke of Sutherland");
+  const [ownerId, setOwnerId] = useState("Illustrative landowner");
   const [fertilityGrade, setFertilityGrade] = useState(4);
-  const [areaHectares, setAreaHectares] = useState(800000);
-  const [location, setLocation] = useState("Sutherland, Scotland");
+  const [areaHectares, setAreaHectares] = useState(50);
+  const [location, setLocation] = useState("Illustrative tenant-farm");
   const [parcelCreateError, setParcelCreateError] = useState<string | null>(null);
   const [lastParcel, setLastParcel] = useState<LandParcel | null>(null);
 
@@ -140,7 +140,7 @@ export function Ch37Introduction() {
               value={ownerId}
               onChange={(e) => setOwnerId(e.target.value)}
             />
-            <span className="v3-ch37-hint">e.g. &ldquo;Duke of Sutherland&rdquo;</span>
+            <span className="v3-ch37-hint">Ch.&nbsp;37 names no landlord; the name is illustrative</span>
           </label>
           <label>
             Fertility grade
@@ -246,7 +246,7 @@ export function Ch37Introduction() {
             <input
               value={landOwnerId}
               onChange={(e) => setLandOwnerId(e.target.value)}
-              placeholder="e.g. Duke of Sutherland"
+              placeholder="e.g. Illustrative landowner"
             />
           </label>
           <label>

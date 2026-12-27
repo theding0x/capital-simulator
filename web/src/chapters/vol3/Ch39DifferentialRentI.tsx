@@ -10,9 +10,9 @@ import "./Ch39DifferentialRentI.css";
 
 const GRADE_LABELS: Record<SoilGrade, string> = { 1: "A", 2: "B", 3: "C", 4: "D" };
 
-// Marx Table I defaults: capital 250 each, outputs 100/200/300/400 qtr, reg. price 300 bp/qtr
+// Marx Table I: £2½ on each soil, 1/2/3/4 qrs (held in 1/100 qr), £3 a quarter
 const DEFAULT_OUTPUTS: Record<SoilGrade, number> = { 1: 100, 2: 200, 3: 300, 4: 400 };
-const CAPITAL_BP = 25000; // £250 = 25000 bp
+const CAPITAL_BP = 250;   // hundredths of a pound: £2½ = 250
 const PRICE_BP = 300;     // £3/qtr = 300 bp
 
 function poundDisplay(bp: number): string {
@@ -108,10 +108,10 @@ export function Ch39DifferentialRentI() {
           landed property converts into <strong>differential rent</strong>.
         </p>
         <p>
-          Marx's Table&nbsp;I shows four soil grades A–D each receiving £250 capital at
-          £3/qtr regulating price. Grade&nbsp;A (worst) yields 100&nbsp;qtr = no rent;
-          B yields 200&nbsp;qtr = £150 rent; C yields 300&nbsp;qtr = £300 rent;
-          D yields 400&nbsp;qtr = £450 rent — total rental £900. Differential rent I
+          Marx's Table&nbsp;I shows four soil grades A–D each receiving £2½ of capital at
+          a regulating price of £3 a quarter. Grade&nbsp;A (worst) yields 1&nbsp;qr and no rent;
+          B yields 2&nbsp;qrs and £3 of rent; C yields 3&nbsp;qrs and £6;
+          D yields 4&nbsp;qrs and £9 — total rental £18. Differential rent I
           also arises from <strong>location</strong>: soils nearer to market have lower
           transport costs, which reduces their individual price of production below the
           regulating price, yielding a rent equivalent to the transport saving.
@@ -122,7 +122,7 @@ export function Ch39DifferentialRentI() {
       <section className="v3-ch39-section" aria-label="Build a Differential Rent I table">
         <h4>1. Build a Differential Rent&nbsp;I table</h4>
         <p className="v3-ch39-subintro">
-          Pre-filled with Marx Table&nbsp;I (capital £250 each, regulating price
+          Pre-filled with Marx Table&nbsp;I (capital £2½ each, regulating price
           £3/qtr). Edit the output quantities for grades B–D then submit.
         </p>
         <div className="v3-ch39-form">
@@ -136,7 +136,7 @@ export function Ch39DifferentialRentI() {
           </label>
           {grades.map((g) => (
             <label key={g}>
-              Soil&nbsp;{GRADE_LABELS[g]} output (quarters)
+              Soil&nbsp;{GRADE_LABELS[g]} output (1/100 quarter)
               <input
                 type="number"
                 min={1}
@@ -146,7 +146,7 @@ export function Ch39DifferentialRentI() {
                 }
               />
               <span className="v3-ch39-hint">
-                Capital £250, reg. price £3/qtr
+                Capital £2½, reg. price £3/qtr
                 {g === 1 ? " — regulating (worst) soil, no rent" : ""}
               </span>
             </label>
@@ -169,9 +169,9 @@ export function Ch39DifferentialRentI() {
                   <tr>
                     <th>Soil</th>
                     <th>Capital (£)</th>
-                    <th>Output (qtr)</th>
+                    <th>Output (qrs)</th>
                     <th>Reg. Price (£/qtr)</th>
-                    <th>Surplus-Product (qtr)</th>
+                    <th>Surplus-Product (qrs)</th>
                     <th>Money-Rent (£)</th>
                   </tr>
                 </thead>
@@ -179,10 +179,10 @@ export function Ch39DifferentialRentI() {
                   {lastTable.entries.map((e) => (
                     <tr key={e.id}>
                       <td>{GRADE_LABELS[e.grade]}</td>
-                      <td>{(e.capital_advanced_bp / 100).toFixed(0)}</td>
-                      <td>{e.output_quarters}</td>
+                      <td>{(e.capital_advanced_bp / 100).toFixed(2)}</td>
+                      <td>{e.output_quarters / 100}</td>
                       <td>{(e.price_of_production_bp / 100).toFixed(2)}</td>
-                      <td>{e.surplus_product_qtrs}</td>
+                      <td>{e.surplus_product_qtrs / 100}</td>
                       <td>{(e.money_rent_bp / 100).toFixed(2)}</td>
                     </tr>
                   ))}

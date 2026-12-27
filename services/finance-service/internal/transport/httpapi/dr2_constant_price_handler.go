@@ -67,7 +67,11 @@ func (h *Handler) CreateDR2Outcome(w http.ResponseWriter, r *http.Request) {
 			SurplusProfitBP: item.SurplusProfitBP,
 		})
 	}
-	outcome := rent.ComputeDR2Outcome(c, invs)
+	outcome, err := rent.ComputeDR2Outcome(c, invs)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	saved, err := h.Store.CreateDifferentialRentIIOutcome(r.Context(), outcome)
 	if err != nil {
 		writeStoreError(w, err)

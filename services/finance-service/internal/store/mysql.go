@@ -5472,14 +5472,16 @@ func (m *MySQL) CreateSoilExclusionEvent(ctx context.Context, e rent.SoilExclusi
 		e.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `soil_exclusion_events`" +
-		" (`id`, `excluded_grade`, `new_regulating_grade`, `old_price_of_production_bp`, `new_price_of_production_bp`, `created_at`)" +
-		" VALUES (?,?,?,?,?,?)"
+		" (`id`, `excluded_grade`, `new_regulating_grade`, `old_price_of_production_bp`, `new_price_of_production_bp`, `regulator_price_of_production_bp`, `regulator_output_quarters`, `created_at`)" +
+		" VALUES (?,?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
 		string(e.ID),
 		int64(e.ExcludedGrade),
 		int64(e.NewRegulatingGrade),
 		e.OldPriceOfProductionBP,
 		e.NewPriceOfProductionBP,
+		e.RegulatorPriceOfProductionBP,
+		e.RegulatorOutputQuarters,
 		e.CreatedAt,
 	)
 	if err != nil {
@@ -5493,14 +5495,14 @@ func (m *MySQL) CreateSoilExclusionEvent(ctx context.Context, e rent.SoilExclusi
 
 // GetSoilExclusionEvent returns the soil-exclusion event with id, or ErrNotFound (Vol. III Ch. 42).
 func (m *MySQL) GetSoilExclusionEvent(ctx context.Context, id rent.SoilExclusionEventID) (rent.SoilExclusionEvent, error) {
-	const q = "SELECT `id`, `excluded_grade`, `new_regulating_grade`, `old_price_of_production_bp`, `new_price_of_production_bp`, `created_at`" +
+	const q = "SELECT `id`, `excluded_grade`, `new_regulating_grade`, `old_price_of_production_bp`, `new_price_of_production_bp`, `regulator_price_of_production_bp`, `regulator_output_quarters`, `created_at`" +
 		" FROM `soil_exclusion_events` WHERE `id` = ?"
 	return scanSoilExclusionEvent(m.db.QueryRowContext(ctx, q, string(id)))
 }
 
 // ListSoilExclusionEvents returns all stored soil-exclusion events, newest first (Vol. III Ch. 42).
 func (m *MySQL) ListSoilExclusionEvents(ctx context.Context) ([]rent.SoilExclusionEvent, error) {
-	const q = "SELECT `id`, `excluded_grade`, `new_regulating_grade`, `old_price_of_production_bp`, `new_price_of_production_bp`, `created_at`" +
+	const q = "SELECT `id`, `excluded_grade`, `new_regulating_grade`, `old_price_of_production_bp`, `new_price_of_production_bp`, `regulator_price_of_production_bp`, `regulator_output_quarters`, `created_at`" +
 		" FROM `soil_exclusion_events` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -5526,9 +5528,11 @@ func scanSoilExclusionEvent(s rowScanner) (rent.SoilExclusionEvent, error) {
 		newRegulatingGrade     int64
 		oldPriceOfProductionBP int64
 		newPriceOfProductionBP int64
+		regulatorPoP           int64
+		regulatorOutput        int64
 		createdAt              time.Time
 	)
-	err := s.Scan(&id, &excludedGrade, &newRegulatingGrade, &oldPriceOfProductionBP, &newPriceOfProductionBP, &createdAt)
+	err := s.Scan(&id, &excludedGrade, &newRegulatingGrade, &oldPriceOfProductionBP, &newPriceOfProductionBP, &regulatorPoP, &regulatorOutput, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.SoilExclusionEvent{}, ErrNotFound
@@ -5536,8 +5540,11 @@ func scanSoilExclusionEvent(s rowScanner) (rent.SoilExclusionEvent, error) {
 		return rent.SoilExclusionEvent{}, err
 	}
 	return rent.SoilExclusionEvent{
-		ID:                     rent.SoilExclusionEventID(id),
-		ExcludedGrade:          rent.SoilGrade(excludedGrade),
+		ID:                           rent.SoilExclusionEventID(id),
+		ExcludedGrade:                rent.SoilGrade(excludedGrade),
+		RegulatorPriceOfProductionBP: regulatorPoP,
+		RegulatorOutputQuarters:      regulatorOutput,
+
 		NewRegulatingGrade:     rent.SoilGrade(newRegulatingGrade),
 		OldPriceOfProductionBP: oldPriceOfProductionBP,
 		NewPriceOfProductionBP: newPriceOfProductionBP,
@@ -5554,8 +5561,8 @@ func (m *MySQL) CreateFallingPriceDR2Outcome(ctx context.Context, o rent.Falling
 		o.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `falling_price_dr2_outcomes`" +
-		" (`id`, `falling_variant`, `exclusion_event_id`, `total_money_rental_bp`, `total_grain_rent_qtrs`, `total_output_quarters`, `total_capital_bp`, `created_at`)" +
-		" VALUES (?,?,?,?,?,?,?,?)"
+		" (`id`, `falling_variant`, `exclusion_event_id`, `total_money_rental_bp`, `total_grain_rent_qtrs`, `total_output_quarters`, `total_capital_bp`, `baseline_grain_rent_qtrs`, `baseline_money_rental_bp`, `created_at`)" +
+		" VALUES (?,?,?,?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
 		string(o.ID),
 		int64(o.Variant),
@@ -5564,6 +5571,8 @@ func (m *MySQL) CreateFallingPriceDR2Outcome(ctx context.Context, o rent.Falling
 		o.TotalGrainRentQtrs,
 		o.TotalOutputQuarters,
 		o.TotalCapitalBP,
+		o.BaselineGrainRentQtrs,
+		o.BaselineMoneyRentalBP,
 		o.CreatedAt,
 	)
 	if err != nil {
@@ -5577,7 +5586,7 @@ func (m *MySQL) CreateFallingPriceDR2Outcome(ctx context.Context, o rent.Falling
 
 // ListFallingPriceDR2Outcomes returns all stored falling-price DR II outcomes, newest first (Vol. III Ch. 42).
 func (m *MySQL) ListFallingPriceDR2Outcomes(ctx context.Context) ([]rent.FallingPriceDR2Outcome, error) {
-	const q = "SELECT `id`, `falling_variant`, `exclusion_event_id`, `total_money_rental_bp`, `total_grain_rent_qtrs`, `total_output_quarters`, `total_capital_bp`, `created_at`" +
+	const q = "SELECT `id`, `falling_variant`, `exclusion_event_id`, `total_money_rental_bp`, `total_grain_rent_qtrs`, `total_output_quarters`, `total_capital_bp`, `baseline_grain_rent_qtrs`, `baseline_money_rental_bp`, `created_at`" +
 		" FROM `falling_price_dr2_outcomes` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -5605,9 +5614,11 @@ func scanFallingPriceDR2Outcome(s rowScanner) (rent.FallingPriceDR2Outcome, erro
 		totalGrainRentQtrs  int64
 		totalOutputQuarters int64
 		totalCapitalBP      int64
+		baselineGrain       int64
+		baselineMoney       int64
 		createdAt           time.Time
 	)
-	err := s.Scan(&id, &fallingVariant, &exclusionEventID, &totalMoneyRentalBP, &totalGrainRentQtrs, &totalOutputQuarters, &totalCapitalBP, &createdAt)
+	err := s.Scan(&id, &fallingVariant, &exclusionEventID, &totalMoneyRentalBP, &totalGrainRentQtrs, &totalOutputQuarters, &totalCapitalBP, &baselineGrain, &baselineMoney, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.FallingPriceDR2Outcome{}, ErrNotFound
@@ -5615,9 +5626,12 @@ func scanFallingPriceDR2Outcome(s rowScanner) (rent.FallingPriceDR2Outcome, erro
 		return rent.FallingPriceDR2Outcome{}, err
 	}
 	return rent.FallingPriceDR2Outcome{
-		ID:                  rent.FallingPriceDR2OutcomeID(id),
-		Variant:             rent.FallingPriceVariant(fallingVariant),
-		ExclusionEventID:    exclusionEventID,
+		ID:                    rent.FallingPriceDR2OutcomeID(id),
+		Variant:               rent.FallingPriceVariant(fallingVariant),
+		ExclusionEventID:      exclusionEventID,
+		BaselineGrainRentQtrs: baselineGrain,
+		BaselineMoneyRentalBP: baselineMoney,
+
 		TotalMoneyRentalBP:  totalMoneyRentalBP,
 		TotalGrainRentQtrs:  totalGrainRentQtrs,
 		TotalOutputQuarters: totalOutputQuarters,
@@ -5704,13 +5718,13 @@ func (m *MySQL) CreateRisingPriceDR2Outcome(ctx context.Context, o rent.RisingPr
 		o.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `rising_price_dr2_outcomes`" +
-		" (`id`, `rising_variant`, `total_capital_shillings`, `total_rent_shillings`, `total_output_bushels`, `price_per_bushel_pence`, `created_at`)" +
+		" (`id`, `rising_variant`, `total_capital_shillings`, `total_rent_pence`, `total_output_bushels`, `price_per_bushel_pence`, `created_at`)" +
 		" VALUES (?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
 		string(o.ID),
 		int64(o.Variant),
 		o.TotalCapitalShillings,
-		o.TotalRentShillings,
+		o.TotalRentPence,
 		o.TotalOutputBushels,
 		o.PricePerBushelPence,
 		o.CreatedAt,
@@ -5726,7 +5740,7 @@ func (m *MySQL) CreateRisingPriceDR2Outcome(ctx context.Context, o rent.RisingPr
 
 // ListRisingPriceDR2Outcomes returns all stored rising-price DR II outcomes, newest first (Vol. III Ch. 43).
 func (m *MySQL) ListRisingPriceDR2Outcomes(ctx context.Context) ([]rent.RisingPriceDR2Outcome, error) {
-	const q = "SELECT `id`, `rising_variant`, `total_capital_shillings`, `total_rent_shillings`, `total_output_bushels`, `price_per_bushel_pence`, `created_at`" +
+	const q = "SELECT `id`, `rising_variant`, `total_capital_shillings`, `total_rent_pence`, `total_output_bushels`, `price_per_bushel_pence`, `created_at`" +
 		" FROM `rising_price_dr2_outcomes` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -5750,12 +5764,12 @@ func scanRisingPriceDR2Outcome(s rowScanner) (rent.RisingPriceDR2Outcome, error)
 		id                    string
 		risingVariant         int64
 		totalCapitalShillings int64
-		totalRentShillings    int64
+		totalRentPence        int64
 		totalOutputBushels    int64
 		pricePerBushelPence   int64
 		createdAt             time.Time
 	)
-	err := s.Scan(&id, &risingVariant, &totalCapitalShillings, &totalRentShillings, &totalOutputBushels, &pricePerBushelPence, &createdAt)
+	err := s.Scan(&id, &risingVariant, &totalCapitalShillings, &totalRentPence, &totalOutputBushels, &pricePerBushelPence, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.RisingPriceDR2Outcome{}, ErrNotFound
@@ -5766,7 +5780,7 @@ func scanRisingPriceDR2Outcome(s rowScanner) (rent.RisingPriceDR2Outcome, error)
 		ID:                    rent.RisingPriceDR2OutcomeID(id),
 		Variant:               rent.RisingPriceVariant(risingVariant),
 		TotalCapitalShillings: totalCapitalShillings,
-		TotalRentShillings:    totalRentShillings,
+		TotalRentPence:        totalRentPence,
 		TotalOutputBushels:    totalOutputBushels,
 		PricePerBushelPence:   pricePerBushelPence,
 		CreatedAt:             createdAt,
@@ -5854,14 +5868,14 @@ func (m *MySQL) CreateEngelsTableEntry(ctx context.Context, e rent.EngelsTableEn
 		e.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `engels_table_entries`" +
-		" (`id`, `table_number`, `soil_grade_label`, `output_bushels`, `rent_shillings`, `capital_shillings`, `created_at`)" +
+		" (`id`, `table_number`, `soil_grade_label`, `output_bushels`, `rent_pence`, `capital_shillings`, `created_at`)" +
 		" VALUES (?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
 		string(e.ID),
 		e.TableNumber,
 		e.SoilGradeLabel,
 		e.OutputBushels,
-		e.RentShillings,
+		e.RentPence,
 		e.CapitalShillings,
 		e.CreatedAt,
 	)
@@ -5876,7 +5890,7 @@ func (m *MySQL) CreateEngelsTableEntry(ctx context.Context, e rent.EngelsTableEn
 
 // ListEngelsTableEntries returns all stored Engels-table entries, newest first (Vol. III Ch. 43).
 func (m *MySQL) ListEngelsTableEntries(ctx context.Context) ([]rent.EngelsTableEntry, error) {
-	const q = "SELECT `id`, `table_number`, `soil_grade_label`, `output_bushels`, `rent_shillings`, `capital_shillings`, `created_at`" +
+	const q = "SELECT `id`, `table_number`, `soil_grade_label`, `output_bushels`, `rent_pence`, `capital_shillings`, `created_at`" +
 		" FROM `engels_table_entries` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -5901,11 +5915,11 @@ func scanEngelsTableEntry(s rowScanner) (rent.EngelsTableEntry, error) {
 		tableNumber      int
 		soilGradeLabel   string
 		outputBushels    int64
-		rentShillings    int64
+		rentPence        int64
 		capitalShillings int64
 		createdAt        time.Time
 	)
-	err := s.Scan(&id, &tableNumber, &soilGradeLabel, &outputBushels, &rentShillings, &capitalShillings, &createdAt)
+	err := s.Scan(&id, &tableNumber, &soilGradeLabel, &outputBushels, &rentPence, &capitalShillings, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.EngelsTableEntry{}, ErrNotFound
@@ -5917,7 +5931,7 @@ func scanEngelsTableEntry(s rowScanner) (rent.EngelsTableEntry, error) {
 		TableNumber:      tableNumber,
 		SoilGradeLabel:   soilGradeLabel,
 		OutputBushels:    outputBushels,
-		RentShillings:    rentShillings,
+		RentPence:        rentPence,
 		CapitalShillings: capitalShillings,
 		CreatedAt:        createdAt,
 	}, nil
@@ -5934,8 +5948,8 @@ func (m *MySQL) CreateRentOnWorstSoil(ctx context.Context, r rent.RentOnWorstSoi
 		r.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `rent_on_worst_soils`" +
-		" (`id`, `parcel_id`, `mechanism`, `old_price_of_production_bp`, `new_price_of_production_bp`, `rent_per_acre_bp`, `created_at`)" +
-		" VALUES (?,?,?,?,?,?,?)"
+		" (`id`, `parcel_id`, `mechanism`, `old_price_of_production_bp`, `new_price_of_production_bp`, `rent_per_acre_bp`, `total_output_quarters`, `total_price_of_production_bp`, `created_at`)" +
+		" VALUES (?,?,?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
 		string(r.ID),
 		r.ParcelID,
@@ -5943,6 +5957,8 @@ func (m *MySQL) CreateRentOnWorstSoil(ctx context.Context, r rent.RentOnWorstSoi
 		r.OldPriceOfProductionBP,
 		r.NewPriceOfProductionBP,
 		r.RentPerAcreBP,
+		r.TotalOutputQuarters,
+		r.TotalPriceOfProduction,
 		r.CreatedAt,
 	)
 	if err != nil {
@@ -5956,7 +5972,7 @@ func (m *MySQL) CreateRentOnWorstSoil(ctx context.Context, r rent.RentOnWorstSoi
 
 // ListRentOnWorstSoils returns all stored records, newest first (Vol. III Ch. 44).
 func (m *MySQL) ListRentOnWorstSoils(ctx context.Context) ([]rent.RentOnWorstSoil, error) {
-	const q = "SELECT `id`, `parcel_id`, `mechanism`, `old_price_of_production_bp`, `new_price_of_production_bp`, `rent_per_acre_bp`, `created_at`" +
+	const q = "SELECT `id`, `parcel_id`, `mechanism`, `old_price_of_production_bp`, `new_price_of_production_bp`, `rent_per_acre_bp`, `total_output_quarters`, `total_price_of_production_bp`, `created_at`" +
 		" FROM `rent_on_worst_soils` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -5983,9 +5999,11 @@ func scanRentOnWorstSoil(s rowScanner) (rent.RentOnWorstSoil, error) {
 		oldPriceOfProductionBP int64
 		newPriceOfProductionBP int64
 		rentPerAcreBP          int64
+		totalOutput            int64
+		totalPoP               int64
 		createdAt              time.Time
 	)
-	err := s.Scan(&id, &parcelID, &mechanism, &oldPriceOfProductionBP, &newPriceOfProductionBP, &rentPerAcreBP, &createdAt)
+	err := s.Scan(&id, &parcelID, &mechanism, &oldPriceOfProductionBP, &newPriceOfProductionBP, &rentPerAcreBP, &totalOutput, &totalPoP, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.RentOnWorstSoil{}, ErrNotFound
@@ -5995,6 +6013,9 @@ func scanRentOnWorstSoil(s rowScanner) (rent.RentOnWorstSoil, error) {
 	return rent.RentOnWorstSoil{
 		ID:                     rent.RentOnWorstSoilID(id),
 		ParcelID:               parcelID,
+		TotalOutputQuarters:    totalOutput,
+		TotalPriceOfProduction: totalPoP,
+
 		Mechanism:              rent.RentEmergenceMechanism(mechanism),
 		OldPriceOfProductionBP: oldPriceOfProductionBP,
 		NewPriceOfProductionBP: newPriceOfProductionBP,
@@ -6422,12 +6443,12 @@ func (m *MySQL) CreateAbsoluteRentLimit(ctx context.Context, l rent.AbsoluteRent
 		l.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `absolute_rent_limits`" +
-		" (`id`, `max_rent_bp`, `actual_rent_bp`, `is_at_limit`, `created_at`)" +
+		" (`id`, `max_rent_labour_minutes`, `actual_rent_labour_minutes`, `is_at_limit`, `created_at`)" +
 		" VALUES (?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
 		string(l.ID),
-		l.MaxRentBP,
-		l.ActualRentBP,
+		l.MaxRentLabourMinutes,
+		l.ActualRentLabourMinutes,
 		l.IsAtLimit,
 		l.CreatedAt,
 	)
@@ -6442,7 +6463,7 @@ func (m *MySQL) CreateAbsoluteRentLimit(ctx context.Context, l rent.AbsoluteRent
 
 // ListAbsoluteRentLimits returns all stored records, newest first (Vol. III Ch. 45).
 func (m *MySQL) ListAbsoluteRentLimits(ctx context.Context) ([]rent.AbsoluteRentLimit, error) {
-	const q = "SELECT `id`, `max_rent_bp`, `actual_rent_bp`, `is_at_limit`, `created_at`" +
+	const q = "SELECT `id`, `max_rent_labour_minutes`, `actual_rent_labour_minutes`, `is_at_limit`, `created_at`" +
 		" FROM `absolute_rent_limits` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -6463,13 +6484,13 @@ func (m *MySQL) ListAbsoluteRentLimits(ctx context.Context) ([]rent.AbsoluteRent
 
 func scanAbsoluteRentLimit(s rowScanner) (rent.AbsoluteRentLimit, error) {
 	var (
-		id           string
-		maxRentBP    int64
-		actualRentBP int64
-		isAtLimit    bool
-		createdAt    time.Time
+		id         string
+		maxRent    int64
+		actualRent int64
+		isAtLimit  bool
+		createdAt  time.Time
 	)
-	err := s.Scan(&id, &maxRentBP, &actualRentBP, &isAtLimit, &createdAt)
+	err := s.Scan(&id, &maxRent, &actualRent, &isAtLimit, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.AbsoluteRentLimit{}, ErrNotFound
@@ -6477,11 +6498,11 @@ func scanAbsoluteRentLimit(s rowScanner) (rent.AbsoluteRentLimit, error) {
 		return rent.AbsoluteRentLimit{}, err
 	}
 	return rent.AbsoluteRentLimit{
-		ID:           rent.AbsoluteRentLimitID(id),
-		MaxRentBP:    maxRentBP,
-		ActualRentBP: actualRentBP,
-		IsAtLimit:    isAtLimit,
-		CreatedAt:    createdAt,
+		ID:                      rent.AbsoluteRentLimitID(id),
+		MaxRentLabourMinutes:    maxRent,
+		ActualRentLabourMinutes: actualRent,
+		IsAtLimit:               isAtLimit,
+		CreatedAt:               createdAt,
 	}, nil
 }
 
@@ -6494,10 +6515,10 @@ func (m *MySQL) CreateBuildingSiteRent(ctx context.Context, r rent.BuildingSiteR
 		r.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `building_site_rents`" +
-		" (`id`, `parcel_id`, `location_grade`, `annual_rent_labour_minutes`, `lease_term_years`, `created_at`)" +
-		" VALUES (?,?,?,?,?,?)"
+		" (`id`, `parcel_id`, `location_grade`, `annual_rent_labour_minutes`, `lease_term_years`, `improved_annual_rent_labour_minutes`, `created_at`)" +
+		" VALUES (?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
-		string(r.ID), r.ParcelID, r.LocationGrade, r.AnnualRentLabourMinutes, r.LeaseTermYears, r.CreatedAt,
+		string(r.ID), r.ParcelID, r.LocationGrade, r.AnnualRentLabourMinutes, r.LeaseTermYears, r.ImprovedAnnualRentLabourMinutes, r.CreatedAt,
 	)
 	if err != nil {
 		if isDuplicate(err) {
@@ -6510,7 +6531,7 @@ func (m *MySQL) CreateBuildingSiteRent(ctx context.Context, r rent.BuildingSiteR
 
 // ListBuildingSiteRents returns all stored records, newest first (Vol. III Ch. 46).
 func (m *MySQL) ListBuildingSiteRents(ctx context.Context) ([]rent.BuildingSiteRent, error) {
-	const q = "SELECT `id`, `parcel_id`, `location_grade`, `annual_rent_labour_minutes`, `lease_term_years`, `created_at`" +
+	const q = "SELECT `id`, `parcel_id`, `location_grade`, `annual_rent_labour_minutes`, `lease_term_years`, `improved_annual_rent_labour_minutes`, `created_at`" +
 		" FROM `building_site_rents` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -6536,9 +6557,10 @@ func scanBuildingSiteRent(s rowScanner) (rent.BuildingSiteRent, error) {
 		locationGrade           int
 		annualRentLabourMinutes int64
 		leaseTermYears          int
+		improved                int64
 		createdAt               time.Time
 	)
-	err := s.Scan(&id, &parcelID, &locationGrade, &annualRentLabourMinutes, &leaseTermYears, &createdAt)
+	err := s.Scan(&id, &parcelID, &locationGrade, &annualRentLabourMinutes, &leaseTermYears, &improved, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.BuildingSiteRent{}, ErrNotFound
@@ -6546,8 +6568,10 @@ func scanBuildingSiteRent(s rowScanner) (rent.BuildingSiteRent, error) {
 		return rent.BuildingSiteRent{}, err
 	}
 	return rent.BuildingSiteRent{
-		ID:                      rent.BuildingSiteRentID(id),
-		ParcelID:                parcelID,
+		ID:                              rent.BuildingSiteRentID(id),
+		ParcelID:                        parcelID,
+		ImprovedAnnualRentLabourMinutes: improved,
+
 		LocationGrade:           locationGrade,
 		AnnualRentLabourMinutes: annualRentLabourMinutes,
 		LeaseTermYears:          leaseTermYears,
@@ -6708,13 +6732,16 @@ func (m *MySQL) CreateLandPriceScenario(ctx context.Context, s rent.LandPriceSce
 		s.CreatedAt = m.now().UTC()
 	}
 	const q = "INSERT INTO `land_price_scenarios`" +
-		" (`id`, `kind`, `parcel_id`, `old_annual_rent_bp`, `new_annual_rent_bp`, `old_interest_rate_bp`, `new_interest_rate_bp`, `old_land_price_bp`, `new_land_price_bp`, `created_at`)" +
-		" VALUES (?,?,?,?,?,?,?,?,?,?)"
+		" (`id`, `kind`, `parcel_id`, `old_annual_rent_bp`, `new_annual_rent_bp`, `old_interest_rate_bp`, `new_interest_rate_bp`, `old_land_price_bp`, `new_land_price_bp`, `old_incorporated_interest_bp`, `new_incorporated_interest_bp`, `old_product_price_bp`, `new_product_price_bp`, `old_capital_bp`, `new_capital_bp`, `created_at`)" +
+		" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
 		string(s.ID), int(s.Kind), s.ParcelID,
 		s.OldAnnualRentBP, s.NewAnnualRentBP,
 		s.OldInterestRateBP, s.NewInterestRateBP,
 		s.OldLandPriceBP, s.NewLandPriceBP,
+		s.OldIncorporatedInterestBP, s.NewIncorporatedInterestBP,
+		s.OldProductPriceBP, s.NewProductPriceBP,
+		s.OldCapitalBP, s.NewCapitalBP,
 		s.CreatedAt,
 	)
 	if err != nil {
@@ -6728,7 +6755,7 @@ func (m *MySQL) CreateLandPriceScenario(ctx context.Context, s rent.LandPriceSce
 
 // ListLandPriceScenarios returns all stored records, newest first (Vol. III Ch. 46).
 func (m *MySQL) ListLandPriceScenarios(ctx context.Context) ([]rent.LandPriceScenario, error) {
-	const q = "SELECT `id`, `kind`, `parcel_id`, `old_annual_rent_bp`, `new_annual_rent_bp`, `old_interest_rate_bp`, `new_interest_rate_bp`, `old_land_price_bp`, `new_land_price_bp`, `created_at`" +
+	const q = "SELECT `id`, `kind`, `parcel_id`, `old_annual_rent_bp`, `new_annual_rent_bp`, `old_interest_rate_bp`, `new_interest_rate_bp`, `old_land_price_bp`, `new_land_price_bp`, `old_incorporated_interest_bp`, `new_incorporated_interest_bp`, `old_product_price_bp`, `new_product_price_bp`, `old_capital_bp`, `new_capital_bp`, `created_at`" +
 		" FROM `land_price_scenarios` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -6758,9 +6785,15 @@ func scanLandPriceScenario(s rowScanner) (rent.LandPriceScenario, error) {
 		newInterestRateBP int64
 		oldLandPriceBP    int64
 		newLandPriceBP    int64
+		oldInc            int64
+		newInc            int64
+		oldProduct        int64
+		newProduct        int64
+		oldCapital        int64
+		newCapital        int64
 		createdAt         time.Time
 	)
-	err := s.Scan(&id, &kind, &parcelID, &oldAnnualRentBP, &newAnnualRentBP, &oldInterestRateBP, &newInterestRateBP, &oldLandPriceBP, &newLandPriceBP, &createdAt)
+	err := s.Scan(&id, &kind, &parcelID, &oldAnnualRentBP, &newAnnualRentBP, &oldInterestRateBP, &newInterestRateBP, &oldLandPriceBP, &newLandPriceBP, &oldInc, &newInc, &oldProduct, &newProduct, &oldCapital, &newCapital, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.LandPriceScenario{}, ErrNotFound
@@ -6768,9 +6801,16 @@ func scanLandPriceScenario(s rowScanner) (rent.LandPriceScenario, error) {
 		return rent.LandPriceScenario{}, err
 	}
 	return rent.LandPriceScenario{
-		ID:                rent.LandPriceScenarioID(id),
-		Kind:              rent.LandPriceScenarioKind(kind),
-		ParcelID:          parcelID,
+		ID:                        rent.LandPriceScenarioID(id),
+		Kind:                      rent.LandPriceScenarioKind(kind),
+		ParcelID:                  parcelID,
+		OldIncorporatedInterestBP: oldInc,
+		NewIncorporatedInterestBP: newInc,
+		OldProductPriceBP:         oldProduct,
+		NewProductPriceBP:         newProduct,
+		OldCapitalBP:              oldCapital,
+		NewCapitalBP:              newCapital,
+
 		OldAnnualRentBP:   oldAnnualRentBP,
 		NewAnnualRentBP:   newAnnualRentBP,
 		OldInterestRateBP: oldInterestRateBP,

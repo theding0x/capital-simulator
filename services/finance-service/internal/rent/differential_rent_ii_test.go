@@ -4,11 +4,17 @@
 package rent
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
 
-// ch40Tranche returns a SuccessiveInvestment with the Marx Ch. 40 Soil-D values.
+// ch40Regulator is soil A of Table I: £2.50 of capital, 1 qr, at £3 a quarter.
+func ch40Regulator() DifferentialRentIEntry {
+	return DifferentialRentIEntry{Grade: SoilGradeA, CapitalAdvancedBP: 250, OutputQuarters: 100, PriceOfProductionBP: 300}
+}
+
+// ch40Tranche returns a tranche with the Marx Ch. 40 Soil-D values.
 func ch40Tranche(parcelID string, tranche int) SuccessiveInvestment {
 	return SuccessiveInvestment{
 		ParcelID:        parcelID,
@@ -19,99 +25,98 @@ func ch40Tranche(parcelID string, tranche int) SuccessiveInvestment {
 	}
 }
 
+func ch40Doubled(parcelID string) []SuccessiveInvestment {
+	return []SuccessiveInvestment{ch40Tranche(parcelID, 1), ch40Tranche(parcelID, 2)}
+}
+
+// ── TrancheSurplusProfit ──────────────────────────────────────────────────────
+
+func TestTrancheSurplusProfit(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name            string
+		capital, output int64
+		want            int64
+		wantErr         error
+	}{
+		{"D: 4 qrs on £2.50 against A's 1 qr", 250, 400, 900, nil},
+		{"the same as A: no surplus-profit", 250, 100, 0, nil},
+		{"twice the capital, twice the output", 500, 800, 1800, nil},
+		{"less than A", 250, 50, 0, ErrBelowRegulatingProductivity},
+	}
+	for _, tc := range cases {
+		got, err := TrancheSurplusProfit(tc.capital, tc.output, ch40Regulator())
+		if got != tc.want || !errors.Is(err, tc.wantErr) {
+			t.Errorf("%s: got %d, %v; want %d, %v", tc.name, got, err, tc.want, tc.wantErr)
+		}
+	}
+	if _, err := TrancheSurplusProfit(250, 400, DifferentialRentIEntry{}); !errors.Is(err, ErrNoRegulatingEntry) {
+		t.Errorf("no regulating entry: err = %v", err)
+	}
+}
+
 // ── ComputeDifferentialRentII ─────────────────────────────────────────────────
 
 func TestComputeDifferentialRentII_DoubledInvestment(t *testing.T) {
 	t.Parallel()
-	invs := []SuccessiveInvestment{
-		ch40Tranche("soil-D", 1),
-		ch40Tranche("soil-D", 2),
-	}
-	tbl := ComputeDifferentialRentII("soil-D", invs, 1)
+	tbl := ComputeDifferentialRentII("soil-D", ch40Doubled("soil-D"), nil, 1)
 
-	if tbl.ParcelID != "soil-D" {
-		t.Errorf("ParcelID = %q, want %q", tbl.ParcelID, "soil-D")
-	}
-	if tbl.TotalCapitalBP != 500 {
-		t.Errorf("TotalCapitalBP = %d, want 500", tbl.TotalCapitalBP)
-	}
-	if tbl.TotalOutputQuarters != 800 {
-		t.Errorf("TotalOutputQuarters = %d, want 800", tbl.TotalOutputQuarters)
-	}
-	if tbl.TotalRentBP != 1800 {
-		t.Errorf("TotalRentBP = %d, want 1800", tbl.TotalRentBP)
-	}
-	if tbl.RentPerAcreBP != 1800 {
-		t.Errorf("RentPerAcreBP = %d, want 1800 (1 acre)", tbl.RentPerAcreBP)
+	want := DifferentialRentIITable{ParcelID: "soil-D", TotalCapitalBP: 500, TotalOutputQuarters: 800,
+		TotalSurplusProfitBP: 1800, TotalRentBP: 1800, RentPerAcreBP: 1800}
+	if tbl != want {
+		t.Errorf("got %+v, want %+v", tbl, want)
 	}
 }
 
-func TestComputeDifferentialRentII_AcresDivision(t *testing.T) {
+// While a lease runs the rent is the one fixed in it, and the added
+// surplus-profit stays with the tenant; on renewal it becomes rent.
+func TestComputeDifferentialRentII_Lease(t *testing.T) {
 	t.Parallel()
-	invs := []SuccessiveInvestment{
-		ch40Tranche("soil-D2", 1),
-		ch40Tranche("soil-D2", 2),
-	}
-	tbl := ComputeDifferentialRentII("soil-D2", invs, 2)
-
-	if tbl.RentPerAcreBP != 900 {
-		t.Errorf("RentPerAcreBP = %d, want 900 (1800 / 2 acres)", tbl.RentPerAcreBP)
-	}
-	if tbl.TotalRentBP != 1800 {
-		t.Errorf("TotalRentBP = %d, want 1800 (unchanged by acres divisor)", tbl.TotalRentBP)
+	lease := &LeaseTerm{ID: "L1", ParcelID: "soil-D", StartYear: 1, DurationYears: 7, FixedRentBP: 900}
+	tbl := ComputeDifferentialRentII("soil-D", ch40Doubled("soil-D"), lease, 1)
+	if tbl.TotalRentBP != 900 || tbl.TenantSurplusProfitBP != 900 || tbl.LeaseTermID != "L1" {
+		t.Errorf("got %+v, want rent 900, tenant 900, lease L1", tbl)
 	}
 }
 
-func TestComputeDifferentialRentII_AcresGuard(t *testing.T) {
+func TestLeaseInForce(t *testing.T) {
 	t.Parallel()
-	invs := []SuccessiveInvestment{
-		ch40Tranche("soil-D3", 1),
-		ch40Tranche("soil-D3", 2),
+	leases := []LeaseTerm{
+		{ID: "old", ParcelID: "P", StartYear: 1, DurationYears: 7},
+		{ID: "new", ParcelID: "P", StartYear: 8, DurationYears: 7},
+		{ID: "other", ParcelID: "Q", StartYear: 20, DurationYears: 7},
 	}
-
-	// acres=0 must be treated as 1.
-	tbl0 := ComputeDifferentialRentII("soil-D3", invs, 0)
-	if tbl0.RentPerAcreBP != tbl0.TotalRentBP {
-		t.Errorf("acres=0: RentPerAcreBP=%d, TotalRentBP=%d; want equal (guard to 1)",
-			tbl0.RentPerAcreBP, tbl0.TotalRentBP)
+	for year, want := range map[int]LeaseTermID{0: "new", 1: "old", 7: "old", 8: "new", 14: "new"} {
+		got := LeaseInForce(leases, "P", year)
+		if got == nil || got.ID != want {
+			t.Errorf("year %d: got %+v, want %s", year, got, want)
+		}
 	}
+	if got := LeaseInForce(leases, "P", 15); got != nil {
+		t.Errorf("year 15: got %+v, want none", got)
+	}
+}
 
-	// acres=-3 must be treated as 1.
-	tblNeg := ComputeDifferentialRentII("soil-D3", invs, -3)
-	if tblNeg.RentPerAcreBP != tblNeg.TotalRentBP {
-		t.Errorf("acres=-3: RentPerAcreBP=%d, TotalRentBP=%d; want equal (guard to 1)",
-			tblNeg.RentPerAcreBP, tblNeg.TotalRentBP)
+func TestComputeDifferentialRentII_Acres(t *testing.T) {
+	t.Parallel()
+	invs := ch40Doubled("soil-D")
+	if tbl := ComputeDifferentialRentII("soil-D", invs, nil, 2); tbl.RentPerAcreBP != 900 || tbl.TotalRentBP != 1800 {
+		t.Errorf("2 acres: %+v", tbl)
+	}
+	for _, acres := range []int64{0, -3} {
+		if tbl := ComputeDifferentialRentII("soil-D", invs, nil, acres); tbl.RentPerAcreBP != 1800 {
+			t.Errorf("acres %d: RentPerAcreBP = %d, want 1800", acres, tbl.RentPerAcreBP)
+		}
 	}
 }
 
 func TestComputeDifferentialRentII_Empty(t *testing.T) {
 	t.Parallel()
-
-	// nil investments
-	tblNil := ComputeDifferentialRentII("empty-parcel", nil, 1)
-	if tblNil.TotalCapitalBP != 0 {
-		t.Errorf("nil: TotalCapitalBP = %d, want 0", tblNil.TotalCapitalBP)
-	}
-	if tblNil.TotalOutputQuarters != 0 {
-		t.Errorf("nil: TotalOutputQuarters = %d, want 0", tblNil.TotalOutputQuarters)
-	}
-	if tblNil.TotalRentBP != 0 {
-		t.Errorf("nil: TotalRentBP = %d, want 0", tblNil.TotalRentBP)
-	}
-	if tblNil.RentPerAcreBP != 0 {
-		t.Errorf("nil: RentPerAcreBP = %d, want 0", tblNil.RentPerAcreBP)
-	}
-	if tblNil.ParcelID != "empty-parcel" {
-		t.Errorf("nil: ParcelID = %q, want %q", tblNil.ParcelID, "empty-parcel")
-	}
-
-	// empty (non-nil) investments
-	tblEmpty := ComputeDifferentialRentII("empty-parcel", []SuccessiveInvestment{}, 1)
-	if tblEmpty.TotalRentBP != 0 {
-		t.Errorf("empty: TotalRentBP = %d, want 0", tblEmpty.TotalRentBP)
-	}
-	if tblEmpty.RentPerAcreBP != 0 {
-		t.Errorf("empty: RentPerAcreBP = %d, want 0", tblEmpty.RentPerAcreBP)
+	for _, invs := range [][]SuccessiveInvestment{nil, {}} {
+		want := DifferentialRentIITable{ParcelID: "empty-parcel"}
+		if tbl := ComputeDifferentialRentII("empty-parcel", invs, nil, 1); tbl != want {
+			t.Errorf("got %+v, want %+v", tbl, want)
+		}
 	}
 }
 

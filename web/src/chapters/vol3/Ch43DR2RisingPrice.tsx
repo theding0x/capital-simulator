@@ -15,6 +15,7 @@ const VARIANT_LABELS: Record<RisingPriceVariant, string> = {
   3: "Eventuality B (inferior soil a regulates) — constant productivity",
   4: "Eventuality B (inferior soil a regulates) — decreasing productivity",
   5: "Eventuality B (inferior soil a regulates) — increasing productivity",
+  6: "Eventuality A (soil A regulates) — increasing productivity",
 };
 
 export function Ch43DR2RisingPrice() {
@@ -75,7 +76,7 @@ export function Ch43DR2RisingPrice() {
         table_number: tableNumber,
         soil_grade_label: soilGradeLabel,
         output_bushels: outputBushels,
-        rent_shillings: rentShillings,
+        rent_pence: Math.round(rentShillings * 12),
         capital_shillings: capitalShillings,
       });
       setLastEngels(result);
@@ -108,7 +109,7 @@ export function Ch43DR2RisingPrice() {
       const result = await financeApi.createRisingPriceDR2Outcome({
         variant,
         total_capital_shillings: totalCapitalShillings,
-        total_rent_shillings: totalRentShillings,
+        total_rent_pence: Math.round(totalRentShillings * 12),
         total_output_bushels: totalOutputBushels,
         price_per_bushel_pence: Math.round(pricePerBushelShillings * 12),
       });
@@ -121,7 +122,7 @@ export function Ch43DR2RisingPrice() {
 
   const totalEngelsRent = engelsEntries
     .filter((e) => e.table_number === 11)
-    .reduce((acc, e) => acc + e.rent_shillings, 0);
+    .reduce((acc, e) => acc + e.rent_pence / 12, 0);
 
   return (
     <div className="v3-ch43">
@@ -135,7 +136,7 @@ export function Ch43DR2RisingPrice() {
         </p>
         <p>
           The key result is that when capital doubles, total rent in most cases{" "}
-          <strong>doubles or more</strong>. Engels analyses five eventualities (A and B variants)
+          <strong>doubles or more</strong>. Engels analyses two eventualities (A and B), each with three variants,
           based on whether productivity of the additional capital is constant, decreasing, or
           increasing. Differential rent is an{" "}
           <strong>arithmetic progression</strong> of rent differences measured from the
@@ -202,7 +203,7 @@ export function Ch43DR2RisingPrice() {
           <div className="v3-ch43-preview">
             <strong>
               Saved — grade {lastEngels.soil_grade_label}: {lastEngels.output_bushels}&nbsp;bu,
-              capital {lastEngels.capital_shillings}s, rent {lastEngels.rent_shillings}s
+              capital {lastEngels.capital_shillings}s, rent {lastEngels.rent_pence / 12}s
             </strong>
             <span className="v3-ch43-hint">ID: {lastEngels.id}</span>
           </div>
@@ -226,7 +227,7 @@ export function Ch43DR2RisingPrice() {
                       <td>{e.soil_grade_label}</td>
                       <td>{e.output_bushels}</td>
                       <td>{e.capital_shillings}</td>
-                      <td>{e.rent_shillings}</td>
+                      <td>{e.rent_pence / 12}</td>
                     </tr>
                   ))}
               </tbody>
@@ -327,7 +328,7 @@ export function Ch43DR2RisingPrice() {
       <section className="v3-ch43-section" aria-label="Rising-price DR II outcomes">
         <h4>3. Rising-price DR&nbsp;II outcomes</h4>
         <p className="v3-ch43-subintro">
-          Record the aggregate outcome for each of Engels&apos;s five eventualities. Capital and
+          Record the aggregate outcome for each of Engels&apos;s six cases. Capital and
           rent are in shillings (s); output in bushels (bu). The seed fixture is Table&nbsp;XXII,
           eventuality&nbsp;B with constant productivity: 600s capital, 450s total rent, 156&nbsp;bu output,
           and a price risen from 6s to 7&frac12;s a bushel.
@@ -344,6 +345,7 @@ export function Ch43DR2RisingPrice() {
               <option value={3}>{VARIANT_LABELS[3]}</option>
               <option value={4}>{VARIANT_LABELS[4]}</option>
               <option value={5}>{VARIANT_LABELS[5]}</option>
+              <option value={6}>{VARIANT_LABELS[6]}</option>
             </select>
           </label>
           <label>
@@ -391,7 +393,7 @@ export function Ch43DR2RisingPrice() {
         {lastOutcome && (
           <div className="v3-ch43-preview">
             <strong>
-              Saved — {VARIANT_LABELS[lastOutcome.variant]}: {lastOutcome.total_rent_shillings}s
+              Saved — {VARIANT_LABELS[lastOutcome.variant]}: {lastOutcome.total_rent_pence / 12}s
               rent, {lastOutcome.total_output_bushels}&nbsp;bu @ {lastOutcome.price_per_bushel_pence / 12}s/bu
             </strong>
             <span className="v3-ch43-hint">ID: {lastOutcome.id}</span>
@@ -416,7 +418,7 @@ export function Ch43DR2RisingPrice() {
                     <td title={o.id}>{o.id.slice(0, 8)}&hellip;</td>
                     <td>{VARIANT_LABELS[o.variant]}</td>
                     <td>{o.total_capital_shillings}</td>
-                    <td>{o.total_rent_shillings}</td>
+                    <td>{o.total_rent_pence / 12}</td>
                     <td>{o.total_output_bushels}</td>
                     <td>{o.price_per_bushel_pence / 12}</td>
                   </tr>

@@ -24,12 +24,20 @@ var (
 	ErrMiningRentWithoutSurplusProfit = errors.New("rent: mining rent is surplus-profit turned into rent, and this mine has none; an absolute rent is recorded under absolute-rents")
 )
 
+// ErrImprovedRentBelowRent is returned when the rent a site is made to yield is
+// below the rent agreed for it.
+var ErrImprovedRentBelowRent = errors.New("rent: improved_annual_rent_labour_minutes must not be below annual_rent_labour_minutes")
+
+// ErrLandPriceScenario is returned when what moves is not what the kind names, or
+// the price of land does not rise.
+var ErrLandPriceScenario = errors.New("rent: the figures do not fit the land-price case")
+
 // LandPriceScenarioKind enumerates the conditions under which the price of land rises.
 type LandPriceScenarioKind int
 
 const (
 	LandPriceFallingInterestRate  LandPriceScenarioKind = 1 // price rises, rent unchanged
-	LandPriceCapitalImprovements  LandPriceScenarioKind = 2 // price rises, rent unchanged
+	LandPriceCapitalImprovements  LandPriceScenarioKind = 2 // interest on capital incorporated in the land rises, rent unchanged
 	LandPriceRentRisesWithProduct LandPriceScenarioKind = 3 // product price rises → rent rises
 	LandPriceRentRisesMoreCapital LandPriceScenarioKind = 4 // more capital → more rent mass
 	LandPriceRentRisesPriceFalls  LandPriceScenarioKind = 5 // product price falls but DR rises
@@ -59,7 +67,27 @@ type BuildingSiteRent struct {
 	LocationGrade           int                `json:"location_grade"`
 	AnnualRentLabourMinutes int64              `json:"annual_rent_labour_minutes"`
 	LeaseTermYears          int                `json:"lease_term_years"`
-	CreatedAt               time.Time          `json:"created_at"`
+	// ImprovedAnnualRentLabourMinutes is what the site yields a year once the
+	// builder has laid it out; 0 when not recorded.
+	ImprovedAnnualRentLabourMinutes int64     `json:"improved_annual_rent_labour_minutes,omitempty"`
+	CreatedAt                       time.Time `json:"created_at"`
+}
+
+// ImprovedGroundRent is the increase in ground-rent the builder pockets while
+// the lease runs ("the increased ground-rent of £100 or £150 a year").
+func (r BuildingSiteRent) ImprovedGroundRent() int64 {
+	if r.ImprovedAnnualRentLabourMinutes == 0 {
+		return 0
+	}
+	return r.ImprovedAnnualRentLabourMinutes - r.AnnualRentLabourMinutes
+}
+
+// Validate rejects an improved rent below the rent agreed.
+func (r BuildingSiteRent) Validate() error {
+	if r.ImprovedAnnualRentLabourMinutes != 0 && r.ImprovedAnnualRentLabourMinutes < r.AnnualRentLabourMinutes {
+		return ErrImprovedRentBelowRent
+	}
+	return nil
 }
 
 // MiningRentID identifies a mining-rent record.
@@ -138,19 +166,70 @@ func NewLandPriceScenarioID() LandPriceScenarioID {
 	return LandPriceScenarioID(hex.EncodeToString(b[:]))
 }
 
-// LandPriceScenario records conditions under which the price of land rises.
-// NewLandPriceBP = CapitalisedLandPrice(NewAnnualRentBP, NewInterestRateBP).
+// LandPriceScenario records conditions under which the price of land rises. The
+// price is the ground-rent, together with any interest on capital incorporated in
+// the land, capitalised at the rate of interest. Money is in hundredths of a pound.
 type LandPriceScenario struct {
-	ID                LandPriceScenarioID   `json:"id"`
-	Kind              LandPriceScenarioKind `json:"kind"`
-	ParcelID          string                `json:"parcel_id"`
-	OldAnnualRentBP   int64                 `json:"old_annual_rent_bp"`
-	NewAnnualRentBP   int64                 `json:"new_annual_rent_bp"`
-	OldInterestRateBP int64                 `json:"old_interest_rate_bp"`
-	NewInterestRateBP int64                 `json:"new_interest_rate_bp"`
-	OldLandPriceBP    int64                 `json:"old_land_price_bp"`
-	NewLandPriceBP    int64                 `json:"new_land_price_bp"`
-	CreatedAt         time.Time             `json:"created_at"`
+	ID                        LandPriceScenarioID   `json:"id"`
+	Kind                      LandPriceScenarioKind `json:"kind"`
+	ParcelID                  string                `json:"parcel_id"`
+	OldAnnualRentBP           int64                 `json:"old_annual_rent_bp"`
+	NewAnnualRentBP           int64                 `json:"new_annual_rent_bp"`
+	OldInterestRateBP         int64                 `json:"old_interest_rate_bp"`
+	NewInterestRateBP         int64                 `json:"new_interest_rate_bp"`
+	OldIncorporatedInterestBP int64                 `json:"old_incorporated_interest_bp"`
+	NewIncorporatedInterestBP int64                 `json:"new_incorporated_interest_bp"`
+	OldProductPriceBP         int64                 `json:"old_product_price_bp"`
+	NewProductPriceBP         int64                 `json:"new_product_price_bp"`
+	OldCapitalBP              int64                 `json:"old_capital_bp"`
+	NewCapitalBP              int64                 `json:"new_capital_bp"`
+	OldLandPriceBP            int64                 `json:"old_land_price_bp"`
+	NewLandPriceBP            int64                 `json:"new_land_price_bp"`
+	CreatedAt                 time.Time             `json:"created_at"`
+}
+
+// movement reports whether what the kind names is what moves.
+func (s LandPriceScenario) movement() bool {
+	sameRate := s.NewInterestRateBP == s.OldInterestRateBP
+	sameRent := s.NewAnnualRentBP == s.OldAnnualRentBP
+	sameIncorporated := s.NewIncorporatedInterestBP == s.OldIncorporatedInterestBP
+	rentRises := sameRate && sameIncorporated && s.NewAnnualRentBP > s.OldAnnualRentBP
+	switch s.Kind {
+	case LandPriceFallingInterestRate:
+		return s.NewInterestRateBP < s.OldInterestRateBP && sameRent && sameIncorporated
+	case LandPriceCapitalImprovements:
+		return sameRate && sameRent && s.NewIncorporatedInterestBP > s.OldIncorporatedInterestBP
+	case LandPriceRentRisesWithProduct:
+		return rentRises && s.OldProductPriceBP > 0 && s.NewProductPriceBP > s.OldProductPriceBP
+	case LandPriceRentRisesMoreCapital:
+		return rentRises && s.OldCapitalBP > 0 && s.NewCapitalBP > s.OldCapitalBP
+	case LandPriceRentRisesPriceFalls:
+		return rentRises && s.NewProductPriceBP > 0 && s.NewProductPriceBP < s.OldProductPriceBP
+	default:
+		return false
+	}
+}
+
+// NewLandPriceScenario checks that the figures fit the kind and fills in both
+// land prices. Returns ErrLandPriceScenario when they do not or the price does not
+// rise, and package capitalise's errors when a price cannot be reckoned.
+func NewLandPriceScenario(s LandPriceScenario) (LandPriceScenario, error) {
+	if !s.movement() {
+		return LandPriceScenario{}, ErrLandPriceScenario
+	}
+	oldPrice, err := CapitalisedLandPrice(s.OldAnnualRentBP+s.OldIncorporatedInterestBP, s.OldInterestRateBP)
+	if err != nil {
+		return LandPriceScenario{}, err
+	}
+	newPrice, err := CapitalisedLandPrice(s.NewAnnualRentBP+s.NewIncorporatedInterestBP, s.NewInterestRateBP)
+	if err != nil {
+		return LandPriceScenario{}, err
+	}
+	if newPrice <= oldPrice {
+		return LandPriceScenario{}, ErrLandPriceScenario
+	}
+	s.OldLandPriceBP, s.NewLandPriceBP = oldPrice, newPrice
+	return s, nil
 }
 
 // ComputeMonopolyRent returns max(0, salePriceLM − valueLM).

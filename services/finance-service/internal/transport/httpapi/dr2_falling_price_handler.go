@@ -12,6 +12,10 @@ type createSoilExclusionEventRequest struct {
 	NewRegulatingGrade     int   `json:"new_regulating_grade"`
 	OldPriceOfProductionBP int64 `json:"old_price_of_production_bp"`
 	NewPriceOfProductionBP int64 `json:"new_price_of_production_bp"`
+	// RegulatorTranches, for Variant III with soil A still cultivated, are the
+	// investments on A's acre; the new price is their average and excluded_grade
+	// is 0.
+	RegulatorTranches []rent.RegulatorTranche `json:"regulator_tranches,omitempty"`
 }
 
 // CreateSoilExclusionEvent handles POST /v1/rent/exclusion-events.
@@ -22,25 +26,56 @@ func (h *Handler) CreateSoilExclusionEvent(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	excluded := rent.SoilGrade(req.ExcludedGrade)
-	if !excluded.IsValid() {
-		writeError(w, http.StatusUnprocessableEntity, "excluded_grade must be 1–4")
+	if rejectOversize(w, req.OldPriceOfProductionBP, req.NewPriceOfProductionBP) {
 		return
 	}
-	newReg := rent.SoilGrade(req.NewRegulatingGrade)
-	if !newReg.IsValid() {
-		writeError(w, http.StatusUnprocessableEntity, "new_regulating_grade must be 1–4")
+	for _, x := range req.RegulatorTranches {
+		if rejectOversize(w, x.PriceOfProductionBP, x.OutputQuarters) {
+			return
+		}
+	}
+	if len(req.RegulatorTranches) > 1000 {
+		writeError(w, http.StatusUnprocessableEntity, "at most 1000 regulator_tranches")
 		return
 	}
-	if req.NewPriceOfProductionBP <= 0 {
-		writeError(w, http.StatusUnprocessableEntity, "new_price_of_production_bp must be > 0")
-		return
-	}
-	event := rent.SoilExclusionEvent{
-		ExcludedGrade:          excluded,
-		NewRegulatingGrade:     newReg,
-		OldPriceOfProductionBP: req.OldPriceOfProductionBP,
-		NewPriceOfProductionBP: req.NewPriceOfProductionBP,
+	var event rent.SoilExclusionEvent
+	if len(req.RegulatorTranches) > 0 {
+		for i, t := range req.RegulatorTranches {
+			if t.PriceOfProductionBP <= 0 || t.OutputQuarters <= 0 {
+				writeError(w, http.StatusUnprocessableEntity, "regulator_tranches["+itoa(i)+"]: price_of_production_bp and output_quarters must be > 0")
+				return
+			}
+		}
+		if req.ExcludedGrade != 0 || (req.NewRegulatingGrade != 0 && req.NewRegulatingGrade != int(rent.SoilGradeA)) {
+			writeError(w, http.StatusUnprocessableEntity, "with regulator_tranches no soil is excluded: excluded_grade must be 0 and soil A regulates")
+			return
+		}
+		event = rent.AveragedPriceEvent(req.OldPriceOfProductionBP, req.RegulatorTranches)
+		if req.NewPriceOfProductionBP != 0 && req.NewPriceOfProductionBP != event.NewPriceOfProductionBP {
+			writeError(w, http.StatusUnprocessableEntity, "new_price_of_production_bp disagrees with the average of the tranches")
+			return
+		}
+	} else {
+		excluded := rent.SoilGrade(req.ExcludedGrade)
+		if !excluded.IsValid() {
+			writeError(w, http.StatusUnprocessableEntity, "excluded_grade must be 1–4")
+			return
+		}
+		newReg := rent.SoilGrade(req.NewRegulatingGrade)
+		if !newReg.IsValid() {
+			writeError(w, http.StatusUnprocessableEntity, "new_regulating_grade must be 1–4")
+			return
+		}
+		if req.NewPriceOfProductionBP <= 0 {
+			writeError(w, http.StatusUnprocessableEntity, "new_price_of_production_bp must be > 0")
+			return
+		}
+		event = rent.SoilExclusionEvent{
+			ExcludedGrade:          excluded,
+			NewRegulatingGrade:     newReg,
+			OldPriceOfProductionBP: req.OldPriceOfProductionBP,
+			NewPriceOfProductionBP: req.NewPriceOfProductionBP,
+		}
 	}
 	if err := event.Validate(); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
@@ -71,11 +106,10 @@ func (h *Handler) ListSoilExclusionEvents(w http.ResponseWriter, r *http.Request
 
 // fallingDR2InvestmentItem is one investment in the POST /v1/rent/dr2-falling-outcomes body.
 type fallingDR2InvestmentItem struct {
-	ParcelID        string `json:"parcel_id"`
-	TrancheNumber   int    `json:"tranche_number"`
-	CapitalBP       int64  `json:"capital_bp"`
-	OutputQuarters  int64  `json:"output_quarters"`
-	SurplusProfitBP int64  `json:"surplus_profit_bp"`
+	ParcelID       string `json:"parcel_id"`
+	CapitalBP      int64  `json:"capital_bp"`
+	OutputQuarters int64  `json:"output_quarters"`
+	GrainRentQtrs  int64  `json:"grain_rent_qtrs"`
 }
 
 // createFallingPriceDR2OutcomeRequest is the body for POST /v1/rent/dr2-falling-outcomes.
@@ -83,6 +117,8 @@ type createFallingPriceDR2OutcomeRequest struct {
 	Variant          int                        `json:"variant"`
 	ExclusionEventID string                     `json:"exclusion_event_id"`
 	Investments      []fallingDR2InvestmentItem `json:"investments"`
+	// BaselineGrainRentQtrs is the grain-rent before the fall, to compare with.
+	BaselineGrainRentQtrs int64 `json:"baseline_grain_rent_qtrs,omitempty"`
 }
 
 // CreateFallingPriceDR2Outcome handles POST /v1/rent/dr2-falling-outcomes.
@@ -91,6 +127,18 @@ func (h *Handler) CreateFallingPriceDR2Outcome(w http.ResponseWriter, r *http.Re
 	var req createFallingPriceDR2OutcomeRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if rejectOversize(w, req.BaselineGrainRentQtrs) {
+		return
+	}
+	for _, x := range req.Investments {
+		if rejectOversize(w, x.CapitalBP, x.OutputQuarters, x.GrainRentQtrs) {
+			return
+		}
+	}
+	if len(req.Investments) > 1000 {
+		writeError(w, http.StatusUnprocessableEntity, "at most 1000 investments")
 		return
 	}
 	variant := rent.FallingPriceVariant(req.Variant)
@@ -106,14 +154,14 @@ func (h *Handler) CreateFallingPriceDR2Outcome(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusUnprocessableEntity, "investments must have at least 1 item")
 		return
 	}
-	invs := make([]rent.SuccessiveInvestment, 0, len(req.Investments))
+	if req.BaselineGrainRentQtrs < 0 {
+		writeError(w, http.StatusUnprocessableEntity, "baseline_grain_rent_qtrs must be >= 0")
+		return
+	}
+	invs := make([]rent.FallingPriceInvestment, 0, len(req.Investments))
 	for i, item := range req.Investments {
 		if item.ParcelID == "" {
 			writeError(w, http.StatusUnprocessableEntity, "investments["+itoa(i)+"]: parcel_id must not be empty")
-			return
-		}
-		if item.TrancheNumber < 1 {
-			writeError(w, http.StatusUnprocessableEntity, "investments["+itoa(i)+"]: tranche_number must be >= 1")
 			return
 		}
 		if item.CapitalBP <= 0 {
@@ -124,16 +172,15 @@ func (h *Handler) CreateFallingPriceDR2Outcome(w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusUnprocessableEntity, "investments["+itoa(i)+"]: output_quarters must be > 0")
 			return
 		}
-		if item.SurplusProfitBP < 0 {
-			writeError(w, http.StatusUnprocessableEntity, "investments["+itoa(i)+"]: surplus_profit_bp must be >= 0")
+		if item.GrainRentQtrs < 0 {
+			writeError(w, http.StatusUnprocessableEntity, "investments["+itoa(i)+"]: grain_rent_qtrs must be >= 0")
 			return
 		}
-		invs = append(invs, rent.SuccessiveInvestment{
-			ParcelID:        item.ParcelID,
-			TrancheNumber:   item.TrancheNumber,
-			CapitalBP:       item.CapitalBP,
-			OutputQuarters:  item.OutputQuarters,
-			SurplusProfitBP: item.SurplusProfitBP,
+		invs = append(invs, rent.FallingPriceInvestment{
+			ParcelID:       item.ParcelID,
+			CapitalBP:      item.CapitalBP,
+			OutputQuarters: item.OutputQuarters,
+			GrainRentQtrs:  item.GrainRentQtrs,
 		})
 	}
 	excl, err := h.Store.GetSoilExclusionEvent(r.Context(), rent.SoilExclusionEventID(req.ExclusionEventID))
@@ -146,7 +193,11 @@ func (h *Handler) CreateFallingPriceDR2Outcome(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusUnprocessableEntity, "exclusion event: "+err.Error())
 		return
 	}
-	out := rent.ComputeFallingPriceDR2(variant, excl, invs)
+	out, err := rent.ComputeFallingPriceDR2(variant, excl, invs, req.BaselineGrainRentQtrs)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	saved, err := h.Store.CreateFallingPriceDR2Outcome(r.Context(), out)
 	if err != nil {
 		writeStoreError(w, err)

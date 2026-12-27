@@ -553,6 +553,7 @@ func main() {
 	srv.Handle("/v1/rent/regulating-price-shifts", financeProxy)
 	srv.Handle("/v1/rent/regulating-price-shifts/{rest...}", financeProxy)
 	// Ch. 45 — Absolute ground-rent: compositions, value-price gaps, absolute rents, rent limits.
+	srv.Handle("/v1/rent/general-rate-exclusions", financeProxy)
 	srv.Handle("/v1/rent/compositions", financeProxy)
 	srv.Handle("/v1/rent/compositions/{rest...}", financeProxy)
 	srv.Handle("/v1/rent/value-gaps", financeProxy)

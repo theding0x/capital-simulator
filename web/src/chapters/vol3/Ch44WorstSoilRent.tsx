@@ -36,12 +36,14 @@ export function Ch44WorstSoilRent() {
   const [wsMechanism, setWsMechanism] = useState<RentEmergenceMechanism>(1);
   const [wsOldPrice, setWsOldPrice] = useState(30000);
   const [wsNewPrice, setWsNewPrice] = useState(35000);
+  const [wsOutput, setWsOutput] = useState(300);
+  const [wsTotalPop, setWsTotalPop] = useState(60000);
   const [wsError, setWsError] = useState<string | null>(null);
   const [lastWs, setLastWs] = useState<RentOnWorstSoil | null>(null);
 
   // Soil improvement capital form
   const [siParcelId, setSiParcelId] = useState("5eed000000000000003700");
-  const [siCapital, setSiCapital] = useState(3000);
+  const [siCapital, setSiCapital] = useState(300000);
   const [siGain, setSiGain] = useState(500);
   const [siAmortYears, setSiAmortYears] = useState(15);
   const [siAmortised, setSiAmortised] = useState(0);
@@ -84,6 +86,9 @@ export function Ch44WorstSoilRent() {
         mechanism: wsMechanism,
         old_price_of_production_bp: wsOldPrice,
         new_price_of_production_bp: wsNewPrice,
+        ...(wsMechanism === 2
+          ? { total_output_quarters: wsOutput, total_price_of_production_bp: wsTotalPop }
+          : {}),
       });
       setLastWs(result);
       await refreshLists();
@@ -148,8 +153,8 @@ export function Ch44WorstSoilRent() {
           improvement dissolves into pure differential rent.
         </p>
         <p className="v3-ch44-note">
-          Formula: rent&nbsp;per&nbsp;acre&nbsp;= max(0,&nbsp;new&nbsp;&minus;&nbsp;old price of
-          production). Price scale: £1&nbsp;=&nbsp;10,000&nbsp;bp.
+          Where the price rises (mechanisms 1 and 3): rent&nbsp;per&nbsp;acre&nbsp;=
+          new&nbsp;&minus;&nbsp;old price of production. Price scale: £1&nbsp;=&nbsp;10,000&nbsp;bp.
         </p>
       </section>
 
@@ -159,9 +164,10 @@ export function Ch44WorstSoilRent() {
         <p className="v3-ch44-subintro">
           Record the emergence of rent on soil&nbsp;A. Choose the mechanism, enter the old
           and new prices of production (basis points, £1&nbsp;=&nbsp;10,000&nbsp;bp). The
-          server computes <code>rent_per_acre_bp&nbsp;= max(0,&nbsp;new&nbsp;&minus;&nbsp;old)</code>.
-          Seed fixture: mechanism&nbsp;1, old&nbsp;=&nbsp;£3 (30,000&nbsp;bp),
-          new&nbsp;=&nbsp;£3.50 (35,000&nbsp;bp), rent&nbsp;=&nbsp;£0.50.
+          server computes rent as <code>max(0,&nbsp;new&nbsp;&minus;&nbsp;old)</code> for mechanisms 1 and 3, and as
+          A&apos;s whole output at the new price less its whole price of production for
+          mechanism&nbsp;2, where the price does not rise. Seed fixtures: mechanism&nbsp;1,
+          £3&nbsp;&rarr;&nbsp;£3.50, rent&nbsp;£0.50; mechanism&nbsp;3, £3&nbsp;&rarr;&nbsp;£3¾, rent&nbsp;£¾.
         </p>
         <div className="v3-ch44-form">
           <label>
@@ -176,7 +182,12 @@ export function Ch44WorstSoilRent() {
             Mechanism
             <select
               value={wsMechanism}
-              onChange={(e) => setWsMechanism(Number(e.target.value) as RentEmergenceMechanism)}
+              onChange={(e) => {
+                const m = Number(e.target.value) as RentEmergenceMechanism;
+                setWsMechanism(m);
+                // Mechanism 2 does not raise the price; the others do.
+                setWsNewPrice(m === 2 ? wsOldPrice : 35000);
+              }}
             >
               <option value={1}>{MECHANISM_LABELS[1]}</option>
               <option value={2}>{MECHANISM_LABELS[2]}</option>
@@ -203,6 +214,29 @@ export function Ch44WorstSoilRent() {
             />
             <span className="v3-ch44-hint">{formatPounds(wsNewPrice)}</span>
           </label>
+          {wsMechanism === 2 && (
+            <>
+              <label>
+                A&apos;s total output (1/100 qtr)
+                <input
+                  type="number"
+                  min={1}
+                  value={wsOutput}
+                  onChange={(e) => setWsOutput(Math.max(1, Number(e.target.value)))}
+                />
+              </label>
+              <label>
+                A&apos;s total price of production (bp)
+                <input
+                  type="number"
+                  min={1}
+                  value={wsTotalPop}
+                  onChange={(e) => setWsTotalPop(Math.max(1, Number(e.target.value)))}
+                />
+                <span className="v3-ch44-hint">{formatPounds(wsTotalPop)}</span>
+              </label>
+            </>
+          )}
         </div>
         <button className="v3-ch44-btn" onClick={handleCreateWorstSoilRent}>
           Record rent on worst soil
@@ -256,7 +290,8 @@ export function Ch44WorstSoilRent() {
           The capitalist charges interest on this capital as rent until it is amortised.
           Once <code>amortised_years &ge; amortisation_years</code> the improvement
           dissolves into the land's natural fertility and the extra rent becomes pure DR.
-          Seed fixture: £0.30 invested, £0.05 productivity gain, 15-year term.
+          Seed fixture: £30 invested; the £0.05 gain and 15-year term are illustrative,
+          since Marx gives no drainage figures.
         </p>
         <div className="v3-ch44-form">
           <label>

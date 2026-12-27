@@ -17,6 +17,15 @@ const KIND_LABELS: Record<LandPriceScenarioKind, string> = {
   5: "5 — Rent rises price falls",
 };
 
+const EXTRA_LABELS = {
+  old_incorporated_interest_bp: "Old interest on incorporated capital (case 2)",
+  new_incorporated_interest_bp: "New interest on incorporated capital (case 2)",
+  old_product_price_bp: "Old product price (cases 3 and 5)",
+  new_product_price_bp: "New product price (cases 3 and 5)",
+  old_capital_bp: "Old capital (case 4)",
+  new_capital_bp: "New capital (case 4)",
+};
+
 export function Ch46LandPrice() {
   const [buildingRents, setBuildingRents] = useState<BuildingSiteRent[]>([]);
   const [miningRents, setMiningRents] = useState<MiningRent[]>([]);
@@ -27,7 +36,8 @@ export function Ch46LandPrice() {
   // Building-site rent form
   const [bParcelId, setBParcelId] = useState("5eed000000000000003700");
   const [bGrade, setBGrade] = useState(5);
-  const [bRent, setBRent] = useState(300);
+  const [bRent, setBRent] = useState(720000);
+  const [bImproved, setBImproved] = useState(960000);
   const [bLease, setBLease] = useState(99);
   const [bError, setBError] = useState<string | null>(null);
   const [lastB, setLastB] = useState<BuildingSiteRent | null>(null);
@@ -42,7 +52,7 @@ export function Ch46LandPrice() {
 
   // Monopoly-price rent form
   const [pParcelId, setPParcelId] = useState("5eed000000000000003700");
-  const [pKind, setPKind] = useState("burgundy_grand_cru");
+  const [pKind, setPKind] = useState("extraordinary_wine");
   const [pValue, setPValue] = useState(200);
   const [pSale, setPSale] = useState(400);
   const [pError, setPError] = useState<string | null>(null);
@@ -51,11 +61,18 @@ export function Ch46LandPrice() {
   // Land-price scenario form
   const [sKind, setSKind] = useState<LandPriceScenarioKind>(1);
   const [sParcelId, setSParcelId] = useState("5eed000000000000003700");
-  const [sOldRent, setSoldRent] = useState(10);
-  const [sNewRent, setSNewRent] = useState(10);
+  const [sOldRent, setSoldRent] = useState(20000);
+  const [sNewRent, setSNewRent] = useState(20000);
   const [sOldRate, setSoldRate] = useState(500);
-  const [sNewRate, setSNewRate] = useState(250);
-  const [sOldPrice, setSoldPrice] = useState(200);
+  const [sNewRate, setSNewRate] = useState(400);
+  const [sExtra, setSExtra] = useState({
+    old_incorporated_interest_bp: 0,
+    new_incorporated_interest_bp: 0,
+    old_product_price_bp: 0,
+    new_product_price_bp: 0,
+    old_capital_bp: 0,
+    new_capital_bp: 0,
+  });
   const [sError, setSError] = useState<string | null>(null);
   const [lastS, setLastS] = useState<LandPriceScenario | null>(null);
 
@@ -89,6 +106,7 @@ export function Ch46LandPrice() {
         location_grade: bGrade,
         annual_rent_labour_minutes: bRent,
         lease_term_years: bLease,
+        improved_annual_rent_labour_minutes: bImproved,
       });
       setLastB(result);
       await refreshLists();
@@ -142,7 +160,7 @@ export function Ch46LandPrice() {
         new_annual_rent_bp: sNewRent,
         old_interest_rate_bp: sOldRate,
         new_interest_rate_bp: sNewRate,
-        old_land_price_bp: sOldPrice,
+        ...sExtra,
       });
       setLastS(result);
       await refreshLists();
@@ -181,7 +199,7 @@ export function Ch46LandPrice() {
         </p>
         <p className="v3-ch46-note">
           Rates in basis points (bp). 10,000&nbsp;bp&nbsp;= 100%. Labour values in minutes.
-          Land-price bp: £1&nbsp;= 10,000&nbsp;bp (so £10 @ 5%&nbsp;= 200&nbsp;bp, £10 @ 2.5%&nbsp;= 400&nbsp;bp).
+          Land-price money is in hundredths of a pound (so £200 of rent at 5%&nbsp;is a price of £4,000).
         </p>
       </section>
 
@@ -190,8 +208,8 @@ export function Ch46LandPrice() {
         <h4>1. Building-site rents</h4>
         <p className="v3-ch46-subintro">
           Record a building-site lease. Location grade (higher = better location) determines
-          the rent; the landlord's ownership is purely passive. Seed fixture: London West End
-          parcel, grade&nbsp;5, £300/yr rent (= 300&nbsp;labour-minutes), 99-year lease.
+          the rent; the landlord's ownership is purely passive. Seed fixture: Capps&apos;s
+          site, grade&nbsp;5, £300 a year (720,000&nbsp;labour-minutes) made to yield £400, 99-year lease.
         </p>
         <div className="v3-ch46-form">
           <label>
@@ -214,6 +232,15 @@ export function Ch46LandPrice() {
               min={0}
               value={bRent}
               onChange={(e) => setBRent(Math.max(0, Number(e.target.value)))}
+            />
+          </label>
+          <label>
+            Rent the site is made to yield (labour-minutes, 0 = not recorded)
+            <input
+              type="number"
+              min={0}
+              value={bImproved}
+              onChange={(e) => setBImproved(Math.max(0, Number(e.target.value)))}
             />
           </label>
           <label>
@@ -251,6 +278,7 @@ export function Ch46LandPrice() {
                   <th>Grade</th>
                   <th>Annual rent (min)</th>
                   <th>Lease (yr)</th>
+                  <th>Improved rent (min)</th>
                 </tr>
               </thead>
               <tbody>
@@ -261,6 +289,7 @@ export function Ch46LandPrice() {
                     <td>{r.location_grade}</td>
                     <td>{r.annual_rent_labour_minutes}</td>
                     <td>{r.lease_term_years}</td>
+                    <td>{r.improved_annual_rent_labour_minutes ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -364,7 +393,8 @@ export function Ch46LandPrice() {
           In monopoly-price rent the sale price is determined purely by buyer demand — it exceeds
           value without any mediation by the rate of profit. The server computes{" "}
           <code>monopoly_rent = max(0, sale&nbsp;&minus;&nbsp;value)</code>. Seed fixture:
-          Burgundy grand cru — value&nbsp;200&nbsp;min, sale&nbsp;400&nbsp;min, rent&nbsp;200&nbsp;min.
+          an extraordinary wine, value&nbsp;200, sale&nbsp;400, rent&nbsp;200 (illustrative; the chapter gives no
+          figures).
         </p>
         <div className="v3-ch46-form">
           <label>
@@ -376,7 +406,7 @@ export function Ch46LandPrice() {
             <input
               value={pKind}
               onChange={(e) => setPKind(e.target.value)}
-              placeholder="burgundy_grand_cru"
+              placeholder="extraordinary_wine"
             />
           </label>
           <label>
@@ -450,11 +480,11 @@ export function Ch46LandPrice() {
       <section className="v3-ch46-section" aria-label="Land-price scenarios">
         <h4>4. Land-price scenarios</h4>
         <p className="v3-ch46-subintro">
-          The price of land is capitalised rent:{" "}
-          <code>P&nbsp;= annual&nbsp;rent &divide; interest&nbsp;rate</code>. The server computes{" "}
-          <code>new_land_price_bp&nbsp;=&nbsp;roundHalfUp(new_annual_rent_bp&nbsp;&times;&nbsp;10000,&nbsp;new_interest_rate_bp)</code>.
-          Seed fixture: £10/yr rent at 5% (500&nbsp;bp) → price £200 (200&nbsp;bp); rate halves to
-          2.5% (250&nbsp;bp) → price £400 (400&nbsp;bp) with rent unchanged.
+          The price of land is capitalised rent, with any interest on capital incorporated in
+          the land: <code>P&nbsp;= (rent + incorporated&nbsp;interest) &divide; interest&nbsp;rate</code>.
+          The server computes both prices and checks that what moves is what the case names.
+          Money is in hundredths of a pound. Seed fixture: the £200 rent of Ch.&nbsp;37 at 5&nbsp;%
+          is £4,000; at 4&nbsp;% it is £5,000.
         </p>
         <div className="v3-ch46-form">
           <label>
@@ -473,7 +503,7 @@ export function Ch46LandPrice() {
             <input value={sParcelId} onChange={(e) => setSParcelId(e.target.value)} />
           </label>
           <label>
-            Old annual rent (bp)
+            Old annual rent (hundredths of £)
             <input
               type="number"
               min={0}
@@ -482,7 +512,7 @@ export function Ch46LandPrice() {
             />
           </label>
           <label>
-            New annual rent (bp)
+            New annual rent (hundredths of £)
             <input
               type="number"
               min={0}
@@ -508,15 +538,17 @@ export function Ch46LandPrice() {
               onChange={(e) => setSNewRate(Math.max(1, Number(e.target.value)))}
             />
           </label>
-          <label>
-            Old land price (bp)
-            <input
-              type="number"
-              min={0}
-              value={sOldPrice}
-              onChange={(e) => setSoldPrice(Math.max(0, Number(e.target.value)))}
-            />
-          </label>
+          {(Object.keys(sExtra) as Array<keyof typeof sExtra>).map((key) => (
+            <label key={key}>
+              {EXTRA_LABELS[key]}
+              <input
+                type="number"
+                min={0}
+                value={sExtra[key]}
+                onChange={(e) => setSExtra((prev) => ({ ...prev, [key]: Math.max(0, Number(e.target.value)) }))}
+              />
+            </label>
+          ))}
         </div>
         <button className="v3-ch46-btn" onClick={handleCreateScenario}>
           Record land-price scenario
@@ -526,8 +558,8 @@ export function Ch46LandPrice() {
           <div className="v3-ch46-preview">
             <strong>
               Saved — kind&nbsp;{lastS.kind}, parcel&nbsp;{lastS.parcel_id.slice(0, 8)}&hellip;,
-              old&nbsp;price&nbsp;{lastS.old_land_price_bp}&nbsp;bp,
-              new&nbsp;price&nbsp;{lastS.new_land_price_bp}&nbsp;bp
+              old&nbsp;price&nbsp;£{lastS.old_land_price_bp / 100},
+              new&nbsp;price&nbsp;£{lastS.new_land_price_bp / 100}
             </strong>
             <span className="v3-ch46-hint">ID: {lastS.id}</span>
           </div>
@@ -540,12 +572,12 @@ export function Ch46LandPrice() {
                   <th>ID</th>
                   <th>Kind</th>
                   <th>Parcel</th>
-                  <th>Old rent (bp)</th>
-                  <th>New rent (bp)</th>
+                  <th>Old rent (£)</th>
+                  <th>New rent (£)</th>
                   <th>Old rate (bp)</th>
                   <th>New rate (bp)</th>
-                  <th>Old price (bp)</th>
-                  <th>New price (bp)</th>
+                  <th>Old price (£)</th>
+                  <th>New price (£)</th>
                 </tr>
               </thead>
               <tbody>
@@ -554,12 +586,12 @@ export function Ch46LandPrice() {
                     <td title={s.id}>{s.id.slice(0, 8)}&hellip;</td>
                     <td>{s.kind}</td>
                     <td title={s.parcel_id}>{s.parcel_id.slice(0, 8)}&hellip;</td>
-                    <td>{s.old_annual_rent_bp}</td>
-                    <td>{s.new_annual_rent_bp}</td>
+                    <td>{s.old_annual_rent_bp / 100}</td>
+                    <td>{s.new_annual_rent_bp / 100}</td>
                     <td>{s.old_interest_rate_bp}</td>
                     <td>{s.new_interest_rate_bp}</td>
-                    <td>{s.old_land_price_bp}</td>
-                    <td>{s.new_land_price_bp}</td>
+                    <td>{s.old_land_price_bp / 100}</td>
+                    <td>{s.new_land_price_bp / 100}</td>
                   </tr>
                 ))}
               </tbody>

@@ -38,6 +38,8 @@ export function Ch42DR2FallingPrice() {
   const [newRegulatingGrade, setNewRegulatingGrade] = useState<number>(2);
   const [oldPriceBp, setOldPriceBp] = useState<number>(300);
   const [newPriceBp, setNewPriceBp] = useState<number>(150);
+  const [noneExcluded, setNoneExcluded] = useState(false);
+  const [secondOutputA, setSecondOutputA] = useState(120);
   const [exclusionError, setExclusionError] = useState<string | null>(null);
   const [lastExclusion, setLastExclusion] = useState<SoilExclusionEvent | null>(null);
 
@@ -47,11 +49,12 @@ export function Ch42DR2FallingPrice() {
   const [tranche1ParcelId, setTranche1ParcelId] = useState(DEFAULT_PARCEL_ID);
   const [tranche1Capital, setTranche1Capital] = useState(500);
   const [tranche1Output, setTranche1Output] = useState(600);
-  const [tranche1Surplus, setTranche1Surplus] = useState(200);
+  const [grain1, setGrain1] = useState(200);
   const [tranche2ParcelId, setTranche2ParcelId] = useState(DEFAULT_PARCEL_ID);
   const [tranche2Capital, setTranche2Capital] = useState(1250);
   const [tranche2Output, setTranche2Output] = useState(2000);
-  const [tranche2Surplus, setTranche2Surplus] = useState(1000);
+  const [grain2, setGrain2] = useState(1000);
+  const [baselineGrain, setBaselineGrain] = useState(600);
   const [outcomeError, setOutcomeError] = useState<string | null>(null);
   const [lastOutcome, setLastOutcome] = useState<FallingPriceDR2Outcome | null>(null);
 
@@ -84,12 +87,25 @@ export function Ch42DR2FallingPrice() {
     setExclusionError(null);
     setLastExclusion(null);
     try {
-      const result = await financeApi.createSoilExclusionEvent({
-        excluded_grade: excludedGrade,
-        new_regulating_grade: newRegulatingGrade,
-        old_price_of_production_bp: oldPriceBp,
-        new_price_of_production_bp: newPriceBp,
-      });
+      // Variant III: soil A stays and regulates at the average of two £3 investments.
+      const result = await financeApi.createSoilExclusionEvent(
+        noneExcluded
+          ? {
+              excluded_grade: 0,
+              new_regulating_grade: 1,
+              old_price_of_production_bp: oldPriceBp,
+              regulator_tranches: [
+                { price_of_production_bp: 300, output_quarters: 100 },
+                { price_of_production_bp: 300, output_quarters: secondOutputA },
+              ],
+            }
+          : {
+              excluded_grade: excludedGrade,
+              new_regulating_grade: newRegulatingGrade,
+              old_price_of_production_bp: oldPriceBp,
+              new_price_of_production_bp: newPriceBp,
+            },
+      );
       setLastExclusion(result);
       await refreshLists();
     } catch (e) {
@@ -107,19 +123,18 @@ export function Ch42DR2FallingPrice() {
         investments: [
           {
             parcel_id: tranche1ParcelId,
-            tranche_number: 1,
             capital_bp: tranche1Capital,
             output_quarters: tranche1Output,
-            surplus_profit_bp: tranche1Surplus,
+            grain_rent_qtrs: grain1,
           },
           {
             parcel_id: tranche2ParcelId,
-            tranche_number: 2,
             capital_bp: tranche2Capital,
             output_quarters: tranche2Output,
-            surplus_profit_bp: tranche2Surplus,
+            grain_rent_qtrs: grain2,
           },
         ],
+        baseline_grain_rent_qtrs: baselineGrain,
       });
       setLastOutcome(result);
       await refreshLists();
@@ -179,6 +194,22 @@ export function Ch42DR2FallingPrice() {
         </p>
         <div className="v3-ch42-form">
           <label>
+            <input type="checkbox" checked={noneExcluded} onChange={(e) => setNoneExcluded(e.target.checked)} />
+            No soil excluded (Variant III): A takes a second £3 investment and regulates at its average
+          </label>
+          {noneExcluded && (
+            <label>
+              Output of A&apos;s second investment (1/100 qtr)
+              <input
+                type="number"
+                min={1}
+                value={secondOutputA}
+                onChange={(e) => setSecondOutputA(Math.max(1, Number(e.target.value)))}
+              />
+              <span className="v3-ch42-hint">Table&nbsp;VI: 120, so £6 over 2⅕&nbsp;qrs, £2 8/11.</span>
+            </label>
+          )}
+          <label>
             Excluded grade (driven out of cultivation)
             <select
               value={excludedGrade}
@@ -232,7 +263,7 @@ export function Ch42DR2FallingPrice() {
         {lastExclusion && (
           <div className="v3-ch42-preview">
             <strong>
-              Saved — grade {lastExclusion.excluded_grade} excluded; new regulator grade{" "}
+              Saved — {lastExclusion.excluded_grade === 0 ? "no soil" : `grade ${lastExclusion.excluded_grade}`} excluded; new regulator grade{" "}
               {lastExclusion.new_regulating_grade}; price falls from{" "}
               {poundDisplay(lastExclusion.old_price_of_production_bp)} to{" "}
               {poundDisplay(lastExclusion.new_price_of_production_bp)}/qtr
@@ -256,7 +287,7 @@ export function Ch42DR2FallingPrice() {
                 {exclusionEvents.map((ev) => (
                   <tr key={ev.id}>
                     <td title={ev.id}>{ev.id.slice(0, 8)}&hellip;</td>
-                    <td>{ev.excluded_grade}</td>
+                    <td>{ev.excluded_grade === 0 ? "none" : ev.excluded_grade}</td>
                     <td>{ev.new_regulating_grade}</td>
                     <td>
                       {ev.old_price_of_production_bp > 0
@@ -283,7 +314,7 @@ export function Ch42DR2FallingPrice() {
         <p className="v3-ch42-subintro">
           Compute the aggregate rental after the exclusion event. Paste an exclusion event ID
           from the table above. Capital is in hundredths of a pound, output and grain-rent in
-          hundredths of a quarter (the surplus_profit_bp field carries the grain-rent here). The
+          hundredths of a quarter. The
           defaults are the two rent-bearing soils of Table&nbsp;IVd, C with £5 and D with
           £12&nbsp;10s, both in variant&nbsp;1 (constant productivity): grain-rent
           2&nbsp;+&nbsp;10 =&nbsp;12 quarters, money-rent £18. Soil&nbsp;B, with £5 and 4 quarters,
@@ -308,6 +339,16 @@ export function Ch42DR2FallingPrice() {
               onChange={(e) => setExclusionEventId(e.target.value)}
               placeholder="Paste an ID from the exclusion events table above"
             />
+          </label>
+          <label>
+            Baseline grain-rent before the fall (1/100 qtr)
+            <input
+              type="number"
+              min={0}
+              value={baselineGrain}
+              onChange={(e) => setBaselineGrain(Math.max(0, Number(e.target.value)))}
+            />
+            <span className="v3-ch42-hint">Table&nbsp;I: 600 = 6&nbsp;qrs, £18 at the old price.</span>
           </label>
           <fieldset style={{ border: "1px solid #ddd", borderRadius: 4, padding: "0.75rem" }}>
             <legend style={{ fontSize: "0.8125rem", fontWeight: 600 }}>Investment 1 (soil C)</legend>
@@ -343,8 +384,8 @@ export function Ch42DR2FallingPrice() {
               <input
                 type="number"
                 min={0}
-                value={tranche1Surplus}
-                onChange={(e) => setTranche1Surplus(Math.max(0, Number(e.target.value)))}
+                value={grain1}
+                onChange={(e) => setGrain1(Math.max(0, Number(e.target.value)))}
               />
               <span className="v3-ch42-hint">
                 Grain-rent in hundredths of a quarter. Default 200 = 2&nbsp;qtrs.
@@ -384,8 +425,8 @@ export function Ch42DR2FallingPrice() {
               <input
                 type="number"
                 min={0}
-                value={tranche2Surplus}
-                onChange={(e) => setTranche2Surplus(Math.max(0, Number(e.target.value)))}
+                value={grain2}
+                onChange={(e) => setGrain2(Math.max(0, Number(e.target.value)))}
               />
             </label>
           </fieldset>
@@ -404,6 +445,8 @@ export function Ch42DR2FallingPrice() {
               Grain-rent: {(lastOutcome.total_grain_rent_qtrs / 100).toFixed(2)}&nbsp;qtrs,
               total output: {(lastOutcome.total_output_quarters / 100).toFixed(2)}&nbsp;qtrs, capital:{" "}
               {poundDisplay(lastOutcome.total_capital_bp)}
+              {lastOutcome.baseline_money_rental_bp > 0 &&
+                `, before the fall ${poundDisplay(lastOutcome.baseline_money_rental_bp)}`}
             </span>
           </div>
         )}
@@ -417,6 +460,7 @@ export function Ch42DR2FallingPrice() {
                   <th>Output (qtrs)</th>
                   <th>Grain-rent (qtrs)</th>
                   <th>Money-rent (£)</th>
+                  <th>Before the fall (£)</th>
                   <th>Capital (£)</th>
                 </tr>
               </thead>
@@ -428,6 +472,7 @@ export function Ch42DR2FallingPrice() {
                     <td>{(o.total_output_quarters / 100).toFixed(2)}</td>
                     <td>{(o.total_grain_rent_qtrs / 100).toFixed(2)}</td>
                     <td>{(o.total_money_rental_bp / 100).toFixed(2)}</td>
+                    <td>{o.baseline_money_rental_bp > 0 ? (o.baseline_money_rental_bp / 100).toFixed(2) : "—"}</td>
                     <td>{(o.total_capital_bp / 100).toFixed(2)}</td>
                   </tr>
                 ))}
