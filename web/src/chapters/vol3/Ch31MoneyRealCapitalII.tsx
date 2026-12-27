@@ -130,7 +130,7 @@ export function Ch31MoneyRealCapitalII() {
           &ldquo;accompanies&rdquo; the renewed expansion without being its cause.
         </p>
         <p>
-          In the other case, the <strong>technique of banking</strong> alone turns
+          In another case, the <strong>technique of banking</strong> alone turns
           former hoards and reserves into deposits, as with the farmers near Ipswich.
           Loan capital then grows <em>without</em> real accumulation: this &ldquo;does
           not indicate a growth in productive capital&rdquo; (Ch. 30).

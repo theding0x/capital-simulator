@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
@@ -89,6 +90,10 @@ func (h *Handler) ComputeSocialEqualisation(w http.ResponseWriter, r *http.Reque
 	var req socialEqualisationRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(req.Spheres) > maxSpheres {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("at most %d spheres are allowed", maxSpheres))
 		return
 	}
 	out, err := avgprofit.ComputeSocialEqualisation(req.Spheres)

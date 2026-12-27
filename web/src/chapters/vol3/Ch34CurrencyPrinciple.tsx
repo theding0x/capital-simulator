@@ -180,7 +180,7 @@ export function Ch34CurrencyPrinciple() {
               disabled={preAct}
               onChange={(e) => setUnbackedLimit(Math.max(0, Number(e.target.value)))}
             />
-            <span className="v3-ch34-hint">{penceToPounds(unbackedLimit)}</span>
+            <span className="v3-ch34-hint">{penceToPounds(preAct ? 0 : unbackedLimit)}</span>
           </label>
           <label>
             Notes Beyond Max (pence, &ge; 0 — suspension excess)
@@ -191,7 +191,7 @@ export function Ch34CurrencyPrinciple() {
               disabled={preAct}
               onChange={(e) => setNotesBeyondMax(Math.max(0, Number(e.target.value)))}
             />
-            <span className="v3-ch34-hint">{penceToPounds(notesBeyondMax)}</span>
+            <span className="v3-ch34-hint">{penceToPounds(preAct ? 0 : notesBeyondMax)}</span>
           </label>
           <label>
             Description
