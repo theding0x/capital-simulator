@@ -218,6 +218,8 @@ export function Ch12SupplementaryRemarks() {
             Spheres: {summary.sphere_count} · Prices of production:{" "}
             {summary.prices_of_production_count} · Wage-effect analyses:{" "}
             {summary.wage_effect_count}
+            {summary.unvalued_count > 0 &&
+              ` · Left out of the totals for want of a stated value: ${summary.unvalued_count}`}
           </div>
         </section>
       )}

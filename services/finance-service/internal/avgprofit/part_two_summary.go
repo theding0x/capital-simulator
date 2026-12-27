@@ -32,8 +32,8 @@ func NewPartIISummaryID() PartIISummaryID {
 func (id PartIISummaryID) IsZero() bool { return id == "" }
 
 // AverageCompositionCheck records the equality, for the social aggregate, of the
-// surplus-value produced and the average profit drawn at the general rate. When
-// value is conserved (Σ prices == Σ values), the two are equal.
+// surplus-value produced and the average profit drawn at the general rate. Both
+// totals are taken over the same capitals, and the flag compares them.
 type AverageCompositionCheck struct {
 	TotalSurplusValue               SurplusValue `json:"total_surplus_value"`
 	TotalAverageProfit              Profit       `json:"total_average_profit"`
@@ -44,11 +44,14 @@ type AverageCompositionCheck struct {
 // of the records gathered, the conservation of value (Σ prices == Σ values), and
 // the average-composition check. Computed by ComputePartIISummary.
 type PartIISummary struct {
-	ID                      PartIISummaryID         `json:"id"`
-	GeneralRate             SphereProfitRate        `json:"general_rate"`
-	SphereCount             int                     `json:"sphere_count"`
-	PricesOfProductionCount int                     `json:"prices_of_production_count"`
-	WageEffectCount         int                     `json:"wage_effect_count"`
+	ID                      PartIISummaryID  `json:"id"`
+	GeneralRate             SphereProfitRate `json:"general_rate"`
+	SphereCount             int              `json:"sphere_count"`
+	PricesOfProductionCount int              `json:"prices_of_production_count"`
+	WageEffectCount         int              `json:"wage_effect_count"`
+	// UnvaluedCount is how many records state no commodity value. They yield no
+	// surplus-value to compare, so every total leaves them out.
+	UnvaluedCount           int                     `json:"unvalued_count"`
 	TotalValues             CommodityValue          `json:"total_values"`
 	TotalPricesOfProduction ProductionPrice         `json:"total_prices_of_production"`
 	ValueConserved          bool                    `json:"value_conserved"`
@@ -57,39 +60,45 @@ type PartIISummary struct {
 }
 
 // ComputePartIISummary aggregates the Part II records into a conservation
-// snapshot:
+// snapshot. Every total is taken over the same set, the prices of production
+// whose commodity value is stated (the valued records):
 //
-//	TotalValues             = Σ prices[i].CommodityValue
-//	TotalPricesOfProduction = Σ prices[i].Price
+//	TotalValues             = Σ valued.CommodityValue
+//	TotalPricesOfProduction = Σ valued.Price
 //	ValueConserved          = TotalValues == TotalPricesOfProduction
-//	GeneralRate             = prices[0].GeneralRate if any price exists,
-//	                          else ComputeGeneralProfitRate(spheres).Rate
-//	TotalSurplusValue       = Σ spheres[i].SurplusValue
-//	TotalAverageProfit      = Σ ( spheres[i].C * GeneralRate / 10000 )
-//	SurplusValueEqualsAverageProfit = ValueConserved
+//	GeneralRate             = prices[0].GeneralRate, else 0
+//	TotalSurplusValue       = Σ (valued.CommodityValue − valued.CostPrice)
+//	TotalAverageProfit      = Σ valued.AverageProfit
+//	SurplusValueEqualsAverageProfit = TotalSurplusValue == TotalAverageProfit
+//	SphereCount             = distinct sphere names among the valued records
+//	UnvaluedCount           = records with no stated value
+//
+// The Ch. 8 sphere table is not read: it is a different set of capitals, and
+// its surplus-value cannot be set against these profits.
 //
 // It assigns no ID or timestamp — the handler/store do that as needed.
-func ComputePartIISummary(spheres []ProductionSphere, prices []PriceOfProduction, wageAnalyses []WageEffectAnalysis) PartIISummary {
+func ComputePartIISummary(prices []PriceOfProduction, wageAnalyses []WageEffectAnalysis) PartIISummary {
 	var totalValues CommodityValue
 	var totalPrices ProductionPrice
+	var totalSurplus SurplusValue
+	var totalAvgProfit Profit
+	var unvalued int
+	spheres := make(map[string]struct{})
 	for _, p := range prices {
+		if p.CommodityValue == 0 {
+			unvalued++
+			continue
+		}
+		spheres[p.SphereName] = struct{}{}
 		totalValues += p.CommodityValue
 		totalPrices += p.Price
+		totalSurplus += SurplusValue(int64(p.CommodityValue) - int64(p.CostPrice))
+		totalAvgProfit += p.AverageProfit
 	}
-	valueConserved := int64(totalValues) == int64(totalPrices)
 
 	var generalRate SphereProfitRate
 	if len(prices) > 0 {
 		generalRate = prices[0].GeneralRate
-	} else {
-		generalRate = ComputeGeneralProfitRate(spheres).Rate
-	}
-
-	var totalSurplus SurplusValue
-	var totalAvgProfit Profit
-	for _, s := range spheres {
-		totalSurplus += s.SurplusValue
-		totalAvgProfit += Profit(int64(s.C) * int64(generalRate) / basisPoints)
 	}
 
 	return PartIISummary{
@@ -97,13 +106,14 @@ func ComputePartIISummary(spheres []ProductionSphere, prices []PriceOfProduction
 		SphereCount:             len(spheres),
 		PricesOfProductionCount: len(prices),
 		WageEffectCount:         len(wageAnalyses),
+		UnvaluedCount:           unvalued,
 		TotalValues:             totalValues,
 		TotalPricesOfProduction: totalPrices,
-		ValueConserved:          valueConserved,
+		ValueConserved:          int64(totalValues) == int64(totalPrices),
 		AverageCompositionCheck: AverageCompositionCheck{
 			TotalSurplusValue:               totalSurplus,
 			TotalAverageProfit:              totalAvgProfit,
-			SurplusValueEqualsAverageProfit: valueConserved,
+			SurplusValueEqualsAverageProfit: int64(totalSurplus) == int64(totalAvgProfit),
 		},
 	}
 }
