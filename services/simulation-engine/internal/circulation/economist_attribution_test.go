@@ -1,6 +1,7 @@
 package circulation_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/circulation"
+	"github.com/theding0x/capital-simulator/services/simulation-engine/internal/store"
 )
 
 // Vol. II Ch. 10–11 — Theories of Fixed and Circulating Capital:
@@ -143,6 +145,38 @@ func TestEconomistErrorCitations_Sections(t *testing.T) {
 	for e, prefix := range want {
 		if got := circulation.EconomistErrorCitations[e]; !strings.HasPrefix(got, prefix) {
 			t.Errorf("citation for %q = %q, want prefix %q", e, got, prefix)
+		}
+	}
+}
+
+// TestEconomistAttribution_MemoryMatchesMigrations keeps the Memory reference
+// data equal to what the migrations leave in MySQL.
+func TestEconomistAttribution_MemoryMatchesMigrations(t *testing.T) {
+	t.Parallel()
+	want := shippedAttributions(t)
+	got, err := store.NewMemory().ListEconomistAttributions(context.Background(), "")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("memory holds %d rows, migrations ship %d", len(got), len(want))
+	}
+	for _, a := range got {
+		row, ok := want[string(a.ID)]
+		if !ok {
+			t.Errorf("row %s is not shipped by any migration", a.ID)
+			continue
+		}
+		if a.Theorist != row.theorist || a.Anticipates != row.anticipates {
+			t.Errorf("row %s = %s/%s, want %s/%s", a.ID, a.Theorist, a.Anticipates, row.theorist, row.anticipates)
+		}
+		if len(a.Errors) != len(row.errors) {
+			t.Errorf("row %s errors = %v, want %v", a.ID, a.Errors, row.errors)
+		}
+		for _, e := range a.Errors {
+			if !row.errors[string(e)] {
+				t.Errorf("row %s carries unshipped error %q", a.ID, e)
+			}
 		}
 	}
 }

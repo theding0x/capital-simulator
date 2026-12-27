@@ -288,6 +288,91 @@
   font-style: normal;
 }
 
+/* ── tableau, worked example, puzzle ───────────────────────────────────────── */
+
+.ch19-comparison,
+.ch19-worked,
+.ch19-ricardo,
+.ch19-puzzle {
+  background: var(--surface-raised);
+  border-radius: 8px;
+  padding: 1.25rem 1.5rem;
+}
+
+.ch19-comparison h3,
+.ch19-worked h3,
+.ch19-ricardo h3,
+.ch19-puzzle h3 {
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.ch19-comparison-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.ch19-tableau-box {
+  background: var(--surface-3, #262c3e);
+  border-radius: 6px;
+  padding: 1rem 1.25rem;
+}
+
+.ch19-box-title {
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.ch19-tableau-classes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ch19-tableau-class {
+  border: 1px solid var(--border, #353d56);
+  border-radius: 6px;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--ink);
+}
+
+.ch19-tableau-flows {
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  line-height: 1.6;
+  padding-left: 1.1rem;
+}
+
+.ch19-tableau-flows strong {
+  color: var(--ink);
+}
+
+.ch19-worked-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.ch19-worked-table th,
+.ch19-worked-table td {
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border, #353d56);
+}
+
+.ch19-worked-missing td {
+  color: var(--red, #f87171);
+}
+
 /* ── states ─────────────────────────────────────────────────────────────────── */
 
 .ch19-loading,
