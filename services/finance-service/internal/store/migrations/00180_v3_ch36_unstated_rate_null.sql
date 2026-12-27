@@ -12,9 +12,12 @@ UPDATE `usurers_capitals`
       AND `interest_rate_bp` = 0;
 
 -- +goose Down
--- The column stays nullable: rows created since may hold an unstated rate.
+-- The previous binary cannot scan NULL, so every unstated rate returns to 0.
 UPDATE `usurers_capitals`
     SET `interest_rate_bp` = 0,
         `description` = 'Usury in ancient Rome ruined plebeians and small producers alike; patrician creditors held the debtor''s person as security. Marx states no Roman interest rate, so the rate is recorded as 0 (unstated). No wage labour existed: the surplus was extracted by slavery and tribute, not the purchase of labour-power.'
     WHERE `id` = '5eed000000000000003600'
       AND `interest_rate_bp` IS NULL;
+UPDATE `usurers_capitals` SET `interest_rate_bp` = 0 WHERE `interest_rate_bp` IS NULL;
+ALTER TABLE `usurers_capitals`
+    MODIFY COLUMN `interest_rate_bp` BIGINT NOT NULL DEFAULT 0;

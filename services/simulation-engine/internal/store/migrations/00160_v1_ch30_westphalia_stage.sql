@@ -23,10 +23,31 @@ UPDATE domestic_industries
        name = 'Westphalian flax spinning (illustrative magnitudes)'
  WHERE id = '5eed000000000000003001';
 
+-- England keeps a domestic industry of its own, so the chapter's home market
+-- does not come up empty. Magnitudes ILLUSTRATIVE.
+INSERT INTO domestic_industries
+    (id, historical_stage_id, name, households_engaged, annual_output_pence, created_at)
+VALUES
+    ('5eed000000000000003004', '5eed000000000000002601',
+     'English peasant spinning and weaving (illustrative magnitudes)',
+     2000, 48000, NOW(6));
+
 -- +goose Down
+DELETE FROM domestic_industries WHERE id IN ('5eed000000000000003004');
 UPDATE domestic_industries
    SET historical_stage_id = '5eed000000000000002601',
        name = 'Westphalian flax spinning'
  WHERE id = '5eed000000000000003001';
 DELETE FROM primitive_accumulations WHERE id IN ('5eed000000000000003003');
-DELETE FROM historical_stages WHERE id IN ('5eed000000000000003002');
+-- The stage stays if rows added since still hang on it: deleting it would
+-- cascade to them.
+DELETE FROM historical_stages
+ WHERE id = '5eed000000000000003002'
+   AND NOT EXISTS (SELECT 1 FROM domestic_industries WHERE historical_stage_id = '5eed000000000000003002')
+   AND NOT EXISTS (SELECT 1 FROM capital_origins WHERE historical_stage_id = '5eed000000000000003002')
+   AND NOT EXISTS (SELECT 1 FROM colonial_transfers WHERE historical_stage_id = '5eed000000000000003002')
+   AND NOT EXISTS (SELECT 1 FROM national_debts WHERE historical_stage_id = '5eed000000000000003002')
+   AND NOT EXISTS (SELECT 1 FROM protection_systems WHERE historical_stage_id = '5eed000000000000003002')
+   AND NOT EXISTS (SELECT 1 FROM wage_statutes WHERE historical_stage_id = '5eed000000000000003002')
+   AND NOT EXISTS (SELECT 1 FROM farm_tenures WHERE historical_stage_id = '5eed000000000000003002')
+   AND NOT EXISTS (SELECT 1 FROM enclosure_events WHERE historical_stage_id = '5eed000000000000003002');

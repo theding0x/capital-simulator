@@ -14,6 +14,8 @@ UPDATE `historical_rent_transitions` SET `outcome_branch` = ''
     WHERE NOT (`from_stage` = 3 AND `to_stage` IN (0, 4));
 
 -- +goose Down
+UPDATE `historical_rent_transitions` SET `to_stage` = 4
+    WHERE `outcome_branch` = 'peasant_freehold' AND `from_stage` = 3 AND `to_stage` = 0;
 UPDATE `historical_rent_transitions` SET `outcome_branch` = 'capitalist_tenancy'
     WHERE `id` = '5eed000000000000004704';
 ALTER TABLE `historical_rent_transitions` ALTER COLUMN `outcome_branch` SET DEFAULT 'capitalist_tenancy';
