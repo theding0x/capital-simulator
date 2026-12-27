@@ -3,7 +3,8 @@ import { financeApi } from "../../api";
 import type { BillOfExchange, FictitiousCapital } from "../../types";
 import "./Ch25CreditFictitiousCapital.css";
 
-// FictitiousKind constants mirror credit.FictitiousKind.
+// FictitiousKind constants mirror credit.FictitiousKind. Kinds 1 and 2 only
+// label older rows: the server capitalises public debt and shares alone.
 const FICTITIOUS_KINDS: { value: number; label: string }[] = [
   { value: 1, label: "Bill of exchange" },
   { value: 2, label: "Bank note" },
@@ -12,6 +13,7 @@ const FICTITIOUS_KINDS: { value: number; label: string }[] = [
 ];
 
 const KIND_PUBLIC_DEBT = 3;
+const CAPITALISABLE_KINDS = FICTITIOUS_KINDS.filter((k) => k.value >= KIND_PUBLIC_DEBT);
 
 function bpToPercent(bp: number): string {
   return `${(bp / 100).toFixed(2)}%`;
@@ -167,12 +169,15 @@ export function Ch25CreditFictitiousCapital() {
         <h4>Capitalise an income stream</h4>
         <p className="v3-ch25-subintro">
           capitalised_value and real_capital_exists are derived on the server.
+          Only public debt and shares are capitalised: a bill of exchange runs for
+          a period and is discounted, and a bank-note yields no income.
+          Discounting and accommodation bills are not modelled.
         </p>
         <div className="v3-ch25-form">
           <label>
             Kind
             <select value={kind} onChange={(e) => setKind(Number(e.target.value))}>
-              {FICTITIOUS_KINDS.map((k) => (
+              {CAPITALISABLE_KINDS.map((k) => (
                 <option key={k.value} value={k.value}>
                   {k.label}
                 </option>

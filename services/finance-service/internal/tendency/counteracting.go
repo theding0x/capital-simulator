@@ -85,7 +85,7 @@ func (k CounteractingForceKind) Description() string {
 	case KindRelativeOverpopulation:
 		return "The reserve army of labour keeps wages low and supplies cheap labour to new, low-composition branches of production."
 	case KindForeignTrade:
-		return "Foreign trade cheapens both the elements of constant capital and the means of subsistence, and raises the rate of surplus-value."
+		return "Foreign trade cheapens both the elements of constant capital and the means of subsistence, and raises the rate of surplus-value; in the long run it also hastens the fall, which this model does not compute."
 	case KindStockCapital:
 		return "Interest-bearing (stock) capital yields interest, not the average profit, and is excluded from the equalisation of the general rate."
 	default:
@@ -234,6 +234,11 @@ func ComputeConstantCapitalCheapening(originalC, newC, v, s int64) (ConstantCapi
 // surplus-value (a boost added to s′). Both movements lift the rate of profit;
 // NetProfitRateEffect is the signed change in p′ (basis points). Computed on
 // demand, not persisted.
+//
+// Only this side of §V is modelled, here and in the scenario. Marx's other side
+// is deferred: foreign trade also hastens accumulation and makes v shrink
+// relative to c, "and thus hastens a fall in the rate of profit", and "in the
+// long run it again has an opposite effect".
 type ForeignTradeEffect struct {
 	ReferenceC          int64 `json:"reference_c"`            // reference constant capital; LabourMinutes
 	ReferenceV          int64 `json:"reference_v"`            // reference variable capital; LabourMinutes

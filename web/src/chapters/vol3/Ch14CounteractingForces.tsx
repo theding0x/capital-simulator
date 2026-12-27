@@ -69,7 +69,7 @@ const FORCES: ForceMeta[] = [
     kind: "foreign_trade",
     section: "§V",
     label: "Foreign trade",
-    description: "Foreign trade cheapens inputs and the means of subsistence and raises the rate of surplus-value.",
+    description: "Foreign trade cheapens inputs and the means of subsistence and raises the rate of surplus-value. It also hastens accumulation, shrinking v against c, and so in the long run hastens the fall; this model computes only the cheapening side.",
   },
   {
     kind: "stock_capital",

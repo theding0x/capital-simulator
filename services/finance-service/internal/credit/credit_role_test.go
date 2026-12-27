@@ -1,10 +1,9 @@
 package credit
 
 import (
+	"errors"
 	"strings"
 	"testing"
-
-	"github.com/theding0x/capital-simulator/services/finance-service/internal/decpence"
 )
 
 // ── CreditRole.IsValid ────────────────────────────────────────────────────────
@@ -103,11 +102,11 @@ func TestNewCooperativeFactory_Happy(t *testing.T) {
 	t.Parallel()
 
 	cf, err := NewCooperativeFactory(
-		"Rochdale Pioneers",
-		true,  // workerOwned
-		28,    // workerCount
-		10000, // capitalAdvanced (pence)
-		"First worker cooperative; positive sprout of new mode of production",
+		"Illustrative co-operative factory",
+		true, // workerOwned
+		28,   // workerCount
+		2800, // capitalAdvanced (pence): £28, illustrative
+		"Illustrative figures: Ch. 27 names no co-operative factory",
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -132,30 +131,64 @@ func TestNewCooperativeFactory_NotWorkerOwned(t *testing.T) {
 	}
 }
 
-// ── CirculationCostSaving — Scottish banking fixture ──────────────────────────
+// ── CirculationCostSaving — Scottish circulation fixture ─────────────────────
 //
-// Marx's fixture (Vol. III Ch. 27): Scotland.
-//   £27m of deposits circulate via £3m of currency — saving = £24m.
-//   In pence: 2,700,000,000 - 300,000,000 = 2,400,000,000.
+// Ch. 27 fn. 1, quoting The Currency Theory Reviewed: Scottish circulation
+// "enables it, with £100, to effect the same quantity of monetary transactions,
+// which in England it requires £420 to accomplish".
 
 func TestComputeCirculationCostSaving_Scottish(t *testing.T) {
 	t.Parallel()
 
-	const (
-		metallicEq = decpence.Pence(2_700_000_000) // £27m in pence
-		actual     = decpence.Pence(300_000_000)   // £3m in pence
-		wantSaving = decpence.Pence(2_400_000_000) // £24m in pence
-	)
+	saving := ComputeCirculationCostSaving(42_000, 10_000, "Scottish circulation against English")
+	if saving.SavingAmount != 32_000 {
+		t.Errorf("SavingAmount: got %d, want 32000 (£320)", saving.SavingAmount)
+	}
+	// £320 at 2,400 labour-minutes to the pound.
+	if saving.SavingLabourMinutes != 768_000 {
+		t.Errorf("SavingLabourMinutes: got %d, want 768000", saving.SavingLabourMinutes)
+	}
+}
 
-	saving := ComputeCirculationCostSaving(metallicEq, actual, "Scottish banking 1826")
-	if saving.SavingAmount != wantSaving {
-		t.Errorf("SavingAmount: got %d, want %d", saving.SavingAmount, wantSaving)
+// ── CreditFunctionAnalysis ───────────────────────────────────────────────────
+
+func TestNewCreditFunctionAnalysis(t *testing.T) {
+	t.Parallel()
+
+	a, err := NewCreditFunctionAnalysis(RoleReduceCirculationCosts, CirculationCostSaving{}, 1, 2, "")
+	if err != nil {
+		t.Fatalf("NewCreditFunctionAnalysis: %v", err)
 	}
-	if saving.MetallicEquivalent != metallicEq {
-		t.Errorf("MetallicEquivalent: got %d, want %d", saving.MetallicEquivalent, metallicEq)
+	if a.ID == "" || a.Role != RoleReduceCirculationCosts || a.StockCompanyCount != 1 || a.CooperativeCount != 2 {
+		t.Errorf("analysis = %+v", a)
 	}
-	if saving.ActualCurrency != actual {
-		t.Errorf("ActualCurrency: got %d, want %d", saving.ActualCurrency, actual)
+	for _, bad := range []CreditRole{0, 4} {
+		if _, err := NewCreditFunctionAnalysis(bad, CirculationCostSaving{}, 0, 0, ""); !errors.Is(err, ErrInvalidCreditRole) {
+			t.Errorf("role %d: err = %v, want ErrInvalidCreditRole", bad, err)
+		}
+	}
+}
+
+// ── StockCompany — profit received as interest ───────────────────────────────
+
+// Illustrative figures: £400,000 a year on a £10m railway is 4%.
+func TestStockCompany_WithAnnualDividend(t *testing.T) {
+	t.Parallel()
+
+	sc, err := NewStockCompany("Illustrative railway", 900_000_000, 100_000_000, 1_000_000_000,
+		Manager{Name: "M", Title: "GM", WageMinutes: 1}, "")
+	if err != nil {
+		t.Fatalf("NewStockCompany: %v", err)
+	}
+	got, err := sc.WithAnnualDividend(40_000_000)
+	if err != nil {
+		t.Fatalf("WithAnnualDividend: %v", err)
+	}
+	if got.AnnualDividend != 40_000_000 || got.DividendRateBP != 400 {
+		t.Errorf("dividend = %d at %d bp, want 40000000 at 400", got.AnnualDividend, got.DividendRateBP)
+	}
+	if _, err := sc.WithAnnualDividend(-1); !errors.Is(err, ErrDividendOutOfRange) {
+		t.Errorf("negative: err = %v, want ErrDividendOutOfRange", err)
 	}
 }
 
