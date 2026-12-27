@@ -849,6 +849,22 @@ func (m *Memory) RegulateColonialLabourMarket(_ context.Context, id simulation.C
 	return regulated, nil
 }
 
+// RecordColonialLandSale records one land sale under the Memory mutex.
+func (m *Memory) RecordColonialLandSale(_ context.Context, id simulation.ColonialLabourMarketID) (simulation.ColonialLabourMarket, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.colonialMarkets[id]
+	if !ok {
+		return simulation.ColonialLabourMarket{}, ErrNotFound
+	}
+	sold, err := simulation.RecordColonialLandSale(cur)
+	if err != nil {
+		return simulation.ColonialLabourMarket{}, err
+	}
+	m.colonialMarkets[id] = sold
+	return sold, nil
+}
+
 // --- Vol. II Ch. 2 — ProductiveCircuitStore ---
 
 func (m *Memory) CreateProductiveCircuit(_ context.Context, pc circulation.ProductiveCircuit) (circulation.ProductiveCircuit, error) {

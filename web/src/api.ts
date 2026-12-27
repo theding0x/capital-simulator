@@ -1197,6 +1197,11 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
+  recordColonialLandSale: (id: string) =>
+    http<ColonialLabourMarket>(`/v1/colonial-markets/${id}/land-sales`, {
+      method: "POST",
+    }),
+
   computeIndependence: (id: string, input: ComputeIndependenceInput) =>
     http<WageWorkerIndependence>(`/v1/colonial-markets/${id}/independence`, {
       method: "POST",
