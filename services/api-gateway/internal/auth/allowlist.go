@@ -100,6 +100,9 @@ var computePaths = []string{
 	// Vol. III Ch. 9 — Social capital aggregate (finance-service, pure compute, no store)
 	"/v1/avgprofit/social-aggregate",
 
+	// Vol. III Ch. 10 — Social equalisation (finance-service, pure compute, no store)
+	"/v1/avgprofit/social-equalisation",
+
 	// Vol. III Ch. 12 — Compensation ground (finance-service, pure compute)
 	"/v1/avgprofit/compensation-ground",
 

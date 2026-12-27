@@ -234,8 +234,8 @@ func TestNewFloatingCapital_InvalidSource(t *testing.T) {
 	if _, err := NewFloatingCapital("bad", 100, 0, v, CirculationReserveSaving{}, ""); err != ErrInvalidFloatingSource {
 		t.Errorf("source=0: got %v, want ErrInvalidFloatingSource", err)
 	}
-	if _, err := NewFloatingCapital("bad", 100, 4, v, CirculationReserveSaving{}, ""); err != ErrInvalidFloatingSource {
-		t.Errorf("source=4: got %v, want ErrInvalidFloatingSource", err)
+	if _, err := NewFloatingCapital("bad", 100, 5, v, CirculationReserveSaving{}, ""); err != ErrInvalidFloatingSource {
+		t.Errorf("source=5: got %v, want ErrInvalidFloatingSource", err)
 	}
 }
 
@@ -264,8 +264,11 @@ func TestFloatingCapitalSource_IsValid(t *testing.T) {
 	if !SourceBankingTechnique.IsValid() {
 		t.Error("source 3 must be valid")
 	}
-	if FloatingCapitalSource(4).IsValid() {
-		t.Error("source 4 must be invalid")
+	if !SourceImprovementSurplus.IsValid() {
+		t.Error("source 4 must be valid")
+	}
+	if FloatingCapitalSource(5).IsValid() {
+		t.Error("source 5 must be invalid")
 	}
 }
 

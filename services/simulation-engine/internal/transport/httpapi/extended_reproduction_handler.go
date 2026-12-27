@@ -27,9 +27,13 @@ type createReinvestmentRequest struct {
 	CycleNumber          int64  `json:"cycle_number"`
 }
 
+// createMultiPeriodSchemeRequest either links existing schemes (scheme_ids) or
+// projects length_cycles years from initial_scheme_id.
 type createMultiPeriodSchemeRequest struct {
-	Label     string   `json:"label"`
-	SchemeIDs []string `json:"scheme_ids"`
+	Label           string   `json:"label"`
+	SchemeIDs       []string `json:"scheme_ids"`
+	InitialSchemeID string   `json:"initial_scheme_id"`
+	LengthCycles    int64    `json:"length_cycles"`
 }
 
 // --- response types ---
@@ -339,6 +343,11 @@ func (h *Handler) handleCreateMultiPeriodScheme(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusBadRequest, "label is required")
 		return
 	}
+	project := req.InitialSchemeID != "" || req.LengthCycles != 0
+	if project && (req.InitialSchemeID == "" || len(req.SchemeIDs) > 0) {
+		writeError(w, http.StatusBadRequest, "give either scheme_ids, or initial_scheme_id with length_cycles")
+		return
+	}
 	schemeIDs := make([]repro.ExtendedReproductionSchemeID, len(req.SchemeIDs))
 	for i, sid := range req.SchemeIDs {
 		schemeIDs[i] = repro.ExtendedReproductionSchemeID(sid)
@@ -348,9 +357,23 @@ func (h *Handler) handleCreateMultiPeriodScheme(w http.ResponseWriter, r *http.R
 		Label:     req.Label,
 		SchemeIDs: schemeIDs,
 	}
-	created, err := h.ExtendedReproduction.CreateMultiPeriodScheme(r.Context(), mp)
+	var created repro.MultiPeriodScheme
+	var err error
+	if project {
+		created, err = h.ExtendedReproduction.ProjectMultiPeriodScheme(r.Context(), mp,
+			repro.ExtendedReproductionSchemeID(req.InitialSchemeID), req.LengthCycles)
+	} else {
+		created, err = h.ExtendedReproduction.CreateMultiPeriodScheme(r.Context(), mp)
+	}
 	if err != nil {
 		switch {
+		case errors.Is(err, repro.ErrProjectionLength):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, repro.ErrNegativeAccumulationRate),
+			errors.Is(err, repro.ErrAccumulationRateExceeds100Pct),
+			errors.Is(err, repro.ErrExtendedImbalance),
+			errors.Is(err, repro.ErrCapitalOverflow):
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
 		case errors.Is(err, store.ErrNotFound):
 			writeError(w, http.StatusNotFound, "one or more linked schemes not found")
 		case errors.Is(err, store.ErrAlreadyExists):

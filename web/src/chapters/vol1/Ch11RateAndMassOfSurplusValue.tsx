@@ -57,8 +57,10 @@ interface CompensationCase {
 }
 
 const COMPENSATION_CASES: CompensationCase[] = [
-  { id: "low-rate-large-v", label: "Case A — rate 100%, V = 300", rate: 1.0, V: 300 },
-  { id: "high-rate-small-v", label: "Case B — rate 200%, V = 150", rate: 2.0, V: 150 },
+  // Marx: necessary labour 6 h; a 9-hour day (50%) on 300s., then a 12-hour
+  // day (100%) on 150s. Both yield 150s.
+  { id: "low-rate-large-v", label: "Case A — rate 50%, V = 300s. (9 h day)", rate: 0.5, V: 300 },
+  { id: "high-rate-small-v", label: "Case B — rate 100%, V = 150s. (12 h day)", rate: 1.0, V: 150 },
 ];
 
 function CompensationPanel() {
@@ -129,12 +131,13 @@ function ExhaustionCoda() {
   return (
     <aside className="v1-ch11-coda">
       <p className="v1-ch11-coda-quote">
-        The compensation between rate and variable capital meets a hard
-        physiological boundary: the workman's exhaustion fixes a floor under
-        v and a ceiling over s. The mass of surplus-value cannot be sustained
-        indefinitely by raising the rate alone.
+        “The absolute limit of the average working day — this being by nature
+        always less than 24 hours — sets an absolute limit to the compensation
+        of a reduction of variable capital by a higher rate of surplus-value,
+        or of the decrease of the number of labourers exploited by a higher
+        degree of exploitation of labour-power.”
         <span className="v1-ch11-coda-cite">
-          — closing note, Capital Vol. I, Ch. 11 §1
+          — Marx, Capital Vol. I, Ch. 11
         </span>
       </p>
     </aside>
@@ -165,8 +168,14 @@ const FIXTURES: Fixture[] = [
     workerCount: 100,
   },
   {
-    label: "§1 Compensation: rate 200%, V=150s",
-    surplusLabour: 12,
+    label: "§1 Compensation: rate 50%, V=300s",
+    surplusLabour: 3,
+    necessaryLabour: 6,
+    variableCapital: 300,
+  },
+  {
+    label: "§1 Compensation: rate 100%, V=150s",
+    surplusLabour: 6,
     necessaryLabour: 6,
     variableCapital: 150,
   },

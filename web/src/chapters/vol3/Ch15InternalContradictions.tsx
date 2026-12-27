@@ -124,7 +124,8 @@ export function Ch15InternalContradictions() {
   const [realisableValue, setRealisableValue] = useState(0);
   const [excessCapital, setExcessCapital] = useState(500);
   const [avgRate, setAvgRate] = useState(1000);
-  const [excessRate, setExcessRate] = useState(0);
+  // Kept as text so a leading minus can be typed: the rate on the excess may be negative.
+  const [excessRate, setExcessRate] = useState("0");
   const [crises, setCrises] = useState<CrisisResponse[]>([]);
   const [crisisError, setCrisisError] = useState<string | null>(null);
 
@@ -177,7 +178,7 @@ export function Ch15InternalContradictions() {
               overaccumulation: {
                 excess_capital: excessCapital,
                 average_profit_rate: avgRate,
-                actual_profit_rate: excessRate,
+                actual_profit_rate: Math.trunc(Number(excessRate) || 0),
               },
             }
           : { constant_capital_writedown: writedown }),
@@ -292,7 +293,7 @@ export function Ch15InternalContradictions() {
               </label>
               <label>
                 Rate on the excess capital (bp)
-                <input type="number" min={0} value={excessRate} onChange={(e) => setExcessRate(whole(e.target.value))} />
+                <input type="number" value={excessRate} onChange={(e) => setExcessRate(e.target.value)} />
               </label>
             </>
           ) : (
@@ -353,7 +354,7 @@ export function Ch15InternalContradictions() {
             The chapter gives no formula or threshold. This model&rsquo;s own
             assumptions: any unsold value signals a failure of realisation;
             excess capital earning below the average rate signals relative
-            over-accumulation, earning nothing absolute; the larger of the two
+            over-accumulation, earning nothing or less absolute; the larger of the two
             amounts is written off constant capital, from 1% to 99%.
           </p>
         )}

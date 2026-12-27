@@ -36,8 +36,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
 	"math/bits"
+
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 )
 
 // --- Sentinel errors --------------------------------------------------------
@@ -58,6 +61,10 @@ var (
 	// ErrCapitalOverflow is returned when a year of accumulation would take a
 	// magnitude beyond int64.
 	ErrCapitalOverflow = errors.New("reproduction: capital exceeds the representable range")
+
+	// ErrProjectionLength is returned when a multi-year projection is asked for
+	// fewer than 1 or more than MaxProjectionYears years.
+	ErrProjectionLength = errors.New("reproduction: length_cycles must be between 1 and 50")
 )
 
 // --- ID types ---------------------------------------------------------------
@@ -343,12 +350,47 @@ func AdvanceExtendedYear(s ExtendedReproductionScheme) (ExtendedYear, error) {
 	return ExtendedYear{ReinvestmentI: rI, ReinvestmentII: rII, Next: next}, nil
 }
 
+// MaxProjectionYears bounds ProjectExtendedYears.
+const MaxProjectionYears = 50
+
+// ProjectExtendedYears reckons years successive years from initial, each as a
+// new scheme, and leaves initial as it is. The Next of each year holds the
+// capital after it, with the verdict and the rate of Dept II for that year, as
+// a tick would have left it.
+//
+// Returns ErrProjectionLength and the errors of AdvanceExtendedYear.
+func ProjectExtendedYears(initial ExtendedReproductionScheme, years int64) ([]ExtendedYear, error) {
+	if years < 1 || years > MaxProjectionYears {
+		return nil, ErrProjectionLength
+	}
+	out := make([]ExtendedYear, 0, years)
+	current := initial
+	for range years {
+		y, err := AdvanceExtendedYear(current)
+		if err != nil {
+			return nil, err
+		}
+		id := NewExtendedReproductionSchemeID()
+		y.Next.ID = id
+		y.Next.Period = fmt.Sprintf("Year %d", y.Next.TickCount+1)
+		for _, d := range []*DepartmentalCapital{y.Next.DepartmentI, y.Next.DepartmentII} {
+			d.ID = NewDepartmentalCapitalID()
+			d.SchemeID = SimpleReproductionSchemeID(id)
+		}
+		y.ReinvestmentI.SchemeID = id
+		y.ReinvestmentII.SchemeID = id
+		out = append(out, y)
+		current = y.Next
+	}
+	return out, nil
+}
+
 // ComputeNextPeriodCapital advances dept by one accumulation cycle using r.
 //
 //	New constant = ConstantPence + DeltaConstantPence
 //	New variable = VariablePence + DeltaVariablePence
-//	New surplus at same rate: surplus_rate_bps = SurplusPence * 10000 / VariablePence
-//	  NewSurplus = NewVariable * surplus_rate_bps / 10000
+//	New surplus at same rate: surplus_rate_bps = surplusrate.BasisPoints(s, v)
+//	  NewSurplus = NewVariable * surplus_rate_bps / 10000, rounded half up
 //	New total = NewConstant + NewVariable + NewSurplus
 //
 // The ID and SchemeID are preserved from dept. A magnitude beyond int64 becomes
@@ -356,8 +398,11 @@ func AdvanceExtendedYear(s ExtendedReproductionScheme) (ExtendedYear, error) {
 func ComputeNextPeriodCapital(dept DepartmentalCapital, r Reinvestment) DepartmentalCapital {
 	newC := satAdd(dept.ConstantPence, r.DeltaConstantPence)
 	newV := satAdd(dept.VariablePence, r.DeltaVariablePence)
-	surplusRateBps := mulDivFloor(dept.SurplusPence, 10000, dept.VariablePence)
-	newS := mulDivFloor(newV, surplusRateBps, 10000)
+	surplusRateBps, err := surplusrate.BasisPoints(dept.SurplusPence, dept.VariablePence)
+	if err != nil {
+		surplusRateBps = 0 // no variable capital, no surplus-value
+	}
+	newS := mulDivHalfUp(newV, surplusRateBps, surplusrate.BasisPointsPerUnit)
 	return DepartmentalCapital{
 		ID:               dept.ID,
 		SchemeID:         dept.SchemeID,
@@ -370,10 +415,11 @@ func ComputeNextPeriodCapital(dept DepartmentalCapital, r Reinvestment) Departme
 	}
 }
 
-// ComputeCompositionBps returns the organic composition c/v in basis points.
+// ComputeCompositionBps returns the organic composition c/v in basis points,
+// rounded half up.
 // Returns 0 if VariablePence == 0.
 func ComputeCompositionBps(dept DepartmentalCapital) int64 {
-	return mulDivFloor(dept.ConstantPence, 10000, dept.VariablePence)
+	return mulDivHalfUp(dept.ConstantPence, 10000, dept.VariablePence)
 }
 
 // ComputeSocialCompositionBps returns the composition of the social capital,
@@ -391,12 +437,13 @@ func ComputeSocialCompositionBps(deptI, deptII *DepartmentalCapital) int64 {
 }
 
 // ComputeGrowthBps returns (curr.TotalPence - prev.TotalPence) * 10000 / prev.TotalPence
-// in basis points, truncated toward zero. Returns 0 if prev.TotalPence == 0.
+// in basis points, rounded half up (half away from zero for a fall). Returns 0
+// if prev.TotalPence == 0.
 func ComputeGrowthBps(prev, curr DepartmentalCapital) int64 {
 	if curr.TotalPence < prev.TotalPence {
-		return -mulDivFloor(prev.TotalPence-curr.TotalPence, 10000, prev.TotalPence)
+		return -mulDivHalfUp(prev.TotalPence-curr.TotalPence, 10000, prev.TotalPence)
 	}
-	return mulDivFloor(curr.TotalPence-prev.TotalPence, 10000, prev.TotalPence)
+	return mulDivHalfUp(curr.TotalPence-prev.TotalPence, 10000, prev.TotalPence)
 }
 
 // ComputeGrowthLead compares the growth of the two departments from prev to
@@ -492,24 +539,6 @@ func satAdd(a, b int64) int64 {
 		return math.MaxInt64
 	}
 	return a + b
-}
-
-// mulDivFloor returns a*b/d truncated, with the product held in 128 bits; a
-// quotient beyond int64 becomes math.MaxInt64. Returns 0 unless all three are
-// positive.
-func mulDivFloor(a, b, d int64) int64 {
-	if a <= 0 || b <= 0 || d <= 0 {
-		return 0
-	}
-	hi, lo := bits.Mul64(uint64(a), uint64(b))
-	if hi >= uint64(d) {
-		return math.MaxInt64
-	}
-	q, _ := bits.Div64(hi, lo, uint64(d))
-	if q > math.MaxInt64 {
-		return math.MaxInt64
-	}
-	return int64(q)
 }
 
 // newExtendedReproHexID returns a 24-character lowercase hex string (96 bits).

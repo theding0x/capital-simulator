@@ -23,6 +23,7 @@ package avgprofit
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/big"
 	"time"
@@ -110,12 +111,25 @@ type WageEffectAnalysis struct {
 	CreatedAt      time.Time            `json:"created_at"`
 }
 
-// Validate returns ErrNegativeMagnitude if any input magnitude is negative.
+// ErrWageExceedsNewValue refuses a wage rise that would take more than the
+// whole value the labour produces (v + s), leaving surplus-value negative.
+var ErrWageExceedsNewValue = errors.New("avgprofit: wages would exceed the new value v+s, making surplus-value negative")
+
+// CheckWageFactor requires v·factor/100 ≤ v + s′·v/10000, that is, factor ≤
+// 100 + s′/100. Every sphere has the same s′, so one bound holds for all.
+func CheckWageFactor(sRate RateOfSurplusValue, factor int64) error {
+	if factor > 100+int64(sRate)/100 {
+		return ErrWageExceedsNewValue
+	}
+	return nil
+}
+
+// Validate refuses negative inputs and wages exceeding the new value.
 func (w WageEffectAnalysis) Validate() error {
 	if w.BaseConstant < 0 || w.BaseVariable < 0 || w.SRate < 0 || w.WageFactor < 0 {
 		return ErrNegativeMagnitude
 	}
-	return nil
+	return CheckWageFactor(w.SRate, w.WageFactor)
 }
 
 // SphereInput is a helper input type for ComputeWageEffectAnalysis.

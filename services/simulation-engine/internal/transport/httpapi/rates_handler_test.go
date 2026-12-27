@@ -102,3 +102,23 @@ func TestComputeRatesOfSurplusValue_RejectsNegativeSurplusLabour(t *testing.T) {
 		t.Fatalf("status = %d, want 400", res.StatusCode)
 	}
 }
+
+// Ch. 18: Formula II "falsely" expresses the rate, and the response says so.
+func TestComputeRatesOfSurplusValue_SaysFormulaIIIsFalse(t *testing.T) {
+	t.Parallel()
+	ts := newRatesTestServer(t)
+	res, err := http.Post(ts.URL+"/v1/surplus-value/rates", "application/json", strings.NewReader(`{"necessary_labour_minutes":360,"surplus_labour_minutes":360}`))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer res.Body.Close()
+	var got struct {
+		FormulaIINote string `json:"formula_ii_note"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !strings.Contains(got.FormulaIINote, "falsely expresses") {
+		t.Errorf("formula_ii_note = %q", got.FormulaIINote)
+	}
+}

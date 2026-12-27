@@ -44,7 +44,7 @@ export function Ch29BankCapital() {
   const [valError, setValError] = useState<string | null>(null);
 
   // ── Bank-capital form ──
-  const [bankName, setBankName] = useState("Scottish Bank");
+  const [bankName, setBankName] = useState("Illustrative bank");
   const [cashAmount, setCashAmount] = useState(300_000_000);
   const [securitiesAmount, setSecuritiesAmount] = useState(2_400_000_000);
   const [components, setComponents] = useState<BankCapitalComponent[]>([
@@ -247,25 +247,43 @@ export function Ch29BankCapital() {
         </div>
       </section>
 
-      {/* Seed exemplar card — Scottish bank */}
-      <section className="v3-ch29-section" aria-label="Scottish bank exemplar">
-        <h4>Marx's exemplar: a Scottish bank</h4>
+      {/* Marx's figures */}
+      <section className="v3-ch29-section" aria-label="Currency and deposits in Scotland">
+        <h4>Deposits against currency: Scotland</h4>
+        <p className="v3-ch29-subintro">
+          Quoted by Marx from <em>The Currency Theory Reviewed</em>. These are a country&apos;s
+          currency and bank deposits, not one bank&apos;s cash and capital.
+        </p>
         <div className="v3-ch29-seed-card">
           <div className="v3-ch29-seed-row">
-            <span className="v3-ch29-seed-label">Cash (gold + notes)</span>
-            <span className="v3-ch29-seed-val">£3,000,000 (300,000,000 pence)</span>
+            <span className="v3-ch29-seed-label">Currency (never exceeded)</span>
+            <span className="v3-ch29-seed-val">£3,000,000</span>
           </div>
           <div className="v3-ch29-seed-row">
-            <span className="v3-ch29-seed-label">Securities (bills + public)</span>
-            <span className="v3-ch29-seed-val">£24,000,000 (2,400,000,000 pence)</span>
-          </div>
-          <div className="v3-ch29-seed-row">
-            <span className="v3-ch29-seed-label">Total bank capital</span>
-            <span className="v3-ch29-seed-val">£27,000,000 (2,700,000,000 pence)</span>
+            <span className="v3-ch29-seed-label">Bank deposits (estimated)</span>
+            <span className="v3-ch29-seed-val">£27,000,000</span>
           </div>
           <div className="v3-ch29-seed-verdict">
-            Cash is barely a ninth of the whole — the greater part of bank capital is
-            fictitious.
+            £24,000,000 of the deposits (88.89%) exceed all the currency there is: they are
+            claims on the bankers.
+          </div>
+        </div>
+      </section>
+
+      <section className="v3-ch29-section" aria-label="Bank of England reserve and a gold drain">
+        <h4>The Bank of England&apos;s reserve under a gold drain</h4>
+        <div className="v3-ch29-seed-card">
+          <div className="v3-ch29-seed-row">
+            <span className="v3-ch29-seed-label">Notes issuable</span>
+            <span className="v3-ch29-seed-val">£14m fiduciary + £14m metal = £28m</span>
+          </div>
+          <div className="v3-ch29-seed-row">
+            <span className="v3-ch29-seed-label">Banking reserve</span>
+            <span className="v3-ch29-seed-val">£28m − £20m in circulation = £8m</span>
+          </div>
+          <div className="v3-ch29-seed-row">
+            <span className="v3-ch29-seed-label">After a £6m drain</span>
+            <span className="v3-ch29-seed-val">£22m issuable, reserve £2m</span>
           </div>
         </div>
       </section>
@@ -275,7 +293,9 @@ export function Ch29BankCapital() {
         <h4>Record a bank capital</h4>
         <p className="v3-ch29-subintro">
           Split a bank's capital into cash and securities; the total is computed as
-          cash + securities. Add component parts to break the holdings down by kind.
+          cash + securities. Component parts are optional; if given, the cash parts must
+          add up to the cash amount and all other parts to the securities amount. The
+          default figures are illustrative.
         </p>
         <div className="v3-ch29-form">
           <label>

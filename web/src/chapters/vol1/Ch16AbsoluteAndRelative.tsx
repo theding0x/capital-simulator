@@ -253,6 +253,7 @@ function MillCritiquePanel() {
 
   const recompute = useCallback(async () => {
     setErr(null);
+    setResult(null);
     try {
       const r = await api.getSurplusValueRate({
         surplus_labour: surplusLabour,
@@ -293,7 +294,7 @@ function MillCritiquePanel() {
         </label>
         <label>
           <span>Total capital advanced (c + v)</span>
-          <input type="number" min={1} value={totalCapital} onChange={(e) => setTotalCapital(Number(e.target.value))} />
+          <input type="number" min={necessaryLabour} value={totalCapital} onChange={(e) => setTotalCapital(Number(e.target.value))} />
         </label>
       </form>
       {err && <p className="error">{err}</p>}
@@ -329,7 +330,9 @@ function MillCritiquePanel() {
           >
             {result.mill_critique_holds
               ? "Mill critique holds — rate of profit < rate of surplus-value"
-              : "Mill error — rates collapsed"}
+              : result.total_capital_advanced === result.necessary_labour_minutes
+                ? "No constant capital (c = 0) — the two rates coincide"
+                : "Mill error — rates collapsed"}
           </span>
         </>
       )}

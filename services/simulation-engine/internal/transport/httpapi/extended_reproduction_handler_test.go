@@ -796,7 +796,7 @@ func TestHandleExtendedReproduction_SecondIllustration(t *testing.T) {
 		t.Fatalf("leads: %v, %v", leads, err)
 	}
 	// I 7,000 → 7,583; II 2,000 → 2,215.
-	if leads[0]["lead_bps"] != float64(832-1075) || leads[0]["lead_confirmed"] != false {
+	if leads[0]["lead_bps"] != float64(833-1075) || leads[0]["lead_confirmed"] != false {
 		t.Fatalf("lead: %v", leads[0])
 	}
 }

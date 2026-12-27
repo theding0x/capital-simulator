@@ -26,6 +26,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/theding0x/capital-simulator/pkg/surplusrate"
 )
 
 // Sentinel errors for invariant violations in Ch. 14.
@@ -85,7 +87,7 @@ func (k CounteractingForceKind) Description() string {
 	case KindRelativeOverpopulation:
 		return "The reserve army of labour keeps wages low and supplies cheap labour to new, low-composition branches of production."
 	case KindForeignTrade:
-		return "Foreign trade cheapens both the elements of constant capital and the means of subsistence, and raises the rate of surplus-value."
+		return "Foreign trade cheapens both the elements of constant capital and the means of subsistence, and raises the rate of surplus-value; in the long run it also hastens the fall, which this model does not compute."
 	case KindStockCapital:
 		return "Interest-bearing (stock) capital yields interest, not the average profit, and is excluded from the equalisation of the general rate."
 	default:
@@ -147,12 +149,12 @@ type ExploitationIntensityEffect struct {
 
 // BaselineProfitRate is p′ at the old rate of surplus-value, in basis points.
 func (e ExploitationIntensityEffect) BaselineProfitRate() int64 {
-	return profitRateBP(e.OldSRate*e.V/basisPoints, e.C, e.V)
+	return profitRateBP(surplusrate.RoundHalfUpDiv(e.OldSRate*e.V, basisPoints), e.C, e.V)
 }
 
 // ModifiedProfitRate is p′ at the new (higher) rate of surplus-value, in basis points.
 func (e ExploitationIntensityEffect) ModifiedProfitRate() int64 {
-	return profitRateBP(e.NewSRate*e.V/basisPoints, e.C, e.V)
+	return profitRateBP(surplusrate.RoundHalfUpDiv(e.NewSRate*e.V, basisPoints), e.C, e.V)
 }
 
 // Validate enforces non-negativity and that the modified rate exceeds the baseline.
@@ -234,6 +236,11 @@ func ComputeConstantCapitalCheapening(originalC, newC, v, s int64) (ConstantCapi
 // surplus-value (a boost added to s′). Both movements lift the rate of profit;
 // NetProfitRateEffect is the signed change in p′ (basis points). Computed on
 // demand, not persisted.
+//
+// Only this side of §V is modelled, here and in the scenario. Marx's other side
+// is deferred: foreign trade also hastens accumulation and makes v shrink
+// relative to c, "and thus hastens a fall in the rate of profit", and "in the
+// long run it again has an opposite effect".
 type ForeignTradeEffect struct {
 	ReferenceC          int64 `json:"reference_c"`            // reference constant capital; LabourMinutes
 	ReferenceV          int64 `json:"reference_v"`            // reference variable capital; LabourMinutes
@@ -268,10 +275,10 @@ func ComputeForeignTradeEffect(referenceC, referenceV, referenceSRate, cheapenin
 	if err := f.Validate(); err != nil {
 		return ForeignTradeEffect{}, err
 	}
-	baselineRate := profitRateBP(f.ReferenceSRate*f.ReferenceV/basisPoints, f.ReferenceC, f.ReferenceV)
+	baselineRate := profitRateBP(surplusrate.RoundHalfUpDiv(f.ReferenceSRate*f.ReferenceV, basisPoints), f.ReferenceC, f.ReferenceV)
 	cheapenedC := f.ReferenceC * f.CheapeningFactor / 100
 	boostedSRate := f.ReferenceSRate + f.SRateBoost
-	boostedS := boostedSRate * f.ReferenceV / basisPoints
+	boostedS := surplusrate.RoundHalfUpDiv(boostedSRate*f.ReferenceV, basisPoints)
 	modifiedRate := profitRateBP(boostedS, cheapenedC, f.ReferenceV)
 	f.NetProfitRateEffect = modifiedRate - baselineRate
 	return f, nil

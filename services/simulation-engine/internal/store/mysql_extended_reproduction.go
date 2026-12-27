@@ -374,15 +374,94 @@ func (m *MySQL) CreateMultiPeriodScheme(ctx context.Context, mp repro.MultiPerio
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := m.insertMultiPeriod(ctx, tx, mp, schemes); err != nil {
+		return repro.MultiPeriodScheme{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return repro.MultiPeriodScheme{}, err
+	}
+	return mp, nil
+}
+
+func (m *MySQL) ProjectMultiPeriodScheme(ctx context.Context, mp repro.MultiPeriodScheme, initialID repro.ExtendedReproductionSchemeID, years int64) (repro.MultiPeriodScheme, error) {
+	if mp.ID == "" {
+		mp.ID = repro.NewMultiPeriodSchemeID()
+	}
+	initial, err := m.GetExtendedReproductionScheme(ctx, initialID)
+	if err != nil {
+		return repro.MultiPeriodScheme{}, err
+	}
+	projected, err := repro.ProjectExtendedYears(initial, years)
+	if err != nil {
+		return repro.MultiPeriodScheme{}, err
+	}
+
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return repro.MultiPeriodScheme{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	schemes := []repro.ExtendedReproductionScheme{initial}
+	mp.SchemeIDs = []repro.ExtendedReproductionSchemeID{initialID}
+	for _, y := range projected {
+		s := y.Next
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO extended_reproduction_schemes
+			(id, period, accumulation_rate_i_bps, accumulation_rate_ii_bps, is_balanced, tick_count, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			string(s.ID), s.Period, s.AccumulationRateIBps, s.AccumulationRateIIBps, s.IsBalanced, s.TickCount, m.now(),
+		); err != nil {
+			return repro.MultiPeriodScheme{}, err
+		}
+		for _, d := range []*repro.DepartmentalCapital{s.DepartmentI, s.DepartmentII} {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO extended_departmental_capitals
+				(id, scheme_id, department, constant_pence, variable_pence, surplus_pence, total_pence, turnover_number_bp, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				string(d.ID), string(s.ID), string(d.Department),
+				d.ConstantPence, d.VariablePence, d.SurplusPence, d.TotalPence, d.TurnoverNumberBP, m.now(),
+			); err != nil {
+				return repro.MultiPeriodScheme{}, err
+			}
+		}
+		for _, r := range []repro.Reinvestment{y.ReinvestmentI, y.ReinvestmentII} {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO reinvestments
+				(id, scheme_id, department, delta_constant_pence, delta_variable_pence, consumed_surplus_pence, cycle_number, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				string(r.ID), string(s.ID), string(r.Department),
+				r.DeltaConstantPence, r.DeltaVariablePence, r.ConsumedSurplusPence, r.CycleNumber, m.now(),
+			); err != nil {
+				return repro.MultiPeriodScheme{}, err
+			}
+		}
+		schemes = append(schemes, s)
+		mp.SchemeIDs = append(mp.SchemeIDs, s.ID)
+	}
+
+	if err := m.insertMultiPeriod(ctx, tx, mp, schemes); err != nil {
+		return repro.MultiPeriodScheme{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return repro.MultiPeriodScheme{}, err
+	}
+	return mp, nil
+}
+
+// insertMultiPeriod writes the header, the entries and, for each consecutive
+// pair of schemes, the composition shift and growth lead. schemes matches
+// mp.SchemeIDs.
+func (m *MySQL) insertMultiPeriod(ctx context.Context, tx *sql.Tx, mp repro.MultiPeriodScheme, schemes []repro.ExtendedReproductionScheme) error {
 	// Insert multi_period_schemes header.
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO multi_period_schemes (id, label, created_at) VALUES (?, ?, ?)`,
 		string(mp.ID), mp.Label, m.now(),
 	); err != nil {
 		if isDuplicateKey(err) {
-			return repro.MultiPeriodScheme{}, ErrAlreadyExists
+			return ErrAlreadyExists
 		}
-		return repro.MultiPeriodScheme{}, err
+		return err
 	}
 
 	// Insert multi_period_scheme_entries.
@@ -392,7 +471,7 @@ func (m *MySQL) CreateMultiPeriodScheme(ctx context.Context, mp repro.MultiPerio
 			`INSERT INTO multi_period_scheme_entries (id, multi_period_id, scheme_id, position) VALUES (?, ?, ?, ?)`,
 			string(eid), string(mp.ID), string(sid), int64(i),
 		); err != nil {
-			return repro.MultiPeriodScheme{}, err
+			return err
 		}
 	}
 
@@ -418,7 +497,7 @@ func (m *MySQL) CreateMultiPeriodScheme(ctx context.Context, mp repro.MultiPerio
 			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			string(csID), string(mp.ID), cycle, deptIComp, deptIIComp, socialComp, m.now(),
 		); err != nil {
-			return repro.MultiPeriodScheme{}, err
+			return err
 		}
 
 		gl := repro.ComputeGrowthLead(prev, curr)
@@ -428,14 +507,11 @@ func (m *MySQL) CreateMultiPeriodScheme(ctx context.Context, mp repro.MultiPerio
 			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			string(gl.ID), string(mp.ID), cycle, gl.DeptIGrowthBps, gl.DeptIIGrowthBps, gl.LeadConfirmed, m.now(),
 		); err != nil {
-			return repro.MultiPeriodScheme{}, err
+			return err
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
-		return repro.MultiPeriodScheme{}, err
-	}
-	return mp, nil
+	return nil
 }
 
 func (m *MySQL) GetMultiPeriodScheme(ctx context.Context, id repro.MultiPeriodSchemeID) (repro.MultiPeriodScheme, error) {

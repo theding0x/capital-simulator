@@ -190,9 +190,11 @@ func (o Overaccumulation) ShortfallBP() int64 {
 	return o.AverageProfitRate - o.ActualProfitRate
 }
 
-// Validate returns ErrNegativeMagnitude if the excess capital or either rate is negative.
+// Validate returns ErrNegativeMagnitude if the excess capital or the average
+// rate is negative. The actual rate may be negative: §III's absolute case is the
+// increased capital producing "no more, or even less, profit" than before.
 func (o Overaccumulation) Validate() error {
-	if o.ExcessCapital < 0 || o.AverageProfitRate < 0 || o.ActualProfitRate < 0 {
+	if o.ExcessCapital < 0 || o.AverageProfitRate < 0 {
 		return ErrNegativeMagnitude
 	}
 	return nil

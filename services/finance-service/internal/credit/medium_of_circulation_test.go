@@ -13,22 +13,21 @@ import (
 // two fixtures below are invented to exercise the arithmetic of the value
 // object (total, split, reserve, coin share) and are not attributed to Marx.
 //
-// The only figures in the chapter that bear on the type are these:
-//   - "the £8 million lying in the coffers of the Bank" (1847 evidence, the
-//     reserve of the first fixture);
-//   - Fullarton's Bank of England returns (footnote): circulation of
+// The figures that bear on the type are these:
+//   - Ch. 29: of £28m of notes issuable, £20m are in circulation and the
+//     banking department's reserve is £8m (the first fixture);
+//   - Ch. 28, Fullarton's Bank of England returns (footnote): circulation of
 //     £18,892,000 on 4 June 1833; on 3 January 1837 advances on loan and
 //     discount of £17,022,000 against aggregate issues of £17,076,000.
 // TestCurrencyObservation_FullartonReturns uses the latter.
 
-// fixtureIllustrativeBankSplit is a bank-of-issue shaped observation: £20m
-// outstanding (illustrative), £14m/£4m split (illustrative), £8m reserve (the
-// reserve figure alone echoes Marx's 1847 evidence).
+// fixtureIllustrativeBankSplit is the Ch. 29 bank of issue (£20m circulating,
+// £8m banking-department reserve) with an ILLUSTRATIVE £14m/£4m split.
 func fixtureIllustrativeBankSplit(t *testing.T) CurrencyObservation {
 	t.Helper()
 	reserve := ReserveFund{
 		Amount:      800_000_000,
-		Description: "Bank of England Banking Department reserve 1844",
+		Description: "banking department reserve (Ch. 29)",
 	}
 	obs, err := NewCurrencyObservation(
 		"Illustrative bank of issue",
@@ -36,8 +35,7 @@ func fixtureIllustrativeBankSplit(t *testing.T) CurrencyObservation {
 		1_400_000_000,
 		400_000_000,
 		reserve,
-		"illustrative magnitudes (not Ch. 28): £20m outstanding, £14m coin function, "+
-			"£4m capital transfer; £8m reserve after the 1847 evidence",
+		"Ch. 29: £20m in circulation, £8m reserve; the £14m/£4m split is illustrative",
 	)
 	if err != nil {
 		t.Fatalf("fixtureIllustrativeBankSplit: %v", err)

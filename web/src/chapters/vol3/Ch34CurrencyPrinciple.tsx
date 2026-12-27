@@ -36,7 +36,9 @@ export function Ch34CurrencyPrinciple() {
   const [formError, setFormError] = useState<string | null>(null);
   const [lastCreated, setLastCreated] = useState<NoteIssueConstraint | null>(null);
 
-  const maxNotes = goldBacking + unbackedLimit;
+  // Before the Act of 1844 there was no statutory maximum.
+  const preAct = regime === 1;
+  const maxNotes = preAct ? 0 : goldBacking + unbackedLimit;
 
   async function refresh() {
     try {
@@ -53,7 +55,7 @@ export function Ch34CurrencyPrinciple() {
 
   async function handleCreate() {
     // Since 1844 the circulation has reached the maximum only under suspension.
-    if (notesBeyondMax > 0 && regime !== 3) {
+    if (!preAct && notesBeyondMax > 0 && regime !== 3) {
       setFormError("Notes beyond the maximum require the Suspended regime.");
       return;
     }
@@ -65,8 +67,8 @@ export function Ch34CurrencyPrinciple() {
         name,
         regime,
         gold_backing: goldBacking,
-        unbacked_limit: unbackedLimit,
-        notes_beyond_max: notesBeyondMax,
+        unbacked_limit: preAct ? 0 : unbackedLimit,
+        notes_beyond_max: preAct ? 0 : notesBeyondMax,
         description,
       });
       setLastCreated(result);
@@ -123,6 +125,17 @@ export function Ch34CurrencyPrinciple() {
         </p>
       </section>
 
+      {/* A gold drain under the Act (Ch. 29 figures) */}
+      <section className="v3-ch34-section" aria-label="A gold drain under the Act">
+        <h4>A gold drain under the Act</h4>
+        <p className="v3-ch34-subintro">
+          With £14m of metal and £14m fiduciary issue, £28m of notes may be issued; with £20m
+          in circulation the banking department holds £8m. A £6m drain destroys £6m of
+          notes: the maximum falls to £22m and the reserve to £2m. A drain above £8m would
+          exhaust the banking department while metal still lay in the issue department.
+        </p>
+      </section>
+
       {/* Note-issue-constraint form */}
       <section className="v3-ch34-section" aria-label="Record a note-issue constraint">
         <h4>Record a note-issue constraint</h4>
@@ -163,20 +176,22 @@ export function Ch34CurrencyPrinciple() {
             <input
               type="number"
               min={0}
-              value={unbackedLimit}
+              value={preAct ? 0 : unbackedLimit}
+              disabled={preAct}
               onChange={(e) => setUnbackedLimit(Math.max(0, Number(e.target.value)))}
             />
-            <span className="v3-ch34-hint">{penceToPounds(unbackedLimit)}</span>
+            <span className="v3-ch34-hint">{penceToPounds(preAct ? 0 : unbackedLimit)}</span>
           </label>
           <label>
             Notes Beyond Max (pence, &ge; 0 — suspension excess)
             <input
               type="number"
               min={0}
-              value={notesBeyondMax}
+              value={preAct ? 0 : notesBeyondMax}
+              disabled={preAct}
               onChange={(e) => setNotesBeyondMax(Math.max(0, Number(e.target.value)))}
             />
-            <span className="v3-ch34-hint">{penceToPounds(notesBeyondMax)}</span>
+            <span className="v3-ch34-hint">{penceToPounds(preAct ? 0 : notesBeyondMax)}</span>
           </label>
           <label>
             Description
@@ -187,8 +202,14 @@ export function Ch34CurrencyPrinciple() {
           </label>
         </div>
         <div className="v3-ch34-preview">
-          Max Notes = {penceToPounds(goldBacking)} + {penceToPounds(unbackedLimit)} ={" "}
-          <strong>{penceToPounds(maxNotes)}</strong>
+          {preAct ? (
+            "Before the Act of 1844 there was no statutory maximum."
+          ) : (
+            <>
+              Max Notes = {penceToPounds(goldBacking)} + {penceToPounds(unbackedLimit)} ={" "}
+              <strong>{penceToPounds(maxNotes)}</strong>
+            </>
+          )}
         </div>
         <button className="v3-ch34-btn" onClick={handleCreate}>
           Save constraint
@@ -197,7 +218,7 @@ export function Ch34CurrencyPrinciple() {
         {createError && <p className="v3-ch34-error">{createError}</p>}
         {lastCreated && (
           <div className="v3-ch34-preview">
-            Saved — Max Notes: {penceToPounds(lastCreated.max_notes)} &nbsp;|&nbsp;
+            Saved — Max Notes: {lastCreated.regime === 1 ? "none" : penceToPounds(lastCreated.max_notes)} &nbsp;|&nbsp;
             Regime: {regimeLabel(lastCreated.regime)}
           </div>
         )}
@@ -234,7 +255,7 @@ export function Ch34CurrencyPrinciple() {
                     </td>
                     <td>{penceToPounds(r.gold_backing)}</td>
                     <td>{penceToPounds(r.unbacked_limit)}</td>
-                    <td>{penceToPounds(r.max_notes)}</td>
+                    <td>{r.regime === 1 ? "none" : penceToPounds(r.max_notes)}</td>
                     <td>{penceToPounds(r.notes_beyond_max)}</td>
                     <td>{r.description}</td>
                   </tr>

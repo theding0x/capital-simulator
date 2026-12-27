@@ -5,7 +5,8 @@
 // of capital or revenue into money that becomes loan capital (section 2). The
 // first has two cases, since section 2 sets aside both "a stoppage in the flow
 // of commercial credit" and "an economy" in the circulating medium or reserve.
-// That gives three sources, each with its own relation to real accumulation:
+// That gives four sources here, each with its own relation to real accumulation
+// (case 1 is split between the stagnation and the improvement):
 //
 //  1. Industrial capital that has fallen idle: money lying fallow after a crisis.
 //     This source is INVERSELY related to real accumulation: it swells precisely
@@ -17,6 +18,10 @@
 //     indicate a growth in productive capital" (Ch. 30, of the Ipswich deposits).
 //     It is neither inverse to real accumulation nor a sign of it. (Numbered 3
 //     because 1 and 2 are stored values.)
+//
+//  4. The surplus in the improvement after a crisis, when idle loan capital is
+//     already being drawn into use at a very low rate: it "accompanies" the
+//     renewed expansion "but is not its cause".
 //
 //  2. The transformation of capital or revenue into money that then becomes loan
 //     capital. This ACCOMPANIES real accumulation: as the reproduction process
@@ -34,7 +39,7 @@
 //
 // Key invariants:
 //   - FloatingCapital.Amount >= 0 (decimal pence).
-//   - FloatingCapital.Source ∈ {1,2,3} (FloatingCapitalSource.IsValid()).
+//   - FloatingCapital.Source ∈ {1,2,3,4} (FloatingCapitalSource.IsValid()).
 //   - LoanCapitalVelocity.TimesLent >= 1.
 //   - LoanCapitalVelocity.InterveningPurchases >= TimesLent - 1 (lending alone
 //     creates no loan capital; R-5cddf5).
@@ -83,13 +88,14 @@ var (
 
 // ── FloatingCapitalSource ──────────────────────────────────────────────────────
 
-// FloatingCapitalSource names which of the chapter's three channels a parcel of
+// FloatingCapitalSource names which of the chapter's channels a parcel of
 // loanable money-capital flows through.
 type FloatingCapitalSource int
 
 const (
 	// SourceSimpleTransformation is the simple transformation of money into loan
-	// capital where industrial capital has fallen idle, as after a crisis.
+	// capital where industrial capital has fallen idle in the stagnation after a
+	// crisis.
 	// INVERSELY related to real accumulation.
 	SourceSimpleTransformation FloatingCapitalSource = 1
 	// SourceCapitalRevenueConversion is the transformation of capital or revenue
@@ -100,12 +106,17 @@ const (
 	// system" and a saving in reserves: former hoards become deposits. Growth
 	// WITHOUT real accumulation.
 	SourceBankingTechnique FloatingCapitalSource = 3
+	// SourceImprovementSurplus is the surplus of loan capital when the
+	// improvement begins: it coincides with renewed expansion and accompanies
+	// it without being its cause.
+	SourceImprovementSurplus FloatingCapitalSource = 4
 )
 
-// IsValid reports whether s is one of the three recognised sources.
+// IsValid reports whether s is one of the recognised sources.
 func (s FloatingCapitalSource) IsValid() bool {
 	switch s {
-	case SourceSimpleTransformation, SourceCapitalRevenueConversion, SourceBankingTechnique:
+	case SourceSimpleTransformation, SourceCapitalRevenueConversion, SourceBankingTechnique,
+		SourceImprovementSurplus:
 		return true
 	default:
 		return false
@@ -320,7 +331,7 @@ type FloatingCapital struct {
 	ID            FloatingCapitalID        `json:"id"`
 	Name          string                   `json:"name"`
 	Amount        decpence.Pence           `json:"amount"` // decimal pence; >= 0
-	Source        FloatingCapitalSource    `json:"source"` // 1, 2 or 3
+	Source        FloatingCapitalSource    `json:"source"` // 1, 2, 3 or 4
 	Velocity      LoanCapitalVelocity      `json:"loan_capital_velocity"`
 	ReserveSaving CirculationReserveSaving `json:"circulation_reserve_saving"`
 	Description   string                   `json:"description"`
@@ -369,7 +380,8 @@ func NewFloatingCapital(
 
 // RelationToAccumulation returns whether this parcel of loanable capital moves
 // inversely to real accumulation (the simple transformation of idle money),
-// accompanies it (the conversion of capital and revenue into money), or grows
+// accompanies it (the conversion of capital and revenue into money, or the
+// surplus of the improvement, which is not its cause), or grows
 // without it (the technique of banking). This is the central distinction of the
 // chapter.
 func (f FloatingCapital) RelationToAccumulation() string {
@@ -380,6 +392,8 @@ func (f FloatingCapital) RelationToAccumulation() string {
 		return "accompanies real accumulation — capital and revenue converted into money on the way to fresh investment"
 	case SourceBankingTechnique:
 		return "without real accumulation — the expansion of banking turns hoards and reserves into loan capital, which indicates no growth in productive capital"
+	case SourceImprovementSurplus:
+		return "accompanies real accumulation without causing it — idle loan capital already being drawn into use as the improvement begins"
 	default:
 		return "unknown source"
 	}

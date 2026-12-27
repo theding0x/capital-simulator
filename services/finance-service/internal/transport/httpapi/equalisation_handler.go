@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/theding0x/capital-simulator/services/finance-service/internal/avgprofit"
@@ -75,4 +76,30 @@ func (h *Handler) GetEqualisation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, eq)
+}
+
+// socialEqualisationRequest is the body for POST /v1/avgprofit/social-equalisation.
+type socialEqualisationRequest struct {
+	Spheres []avgprofit.SocialSphere `json:"spheres"`
+}
+
+// ComputeSocialEqualisation handles POST /v1/avgprofit/social-equalisation: the
+// redistribution of the social capital among the spheres (not persisted).
+// Returns 400 on bad JSON and 422 on inputs it refuses.
+func (h *Handler) ComputeSocialEqualisation(w http.ResponseWriter, r *http.Request) {
+	var req socialEqualisationRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(req.Spheres) > maxSpheres {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("at most %d spheres are allowed", maxSpheres))
+		return
+	}
+	out, err := avgprofit.ComputeSocialEqualisation(req.Spheres)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

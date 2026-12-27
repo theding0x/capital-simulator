@@ -91,9 +91,10 @@ var (
 // and Case records whether the extremes balance (I), the worse lot regulates
 // (II), or the better lot regulates (III). Marx describes II and III by which
 // extreme is "weighty" and says the market-value approaches that extreme
-// "depending on the relative place" it occupies; Case is therefore read from
-// the direction in which the mass-weighted average leaves the average lot's
-// value, and the magnitude of Value carries how far. Market prices that deviate from
+// "depending on the relative place" it occupies, while otherwise the value of
+// the bulk determines it. Marx gives no numerical threshold for "weighty":
+// Case is therefore read from the direction in which the rounded market-value
+// leaves the average lot's value, and the magnitude of Value carries how far. Market prices that deviate from
 // market-value (MarketPrice) are a separate question.
 type MarketValue struct {
 	ID                  MarketValueID   `json:"id"`
@@ -134,11 +135,12 @@ func (m MarketValue) Validate() error {
 
 // ComputeMarketValue derives a sphere's market-value from its three lots:
 // the mass-weighted average of their individual values, rounded half-up, with
-// the case read off by comparing the mass's total value against the same mass
-// valued at the average lot's value (exact, before rounding).
+// the case read off by comparing that market-value with the average lot's
+// value. An imbalance of the extremes too slight to move the market-value off
+// the bulk's value leaves the average conditions regulating (case I).
 func ComputeMarketValue(name string, bulk, best, worst MarketLot) (MarketValue, error) {
 	lots := [3]MarketLot{bulk, best, worst}
-	var totalQty, totalValue, atAverage int64
+	var totalQty, totalValue int64
 	for _, l := range lots {
 		if l.UnitValue < 0 || l.Qty < 0 {
 			return MarketValue{}, ErrNegativeMagnitude
@@ -160,15 +162,12 @@ func ComputeMarketValue(name string, bulk, best, worst MarketLot) (MarketValue, 
 	if best.UnitValue > bulk.UnitValue || bulk.UnitValue > worst.UnitValue {
 		return MarketValue{}, ErrLotsOutOfOrder
 	}
-	atAverage, ok := mulNonNeg(int64(bulk.UnitValue), totalQty)
-	if !ok {
-		return MarketValue{}, ErrMarketValueOverflow
-	}
+	value := CommodityValue(surplusrate.RoundHalfUpDiv(totalValue, totalQty))
 	c := CaseAverageRegulates
 	switch {
-	case totalValue > atAverage:
+	case value > bulk.UnitValue:
 		c = CaseWorseRegulates
-	case totalValue < atAverage:
+	case value < bulk.UnitValue:
 		c = CaseBetterRegulates
 	}
 	return MarketValue{
@@ -181,7 +180,7 @@ func ComputeMarketValue(name string, bulk, best, worst MarketLot) (MarketValue, 
 		WorstQty:            worst.Qty,
 		TotalQty:            totalQty,
 		TotalValue:          CommodityValue(totalValue),
-		Value:               CommodityValue(surplusrate.RoundHalfUpDiv(totalValue, totalQty)),
+		Value:               value,
 		Case:                c,
 	}, nil
 }

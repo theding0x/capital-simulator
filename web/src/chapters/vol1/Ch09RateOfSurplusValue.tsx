@@ -60,12 +60,14 @@ function DayBar({ v, s }: { v: number; s: number }) {
 
 function RateChip({ v, s }: { v: number; s: number }) {
   const rate = v > 0 ? ((s / v) * 100).toFixed(1) : "∞";
-  const fraction = v + s > 0 ? ((s / (v + s)) * 100).toFixed(1) : "—";
+  // §4: surplus-produce is measured against the part of the product in which
+  // necessary labour is incorporated, not the whole, so its ratio equals s/v.
+  const produce = v > 0 ? ((s / v) * 100).toFixed(1) : "∞";
   return (
     <div className="v1-ch09-rate">
       <span className="v1-ch09-rate-label">s / v (rate of exploitation)</span>
       <span className="v1-ch09-rate-value">{rate}%</span>
-      <span className="v1-ch09-rate-meta">· surplus-produce {fraction}%</span>
+      <span className="v1-ch09-rate-meta">· surplus-produce / necessary product {produce}%</span>
     </div>
   );
 }
@@ -169,9 +171,9 @@ function RateProbePanel() {
         <button
           type="button"
           className="v1-ch09-preset-button"
-          onClick={() => loadFixture(211, 210)}
+          onClick={() => loadFixture(71, 70)}
         >
-          Jacob's Wheat 1815 (s=211, v=210)
+          Jacob's Wheat 1815 (s=£3 11s., v=£3 10s.)
         </button>
         <button
           type="button"

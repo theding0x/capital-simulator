@@ -71,7 +71,14 @@ export function Ch30MoneyRealCapital() {
     refresh().catch(() => {});
   }, []);
 
+  // Accumulations moving in different directions cannot be said to correspond.
+  const canCorrespond = Math.sign(moneyGrowthBP) === Math.sign(realGrowthBP);
+
   function validate(): boolean {
+    if (corresponds && !canCorrespond) {
+      setFormError("The two accumulations move in different directions; they cannot correspond.");
+      return false;
+    }
     if (reserveCapital < 0) {
       setFormError("Reserve capital must be >= 0.");
       return false;

@@ -543,6 +543,11 @@ type ExtendedReproductionStore interface {
 	// CompositionShift and DepartmentIGrowthLead rows for each consecutive pair
 	// of scheme IDs. Returns ErrNotFound if any linked scheme is missing.
 	CreateMultiPeriodScheme(ctx context.Context, mp repro.MultiPeriodScheme) (repro.MultiPeriodScheme, error)
+	// ProjectMultiPeriodScheme reckons years successive years from the scheme
+	// initialID, persists each as a new scheme with its departments and
+	// reinvestments, and creates mp over the initial scheme and those years.
+	// The initial scheme is not changed. Atomic.
+	ProjectMultiPeriodScheme(ctx context.Context, mp repro.MultiPeriodScheme, initialID repro.ExtendedReproductionSchemeID, years int64) (repro.MultiPeriodScheme, error)
 	// GetMultiPeriodScheme returns a MultiPeriodScheme by ID.
 	GetMultiPeriodScheme(ctx context.Context, id repro.MultiPeriodSchemeID) (repro.MultiPeriodScheme, error)
 	// ListCompositionShifts returns all CompositionShift rows for a

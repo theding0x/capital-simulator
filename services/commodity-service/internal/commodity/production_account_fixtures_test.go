@@ -1,6 +1,7 @@
 package commodity_test
 
 import (
+	"errors"
 	"math"
 	"testing"
 
@@ -88,5 +89,20 @@ func TestProductionAccount_JacobWheat1815(t *testing.T) {
 	}
 	if rate <= 1 {
 		t.Errorf("s' = %v, Marx: more than 100%%", rate)
+	}
+}
+
+// L-P2: s >= 0, on every route that derives a rate.
+func TestComputeRate_NegativeSurplus(t *testing.T) {
+	t.Parallel()
+	if _, err := commodity.ComputeRate(-90, 90); !errors.Is(err, commodity.ErrNegativeSurplus) {
+		t.Errorf("ComputeRate err = %v, want ErrNegativeSurplus", err)
+	}
+	if _, err := commodity.ComputeRateBasisPoints(-90, 90); !errors.Is(err, commodity.ErrNegativeSurplus) {
+		t.Errorf("ComputeRateBasisPoints err = %v, want ErrNegativeSurplus", err)
+	}
+	a := commodity.ProductionAccount{Variable: 90, Surplus: -90}
+	if err := a.Validate(); err == nil {
+		t.Error("Validate accepted a negative surplus")
 	}
 }

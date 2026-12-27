@@ -1137,6 +1137,7 @@ export interface RatesOfSurplusValueResult {
   formula_i_bp: number;
   formula_ii_bp: number;
   formula_iii_bp: number;
+  formula_ii_note: string;
 }
 
 // Part IV bridge — Ch.13/14/15 productivity → Ch.12 relative surplus-value.
@@ -3629,6 +3630,8 @@ export interface CostPriceResponse {
   k: number;
   fixed_component: number;
   circulating_component: number;
+  capital_advanced: number; // 0 = unstated
+  fixed_remaining: number;
   created_at: string;
 }
 
@@ -4101,6 +4104,25 @@ export interface EqualisationStepResponse {
   market_price: number;
   rate: number;          // bp
   capital_moved: number; // signed: + inflow, − outflow
+}
+
+// SocialEqualisationResponse mirrors avgprofit.SocialEqualisation: the social
+// capital redistributed among all the spheres. Rates are basis points.
+export interface SocialEqualisationResponse {
+  spheres: {
+    sphere_name: string;
+    initial_capital: number;
+    initial_rate: number;
+    initial_profit: number;
+    final_capital: number;
+    capital_moved: number; // positive inflow, negative outflow
+    final_profit: number;
+    final_rate: number;
+    direction: "inflow" | "outflow" | "stable";
+  }[];
+  general_rate: number;
+  total_capital: number;
+  total_profit: number;
 }
 
 // EqualisationResponse mirrors avgprofit.Equalisation.
@@ -4769,6 +4791,8 @@ export interface StockCompany {
   floating_capital: number; // pence
   total_capital: number;    // pence; == fixed + floating
   manager: Manager;
+  annual_dividend: number;  // pence; profit received as interest; 0 = unstated
+  dividend_rate_bp: number; // derived: dividend / total capital
   description: string;
   created_at: string;
 }
@@ -4782,6 +4806,7 @@ export interface CreateStockCompanyInput {
   manager_name: string;
   manager_title: string;
   manager_wage_minutes: number;
+  annual_dividend?: number;
   description: string;
 }
 
@@ -4929,7 +4954,7 @@ export interface FloatingCapital {
   id: string;
   name: string;
   amount: number; // pence; >= 0
-  source: number; // 1, 2 or 3
+  source: number; // 1, 2, 3 or 4
   loan_capital_velocity: LoanCapitalVelocity;
   circulation_reserve_saving: {
     amount: number; // pence; >= 0
@@ -5110,7 +5135,7 @@ export interface NoteIssueConstraint {
   id: string;
   name: string;
   regime: BankActRegime;          // 1=Pre-Act 1844, 2=Bank Act 1844, 3=Suspended
-  max_notes: number;       // pence; derived = gold_backing + unbacked_limit
+  max_notes: number;       // pence; gold_backing + unbacked_limit; 0 = no statutory maximum (regime 1)
   gold_backing: number;    // pence; >= 0
   unbacked_limit: number;  // pence; >= 0
   notes_beyond_max: number; // pence; >= 0

@@ -256,3 +256,21 @@ func TestFictitiousCapital_CanonicalBridge(t *testing.T) {
 		t.Errorf("value labour-minutes = %d, want 240000", got)
 	}
 }
+
+// A bill runs for a period and is discounted, and a bank-note yields no income,
+// so neither is capitalised as a perpetual revenue (Ch. 29); an unknown kind is
+// refused too.
+func TestNewFictitiousCapital_OnlyDebtAndSharesAreCapitalised(t *testing.T) {
+	t.Parallel()
+
+	for kind, want := range map[credit.FictitiousKind]error{
+		credit.KindBill:     credit.ErrKindNotCapitalisable,
+		credit.KindBankNote: credit.ErrKindNotCapitalisable,
+		0:                   credit.ErrInvalidFictitiousKind,
+		99:                  credit.ErrInvalidFictitiousKind,
+	} {
+		if _, err := credit.NewFictitiousCapital(kind, "x", 500, 500, ""); !errors.Is(err, want) {
+			t.Errorf("kind %d: err = %v, want %v", kind, err, want)
+		}
+	}
+}

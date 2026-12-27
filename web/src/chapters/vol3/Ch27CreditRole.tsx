@@ -11,7 +11,7 @@ const CREDIT_ROLES = [
     description:
       "Credit enables capital to flow rapidly across spheres of production without " +
       "physical cash settlement, accelerating equalisation of the rate of profit " +
-      "to the general average.",
+      "to the general average. This model does not compute that movement.",
   },
   {
     role: 2,
@@ -19,8 +19,7 @@ const CREDIT_ROLES = [
     description:
       "Credit substitutes bills of exchange, bank-notes, and deposit transfers for " +
       "metallic coin, reducing the quantity of money required in circulation. " +
-      "Scotland example: £27m of deposits circulate on only £3m of currency — " +
-      "saving £24m of metallic money.",
+      "Ch. 27 quotes: Scottish circulation does with £100 what in England takes £420.",
   },
   {
     role: 3,
@@ -40,15 +39,15 @@ const STOCK_EXEMPLARS = [
     fixed: 500_000_000,
     floating: 100_000_000,
     total: 600_000_000,
-    note: "£5m fixed + £1m floating = £6m total (pence). Manager earns wages, not profit.",
+    note: "£5m fixed + £1m floating = £6m total (Engels's addition). Manager earns wages, not profit.",
   },
 ];
 
 const CIRCULATION_EXEMPLAR = {
-  metallic: 2_700_000_000,
-  actual: 300_000_000,
-  saving: 2_400_000_000,
-  note: "Scottish banking: £27m deposits circulate on £3m currency — £24m saved (pence).",
+  metallic: 42_000,
+  actual: 10_000,
+  saving: 32_000,
+  note: "Ch. 27, note 1, quoting The Currency Theory Reviewed. It refers only to the technical side of the operation.",
 };
 
 function pToGBP(pence: number): string {
@@ -68,14 +67,15 @@ export function Ch27CreditRole() {
   const [scMgrName, setScMgrName] = useState("Salaried Director");
   const [scMgrTitle, setScMgrTitle] = useState("Managing Director");
   const [scMgrWage, setScMgrWage] = useState(480);
+  const [scDividend, setScDividend] = useState(0);
   const [scDesc, setScDesc] = useState("");
   const [scError, setScError] = useState<string | null>(null);
 
   // Cooperative create form.
-  const [cfName, setCfName] = useState("Rochdale Pioneers");
+  const [cfName, setCfName] = useState("Illustrative co-operative factory");
   const [cfWorkers, setCfWorkers] = useState(28);
   const [cfCapital, setCfCapital] = useState(2800);
-  const [cfDesc, setCfDesc] = useState("First modern workers cooperative (1844)");
+  const [cfDesc, setCfDesc] = useState("Illustrative figures");
   const [cfError, setCfError] = useState<string | null>(null);
 
   const scTotalValid = scFixed + scFloating === scTotal;
@@ -108,6 +108,7 @@ export function Ch27CreditRole() {
         manager_name: scMgrName,
         manager_title: scMgrTitle,
         manager_wage_minutes: scMgrWage,
+        annual_dividend: scDividend,
         description: scDesc,
       });
       await refresh();
@@ -158,18 +159,18 @@ export function Ch27CreditRole() {
 
       {/* Circulation saving exemplar */}
       <section className="v3-ch27-section" aria-label="Circulation cost saving exemplar">
-        <h4>Role II exemplar — Scottish banking (Marx, Ch. 27)</h4>
+        <h4>Role II exemplar — Scottish circulation (Ch. 27)</h4>
         <div className="v3-ch27-saving-card">
           <div className="v3-ch27-saving-row">
-            <span className="v3-ch27-saving-label">Metallic equivalent</span>
+            <span className="v3-ch27-saving-label">Required in England</span>
             <span className="v3-ch27-saving-val">{pToGBP(CIRCULATION_EXEMPLAR.metallic)}</span>
           </div>
           <div className="v3-ch27-saving-row">
-            <span className="v3-ch27-saving-label">Actual currency in use</span>
+            <span className="v3-ch27-saving-label">Required in Scotland, same transactions</span>
             <span className="v3-ch27-saving-val">{pToGBP(CIRCULATION_EXEMPLAR.actual)}</span>
           </div>
           <div className="v3-ch27-saving-row v3-ch27-saving-row--total">
-            <span className="v3-ch27-saving-label">Circulation cost saving</span>
+            <span className="v3-ch27-saving-label">Circulation saved</span>
             <span className="v3-ch27-saving-val v3-ch27-saving-ok">
               {pToGBP(CIRCULATION_EXEMPLAR.saving)}
             </span>
@@ -262,6 +263,16 @@ export function Ch27CreditRole() {
             <span className="v3-ch27-hint">Wages of superintendence — NOT profit of enterprise.</span>
           </label>
           <label>
+            Annual dividend (pence, optional)
+            <input
+              type="number"
+              min={0}
+              value={scDividend}
+              onChange={(e) => setScDividend(Number(e.target.value))}
+            />
+            <span className="v3-ch27-hint">The whole profit, received only as interest.</span>
+          </label>
+          <label>
             Description
             <input value={scDesc} onChange={(e) => setScDesc(e.target.value)} />
           </label>
@@ -296,6 +307,12 @@ export function Ch27CreditRole() {
                 Manager: {sc.manager.name} ({sc.manager.title}) &mdash;{" "}
                 {sc.manager.wage_minutes} min wages
               </div>
+              {sc.annual_dividend > 0 && (
+                <div className="v3-ch27-card-mgr">
+                  Owners receive {pToGBP(sc.annual_dividend)} a year as interest (
+                  {(sc.dividend_rate_bp / 100).toFixed(2)}% on total capital)
+                </div>
+              )}
             </div>
           ))}
         </div>

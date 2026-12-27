@@ -149,6 +149,10 @@ type EqualisationStep struct {
 // of the gap to the equilibrium capital SocialDemand / (1 + p̄′), so Path
 // approaches the general rate monotonically and never overshoots.
 //
+// This follows ONE sphere against a general rate given from outside: it does
+// not say where the capital comes from. ComputeSocialEqualisation takes the
+// spheres together, conserving social capital and total profit.
+//
 // Only the inputs are persisted; Path and the summary fields are rebuilt by
 // SimulateEqualisation on read. Flow carries the CapitalFlow value object
 // that triggered the movement.

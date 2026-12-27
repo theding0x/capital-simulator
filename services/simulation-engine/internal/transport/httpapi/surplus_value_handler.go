@@ -164,6 +164,13 @@ func (h *Handler) GetSurplusValueRate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// The capital advanced is c + v, v being the necessary labour, so it cannot
+	// be smaller than v: that would be a negative constant capital, not a case
+	// in which Marx's correction of Mill fails.
+	if totalCapital < necessaryLabour {
+		writeError(w, http.StatusBadRequest, "total_capital (c + v) must be at least necessary_labour (v)")
+		return
+	}
 	surplusValue := surplusLabour
 	if s := q.Get("surplus_value"); s != "" {
 		v, err := parsePositiveInt(s, "surplus_value")

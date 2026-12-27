@@ -47,6 +47,46 @@ var (
 	ErrCrisisMustCausePaymentCrisis = errors.New("credit: phase crisis must cause payment crisis")
 )
 
+// ── The law of note circulation ──────────────────────────────────────────────
+//
+// "the mass of actual circulating money, assuming the velocity of circulation
+// and economy of payments as given, is determined by the prices of commodities
+// and the quantity of transactions. The same law governs the circulation of
+// notes." Convertible notes cannot be increased at will: "every superfluous note
+// wends its way back immediately to the issuer". Nor do they follow the gold
+// reserve: Kinnear (quoted in the chapter) gives notes of £20,900,000 and
+// bullion of £16,273,000 on 18 September 1846, and £20,815,000 and £10,246,000
+// on 5 April 1847.
+
+// ErrNegativeSumOfPrices is returned when the sum of prices is negative.
+var ErrNegativeSumOfPrices = errors.New("credit: sum_of_prices must be >= 0")
+
+// RequiredCirculation is the money that the transactions call for: the sum of
+// the prices to be paid in it divided by its velocity, rounded half up.
+func RequiredCirculation(sumOfPrices decpence.Pence, velocity int64) (decpence.Pence, error) {
+	if velocity < 1 {
+		return 0, ErrVelocityTooLow
+	}
+	if sumOfPrices < 0 {
+		return 0, ErrNegativeSumOfPrices
+	}
+	v := decpence.Pence(velocity)
+	q, r := sumOfPrices/v, sumOfPrices%v
+	if r >= v-r {
+		q++
+	}
+	return q, nil
+}
+
+// Reflux splits an issue of convertible notes into what stays in circulation and
+// what returns to the issuer.
+func Reflux(issued, required decpence.Pence) (inCirculation, returned decpence.Pence) {
+	if issued <= required {
+		return issued, 0
+	}
+	return required, issued - required
+}
+
 // ── ClearingHouseSettlementID ────────────────────────────────────────────────
 
 // ClearingHouseSettlementID identifies a persisted ClearingHouseSettlement.
@@ -231,7 +271,9 @@ func NewCreditContraction(phase IndustrialCyclePhase, causesPaymentCrisis bool) 
 // ── EffectiveMoneySupply ─────────────────────────────────────────────────────
 
 // EffectiveMoneySupply is the compute-only (not persisted) value type for the
-// effective money supply when velocity is taken into account.
+// payments a given stock of notes performs at a given velocity. It is not a
+// supply the banks can set: the notes held in circulation are fixed by
+// RequiredCirculation.
 //
 //	Amount = ActualNotesAmount * Velocity
 //

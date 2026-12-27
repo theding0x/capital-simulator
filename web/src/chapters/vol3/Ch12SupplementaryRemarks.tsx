@@ -22,8 +22,8 @@ const CAUSE_LABELS: Record<Cause, string> = {
 export function Ch12SupplementaryRemarks() {
   // --- Remark 1: the two causes of a change in the price of production -------
   const [cause, setCause] = useState<Cause>("general_rate_change");
-  const [oldPrice, setOldPrice] = useState(122);
-  const [newPrice, setNewPrice] = useState(130);
+  const [oldPrice, setOldPrice] = useState(240);
+  const [newPrice, setNewPrice] = useState(250);
   const [change, setChange] = useState<PriceOfProductionChangeResponse | null>(null);
   const [changeError, setChangeError] = useState<string | null>(null);
 

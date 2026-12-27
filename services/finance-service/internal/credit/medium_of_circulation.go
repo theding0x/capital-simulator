@@ -26,7 +26,8 @@
 // "the £8 million lying in the coffers of the Bank" in 1847, and Fullarton's
 // returns of 1833 and 1837 show advances moving independently of issues); the
 // chapter gives no currency/capital split of any amount, and the seeds and tests
-// that carry one are illustrative.
+// that carry one are illustrative. (The £20m in circulation and £8m
+// banking-department reserve used beside such a split are the Ch. 29 example.)
 //
 // Key invariants:
 //   - CurrencyObservation.TotalCurrencyOutstanding > 0.

@@ -197,7 +197,20 @@ export function Ch01CostPriceAndProfit() {
             <p className="v3-ch01-note">
               Only {money(costPrice.fixed_component)} of the{" "}
               {money(costPrice.outlay.fixed_advanced)} fixed capital advanced
-              enters the cost-price — the rest remains as productive capital.
+              enters the cost-price. The capital advanced is{" "}
+              {money(costPrice.capital_advanced)}; after production{" "}
+              {money(costPrice.fixed_remaining)} remains as productive capital
+              {profitForm && profitForm.cost_price === costPrice.k && (
+                <>
+                  {" "}
+                  beside a commodity worth {money(profitForm.commodity_value)},
+                  together{" "}
+                  {money(profitForm.commodity_value + costPrice.fixed_remaining)}:
+                  an increment of {money(profitForm.surplus_value)} on the{" "}
+                  {money(costPrice.capital_advanced)} advanced
+                </>
+              )}
+              .
             </p>
           )}
         </section>

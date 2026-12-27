@@ -48,6 +48,15 @@ export function Ch24AccumulationOfCapital() {
     setError("");
   }
 
+  // §4: 80% capitalised. The 4/5 composition is carried over from §1.
+  function applyEightyPercentSplit(surplus: number) {
+    setSplitSurplus(surplus);
+    setSplitAccumRate(0.8);
+    setSplitCompositionRatio(0.8);
+    setSplitResult(null);
+    setSplitError("");
+  }
+
   async function handleExtendedSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
@@ -108,7 +117,7 @@ export function Ch24AccumulationOfCapital() {
             § Spinner §1 — £8,000c + £2,000v, s′=100%, full accumulation
           </button>
           <button type="button" className="preset-btn" onClick={applyPartialAccumulationExample}>
-            § Partial §3 — accumulation rate 50%
+            Illustrative — accumulation rate 50%
           </button>
         </div>
 
@@ -210,6 +219,15 @@ export function Ch24AccumulationOfCapital() {
           composition ratio, compute the division into new constant capital, new
           variable capital, and revenue consumed by the capitalist.
         </p>
+
+        <div className="preset-row">
+          <button type="button" className="preset-btn" onClick={() => applyEightyPercentSplit(3000)}>
+            §4 — 80% of £3,000 capitalised
+          </button>
+          <button type="button" className="preset-btn" onClick={() => applyEightyPercentSplit(1500)}>
+            §4 — 80% of £1,500 capitalised
+          </button>
+        </div>
 
         <form className="ch-form" onSubmit={handleSplitSubmit}>
           <div className="form-row">
