@@ -4306,7 +4306,7 @@ func scanUsurersCapital(s rowScanner) (credit.UsurersCapital, error) {
 		stage          int64
 		wageLabour     bool
 		borrowersStr   string
-		interestRateBP int64
+		interestRateBP *int64
 		subordinatedTo string
 		description    string
 		createdAt      time.Time
@@ -6862,9 +6862,7 @@ func (m *MySQL) CreateHistoricalRentTransition(ctx context.Context, t rent.Histo
 	const q = "INSERT INTO `historical_rent_transitions`" +
 		" (`id`, `from_stage`, `to_stage`, `preconditions`, `driving_force`, `outcome_branch`, `created_at`)" +
 		" VALUES (?,?,?,?,?,?,?)"
-	if t.OutcomeBranch == "" {
-		t.OutcomeBranch = rent.OutcomeCapitalistTenancy
-	}
+	t = t.WithDefaultOutcome()
 	_, err := m.db.ExecContext(ctx, q,
 		string(t.ID), int(t.FromStage), int(t.ToStage),
 		t.Preconditions, t.DrivingForce, t.OutcomeBranch, t.CreatedAt,
@@ -6940,10 +6938,11 @@ func (m *MySQL) CreateSmallPeasantProduction(ctx context.Context, p rent.SmallPe
 		isConflated = 1
 	}
 	const q = "INSERT INTO `small_peasant_productions`" +
-		" (`id`, `parcel_id`, `total_income_bp`, `rent_component_bp`, `profit_component_bp`, `wages_component_bp`, `is_conflated`, `created_at`)" +
-		" VALUES (?,?,?,?,?,?,?,?)"
+		" (`id`, `parcel_id`, `landowner_id`, `capitalist_id`, `labourer_id`, `total_income_bp`, `rent_component_bp`, `profit_component_bp`, `wages_component_bp`, `is_conflated`, `created_at`)" +
+		" VALUES (?,?,?,?,?,?,?,?,?,?,?)"
 	_, err := m.db.ExecContext(ctx, q,
-		string(p.ID), p.ParcelID, p.TotalIncomeBP,
+		string(p.ID), p.ParcelID,
+		p.LandownerID, p.CapitalistID, p.LabourerID, p.TotalIncomeBP,
 		p.RentComponentBP, p.ProfitComponentBP, p.WagesComponentBP,
 		isConflated, p.CreatedAt,
 	)
@@ -6958,7 +6957,7 @@ func (m *MySQL) CreateSmallPeasantProduction(ctx context.Context, p rent.SmallPe
 
 // ListSmallPeasantProductions returns all stored records, newest first (Vol. III Ch. 47).
 func (m *MySQL) ListSmallPeasantProductions(ctx context.Context) ([]rent.SmallPeasantProduction, error) {
-	const q = "SELECT `id`, `parcel_id`, `total_income_bp`, `rent_component_bp`, `profit_component_bp`, `wages_component_bp`, `is_conflated`, `created_at`" +
+	const q = "SELECT `id`, `parcel_id`, `landowner_id`, `capitalist_id`, `labourer_id`, `total_income_bp`, `rent_component_bp`, `profit_component_bp`, `wages_component_bp`, `is_conflated`, `created_at`" +
 		" FROM `small_peasant_productions` ORDER BY `created_at` DESC, `id` ASC"
 	rows, err := m.db.QueryContext(ctx, q)
 	if err != nil {
@@ -6981,6 +6980,7 @@ func scanSmallPeasantProduction(s rowScanner) (rent.SmallPeasantProduction, erro
 	var (
 		id                string
 		parcelID          string
+		parties           rent.ThreeClassSeparation
 		totalIncomeBP     int64
 		rentComponentBP   int64
 		profitComponentBP int64
@@ -6988,7 +6988,7 @@ func scanSmallPeasantProduction(s rowScanner) (rent.SmallPeasantProduction, erro
 		isConflatedInt    int
 		createdAt         time.Time
 	)
-	err := s.Scan(&id, &parcelID, &totalIncomeBP, &rentComponentBP, &profitComponentBP, &wagesComponentBP, &isConflatedInt, &createdAt)
+	err := s.Scan(&id, &parcelID, &parties.LandownerID, &parties.CapitalistID, &parties.LabourerID, &totalIncomeBP, &rentComponentBP, &profitComponentBP, &wagesComponentBP, &isConflatedInt, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return rent.SmallPeasantProduction{}, ErrNotFound
@@ -6996,13 +6996,14 @@ func scanSmallPeasantProduction(s rowScanner) (rent.SmallPeasantProduction, erro
 		return rent.SmallPeasantProduction{}, err
 	}
 	return rent.SmallPeasantProduction{
-		ID:                rent.SmallPeasantProductionID(id),
-		ParcelID:          parcelID,
-		TotalIncomeBP:     totalIncomeBP,
-		RentComponentBP:   rentComponentBP,
-		ProfitComponentBP: profitComponentBP,
-		WagesComponentBP:  wagesComponentBP,
-		IsConflated:       isConflatedInt != 0,
-		CreatedAt:         createdAt,
+		ID:                   rent.SmallPeasantProductionID(id),
+		ParcelID:             parcelID,
+		ThreeClassSeparation: parties,
+		TotalIncomeBP:        totalIncomeBP,
+		RentComponentBP:      rentComponentBP,
+		ProfitComponentBP:    profitComponentBP,
+		WagesComponentBP:     wagesComponentBP,
+		IsConflated:          isConflatedInt != 0,
+		CreatedAt:            createdAt,
 	}, nil
 }

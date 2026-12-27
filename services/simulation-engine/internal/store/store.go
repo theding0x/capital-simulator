@@ -167,6 +167,9 @@ type ColonialLabourMarketStore interface {
 	GetColonialLabourMarket(ctx context.Context, id simulation.ColonialLabourMarketID) (simulation.ColonialLabourMarket, error)
 	ListColonialLabourMarkets(ctx context.Context) ([]simulation.ColonialLabourMarket, error)
 	UpdateColonialLabourMarket(ctx context.Context, id simulation.ColonialLabourMarketID, u ColonialLabourMarketUpdate) (simulation.ColonialLabourMarket, error)
+	// RecordColonialLandSale atomically applies
+	// simulation.RecordColonialLandSale to the stored market.
+	RecordColonialLandSale(ctx context.Context, id simulation.ColonialLabourMarketID) (simulation.ColonialLabourMarket, error)
 	RegulateColonialLabourMarket(ctx context.Context, id simulation.ColonialLabourMarketID, scheme simulation.SystematicColonisation) (simulation.ColonialLabourMarket, error)
 }
 

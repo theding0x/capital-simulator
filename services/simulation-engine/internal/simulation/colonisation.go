@@ -65,7 +65,15 @@ type ColonialLabourMarket struct {
 	WakefieldSchemeApplied   bool                   `json:"wakefield_scheme_applied"`
 	IndependenceYears        int64                  `json:"independence_years"`
 	SurplusLabourExtractable bool                   `json:"surplus_labour_extractable"`
-	CreatedAt                time.Time              `json:"created_at"`
+	// The scheme in force and its land fund. PricePerAcrePence, DesiredAcres
+	// and ReplacementYears are zero where no scheme has stated them.
+	PricePerAcrePence  Pence     `json:"price_per_acre_pence"`
+	DesiredAcres       int64     `json:"desired_acres"`
+	ReplacementYears   int64     `json:"replacement_years"`
+	LandSalesCompleted int64     `json:"land_sales_completed"`
+	LandFundPence      Pence     `json:"land_fund_pence"`
+	ImportedLabourers  int64     `json:"imported_labourers"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // SufficientPrice is Wakefield's artificial price floor on virgin land.
@@ -119,19 +127,11 @@ type SystematicColonisation struct {
 	LandSalesCompleted int64           `json:"land_sales_completed"`
 	LandFundPence      Pence           `json:"land_fund_pence"`
 	ImportedLabourers  int64           `json:"imported_labourers"`
-	// ReplacementYears is how many years it takes the land fund to ship in
-	// replacement labourers once a labourer buys himself out. The scheme
-	// keeps the wage market supplied only while labourers stay dependent at
-	// least this long; the effective minimum is 1 (#582, R-fa36e4).
+	// ReplacementYears is how many years it takes until others have followed
+	// to take the place of a labourer who leaves. A price is "sufficient" only
+	// relative to it (Ch. 33), so zero means unstated and no price can be
+	// judged sufficient.
 	ReplacementYears int64 `json:"replacement_years"`
-}
-
-// EffectiveReplacementYears returns ReplacementYears with the minimum of 1.
-func (s SystematicColonisation) EffectiveReplacementYears() int64 {
-	if s.ReplacementYears < 1 {
-		return 1
-	}
-	return s.ReplacementYears
 }
 
 var (
@@ -150,6 +150,15 @@ var (
 	// ErrDesiredAcresPositive is returned when desired acres is not
 	// strictly positive.
 	ErrDesiredAcresPositive = errors.New("simulation: desired acres must be positive")
+	// ErrReplacementYearsRequired is returned when a scheme does not state
+	// how long replacement labourers take to arrive.
+	ErrReplacementYearsRequired = errors.New("simulation: replacement_years must be positive: a price is sufficient only relative to the time until others follow")
+	// ErrNoSufficientPrice is returned when a land sale is recorded in a
+	// colony with no sufficient price in force.
+	ErrNoSufficientPrice = errors.New("simulation: no sufficient price is in force in this colony")
+	// ErrLandClosed is returned when a land sale is recorded in a colony with
+	// no land to sell.
+	ErrLandClosed = errors.New("simulation: no land is available in this colony")
 )
 
 // Validate checks the colonial market invariants.
@@ -208,13 +217,11 @@ func AnnualSavingsPence(market ColonialLabourMarket) Pence {
 //     savings rate assumption (half the colonial wage), and
 //     WakefieldSchemeApplied is set to true.
 //   - SurplusLabourExtractable is true when land is closed (!LandAvailable:
-//     labour has nowhere to walk off to), or when the scheme is applied and
-//     IndependenceYears >= scheme.EffectiveReplacementYears(): labourers
-//     stay dependent at least as long as replacements take to arrive. A
-//     one-pence ransom delays independence by a year at most, so it cannot
-//     keep the wage market supplied if replacements take five (Peel at Swan
-//     River, Ch. 33: 50,000 pounds of capital and 300 persons, all of whom
-//     left, is the case with no ransom at all).
+//     labour has nowhere to walk off to), or when the scheme states
+//     ReplacementYears and IndependenceYears >= ReplacementYears: the price
+//     keeps labourers from becoming landowners "until others had followed to
+//     take their place" (Ch. 33). With ReplacementYears unstated the price
+//     cannot be judged, and extraction is not reported.
 //
 // The function is pure: no I/O, no state outside the returned struct.
 func ColonialLabourRegulation(market ColonialLabourMarket, scheme SystematicColonisation) ColonialLabourMarket {
@@ -237,8 +244,11 @@ func ColonialLabourRegulation(market ColonialLabourMarket, scheme SystematicColo
 		years++
 	}
 	out.IndependenceYears = years
+	out.PricePerAcrePence = scheme.SufficientPrice.PricePerAcrePence
+	out.DesiredAcres = scheme.SufficientPrice.DesiredAcres
+	out.ReplacementYears = max(scheme.ReplacementYears, 0)
 	out.SurplusLabourExtractable = !market.LandAvailable ||
-		years >= scheme.EffectiveReplacementYears()
+		(scheme.ReplacementYears > 0 && years >= scheme.ReplacementYears)
 	return out
 }
 
@@ -285,4 +295,30 @@ func RecordLandSale(scheme SystematicColonisation) SystematicColonisation {
 	out.LandFundPence += scheme.SufficientPrice.Ransom()
 	out.ImportedLabourers++
 	return out
+}
+
+// RecordColonialLandSale records that one labourer of the market has bought
+// himself out at the sufficient price in force: the ransom joins the land
+// fund and a replacement is imported on it (see RecordLandSale). FreeLabourers
+// is unchanged, since one leaves and one arrives.
+func RecordColonialLandSale(market ColonialLabourMarket) (ColonialLabourMarket, error) {
+	if !market.LandAvailable {
+		return ColonialLabourMarket{}, ErrLandClosed
+	}
+	price := SufficientPrice{PricePerAcrePence: market.PricePerAcrePence, DesiredAcres: market.DesiredAcres}
+	if !market.WakefieldSchemeApplied || price.Ransom() <= 0 {
+		return ColonialLabourMarket{}, ErrNoSufficientPrice
+	}
+	scheme := RecordLandSale(SystematicColonisation{
+		Colony:             market.Colony,
+		SufficientPrice:    price,
+		LandSalesCompleted: market.LandSalesCompleted,
+		LandFundPence:      market.LandFundPence,
+		ImportedLabourers:  market.ImportedLabourers,
+	})
+	out := market
+	out.LandSalesCompleted = scheme.LandSalesCompleted
+	out.LandFundPence = scheme.LandFundPence
+	out.ImportedLabourers = scheme.ImportedLabourers
+	return out, nil
 }

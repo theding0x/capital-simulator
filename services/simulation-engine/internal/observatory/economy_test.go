@@ -362,7 +362,7 @@ func TestEconomyLongRunStaysInRange(t *testing.T) {
 			}
 			// At a wage of £10m nothing is accumulated, so the population does not grow. As
 			// seeded, rent has taken all surplus-value by about year 1,000 and growth ends.
-			if name != "extreme" && name != "as seeded" && e.abode.WorkerSupply != simulation.LondonWorkingPopulation {
+			if name != "extreme" && name != "as seeded" && e.abode.WorkerSupply != simulation.IllustrativeSocietyPopulation {
 				t.Errorf("supply = %d, want the ceiling", e.abode.WorkerSupply)
 			}
 			a := e.assess()

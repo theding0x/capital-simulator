@@ -11,15 +11,16 @@ const SocialWorkingDayMinutes = 600
 // an ever-diminishing proportion). Prevents the degenerate v→0 collapse.
 const maxMarginalCompositionBP = 9900
 
-// LondonWorkingPopulation caps the labouring population — the workers who can ever
-// queue at the factory gate. There can be no more workers at the gate than exist
-// in society as a whole: 2.5 million, the population of London around 1850, where
-// Marx began his study of capitalism. While capital is still drawing the
-// population into its orbit the supply grows with accumulation; once the whole of
-// society has been absorbed the supply can grow no further, and a rising organic
-// composition then swells the reserve army toward the whole population — the
-// relative surplus-population pressed against an absolute ceiling (Vol. I Ch. 25).
-const LondonWorkingPopulation = 2_500_000
+// IllustrativeSocietyPopulation caps the labouring population: no more workers
+// can queue at the factory gate than exist in society. The 2.5 million is an
+// ILLUSTRATIVE model ceiling, not a figure from Ch. 25 or any other text the
+// model follows. Nor does the reserve army depend on it: capital creates a
+// relative surplus-population "Independently of the limits of the actual
+// increase of population" (Vol. I Ch. 25 §3), here by repelling labour from the
+// old capital. When capital would hire more workers than there are, the wage is
+// bid up until v is absorbed and surplus-value falls (§1), so accumulation
+// slackens while repulsion goes on and releases workers again.
+const IllustrativeSocietyPopulation = 2_500_000
 
 // AbodeState is the evolving aggregate class relation beneath the field of
 // capitals — "the hidden abode of production, on whose threshold there hangs the
@@ -86,7 +87,7 @@ type AbodeReadout struct {
 	ReserveArmyCount       int64
 	ReserveArmyPressureBP  int64
 	EmployedCount          int64
-	WagePence              int64 // paid wage after reserve-army compression
+	WagePence              int64 // paid wage: pressed by the reserve army, or bid up when labour is short
 	TotalPopulation        int64 // society as a whole — the ceiling on workers at the gate
 }
 
@@ -127,16 +128,18 @@ func (a AbodeState) Readout() AbodeReadout {
 	oc := ComputeOrganicComposition(CapitalStock{ConstantCapital: a.ConstantPence, VariableCapital: a.VariablePence})
 	employed := ComputeLabourDemand(a.ConstantPence+a.VariablePence, oc, a.BaseWagePence)
 	reserve := ComputeReserveArmy(a.WorkerSupply, employed)
-	// Capital's demand for labour can outstrip the population, but no more workers
-	// can actually be employed than exist in society. Actual employment is the
-	// demand capped at the supply; the unmet demand is a labour shortage, not extra
-	// bodies. With the reserve already floored at zero, employed + reserve == supply.
 	actualEmployed := employed.Workers
-	if actualEmployed > a.WorkerSupply {
-		actualEmployed = a.WorkerSupply
-	}
 	pressure := reservePressureBP(reserve.Size, a.WorkerSupply)
 	wage := compressWage(a.BaseWagePence, pressure)
+	// No worker is counted who does not exist. Where v would hire more than the
+	// labouring population, the capitals bid for hands and the wage rises until v
+	// is absorbed (Vol. I Ch. 25 §1); rounded up, as in RunGeneralLaw.
+	if a.WorkerSupply > 0 && actualEmployed > a.WorkerSupply {
+		actualEmployed = a.WorkerSupply
+		wage = max(wage, (int64(a.VariablePence)+a.WorkerSupply-1)/a.WorkerSupply)
+	} else if a.WorkerSupply <= 0 {
+		actualEmployed = 0
+	}
 	// The hands add the same new value whatever they are paid, so v is the wages
 	// actually paid and s the rest: a wage pressed below the value of
 	// labour-power turns the difference into "a fund for the accumulation of
@@ -164,7 +167,7 @@ func (a AbodeState) Readout() AbodeReadout {
 		ReserveArmyPressureBP:  pressure,
 		EmployedCount:          actualEmployed,
 		WagePence:              wage,
-		TotalPopulation:        LondonWorkingPopulation,
+		TotalPopulation:        IllustrativeSocietyPopulation,
 	}
 }
 
@@ -222,12 +225,10 @@ func AdvanceGeneralLaw(s AbodeState) (AbodeState, GeneralLawPeriod) {
 		growthBP := (newTotal - oldTotal) * 10000 / oldTotal
 		next.WorkerSupply = s.WorkerSupply + s.WorkerSupply*growthBP/10000
 	}
-	// The labouring population cannot exceed society as a whole. Once capital has
-	// drawn the whole population into its orbit the supply stops growing; the rising
-	// composition then presses the relative surplus-population against this absolute
-	// ceiling — there are never more workers at the gate than exist in society.
-	if next.WorkerSupply > LondonWorkingPopulation {
-		next.WorkerSupply = LondonWorkingPopulation
+	// The labouring population stops growing at the model's ceiling. A shortage
+	// of hands then shows as a higher wage (Readout), not as extra bodies.
+	if next.WorkerSupply > IllustrativeSocietyPopulation {
+		next.WorkerSupply = IllustrativeSocietyPopulation
 	}
 
 	// The marginal composition climbs toward — but never reaches — full

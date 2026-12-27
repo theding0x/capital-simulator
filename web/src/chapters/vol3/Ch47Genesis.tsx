@@ -16,6 +16,15 @@ const STAGE_LABELS: Record<RentFormStage, string> = {
   4: "4 — Capitalist ground-rent",
 };
 
+const OUTCOME_LABELS: Record<OutcomeBranch, string> = {
+  capitalist_tenancy: "Capitalist tenancy",
+  peasant_freehold: "Peasant freehold",
+  "": "—",
+};
+
+// Money-rent forks into capitalist tenancy or peasant freehold (to_stage 0).
+const MONEY_RENT: RentFormStage = 3;
+
 export function Ch47Genesis() {
   const [forms, setForms] = useState<RentHistoricalForm[]>([]);
   const [transitions, setTransitions] = useState<HistoricalRentTransition[]>([]);
@@ -49,7 +58,9 @@ export function Ch47Genesis() {
   const [pRent, setPRent] = useState(3333);
   const [pProfit, setPProfit] = useState(1667);
   const [pWages, setPWages] = useState(5000);
-  const [pConflated, setPConflated] = useState(true);
+  const [pLandowner, setPLandowner] = useState("small-peasant");
+  const [pCapitalist, setPCapitalist] = useState("small-peasant");
+  const [pLabourer, setPLabourer] = useState("small-peasant");
   const [pError, setPError] = useState<string | null>(null);
   const [lastP, setLastP] = useState<SmallPeasantProduction | null>(null);
 
@@ -100,10 +111,10 @@ export function Ch47Genesis() {
     try {
       const result = await financeApi.createHistoricalRentTransition({
         from_stage: tFromStage,
-        to_stage: tToStage,
+        to_stage: tFromStage !== MONEY_RENT ? tToStage : tOutcome === "peasant_freehold" ? 0 : 4,
         preconditions: tPreconditions,
         driving_force: tDrivingForce,
-        outcome_branch: tOutcome,
+        outcome_branch: tFromStage === MONEY_RENT ? tOutcome : "",
       });
       setLastT(result);
       await refreshLists();
@@ -121,7 +132,9 @@ export function Ch47Genesis() {
         rent_component_bp: pRent,
         profit_component_bp: pProfit,
         wages_component_bp: pWages,
-        is_conflated: pConflated,
+        landowner_id: pLandowner,
+        capitalist_id: pCapitalist,
+        labourer_id: pLabourer,
       });
       setLastP(result);
       await refreshLists();
@@ -290,7 +303,8 @@ export function Ch47Genesis() {
         <p className="v3-ch47-subintro">
           Record a historical transition between rent forms. Transitions are progressive:
           from_stage &lt; to_stage. Each transition is driven by the dissolution of the
-          preconditions for the earlier form.
+          preconditions for the earlier form. Money-rent forks: it leads either to capitalist
+          ground-rent or to the peasant's freehold, after which no further rent form follows.
         </p>
         <div className="v3-ch47-form">
           <label>
@@ -304,17 +318,28 @@ export function Ch47Genesis() {
               ))}
             </select>
           </label>
-          <label>
-            To stage
-            <select
-              value={tToStage}
-              onChange={(e) => setTToStage(Number(e.target.value) as RentFormStage)}
-            >
-              {(Object.keys(STAGE_LABELS) as unknown as RentFormStage[]).map((k) => (
-                <option key={k} value={k}>{STAGE_LABELS[k]}</option>
-              ))}
-            </select>
-          </label>
+          {tFromStage !== MONEY_RENT && (
+            <label>
+              To stage
+              <select
+                value={tToStage}
+                onChange={(e) => setTToStage(Number(e.target.value) as RentFormStage)}
+              >
+                {(Object.keys(STAGE_LABELS) as unknown as RentFormStage[]).map((k) => (
+                  <option key={k} value={k}>{STAGE_LABELS[k]}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {tFromStage === MONEY_RENT && (
+            <label>
+              Outcome of money-rent
+              <select value={tOutcome} onChange={(e) => setTOutcome(e.target.value as OutcomeBranch)}>
+                <option value="capitalist_tenancy">Capitalist tenancy (to stage 4)</option>
+                <option value="peasant_freehold">Peasant freehold (no further rent form)</option>
+              </select>
+            </label>
+          )}
           <label>
             Preconditions
             <input
@@ -331,13 +356,6 @@ export function Ch47Genesis() {
               placeholder="e.g. development of commodity production"
             />
           </label>
-          <label>
-            Outcome branch
-            <select value={tOutcome} onChange={(e) => setTOutcome(e.target.value as OutcomeBranch)}>
-              <option value="capitalist_tenancy">Capitalist tenancy</option>
-              <option value="peasant_freehold">Peasant freehold</option>
-            </select>
-          </label>
         </div>
         <button className="v3-ch47-btn" onClick={handleCreateTransition}>
           Record transition
@@ -346,7 +364,8 @@ export function Ch47Genesis() {
         {lastT && (
           <div className="v3-ch47-preview">
             <strong>
-              Saved — {STAGE_LABELS[lastT.from_stage]} &rarr; {STAGE_LABELS[lastT.to_stage]}
+              Saved — {STAGE_LABELS[lastT.from_stage]} &rarr;{" "}
+              {lastT.to_stage === 0 ? "Peasant freehold" : STAGE_LABELS[lastT.to_stage]}
             </strong>
             <span className="v3-ch47-hint">ID: {lastT.id}</span>
           </div>
@@ -369,10 +388,10 @@ export function Ch47Genesis() {
                   <tr key={t.id}>
                     <td title={t.id}>{t.id.slice(0, 8)}&hellip;</td>
                     <td>{STAGE_LABELS[t.from_stage]}</td>
-                    <td>{STAGE_LABELS[t.to_stage]}</td>
+                    <td>{t.to_stage === 0 ? "No rent: freehold" : STAGE_LABELS[t.to_stage]}</td>
                     <td>{t.preconditions}</td>
                     <td>{t.driving_force}</td>
-                    <td>{t.outcome_branch}</td>
+                    <td>{OUTCOME_LABELS[t.outcome_branch]}</td>
                   </tr>
                 ))}
               </tbody>
@@ -387,7 +406,8 @@ export function Ch47Genesis() {
         <p className="v3-ch47-subintro">
           The small peasant proprietor is simultaneously labourer, capitalist, and landowner — rent,
           profit, and wages are conflated into one undifferentiated income. The server computes{" "}
-          <code>total_income_bp = rent + profit + wages</code>. The components are basis points of
+          <code>total_income_bp = rent + profit + wages</code> and marks the record conflated only
+          when landowner, capitalist and labourer are one person. The components are basis points of
           the peasant's total income and sum to 10000. Marx gives no peasant figures: the seed
           split (rent&nbsp;3333 + profit&nbsp;1667 + wages&nbsp;5000 = 10000, conflated) is
           illustrative.
@@ -427,13 +447,23 @@ export function Ch47Genesis() {
               computed total income = {pRent + pProfit + pWages}&nbsp;bp
             </span>
           </label>
-          <label className="v3-ch47-checkbox-label">
-            <input
-              type="checkbox"
-              checked={pConflated}
-              onChange={(e) => setPConflated(e.target.checked)}
-            />
-            Is conflated (rent/profit/wages undifferentiated)
+          <label>
+            Landowner ID
+            <input value={pLandowner} onChange={(e) => setPLandowner(e.target.value)} />
+          </label>
+          <label>
+            Capitalist ID
+            <input value={pCapitalist} onChange={(e) => setPCapitalist(e.target.value)} />
+          </label>
+          <label>
+            Labourer ID
+            <input value={pLabourer} onChange={(e) => setPLabourer(e.target.value)} />
+            <span className="v3-ch47-hint">
+              conflated:{" "}
+              {pLandowner !== "" && pLandowner === pCapitalist && pLandowner === pLabourer
+                ? "yes, one person in all three roles"
+                : "no, the roles are held by different parties"}
+            </span>
           </label>
         </div>
         <button className="v3-ch47-btn" onClick={handleCreatePeasant}>
@@ -457,6 +487,7 @@ export function Ch47Genesis() {
                 <tr>
                   <th>ID</th>
                   <th>Parcel</th>
+                  <th>Landowner / capitalist / labourer</th>
                   <th>Rent (bp)</th>
                   <th>Profit (bp)</th>
                   <th>Wages (bp)</th>
@@ -469,6 +500,9 @@ export function Ch47Genesis() {
                   <tr key={p.id}>
                     <td title={p.id}>{p.id.slice(0, 8)}&hellip;</td>
                     <td title={p.parcel_id}>{p.parcel_id.slice(0, 8)}&hellip;</td>
+                    <td>
+                      {[p.landowner_id, p.capitalist_id, p.labourer_id].map((id) => id || "—").join(" / ")}
+                    </td>
                     <td>{p.rent_component_bp}</td>
                     <td>{p.profit_component_bp}</td>
                     <td>{p.wages_component_bp}</td>

@@ -134,3 +134,35 @@ func CheckEnclosureWithinStage(stage HistoricalStage, linked []EnclosureEvent, n
 	}
 	return nil
 }
+
+// SeparationForStage is SeparationFromStage corrected by what Ch. 27 records:
+// for the linked events that state how many of those displaced became free
+// wage-labourers (NewProletarians > 0), the remainder is not counted among the
+// free proletarians. NewProletarians == 0 means the figure is not recorded;
+// those displaced, like the rest of the stage's expropriated, are all taken to
+// become proletarians.
+func SeparationForStage(h HistoricalStage, linked []EnclosureEvent, preCapitalistWorkers int64) (ProducerSeparation, error) {
+	sep, err := SeparationFromStage(h, preCapitalistWorkers)
+	if err != nil {
+		return ProducerSeparation{}, err
+	}
+	recorded := make([]EnclosureEvent, 0, len(linked))
+	for _, e := range linked {
+		if e.NewProletarians > 0 {
+			recorded = append(recorded, e)
+		}
+	}
+	t, err := TransitionFromEvents(recorded)
+	if err != nil {
+		return ProducerSeparation{}, err
+	}
+	episodes, err := SeparationFromTransition(t, preCapitalistWorkers)
+	if err != nil {
+		return ProducerSeparation{}, err
+	}
+	sep.FreeProletarians -= episodes.DisplacedWorkers - episodes.FreeProletarians
+	if err := sep.Validate(); err != nil {
+		return ProducerSeparation{}, err
+	}
+	return sep, nil
+}

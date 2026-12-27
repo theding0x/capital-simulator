@@ -187,7 +187,7 @@ function WageRotationToy() {
 
 // ── Widget 4 — Two-Department Flow Diagram ────────────────────────────────────
 
-function TwoDeptFlowDiagram() {
+export function TwoDeptFlowDiagram() {
   const [settlement, setSettlement] = useState<InterDepartmentSettlement | null>(null);
 
   useEffect(() => {

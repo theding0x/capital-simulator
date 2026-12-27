@@ -19,6 +19,19 @@ const DEFAULT_NEW_MARKET: CreateColonialLabourMarketInput = {
 
 const DEFAULT_PRICE_PENCE = 240;
 const DEFAULT_ACRES = 50;
+const DEFAULT_REPLACEMENT_YEARS = 5; // illustrative: Marx gives no figure
+
+// A price is sufficient only relative to the time until others follow.
+function verdict(m: ColonialLabourMarket): string {
+  if (!m.wakefield_scheme_applied) return "No sufficient price in force.";
+  if (m.land_available && m.replacement_years <= 0) {
+    return "Replacement period unstated: the price cannot be judged sufficient.";
+  }
+  if (!m.surplus_labour_extractable) {
+    return `Labourers leave before others follow (${m.replacement_years} yrs): the price is not sufficient.`;
+  }
+  return "Wage relation reproduced; land fund imports replacements.";
+}
 
 export function Ch33ModernColonisation() {
   const fmt = usePounds(PENCE_PER_POUND.PRE_DECIMAL);
@@ -34,6 +47,8 @@ export function Ch33ModernColonisation() {
 
   const [pricePence, setPricePence] = useState(DEFAULT_PRICE_PENCE);
   const [acres, setAcres] = useState(DEFAULT_ACRES);
+  const [replacementYears, setReplacementYears] = useState(DEFAULT_REPLACEMENT_YEARS);
+  const [selling, setSelling] = useState(false);
   const [regulating, setRegulating] = useState(false);
   const [regulateError, setRegulateError] = useState("");
 
@@ -93,12 +108,27 @@ export function Ch33ModernColonisation() {
           price_per_acre_pence: pricePence,
           desired_acres: acres,
         },
+        replacement_years: replacementYears,
       });
       await refresh();
     } catch (e) {
       setRegulateError(String(e));
     } finally {
       setRegulating(false);
+    }
+  }
+
+  async function handleLandSale() {
+    if (!selected) return;
+    setRegulateError("");
+    setSelling(true);
+    try {
+      await api.recordColonialLandSale(selected.id);
+      await refresh();
+    } catch (e) {
+      setRegulateError(String(e));
+    } finally {
+      setSelling(false);
     }
   }
 
@@ -203,6 +233,16 @@ export function Ch33ModernColonisation() {
                   onChange={(e) => setAcres(Number(e.target.value))}
                 />
               </div>
+              <div className="ch33-field">
+                <label htmlFor="replacement-years">Years until others follow</label>
+                <input
+                  id="replacement-years"
+                  type="number"
+                  min={1}
+                  value={replacementYears}
+                  onChange={(e) => setReplacementYears(Number(e.target.value))}
+                />
+              </div>
             </div>
             <div className="ch33-actions">
               <button
@@ -211,6 +251,13 @@ export function Ch33ModernColonisation() {
                 onClick={handleRegulate}
               >
                 {regulating ? "Applying…" : "Apply sufficient price"}
+              </button>
+              <button
+                type="button"
+                disabled={selling || !selected.land_available || selected.price_per_acre_pence <= 0}
+                onClick={handleLandSale}
+              >
+                {selling ? "Recording…" : "Record a land sale"}
               </button>
             </div>
             {regulateError && <div className="ch33-error">{regulateError}</div>}
@@ -231,11 +278,16 @@ export function Ch33ModernColonisation() {
                     ? `${selected.independence_years} yrs dependence`
                     : "—"}
                 </p>
-                <p className="ch33-row-meta">
-                  Wage relation reproduced; land fund imports replacements.
-                </p>
+                <p className="ch33-row-meta">{verdict(selected)}</p>
               </div>
             </div>
+            {selected.price_per_acre_pence > 0 && (
+              <div className="ch33-readout">
+                Land fund <strong>{fmt(selected.land_fund_pence)}</strong> from{" "}
+                <strong>{selected.land_sales_completed}</strong> land sales;{" "}
+                <strong>{selected.imported_labourers}</strong> replacement labourers imported.
+              </div>
+            )}
           </>
         ) : (
           <p className="ch33-row-meta">Select a colony to apply Wakefield's scheme.</p>

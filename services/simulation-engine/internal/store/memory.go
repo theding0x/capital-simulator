@@ -162,6 +162,16 @@ func NewMemory() *Memory {
 				Errors:      nil,
 			},
 			{
+				ID:          "5eed000000000000001901",
+				Concept:     "Tableau Économique",
+				Theorist:    "Quesnay",
+				EditionYear: 1758,
+				Anticipates: "constant_capital_reappearance",
+				Errors: []circulation.KnownEconomistError{
+					circulation.ErrorQuesnayProductiveSterileDivision,
+				},
+			},
+			{
 				ID:          "5eed000000000000001003",
 				Concept:     "fixed and circulating stock",
 				Theorist:    "Smith",
@@ -171,6 +181,36 @@ func NewMemory() *Memory {
 					circulation.ErrorSmithConflation,
 					circulation.ErrorSmithCirculationCapitalConflation,
 					circulation.ErrorSmithRevenueInCapital,
+					circulation.ErrorSmithRevenueDogma,
+					circulation.ErrorSmithValueProductConfusion,
+					circulation.ErrorSmithMissingConstantReplacement,
+					circulation.ErrorSmithLabourRegress,
+				},
+			},
+			// Ch. 11 and Ch. 19 rows, matching the MySQL reference data left by
+			// migrations 00043, 00056, 00104, 00105 and 00125. Rows are held
+			// in the MySQL order (edition year, then id).
+			{
+				ID:          "5eed000000000000001101",
+				Concept:     "fixed and circulating capital",
+				Theorist:    "Ricardo",
+				EditionYear: 1817,
+				Anticipates: "prices_of_production",
+				Errors: []circulation.KnownEconomistError{
+					circulation.ErrorRicardoDurabilityCollapse,
+					circulation.ErrorRicardoConflation,
+					circulation.ErrorRicardoFixedCapitalPriceExplanation,
+					circulation.ErrorRicardoMaterialCapitalOmitted,
+				},
+			},
+			{
+				ID:          "5eed000000000000001902",
+				Concept:     "reproduction and net revenue",
+				Theorist:    "Ricardo",
+				EditionYear: 1817,
+				Anticipates: "reproduction_incomplete",
+				Errors: []circulation.KnownEconomistError{
+					circulation.ErrorRicardoIncompleteReproduction,
 				},
 			},
 		},
@@ -847,6 +887,22 @@ func (m *Memory) RegulateColonialLabourMarket(_ context.Context, id simulation.C
 	regulated := simulation.ColonialLabourRegulation(cur, scheme)
 	m.colonialMarkets[id] = regulated
 	return regulated, nil
+}
+
+// RecordColonialLandSale records one land sale under the Memory mutex.
+func (m *Memory) RecordColonialLandSale(_ context.Context, id simulation.ColonialLabourMarketID) (simulation.ColonialLabourMarket, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.colonialMarkets[id]
+	if !ok {
+		return simulation.ColonialLabourMarket{}, ErrNotFound
+	}
+	sold, err := simulation.RecordColonialLandSale(cur)
+	if err != nil {
+		return simulation.ColonialLabourMarket{}, err
+	}
+	m.colonialMarkets[id] = sold
+	return sold, nil
 }
 
 // --- Vol. II Ch. 2 — ProductiveCircuitStore ---

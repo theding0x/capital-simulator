@@ -5,7 +5,8 @@ import (
 )
 
 // Ch. 33 — The Modern Theory of Colonisation.
-// Fixtures drawn from Marx's actual cases: Mr. Peel at Swan River
+// Cases drawn from Marx (wages, land prices, acreages and years are
+// illustrative: the chapter gives only £50,000 and 300 persons): Mr. Peel at Swan River
 // (300 working-class persons, £50,000 capital), Wakefield's "sufficient
 // price" of land, and the systematic colonisation scheme.
 
@@ -72,7 +73,7 @@ func TestSufficientPrice_Ransom(t *testing.T) {
 		want  Pence
 	}{
 		{
-			name:  "60 acres at 240d = 14400d (Wakefield's £60 ransom)",
+			name:  "60 acres at 240d = 14400d (illustrative)",
 			price: SufficientPrice{PricePerAcrePence: 240, DesiredAcres: 60},
 			want:  14400,
 		},
@@ -147,6 +148,7 @@ func TestColonialLabourRegulation_SufficientPriceExtendsIndependence(t *testing.
 			PricePerAcrePence: 240,
 			DesiredAcres:      50,
 		},
+		ReplacementYears: 5, // illustrative
 	}
 
 	out := ColonialLabourRegulation(market, scheme)
@@ -168,9 +170,8 @@ func TestColonialLabourRegulation_SufficientPriceExtendsIndependence(t *testing.
 func TestColonialLabourRegulation_TenfoldPriceTenfoldDependence(t *testing.T) {
 	t.Parallel()
 	// At normal wages a worker buys land in 5 years; raising the
-	// sufficient price tenfold should extend dependence to 50 years —
-	// the comparison Marx draws in the chapter between Wakefield's
-	// scheme and unregulated colonisation.
+	// sufficient price tenfold should extend dependence to 50 years. All
+	// figures are illustrative: the chapter gives no wage, price or years.
 	market := ColonialLabourMarket{
 		Colony:          "Test",
 		FreeLabourers:   100,
@@ -222,11 +223,14 @@ func TestColonialLabourRegulation_ReplacementYears(t *testing.T) {
 			t.Fatal("a one-year dependence cannot cover a five-year replacement lag")
 		}
 	})
-	t.Run("one-pence ransom with default replacement years: true", func(t *testing.T) {
+	t.Run("replacement period unstated: no price is judged sufficient", func(t *testing.T) {
 		t.Parallel()
-		scheme := SystematicColonisation{SufficientPrice: SufficientPrice{PricePerAcrePence: 1, DesiredAcres: 1}}
-		if out := ColonialLabourRegulation(open, scheme); !out.SurplusLabourExtractable {
-			t.Fatal("replacement years default to the minimum of 1: want true")
+		for _, perAcre := range []Pence{1, 240, 240000} {
+			scheme := SystematicColonisation{SufficientPrice: SufficientPrice{PricePerAcrePence: perAcre, DesiredAcres: 50}}
+			out := ColonialLabourRegulation(open, scheme)
+			if out.SurplusLabourExtractable || out.ReplacementYears != 0 || !out.WakefieldSchemeApplied {
+				t.Fatalf("price %d: want applied, unstated and not extractable, got %+v", perAcre, out)
+			}
 		}
 	})
 	t.Run("sufficient price spanning the replacement lag: true", func(t *testing.T) {
@@ -252,13 +256,47 @@ func TestColonialLabourRegulation_ReplacementYears(t *testing.T) {
 	})
 }
 
-func TestSystematicColonisation_EffectiveReplacementYears(t *testing.T) {
+// Ch. 33: each labourer who buys himself out "would, by purchasing land,
+// provide a fund for bringing fresh labour to the colony". Figures are
+// illustrative.
+func TestRecordColonialLandSale(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[int64]int64{-3: 1, 0: 1, 1: 1, 7: 7} {
-		if got := (SystematicColonisation{ReplacementYears: in}).EffectiveReplacementYears(); got != want {
-			t.Errorf("ReplacementYears %d: got %d, want %d", in, got, want)
+	open := ColonialLabourMarket{Colony: "South Australia", FreeLabourers: 5000, AnnualWagePence: 4800, LandAvailable: true}
+	regulated := ColonialLabourRegulation(open, SystematicColonisation{
+		SufficientPrice:  SufficientPrice{PricePerAcrePence: 240, DesiredAcres: 50},
+		ReplacementYears: 5,
+	})
+
+	t.Run("fund grows by the ransom with each sale", func(t *testing.T) {
+		t.Parallel()
+		m := regulated
+		for i := int64(1); i <= 3; i++ {
+			var err error
+			if m, err = RecordColonialLandSale(m); err != nil {
+				t.Fatalf("sale %d: %v", i, err)
+			}
+			if m.LandSalesCompleted != i || m.ImportedLabourers != i || m.LandFundPence != Pence(12000*i) {
+				t.Fatalf("sale %d: got %+v", i, m)
+			}
 		}
-	}
+		if m.FreeLabourers != open.FreeLabourers {
+			t.Errorf("FreeLabourers = %d, want %d", m.FreeLabourers, open.FreeLabourers)
+		}
+	})
+	t.Run("no sufficient price", func(t *testing.T) {
+		t.Parallel()
+		if _, err := RecordColonialLandSale(open); err != ErrNoSufficientPrice {
+			t.Fatalf("want ErrNoSufficientPrice, got %v", err)
+		}
+	})
+	t.Run("land closed", func(t *testing.T) {
+		t.Parallel()
+		m := regulated
+		m.LandAvailable = false
+		if _, err := RecordColonialLandSale(m); err != ErrLandClosed {
+			t.Fatalf("want ErrLandClosed, got %v", err)
+		}
+	})
 }
 
 func TestComputeWageWorkerIndependence_ReachesIndependence(t *testing.T) {

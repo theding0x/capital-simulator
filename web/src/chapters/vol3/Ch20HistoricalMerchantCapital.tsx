@@ -26,11 +26,13 @@ const PROFIT_SOURCE_OPTIONS = [
 const ALL_STAGES: DevelopmentStage[] = [1, 2, 3];
 
 // Seed fixtures illustrating the inverse-development law (invariant 2):
-// SubordinationIndex rises with Stage.
+// SubordinationIndex rises between stages. Venice, Genoa and the Dutch are all
+// pre-capitalist: Ch. 20 groups them where "merchant's capital is in its pure
+// form". The indices are ordinal-illustrative.
 const SEED_EXEMPLARS = [
   { name: "Venice carrying trade",              stage: 1 as DevelopmentStage, profit_source: "unequal_exchange",       wage_labour: false, subordination_index: 500  },
   { name: "Genoa merchant republic",            stage: 1 as DevelopmentStage, profit_source: "monopoly_trade",         wage_labour: false, subordination_index: 800  },
-  { name: "Dutch carrying trade",               stage: 2 as DevelopmentStage, profit_source: "carrying_monopoly",      wage_labour: false, subordination_index: 3000 },
+  { name: "Dutch carrying trade",               stage: 1 as DevelopmentStage, profit_source: "carrying_monopoly",      wage_labour: false, subordination_index: 1000 },
   { name: "Subordination under industrial capital", stage: 3 as DevelopmentStage, profit_source: "industrial_subordination", wage_labour: true, subordination_index: 7000 },
 ];
 

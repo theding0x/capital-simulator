@@ -76,7 +76,9 @@ type createHistoricalRentTransitionRequest struct {
 	ToStage       int    `json:"to_stage"`
 	Preconditions string `json:"preconditions"`
 	DrivingForce  string `json:"driving_force"`
-	// OutcomeBranch is capitalist_tenancy (default) or peasant_freehold.
+	// OutcomeBranch is set only for the ways out of money-rent:
+	// capitalist_tenancy (to_stage 4; the default there) or peasant_freehold
+	// (to_stage 0, no further rent form).
 	OutcomeBranch string `json:"outcome_branch"`
 }
 
@@ -88,25 +90,13 @@ func (h *Handler) CreateHistoricalRentTransition(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !rent.RentFormStage(req.FromStage).IsValid() {
-		writeError(w, http.StatusUnprocessableEntity, "from_stage is not a valid RentFormStage")
-		return
-	}
-	if !rent.RentFormStage(req.ToStage).IsValid() {
-		writeError(w, http.StatusUnprocessableEntity, "to_stage is not a valid RentFormStage")
-		return
-	}
-	if req.FromStage >= req.ToStage {
-		writeError(w, http.StatusUnprocessableEntity, "from_stage must be less than to_stage")
-		return
-	}
 	rec := rent.HistoricalRentTransition{
 		FromStage:     rent.RentFormStage(req.FromStage),
 		ToStage:       rent.RentFormStage(req.ToStage),
 		Preconditions: req.Preconditions,
 		DrivingForce:  req.DrivingForce,
 		OutcomeBranch: req.OutcomeBranch,
-	}
+	}.WithDefaultOutcome()
 	if err := rec.Validate(); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -135,12 +125,13 @@ func (h *Handler) ListHistoricalRentTransitions(w http.ResponseWriter, r *http.R
 }
 
 // createSmallPeasantProductionRequest is the body for POST /v1/rent/small-peasant-productions.
+// total_income_bp and is_conflated are derived by the server.
 type createSmallPeasantProductionRequest struct {
 	ParcelID          string `json:"parcel_id"`
 	RentComponentBP   int64  `json:"rent_component_bp"`
 	ProfitComponentBP int64  `json:"profit_component_bp"`
 	WagesComponentBP  int64  `json:"wages_component_bp"`
-	IsConflated       bool   `json:"is_conflated"`
+	rent.ThreeClassSeparation
 }
 
 // CreateSmallPeasantProduction handles POST /v1/rent/small-peasant-productions.
@@ -155,26 +146,18 @@ func (h *Handler) CreateSmallPeasantProduction(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusUnprocessableEntity, "parcel_id must not be empty")
 		return
 	}
-	if req.RentComponentBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "rent_component_bp must be >= 0")
-		return
-	}
-	if req.ProfitComponentBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "profit_component_bp must be >= 0")
-		return
-	}
-	if req.WagesComponentBP < 0 {
-		writeError(w, http.StatusUnprocessableEntity, "wages_component_bp must be >= 0")
-		return
-	}
-	total := rent.ComputeTotalIncome(req.RentComponentBP, req.ProfitComponentBP, req.WagesComponentBP)
 	rec := rent.SmallPeasantProduction{
-		ParcelID:          req.ParcelID,
-		TotalIncomeBP:     total,
-		RentComponentBP:   req.RentComponentBP,
-		ProfitComponentBP: req.ProfitComponentBP,
-		WagesComponentBP:  req.WagesComponentBP,
-		IsConflated:       req.IsConflated,
+		ParcelID:             req.ParcelID,
+		ThreeClassSeparation: req.ThreeClassSeparation,
+		TotalIncomeBP:        rent.ComputeTotalIncome(req.RentComponentBP, req.ProfitComponentBP, req.WagesComponentBP),
+		RentComponentBP:      req.RentComponentBP,
+		ProfitComponentBP:    req.ProfitComponentBP,
+		WagesComponentBP:     req.WagesComponentBP,
+		IsConflated:          req.Conflated(),
+	}
+	if err := rec.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	saved, err := h.Store.CreateSmallPeasantProduction(r.Context(), rec)
 	if err != nil {

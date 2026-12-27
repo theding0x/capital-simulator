@@ -84,22 +84,22 @@ func TestEnclosure_AcreConservation(t *testing.T) {
 }
 
 // Aggregation invariant: the proletariat the transition produces is the sum of
-// the proletarians each episode produced. Three canonical English waves: 15th-c.
-// gentry enclosures, the Parliamentary enclosures 1760–1820, and Sutherland.
+// the proletarians each episode produced. All magnitudes are ILLUSTRATIVE except
+// Sutherland's 15,000 dispossessed; the text gives no proletarian count for it.
 func TestAgrarianTransition_TotalIsSumOfEpisodes(t *testing.T) {
 	t.Parallel()
 
 	episodes := []simulation.ExpropriationEpisode{
 		{Period: "1450–1540", PeasantsDispossessed: 40000, NewProletarians: 30000},
 		{Period: "1760–1820", PeasantsDispossessed: 150000, NewProletarians: 120000},
-		{Period: "1814–1820", PeasantsDispossessed: 15000, NewProletarians: 15000},
+		{Period: "1814–1820", PeasantsDispossessed: 15000},
 	}
 
 	t.Run("total equal to the sum is valid", func(t *testing.T) {
 		t.Parallel()
-		tr := simulation.AgrarianTransition{Episodes: episodes, TotalProletarians: 165000}
-		if got := tr.SumNewProletarians(); got != 165000 {
-			t.Fatalf("SumNewProletarians() = %d, want 165000", got)
+		tr := simulation.AgrarianTransition{Episodes: episodes, TotalProletarians: 150000}
+		if got := tr.SumNewProletarians(); got != 150000 {
+			t.Fatalf("SumNewProletarians() = %d, want 150000", got)
 		}
 		if err := tr.Validate(); err != nil {
 			t.Fatalf("unexpected error: %v", err)

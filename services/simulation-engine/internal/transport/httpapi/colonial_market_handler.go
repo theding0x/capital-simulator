@@ -28,6 +28,12 @@ type colonialMarketResponse struct {
 	WakefieldSchemeApplied   bool   `json:"wakefield_scheme_applied"`
 	IndependenceYears        int64  `json:"independence_years"`
 	SurplusLabourExtractable bool   `json:"surplus_labour_extractable"`
+	PricePerAcrePence        int64  `json:"price_per_acre_pence"`
+	DesiredAcres             int64  `json:"desired_acres"`
+	ReplacementYears         int64  `json:"replacement_years"`
+	LandSalesCompleted       int64  `json:"land_sales_completed"`
+	LandFundPence            int64  `json:"land_fund_pence"`
+	ImportedLabourers        int64  `json:"imported_labourers"`
 	CreatedAt                string `json:"created_at,omitempty"`
 }
 
@@ -38,9 +44,10 @@ type sufficientPriceRequest struct {
 
 type regulateRequest struct {
 	SufficientPrice sufficientPriceRequest `json:"sufficient_price"`
-	// ReplacementYears is the lag before the land fund ships in replacement
-	// labourers; the effective minimum is 1 (#582, R-fa36e4).
-	ReplacementYears int64 `json:"replacement_years,omitempty"`
+	// ReplacementYears is how long until others follow to take a departing
+	// labourer's place. Required: without it no price can be called
+	// sufficient (Ch. 33).
+	ReplacementYears int64 `json:"replacement_years"`
 }
 
 type independenceRequest struct {
@@ -68,6 +75,12 @@ func toColonialMarketResponse(m simulation.ColonialLabourMarket) colonialMarketR
 		WakefieldSchemeApplied:   m.WakefieldSchemeApplied,
 		IndependenceYears:        m.IndependenceYears,
 		SurplusLabourExtractable: m.SurplusLabourExtractable,
+		PricePerAcrePence:        int64(m.PricePerAcrePence),
+		DesiredAcres:             m.DesiredAcres,
+		ReplacementYears:         m.ReplacementYears,
+		LandSalesCompleted:       m.LandSalesCompleted,
+		LandFundPence:            int64(m.LandFundPence),
+		ImportedLabourers:        m.ImportedLabourers,
 	}
 	if !m.CreatedAt.IsZero() {
 		resp.CreatedAt = m.CreatedAt.Format(time.RFC3339Nano)
@@ -167,8 +180,8 @@ func (h *Handler) RegulateColonialMarket(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.ReplacementYears < 0 {
-		writeError(w, http.StatusBadRequest, "replacement_years cannot be negative")
+	if req.ReplacementYears < 1 {
+		writeError(w, http.StatusBadRequest, simulation.ErrReplacementYearsRequired.Error())
 		return
 	}
 	scheme := simulation.SystematicColonisation{
@@ -185,6 +198,31 @@ func (h *Handler) RegulateColonialMarket(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, toColonialMarketResponse(updated))
+}
+
+// RecordColonialLandSale handles POST /v1/colonial-markets/{id}/land-sales.
+// One labourer buys himself out at the sufficient price in force; the ransom
+// is added to the land fund, which imports his replacement. 409 where no
+// price is in force or no land is open.
+func (h *Handler) RecordColonialLandSale(w http.ResponseWriter, r *http.Request) {
+	id := simulation.ColonialLabourMarketID(r.PathValue("id"))
+	if id.IsZero() {
+		writeError(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	market, err := h.ColonialMarkets.RecordColonialLandSale(r.Context(), id)
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			writeError(w, http.StatusNotFound, "colonial market not found")
+		case errors.Is(err, simulation.ErrNoSufficientPrice), errors.Is(err, simulation.ErrLandClosed):
+			writeError(w, http.StatusConflict, err.Error())
+		default:
+			h.writeServerError(w, err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, toColonialMarketResponse(market))
 }
 
 // ComputeIndependence handles POST /v1/colonial-markets/{id}/independence.

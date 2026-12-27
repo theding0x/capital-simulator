@@ -237,7 +237,12 @@ func (h *Handler) SeedScenarioFromStage(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "wage_pence cannot be negative")
 		return
 	}
-	separation, err := simulation.SeparationFromStage(stage, req.PreCapitalistWorkers)
+	enclosures, err := h.enclosureEventsForStage(r.Context(), stage.ID)
+	if err != nil {
+		h.writeServerError(w, err)
+		return
+	}
+	separation, err := simulation.SeparationForStage(stage, enclosures, req.PreCapitalistWorkers)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -248,11 +253,6 @@ func (h *Handler) SeedScenarioFromStage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	reconciliation, err := h.stageGenesisReconciliation(r.Context(), stage)
-	if err != nil {
-		h.writeServerError(w, err)
-		return
-	}
-	enclosures, err := h.enclosureEventsForStage(r.Context(), stage.ID)
 	if err != nil {
 		h.writeServerError(w, err)
 		return
@@ -303,7 +303,7 @@ func (h *Handler) SeedScenarioFromStage(w http.ResponseWriter, r *http.Request) 
 // resulting labour market), otherwise from composition_ratio.
 func seedStageCapital(stage simulation.HistoricalStage, sep simulation.ProducerSeparation, req seedScenarioRequest) (simulation.CapitalStock, *labourMarketDTO, error) {
 	if req.WagePence <= 0 {
-		seeded, err := simulation.SeedCapitalStock(stage, req.CompositionRatio)
+		seeded, err := simulation.SeedCapitalStock(stage, sep, req.CompositionRatio)
 		return seeded, nil, err
 	}
 	seeded := simulation.SeedCapitalStockByWage(stage, sep.FreeProletarians, req.WagePence)

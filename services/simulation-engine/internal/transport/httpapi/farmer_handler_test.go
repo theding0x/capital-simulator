@@ -244,7 +244,7 @@ func TestComputeRealRent_BadJSON(t *testing.T) {
 }
 
 // Ch. 29 l.21 / fn l.27: Harrison's 960-pence old rent with prices doubled
-// loses 960 of real value; the 600-pence wage bill is illustrative.
+// loses half its real value (480); the 600-pence wage bill is illustrative.
 func TestComputeRealRent_Windfall(t *testing.T) {
 	t.Parallel()
 	h, _ := newFarmerHandler(t)
@@ -267,8 +267,8 @@ func TestComputeRealRent_Windfall(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Windfall.RentErosion != 960 || resp.Windfall.WageErosion != 600 || resp.Windfall.Total != 1560 {
-		t.Fatalf("want 960/600/1560, got %+v", resp.Windfall)
+	if resp.Windfall.RentErosion != 480 || resp.Windfall.WageErosion != 300 || resp.Windfall.Total != 780 {
+		t.Fatalf("want 480/300/780, got %+v", resp.Windfall)
 	}
 }
 

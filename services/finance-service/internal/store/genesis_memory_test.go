@@ -4,7 +4,7 @@
 // Fixtures drawn from Marx, Capital Vol. III Ch. 47:
 //   - RentHistoricalForm stage 1: labour-rent, Normandy 10th–13th c.
 //   - HistoricalRentTransition: labour-rent → product-rent (stage 1→2).
-//   - SmallPeasantProduction: conflated income; TotalIncomeBP = 2+1+3 = 6 bp.
+//   - SmallPeasantProduction: conflated income; components in bp of total income (illustrative).
 package store
 
 import (
@@ -247,14 +247,15 @@ func TestMemory_Ch47_CreateSmallPeasantProduction_RoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	// Marx Ch. 47: the small peasant proprietor who is simultaneously labourer,
-	// capitalist, and landowner — rent=2, profit=1, wages=3 → total=6 bp.
+	// capitalist, and landowner — illustrative split of 10000 bp.
 	rec := rent.SmallPeasantProduction{
-		ParcelID:          "normandy-peasant-plot",
-		RentComponentBP:   2,
-		ProfitComponentBP: 1,
-		WagesComponentBP:  3,
-		TotalIncomeBP:     6,
-		IsConflated:       true,
+		ParcelID:             "normandy-peasant-plot",
+		ThreeClassSeparation: rent.ThreeClassSeparation{LandownerID: "peasant", CapitalistID: "peasant", LabourerID: "peasant"},
+		RentComponentBP:      3333,
+		ProfitComponentBP:    1667,
+		WagesComponentBP:     5000,
+		TotalIncomeBP:        10000,
+		IsConflated:          true,
 	}
 	saved, err := m.CreateSmallPeasantProduction(ctx, rec)
 	if err != nil {
@@ -269,8 +270,11 @@ func TestMemory_Ch47_CreateSmallPeasantProduction_RoundTrip(t *testing.T) {
 	if saved.IsConflated != true {
 		t.Errorf("IsConflated = %v, want true", saved.IsConflated)
 	}
-	if saved.TotalIncomeBP != 6 {
-		t.Errorf("TotalIncomeBP = %d, want 6", saved.TotalIncomeBP)
+	if saved.TotalIncomeBP != 10000 {
+		t.Errorf("TotalIncomeBP = %d, want 10000", saved.TotalIncomeBP)
+	}
+	if saved.LandownerID != "peasant" {
+		t.Errorf("LandownerID = %q, want peasant", saved.LandownerID)
 	}
 }
 

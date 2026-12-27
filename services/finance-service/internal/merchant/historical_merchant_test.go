@@ -375,6 +375,45 @@ func TestNewInverseDevelopmentRelation_EqualIndices(t *testing.T) {
 	}
 }
 
+// TestNewInverseDevelopmentRelation_SameStage supplies the three stage-1 seed
+// rows (Venice 500, Genoa 800, Dutch 1000; migration 00143) newest first beside
+// the subordinated row. Contemporaries of one stage do not test the law.
+func TestNewInverseDevelopmentRelation_SameStage(t *testing.T) {
+	t.Parallel()
+
+	rel, err := NewInverseDevelopmentRelation([]StagePoint{
+		{Stage: StageSubordinated, Index: 7000},
+		{Stage: StagePreCapitalist, Index: 1000},
+		{Stage: StagePreCapitalist, Index: 800},
+		{Stage: StagePreCapitalist, Index: 500},
+	})
+	if err != nil {
+		t.Fatalf("NewInverseDevelopmentRelation: %v", err)
+	}
+	if !rel.Monotonic {
+		t.Errorf("Monotonic = false, want true: %v", rel.SubordinationIndices)
+	}
+}
+
+// TestNewInverseDevelopmentRelation_OverlappingStages: any earlier-stage record
+// at or above a later-stage one breaks the law.
+func TestNewInverseDevelopmentRelation_OverlappingStages(t *testing.T) {
+	t.Parallel()
+
+	rel, err := NewInverseDevelopmentRelation([]StagePoint{
+		{Stage: StagePreCapitalist, Index: 500},
+		{Stage: StagePreCapitalist, Index: 4000},
+		{Stage: StageTransition, Index: 3000},
+		{Stage: StageTransition, Index: 6000},
+	})
+	if err != nil {
+		t.Fatalf("NewInverseDevelopmentRelation: %v", err)
+	}
+	if rel.Monotonic {
+		t.Errorf("Monotonic = true, want false: %v", rel.SubordinationIndices)
+	}
+}
+
 // TestNewInverseDevelopmentRelation_InvalidStage asserts ErrInvalidDevelopmentStage
 // is returned when a point carries stage 0.
 func TestNewInverseDevelopmentRelation_InvalidStage(t *testing.T) {

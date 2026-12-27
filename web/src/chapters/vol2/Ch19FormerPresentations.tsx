@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
-import type { EconomistAttribution, KnownEconomistError } from "../../types";
-import { api } from "../../api";
+import type {
+  EconomistAttribution,
+  KnownEconomistError,
+  RealisationPuzzle,
+} from "../../types";
+import { api, surplusCirculationApi } from "../../api";
+import { TwoDeptFlowDiagram } from "./Ch18RoleOfMoneyCapital";
 import "./Ch19FormerPresentations.css";
 
 // Vol. II Ch. 19 — Former Presentations of the Subject.
@@ -285,6 +290,159 @@ function HistoricalErrorsView({
   );
 }
 
+// A schematic of the Tableau's class flows, without magnitudes: Ch. 19 §I
+// gives none. The text names the farmers as the productive class and speaks of
+// three classes; "sterile class" is Quesnay's own term for manufacture.
+const TABLEAU_FLOWS: { from: string; to: string; what: string }[] = [
+  { from: "Farmers", to: "Proprietors", what: "money paid as rent" },
+  { from: "Proprietors", to: "Farmers", what: "money for food" },
+  { from: "Proprietors", to: "Sterile class", what: "money for manufactures" },
+  { from: "Sterile class", to: "Farmers", what: "money for food and raw materials" },
+  { from: "Farmers", to: "Sterile class", what: "money for manufactures" },
+];
+
+function TableauDiagram() {
+  return (
+    <div className="ch19-tableau-box">
+      <p className="ch19-box-title">Quesnay's Tableau Économique (simplified)</p>
+      <div className="ch19-tableau-classes">
+        <span className="ch19-tableau-class">Farmers (productive)</span>
+        <span className="ch19-tableau-class">Proprietors</span>
+        <span className="ch19-tableau-class">Sterile class</span>
+      </div>
+      <ul className="ch19-tableau-flows">
+        {TABLEAU_FLOWS.map((f) => (
+          <li key={`${f.from}-${f.to}`}>
+            <strong>{f.from}</strong> → <strong>{f.to}</strong>: {f.what}
+          </li>
+        ))}
+        <li>
+          <strong>Farmers</strong> ↺ part of the product does not circulate and
+          resumes service as constant capital.
+        </li>
+      </ul>
+      <p className="ch19-dogma-note">
+        A schematic of the class flows only; Ch. 19 gives no magnitudes for the
+        Tableau.
+      </p>
+    </div>
+  );
+}
+
+function TableauComparison() {
+  return (
+    <section className="ch19-comparison">
+      <h3>Tableau Économique beside the Two Departments</h3>
+      <div className="ch19-comparison-row">
+        <TableauDiagram />
+        <TwoDeptFlowDiagram />
+      </div>
+    </section>
+  );
+}
+
+// The figures are Marx's from Ch. 17 (a capital of £5,000, £4,000 of it in
+// means of production, and £1,000 of surplus-value), used here to show what
+// Smith's formula leaves out. Ch. 19 itself gives no numbers.
+function MissingConstantExample() {
+  const c = 4000;
+  const v = 1000;
+  const s = 1000;
+  const pounds = (n: number) => "£" + n.toLocaleString("en-GB");
+  return (
+    <section className="ch19-worked">
+      <h3>Worked Example: the Missing Constant Capital</h3>
+      <table className="ch19-worked-table">
+        <thead>
+          <tr>
+            <th>Part of the product</th>
+            <th>Value</th>
+            <th>In v + p + r?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="ch19-worked-missing">
+            <td>Replacement of means of production (c)</td>
+            <td>{pounds(c)}</td>
+            <td>Missing</td>
+          </tr>
+          <tr>
+            <td>Wages (v)</td>
+            <td>{pounds(v)}</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td>Profit and rent (p + r = s)</td>
+            <td>{pounds(s)}</td>
+            <td>Yes</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="ch19-dogma-note">
+        The product is worth {pounds(c + v + s)}. Revenue accounts for{" "}
+        {pounds(v + s)}; the remaining {pounds(c)}, which must replace the means
+        of production consumed, has no place in the formula. Figures: Capital
+        Vol. II, Ch. 17.
+      </p>
+    </section>
+  );
+}
+
+function RicardoSection() {
+  return (
+    <section className="ch19-ricardo">
+      <h3>Ricardo's Partial Improvement</h3>
+      <p className="ch19-dogma-note">
+        Ricardo takes the magnitude of value as given and then splits it into its
+        revenue parts, where Smith frequently deduces the magnitude from the sum
+        of the parts. He still resolves price into wages and surplus-value, so
+        the replacement of constant capital stays unexplained. The constructive
+        resolution is the two-department scheme of Chs. 20–21.
+      </p>
+    </section>
+  );
+}
+
+// Editorial summaries of how each writer stands to Ch. 17's question; none of
+// them is a quotation from Marx.
+const PUZZLE_REFRAMINGS: { theorist: string; reframing: string }[] = [
+  {
+    theorist: "Quesnay",
+    reframing:
+      "Poses realisation as a social movement between classes, not as a string of individual sales, so the money is followed round the whole circuit.",
+  },
+  {
+    theorist: "Smith",
+    reframing:
+      "By resolving the whole product into revenue, leaves no sale that replaces constant capital, so only the realisation of v + s can even be asked about.",
+  },
+  {
+    theorist: "Ricardo",
+    reframing:
+      "Keeps Smith's resolution into wages and surplus-value and so inherits the same gap.",
+  },
+];
+
+function ConnectThePuzzle({ puzzles }: { puzzles: RealisationPuzzle[] }) {
+  return (
+    <section className="ch19-puzzle">
+      <h3>Connect the Puzzle</h3>
+      {puzzles.map((p) => (
+        <p key={p.surplus_circulation_id} className="ch19-dogma-note">
+          {p.puzzle_statement}
+        </p>
+      ))}
+      <ul className="ch19-tableau-flows">
+        {PUZZLE_REFRAMINGS.map((r) => (
+          <li key={r.theorist}>
+            <strong>{r.theorist}.</strong> {r.reframing}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // Every quote below is verbatim from the vault copy of the chapter text
 // (03-Resources/Capital Reference/marx-engels/1885/capital-volume-ii/texts/
 // 19-35-former-presentations-of-the-subject.md), cited to its section. The
@@ -314,6 +472,7 @@ const QUOTES: { text: string; citation: string }[] = [
 
 export function Ch19FormerPresentations() {
   const [attributions, setAttributions] = useState<EconomistAttribution[]>([]);
+  const [puzzles, setPuzzles] = useState<RealisationPuzzle[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -327,6 +486,10 @@ export function Ch19FormerPresentations() {
         )
       )
       .finally(() => setLoading(false));
+    surplusCirculationApi
+      .realisationPuzzles()
+      .then((r) => setPuzzles(r.items ?? []))
+      .catch(() => setPuzzles([]));
   }, []);
 
   if (loading) return <p className="ch19-loading">Loading…</p>;
@@ -335,8 +498,12 @@ export function Ch19FormerPresentations() {
   return (
     <div className="ch19-panel">
       <GenealogyDiagram />
+      <TableauComparison />
       <SmithRevenueDogmaView attributions={attributions} />
+      <MissingConstantExample />
       <HistoricalErrorsView attributions={attributions} />
+      <RicardoSection />
+      <ConnectThePuzzle puzzles={puzzles} />
       <section className="ch19-quotes">
         <h3>From the Chapter</h3>
         {QUOTES.map((q, i) => (

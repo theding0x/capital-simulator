@@ -17,7 +17,7 @@ export function ReserveArmy({ abode }: { abode: AbodeReadout }) {
         <div className="reserve-eyebrow">The industrial reserve army</div>
         <div className="reserve-meta">
           <span className="num">{count.toLocaleString()}</span> at the gates · of{" "}
-          <span className="num">{abode.total_population.toLocaleString()}</span> in society ·{" "}
+          <span className="num">{abode.total_population.toLocaleString()}</span> in society (illustrative ceiling) ·{" "}
           <span className="num">{formatBP(abode.reserve_army_pressure_bp)}</span> of all workers · paid
           wage <span className="num gold">{formatWage(abode.wage_pence)}</span>
         </div>

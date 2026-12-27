@@ -1999,6 +1999,13 @@ export interface ColonialLabourMarket {
   wakefield_scheme_applied: boolean;
   independence_years: number;
   surplus_labour_extractable: boolean;
+  /** Zero where no scheme has stated it. */
+  price_per_acre_pence: number;
+  desired_acres: number;
+  replacement_years: number;
+  land_sales_completed: number;
+  land_fund_pence: number;
+  imported_labourers: number;
   created_at?: string;
 }
 
@@ -2016,8 +2023,8 @@ export interface SufficientPriceInput {
 
 export interface RegulateColonialMarketInput {
   sufficient_price: SufficientPriceInput;
-  /** Lag before the land fund ships in replacement labourers; effective minimum 1. */
-  replacement_years?: number;
+  /** Years until others follow to take a departing labourer's place; at least 1. */
+  replacement_years: number;
 }
 
 export interface ComputeIndependenceInput {
@@ -5167,7 +5174,7 @@ export interface UsurersCapital {
   stage: number;              // UsuryDevelopmentStage: 1=Antiquity, 2=Mediaeval, 3=Transition, 4=Subordinated
   wage_labour: boolean;       // false in pre-capitalist stages; true only when subordinated
   borrowers: string[];        // debtor classes (peasants, petty producers, nobles, etc.)
-  interest_rate_bp: number;   // interest rate in basis points (e.g. 4800 = 48%)
+  interest_rate_bp: number | null; // basis points (2000 = 20%); null = unstated
   subordinated_to: string;    // empty unless stage=4; e.g. "industrial_capital"
   description: string;
   created_at: string;
@@ -5178,7 +5185,7 @@ export interface CreateUsurersCapitalInput {
   stage: number;
   wage_labour: boolean;
   borrowers: string[];
-  interest_rate_bp: number;
+  interest_rate_bp: number | null;
   subordinated_to: string;
   description: string;
 }
@@ -5627,11 +5634,12 @@ export interface RentHistoricalForm { id: string; stage: RentFormStage; name: st
 /** The three distinct parties capitalist ground-rent (stage 4) presupposes; required for stage 4. */
 export interface ThreeClassSeparation { landowner_id: string; capitalist_id: string; labourer_id: string; }
 export interface CreateRentHistoricalFormInput { stage: RentFormStage; name: string; coercion_kind: string; surplus_form: string; example_region: string; example_period: string; classes?: ThreeClassSeparation; }
-export type OutcomeBranch = "capitalist_tenancy" | "peasant_freehold";
-export interface HistoricalRentTransition { id: string; from_stage: RentFormStage; to_stage: RentFormStage; preconditions: string; driving_force: string; outcome_branch: OutcomeBranch; created_at: string; }
-export interface CreateHistoricalRentTransitionInput { from_stage: RentFormStage; to_stage: RentFormStage; preconditions: string; driving_force: string; outcome_branch?: OutcomeBranch; }
-export interface SmallPeasantProduction { id: string; parcel_id: string; total_income_bp: number; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; is_conflated: boolean; created_at: string; }
-export interface CreateSmallPeasantProductionInput { parcel_id: string; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; is_conflated: boolean; }
+/** The fork out of money-rent; "" on every other transition. */
+export type OutcomeBranch = "capitalist_tenancy" | "peasant_freehold" | "";
+export interface HistoricalRentTransition { id: string; from_stage: RentFormStage; to_stage: RentFormStage | 0; preconditions: string; driving_force: string; outcome_branch: OutcomeBranch; created_at: string; }
+export interface CreateHistoricalRentTransitionInput { from_stage: RentFormStage; to_stage: RentFormStage | 0; preconditions: string; driving_force: string; outcome_branch?: OutcomeBranch; }
+export interface SmallPeasantProduction { id: string; parcel_id: string; landowner_id: string; capitalist_id: string; labourer_id: string; total_income_bp: number; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; is_conflated: boolean; created_at: string; }
+export interface CreateSmallPeasantProductionInput extends ThreeClassSeparation { parcel_id: string; rent_component_bp: number; profit_component_bp: number; wages_component_bp: number; }
 
 // Vol. III Ch. 48 — The Trinity Formula
 export type RevenueSourceKind = 1 | 2 | 3;

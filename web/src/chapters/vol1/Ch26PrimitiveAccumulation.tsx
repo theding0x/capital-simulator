@@ -107,7 +107,9 @@ export function Ch26PrimitiveAccumulation() {
         <p className="description">
           Seed the production simulation from a persisted stage. With a wage (pence) the variable
           capital is the stage&#8217;s free proletarians &#215; wage, capped at the capital formed,
-          and the labour market it implies is shown; otherwise the composition ratio applies. The
+          and the labour market it implies is shown; otherwise the composition ratio applies, which
+          needs at least one free proletarian. Free proletarians are the stage&#8217;s expropriated,
+          less those whom linked Ch. 27 events record as not becoming wage-labourers. The
           seeded stage&#8217;s capital and labourer magnitudes are illustrative and not
           commensurable, so variable capital may saturate at the total capital formed.
         </p>

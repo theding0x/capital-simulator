@@ -161,7 +161,7 @@ func TestRegulateColonialMarket_AppliesSufficientPrice(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	body := `{"sufficient_price":{"price_per_acre_pence":240,"desired_acres":50}}`
+	body := `{"sufficient_price":{"price_per_acre_pence":240,"desired_acres":50},"replacement_years":5}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/colonial-markets/"+string(stored.ID)+"/regulate", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", string(stored.ID))
@@ -340,7 +340,8 @@ func TestRegulateColonialMarket_ReplacementYears(t *testing.T) {
 		ext  bool
 	}{
 		{"one-pence ransom, replacement 5 years", `{"sufficient_price":{"price_per_acre_pence":1,"desired_acres":1},"replacement_years":5}`, http.StatusOK, false},
-		{"one-pence ransom, default replacement", `{"sufficient_price":{"price_per_acre_pence":1,"desired_acres":1}}`, http.StatusOK, true},
+		{"replacement period omitted", `{"sufficient_price":{"price_per_acre_pence":1,"desired_acres":1}}`, http.StatusBadRequest, false},
+		{"replacement period zero", `{"sufficient_price":{"price_per_acre_pence":240,"desired_acres":50},"replacement_years":0}`, http.StatusBadRequest, false},
 		{"South Australia ransom spans 5-year lag", `{"sufficient_price":{"price_per_acre_pence":240,"desired_acres":50},"replacement_years":5}`, http.StatusOK, true},
 		{"negative replacement years", `{"sufficient_price":{"price_per_acre_pence":1,"desired_acres":1},"replacement_years":-1}`, http.StatusBadRequest, false},
 	}
@@ -372,5 +373,47 @@ func TestRegulateColonialMarket_ReplacementYears(t *testing.T) {
 		if resp.SurplusLabourExtractable != tc.ext {
 			t.Errorf("%s: surplus_labour_extractable = %v, want %v", tc.name, resp.SurplusLabourExtractable, tc.ext)
 		}
+	}
+}
+
+// The land fund is recorded on the stored market: each sale adds the ransom
+// (illustrative figures) and imports one replacement.
+func TestRecordColonialLandSale(t *testing.T) {
+	t.Parallel()
+	h, mem := newCh33Handler()
+	stored, err := mem.CreateColonialLabourMarket(context.Background(), simulation.ColonialLabourMarket{
+		Colony: "South Australia", FreeLabourers: 5000, AnnualWagePence: 4800, LandAvailable: true,
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	post := func(handle http.HandlerFunc, id, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/colonial-markets/"+id, bytes.NewBufferString(body))
+		req.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		handle(w, req)
+		return w
+	}
+	id := string(stored.ID)
+	if w := post(h.RecordColonialLandSale, id, ""); w.Code != http.StatusConflict {
+		t.Fatalf("sale with no sufficient price: want 409, got %d", w.Code)
+	}
+	if w := post(h.RecordColonialLandSale, "missing", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("missing market: want 404, got %d", w.Code)
+	}
+	if w := post(h.RegulateColonialMarket, id, `{"sufficient_price":{"price_per_acre_pence":240,"desired_acres":50},"replacement_years":5}`); w.Code != http.StatusOK {
+		t.Fatalf("regulate: want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	for i := 0; i < 2; i++ {
+		if w := post(h.RecordColonialLandSale, id, ""); w.Code != http.StatusOK {
+			t.Fatalf("sale: want 200, got %d: %s", w.Code, w.Body.String())
+		}
+	}
+	got, err := mem.GetColonialLabourMarket(context.Background(), stored.ID)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.LandSalesCompleted != 2 || got.LandFundPence != 24000 || got.ImportedLabourers != 2 {
+		t.Fatalf("want 2 sales, 24000d, 2 imported, got %+v", got)
 	}
 }

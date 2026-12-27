@@ -16,7 +16,7 @@ func englandStage() simulation.HistoricalStage {
 		PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
 			{Period: "1450-1640", Method: "enclosure of common lands", LabourersExpropriated: 40000, CapitalFormed: 80000},
 			{Period: "1500-1640", Method: "expropriation of church property", LabourersExpropriated: 15000, CapitalFormed: 30000},
-			{Period: "1500-1800", Method: "colonial plunder and slave trade", LabourersExpropriated: 5000, CapitalFormed: 90000},
+			{Period: "1500-1800", Method: "colonial plunder and slave trade", LabourersExpropriated: 0, CapitalFormed: 90000},
 		},
 	}
 }
@@ -109,20 +109,20 @@ func TestHistoricalStage_Totals(t *testing.T) {
 	if got, want := stage.TotalCapitalFormed(), simulation.Pence(200000); got != want {
 		t.Errorf("TotalCapitalFormed = %d, want %d", got, want)
 	}
-	if got, want := stage.TotalLabourersExpropriated(), int64(60000); got != want {
+	if got, want := stage.TotalLabourersExpropriated(), int64(55000); got != want {
 		t.Errorf("TotalLabourersExpropriated = %d, want %d", got, want)
 	}
 }
 
 func TestSeparationFromStage_ConservesDispossessed(t *testing.T) {
 	t.Parallel()
-	stage := englandStage() // 60_000 total dispossessed (illustrative magnitudes)
+	stage := englandStage() // 55_000 total dispossessed (illustrative magnitudes)
 	sep, err := simulation.SeparationFromStage(stage, 100000)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if sep.DisplacedWorkers != 60000 {
-		t.Errorf("DisplacedWorkers = %d, want 60000", sep.DisplacedWorkers)
+	if sep.DisplacedWorkers != 55000 {
+		t.Errorf("DisplacedWorkers = %d, want 55000", sep.DisplacedWorkers)
 	}
 	if sep.FreeProletarians != sep.DisplacedWorkers {
 		t.Errorf("FreeProletarians = %d, want == DisplacedWorkers (%d)", sep.FreeProletarians, sep.DisplacedWorkers)
@@ -131,19 +131,18 @@ func TestSeparationFromStage_ConservesDispossessed(t *testing.T) {
 
 func TestSeparationFromStage_RejectsMoreThanPopulation(t *testing.T) {
 	t.Parallel()
-	stage := englandStage() // 60_000 total dispossessed
+	stage := englandStage() // 55_000 total dispossessed
 	if _, err := simulation.SeparationFromStage(stage, 50000); !errors.Is(err, simulation.ErrDisplacedExceedsPreCapitalist) {
 		t.Fatalf("want ErrDisplacedExceedsPreCapitalist, got %v", err)
 	}
 }
 
-// Sutherland (Ch. 27 l.47): 15,000 inhabitants driven out; the second episode
-// is ILLUSTRATIVE (Marx gives no peasant count for it).
+// Both episodes are ILLUSTRATIVE: Marx gives no count of new proletarians.
 func TestSeparationFromTransition_FreeNeverExceedsDisplaced(t *testing.T) {
 	t.Parallel()
 	tr := simulation.AgrarianTransition{
 		Episodes: []simulation.ExpropriationEpisode{
-			{Period: "1814-1820", PeasantsDispossessed: 15000, NewProletarians: 15000},
+			{Period: "illustrative A", PeasantsDispossessed: 15000, NewProletarians: 15000},
 			{Period: "illustrative", PeasantsDispossessed: 10000, NewProletarians: 7000},
 		},
 		TotalProletarians: 22000,
@@ -163,7 +162,7 @@ func TestSeparationFromTransition_FreeNeverExceedsDisplaced(t *testing.T) {
 func TestSeedCapitalStock_PartitionsTotal(t *testing.T) {
 	t.Parallel()
 	stage := englandStage() // total = 200_000
-	cs, err := simulation.SeedCapitalStock(stage, 0.8)
+	cs, err := simulation.SeedCapitalStock(stage, simulation.ProducerSeparation{FreeProletarians: 1}, 0.8)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -180,7 +179,7 @@ func TestSeedCapitalStock_RoundsRatherThanTruncates(t *testing.T) {
 	stage := simulation.HistoricalStage{Name: "r", PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
 		{Period: "p", Method: "m", LabourersExpropriated: 1, CapitalFormed: 7},
 	}}
-	cs, err := simulation.SeedCapitalStock(stage, 0.5) // 3.5 rounds to 4, truncation would give 3
+	cs, err := simulation.SeedCapitalStock(stage, simulation.ProducerSeparation{FreeProletarians: 1}, 0.5) // 3.5 rounds to 4, truncation would give 3
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -192,7 +191,7 @@ func TestSeedCapitalStock_RoundsRatherThanTruncates(t *testing.T) {
 func TestSeedCapitalStock_RejectsRatioOutOfRange(t *testing.T) {
 	t.Parallel()
 	for _, r := range []float64{-0.1, 1.0, 1.5} {
-		if _, err := simulation.SeedCapitalStock(englandStage(), r); !errors.Is(err, simulation.ErrCompositionRatioOutOfRange) {
+		if _, err := simulation.SeedCapitalStock(englandStage(), simulation.ProducerSeparation{FreeProletarians: 1}, r); !errors.Is(err, simulation.ErrCompositionRatioOutOfRange) {
 			t.Errorf("ratio %v: want ErrCompositionRatioOutOfRange, got %v", r, err)
 		}
 	}
@@ -201,7 +200,7 @@ func TestSeedCapitalStock_RejectsRatioOutOfRange(t *testing.T) {
 func TestSeedCapitalStock_EmptyTotalYieldsZero(t *testing.T) {
 	t.Parallel()
 	stage := simulation.HistoricalStage{Name: "empty"}
-	cs, err := simulation.SeedCapitalStock(stage, 0.5)
+	cs, err := simulation.SeedCapitalStock(stage, simulation.ProducerSeparation{FreeProletarians: 1}, 0.5)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

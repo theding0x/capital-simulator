@@ -126,21 +126,21 @@ func TestAdvanceGeneralLawDoesNotCollapse(t *testing.T) {
 
 func TestWorkerSupplyCappedAtSociety(t *testing.T) {
 	t.Parallel()
-	// The labouring population cannot exceed society as a whole (London 1850).
+	// The labouring population cannot exceed the model's illustrative ceiling.
 	s := NewAbodeState()
 	// Start the supply just under the ceiling so a single period of growth would
 	// otherwise overshoot it.
-	s.WorkerSupply = LondonWorkingPopulation - 10
+	s.WorkerSupply = IllustrativeSocietyPopulation - 10
 	next, _ := AdvanceGeneralLaw(s)
-	if next.WorkerSupply > LondonWorkingPopulation {
+	if next.WorkerSupply > IllustrativeSocietyPopulation {
 		t.Errorf("worker supply %d exceeded society of %d — more workers at the gate than exist",
-			next.WorkerSupply, LondonWorkingPopulation)
+			next.WorkerSupply, IllustrativeSocietyPopulation)
 	}
 	// Already at the ceiling: the supply holds, it does not keep climbing.
-	s.WorkerSupply = LondonWorkingPopulation
+	s.WorkerSupply = IllustrativeSocietyPopulation
 	next, _ = AdvanceGeneralLaw(s)
-	if next.WorkerSupply != LondonWorkingPopulation {
-		t.Errorf("worker supply moved off the ceiling: %d, want %d", next.WorkerSupply, LondonWorkingPopulation)
+	if next.WorkerSupply != IllustrativeSocietyPopulation {
+		t.Errorf("worker supply moved off the ceiling: %d, want %d", next.WorkerSupply, IllustrativeSocietyPopulation)
 	}
 	// The reserve army at the gate is then bounded by the whole society too.
 	if r := next.Readout(); r.ReserveArmyCount > r.TotalPopulation {
@@ -166,6 +166,44 @@ func TestEmploymentNeverExceedsSociety(t *testing.T) {
 	if r.EmployedCount+r.ReserveArmyCount > r.TotalPopulation {
 		t.Errorf("employed %d + at the gate %d exceeds society of %d",
 			r.EmployedCount, r.ReserveArmyCount, r.TotalPopulation)
+	}
+}
+
+// Once capital would hire more hands than society holds, the wage is bid up and
+// surplus-value falls (Vol. I Ch. 25 §1); repulsion goes on regardless and sets
+// workers free again (§3, "Independently of the limits of the actual increase
+// of population"). Magnitudes are illustrative.
+func TestLabourShortageRaisesWageThenReserveReforms(t *testing.T) {
+	t.Parallel()
+	s := NewAbodeState()
+	s.WorkerSupply = IllustrativeSocietyPopulation
+	s.MarginalCompositionBP = maxMarginalCompositionBP
+	// v would hire 3,000,000 at the value of labour-power: 500,000 too many.
+	s.VariablePence = Pence(3_000_000 * s.BaseWagePence)
+	s.ConstantPence = 2 * s.VariablePence
+
+	r := s.Readout()
+	if r.EmployedCount != IllustrativeSocietyPopulation || r.ReserveArmyCount != 0 {
+		t.Fatalf("employed/reserve = %d/%d, want the whole population and none", r.EmployedCount, r.ReserveArmyCount)
+	}
+	if r.WagePence != 3000 {
+		t.Errorf("wage = %d, want 3000 (v bid up over 2,500,000 hands)", r.WagePence)
+	}
+	if r.TotalVariablePence != int64(s.VariablePence) {
+		t.Errorf("wages = %d, want the whole of v %d absorbed", r.TotalVariablePence, s.VariablePence)
+	}
+	// Each hand adds 5000; 3000 goes in wages, 2000 is surplus.
+	if r.TotalSurplusPence != 2000*IllustrativeSocietyPopulation {
+		t.Errorf("surplus = %d, want %d", r.TotalSurplusPence, 2000*IllustrativeSocietyPopulation)
+	}
+
+	next, _ := AdvanceGeneralLaw(s)
+	after := next.Readout()
+	if after.ReserveArmyCount <= 0 {
+		t.Errorf("reserve = %d, want repulsion to set workers free", after.ReserveArmyCount)
+	}
+	if after.WagePence >= s.BaseWagePence {
+		t.Errorf("wage = %d, want below %d once a reserve stands", after.WagePence, s.BaseWagePence)
 	}
 }
 

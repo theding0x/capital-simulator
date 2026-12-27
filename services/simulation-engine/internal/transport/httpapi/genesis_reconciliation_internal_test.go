@@ -18,7 +18,7 @@ func TestStageGenesisReconciliation(t *testing.T) {
 		PrimitiveAccumulations: []simulation.PrimitiveAccumulation{
 			{Period: "1450-1640", Method: "enclosure", LabourersExpropriated: 40000, CapitalFormed: 80000},
 			{Period: "1500-1640", Method: "church property", LabourersExpropriated: 15000, CapitalFormed: 30000},
-			{Period: "1500-1800", Method: "colonial plunder", LabourersExpropriated: 5000, CapitalFormed: 90000},
+			{Period: "1500-1800", Method: "colonial plunder", LabourersExpropriated: 0, CapitalFormed: 90000},
 		},
 	})
 	if err != nil {

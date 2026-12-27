@@ -200,14 +200,15 @@ type StagePoint struct {
 // capital's subjection to production rises and its independence falls; the
 // two are one movement seen from either side.
 //
-// Monotonic is true iff the SubordinationIndices strictly increase, which is
-// the same as the IndependenceIndices strictly decreasing, as stages advance
-// (invariant 2).
+// The law holds between stages, not between contemporaries of one stage.
+// Monotonic is true iff every SubordinationIndex of a later stage exceeds every
+// index of the earlier stages, which is the same as independence falling as
+// stages advance (invariant 2). Records sharing a stage may differ either way.
 type InverseDevelopmentRelation struct {
 	Stages               []DevelopmentStage `json:"stages"`
 	SubordinationIndices []int64            `json:"subordination_indices"` // bp; parallel to Stages
 	IndependenceIndices  []int64            `json:"independence_indices"`  // bp; 10000 − subordination; parallel to Stages
-	Monotonic            bool               `json:"monotonic"`             // true iff subordination strictly rises (independence strictly falls)
+	Monotonic            bool               `json:"monotonic"`             // true iff subordination strictly rises between stages
 }
 
 // NewInverseDevelopmentRelation builds an InverseDevelopmentRelation from a
@@ -226,11 +227,15 @@ func NewInverseDevelopmentRelation(points []StagePoint) (InverseDevelopmentRelat
 		}
 	}
 
-	// Sort by stage ascending so Monotonic reflects stage order.
+	// Sort by stage, then index, so the result does not depend on input order
+	// and each stage's highest index sits next to the following stage's lowest.
 	sorted := make([]StagePoint, len(points))
 	copy(sorted, points)
 	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].Stage < sorted[j].Stage
+		if sorted[i].Stage != sorted[j].Stage {
+			return sorted[i].Stage < sorted[j].Stage
+		}
+		return sorted[i].Index < sorted[j].Index
 	})
 
 	stages := make([]DevelopmentStage, len(sorted))
@@ -244,7 +249,7 @@ func NewInverseDevelopmentRelation(points []StagePoint) (InverseDevelopmentRelat
 
 	monotonic := true
 	for i := 1; i < len(indices); i++ {
-		if indices[i] <= indices[i-1] {
+		if stages[i] != stages[i-1] && indices[i] <= indices[i-1] {
 			monotonic = false
 			break
 		}

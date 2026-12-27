@@ -97,7 +97,7 @@ func (id UsurersCapitalID) IsZero() bool { return id == "" }
 //
 //	Stage.IsValid()
 //	WageLabour == false when Stage ∈ {StageAntiquity, StageMediaeval}
-//	InterestRateBP >= 0
+//	InterestRateBP >= 0 when stated; nil means the rate is unstated
 //	Stage == StageSubordinated → SubordinatedTo == "industrial_capital"
 type UsurersCapital struct {
 	ID             UsurersCapitalID      `json:"id"`
@@ -105,7 +105,7 @@ type UsurersCapital struct {
 	Stage          UsuryDevelopmentStage `json:"stage"`
 	WageLabour     bool                  `json:"wage_labour"`
 	Borrowers      []string              `json:"borrowers"`
-	InterestRateBP int64                 `json:"interest_rate_bp"`
+	InterestRateBP *int64                `json:"interest_rate_bp"` // nil = unstated
 	SubordinatedTo string                `json:"subordinated_to"`
 	Description    string                `json:"description"`
 	CreatedAt      time.Time             `json:"created_at"`
@@ -116,14 +116,14 @@ type UsurersCapital struct {
 //
 //	!stage.IsValid()                                        → ErrInvalidUsuryStage
 //	wageLabour && stage ∈ {StageAntiquity,StageMediaeval}  → ErrWageLabourInPreCapitalist
-//	interestRateBP < 0                                      → ErrNegativeHistoricalRate
+//	interestRateBP != nil && *interestRateBP < 0            → ErrNegativeHistoricalRate
 //	stage == StageSubordinated && subordinatedTo != "industrial_capital" → ErrMissingSubordination
 func NewUsurersCapital(
 	name string,
 	stage UsuryDevelopmentStage,
 	wageLabour bool,
 	borrowers []string,
-	interestRateBP int64,
+	interestRateBP *int64,
 	subordinatedTo, description string,
 ) (UsurersCapital, error) {
 	if !stage.IsValid() {
@@ -132,7 +132,7 @@ func NewUsurersCapital(
 	if wageLabour && (stage == StageAntiquity || stage == StageMediaeval) {
 		return UsurersCapital{}, ErrWageLabourInPreCapitalist
 	}
-	if interestRateBP < 0 {
+	if interestRateBP != nil && *interestRateBP < 0 {
 		return UsurersCapital{}, ErrNegativeHistoricalRate
 	}
 	if stage == StageSubordinated && subordinatedTo != "industrial_capital" {

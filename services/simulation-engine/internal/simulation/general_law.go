@@ -149,6 +149,9 @@ func NewGeneralLawScenarioID() GeneralLawScenarioID {
 // a starting capital composition that accumulates over time while the organic
 // composition rises due to productivity growth, depressing labour demand and
 // expanding the industrial reserve army.
+//
+// Money fields (ConstantCapital, VariableCapital, WagePence) are in old pence,
+// 240 to the pound, on the same scale as the Ch. 26, 32 and 33 money fields.
 type GeneralLawScenario struct {
 	ID                 GeneralLawScenarioID `json:"id"`
 	Name               string               `json:"name"`
