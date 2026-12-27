@@ -4182,6 +4182,7 @@ export interface PartIISummaryResponse {
   sphere_count: number;
   prices_of_production_count: number;
   wage_effect_count: number;
+  unvalued_count: number; // records with no stated value, left out of totals
   total_values: number;
   total_prices_of_production: number;
   value_conserved: boolean;
