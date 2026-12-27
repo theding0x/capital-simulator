@@ -79,12 +79,15 @@ export function Ch18RatesOfSurplusValue() {
   return (
     <div className="ch-panel">
       <section className="ch-section">
-        <h2 className="ch-section-title">Three Formulae</h2>
+        <h2 className="ch-section-title">Three Formulae, One of Them False</h2>
         <p className="ch-description">
-          Marx shows that the rate of surplus-value admits three equivalent
-          expressions. Formula&nbsp;I (s/v) is unbounded; Formula&nbsp;II
-          (s/(s+v)) is always below 100%; Formula&nbsp;III (unpaid/paid) is
-          identical to Formula&nbsp;I in magnitude.
+          Marx sets out three formulae. Formula&nbsp;I (s/v) expresses the
+          rate of surplus-value and is unbounded; Formula&nbsp;III
+          (unpaid/paid) is a popular expression for the same ratio.
+          Formula&nbsp;II (s/(s+v)) is the derivative formula of classical
+          political economy and is always below 100%: in it &ldquo;the actual
+          degree of exploitation of labour, or the rate of surplus-value, is
+          falsely expressed&rdquo;.
         </p>
 
         <div className="preset-row">
@@ -147,7 +150,9 @@ export function Ch18RatesOfSurplusValue() {
               <div className="rates-label">Formula II &mdash; s/(s+v)</div>
               <div className="rates-value">{pct(result.formula_ii)}</div>
               <div className="rates-note">
-                Surplus labour / working day. Always strictly below 100%.
+                <strong>Not the rate of surplus-value.</strong> Surplus labour /
+                working day: the capitalist&apos;s share of the day, always
+                below 100%. {result.formula_ii_note}
               </div>
             </div>
             <div className="rates-card">

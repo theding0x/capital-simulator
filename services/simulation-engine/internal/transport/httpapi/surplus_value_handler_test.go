@@ -160,3 +160,20 @@ func TestGetSurplusValueRate_MissingParam(t *testing.T) {
 		t.Fatalf("status = %d, want 400", res.StatusCode)
 	}
 }
+
+// Ch. 16: the total capital advanced is c + v, so it cannot be less than the
+// variable capital (here necessary labour). c = 0 is the lower bound.
+func TestGetSurplusValueRate_TotalCapitalBelowVariable(t *testing.T) {
+	t.Parallel()
+	ts := newSurplusValueTestServer(t)
+	for total, want := range map[int]int{50: http.StatusBadRequest, 99: http.StatusBadRequest, 100: http.StatusOK} {
+		res, err := http.Get(fmt.Sprintf("%s/v1/surplus-value/rate?surplus_labour=20&necessary_labour=100&total_capital=%d", ts.URL, total))
+		if err != nil {
+			t.Fatalf("GET: %v", err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("total_capital=%d: status = %d, want %d", total, res.StatusCode, want)
+		}
+	}
+}

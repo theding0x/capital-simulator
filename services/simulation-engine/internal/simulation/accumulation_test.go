@@ -30,7 +30,8 @@ func TestSplitSurplus_FullAccumulationRevenue(t *testing.T) {
 	}
 }
 
-// § partial accumulation §3: capitalist consumes half; AccumulationRate=0.5.
+// Illustrative partial accumulation: half consumed (AccumulationRate=0.5).
+// Marx gives no 50% split; his own numbers are in the 80/20 test below.
 func TestSplitSurplus_PartialAccumulation(t *testing.T) {
 	t.Parallel()
 	got := simulation.SplitSurplus(2000, 0.5, 0.8)
@@ -43,6 +44,23 @@ func TestSplitSurplus_PartialAccumulation(t *testing.T) {
 	revenue := simulation.Pence(2000) - got.Constant - got.Variable
 	if revenue != 1000 {
 		t.Errorf("revenue = %d, want 1000", revenue)
+	}
+}
+
+// Ch. 24 §4: "Suppose that 80 per cent. were capitalised and 20 per cent.
+// eaten up, the accumulated capital will be £2,400 or £1,200, according as the
+// total surplus-value has amounted to £3,000 or £1,500." The 4:1 composition is
+// §1's spinner; §4 does not divide the accumulated sum.
+func TestSplitSurplus_MarxEightyPercent(t *testing.T) {
+	t.Parallel()
+	for surplus, want := range map[simulation.Pence]simulation.Pence{3000: 2400, 1500: 1200} {
+		got := simulation.SplitSurplus(surplus, 0.8, 0.8)
+		if accumulated := got.Constant + got.Variable; accumulated != want {
+			t.Errorf("surplus %d: accumulated = %d, want %d", surplus, accumulated, want)
+		}
+		if revenue := surplus - got.Constant - got.Variable; revenue != surplus-want {
+			t.Errorf("surplus %d: revenue = %d, want %d", surplus, revenue, surplus-want)
+		}
 	}
 }
 

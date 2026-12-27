@@ -507,7 +507,7 @@ Following an audit of Ch. 12–15 (`docs/plans/part-iv-cohesion-review.md`), Par
 
 ### Ch. 18 — what was built
 
-`simulation-engine` adds a new `simulation` package implementing Marx's three equivalent formulae for the rate of surplus-value from Capital Vol. I, Ch. 18:
+`simulation-engine` adds a new `simulation` package implementing Marx's three formulae from Capital Vol. I, Ch. 18. Formulae I and III express the rate of surplus-value; Formula II is the derivative form of classical political economy in which it "is falsely expressed", and gives only the share of the day that goes to capital (the response's `formula_ii_note` and the panel say so):
 
 - **NecessaryLabour / SurplusLabour / WorkingDay.** `NecessaryLabour{Minutes}`, `SurplusLabour{Minutes}`, and `WorkingDay{TotalMinutes}` — typed wrappers over `labour.LabourMinutes` that make the ch.18 partition explicit. `WorkingDay.TotalMinutes` is always derived as `NecessaryLabour.Minutes + SurplusLabour.Minutes` by `ComputeRates`, enforcing the partition invariant.
 - **VariableCapital / SurplusValue / ValueOfProduct.** Money-pence proxies for the same labour-time ratios; defined per spec but deferred from active use — absolute pricing belongs to Chs. 2-3.
@@ -593,7 +593,7 @@ Following an audit of Ch. 12–15 (`docs/plans/part-iv-cohesion-review.md`), Par
 - **Migration.** `00006_ch24_accumulation_scenarios.sql` adds the `accumulation_scenarios` table. `00007_ch24_seed.sql` inserts Marx's spinner §1 (full accumulation, £8,000c + £2,000v) and §3 (partial accumulation, rate=0.5) as named scenarios with seed IDs `5eed000000000000002401`/`5eed000000000000002402`.
 - **HTTP endpoints (stateless).** `POST /v1/reproductions/extended` — runs the genealogy simulation, returns the cycle array. `POST /v1/reproductions/split-surplus` — stateless; divides a single surplus-value into new constant capital, new variable capital, and revenue.
 - **api-gateway.** Reverse-proxies `/v1/reproductions/extended` and `/v1/reproductions/split-surplus` to simulation-engine.
-- **React UI.** "Ch. 24 — Accumulation of Capital" panel: extended-reproduction form (c, v, s′, accumulation rate, composition ratio, period slider); preset buttons for spinner §1 and partial-accumulation §3; cycle table showing the genealogy across periods; stateless split-surplus calculator with result cards for new constant capital, new variable capital, and capitalist revenue.
+- **React UI.** "Ch. 24 — Accumulation of Capital" panel: extended-reproduction form (c, v, s′, accumulation rate, composition ratio, period slider); preset buttons for spinner §1, an illustrative 50% split, and Marx's §4 case (80% of £3,000 or £1,500 capitalised); cycle table showing the genealogy across periods; stateless split-surplus calculator with result cards for new constant capital, new variable capital, and capitalist revenue.
 
 ### Ch. 25 — what was built
 

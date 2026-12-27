@@ -1137,6 +1137,7 @@ export interface RatesOfSurplusValueResult {
   formula_i_bp: number;
   formula_ii_bp: number;
   formula_iii_bp: number;
+  formula_ii_note: string;
 }
 
 // Part IV bridge — Ch.13/14/15 productivity → Ch.12 relative surplus-value.

@@ -28,8 +28,13 @@ type RateScenario struct {
 	SurplusLabour   SurplusLabour   `json:"surplus_labour"`
 }
 
-// RateResult holds the three equivalent expressions of the rate of
-// surplus-value computed by ComputeRates.
+// FormulaIINote states the chapter's point about the second formula, for any
+// surface that shows its figure beside the other two.
+const FormulaIINote = "Formula II falsely expresses the rate of surplus-value: it is a derivative formula giving only the share of the working day, or of the value produced in it, that goes to capital (Vol. I Ch. 18)."
+
+// RateResult holds the three formulae of Ch. 18 computed by ComputeRates.
+// Formulae I and III express the rate of surplus-value; Formula II does not
+// (see FormulaIINote) — it is the proportion in which the day is divided.
 //
 // The Formula fields are dimensionless ratios (1.0 = 100% exploitation). The
 // BP fields state the same rates in basis points, rounded half-up
@@ -53,8 +58,9 @@ func FormulaI(s SurplusLabour, v NecessaryLabour) float64 {
 }
 
 // FormulaII returns surplus-labour divided by the total working day:
-// s/(s+v). Always strictly less than 1.0, because surplus-labour is
-// always less than the full working day.
+// s/(s+v), the derivative formula of classical political economy, in which
+// "the rate of surplus-value, is falsely expressed". Always less than 1.0,
+// because surplus-labour is always less than the full working day.
 //
 // The working day is production.WorkingDay, the one definition of the day and
 // its L-P1 partition in simulation-engine.

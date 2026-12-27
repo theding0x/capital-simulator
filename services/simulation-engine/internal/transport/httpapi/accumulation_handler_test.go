@@ -54,7 +54,7 @@ func TestRunExtendedReproduction_AbrahamSequence(t *testing.T) {
 	}
 }
 
-// § partial accumulation §3: revenue = half the surplus.
+// Illustrative partial accumulation (not Marx's figure): revenue = half the surplus.
 func TestRunExtendedReproduction_PartialAccumulation(t *testing.T) {
 	t.Parallel()
 	body := `{"constant_capital":8000,"variable_capital":2000,"surplus_rate":1.0,"accum_rate":0.5,"composition_ratio":0.8,"periods":1}`
@@ -167,7 +167,7 @@ func TestSplitSurplusValue_SpinnerExample(t *testing.T) {
 	}
 }
 
-// § partial accumulation §3: SplitSurplus(2000, 0.5, 0.8); Revenue == 1000.
+// Illustrative partial accumulation: SplitSurplus(2000, 0.5, 0.8); Revenue == 1000.
 func TestSplitSurplusValue_PartialAccumulation(t *testing.T) {
 	t.Parallel()
 	body := `{"surplus":2000,"accum_rate":0.5,"composition_ratio":0.8}`

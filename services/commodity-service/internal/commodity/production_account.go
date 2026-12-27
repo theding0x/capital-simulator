@@ -44,6 +44,9 @@ type SurplusLabour = value.SurplusLabour
 // ErrDivisionByZero is returned when computing a rate against zero variable capital.
 var ErrDivisionByZero = errors.New("commodity: variable capital cannot be zero")
 
+// ErrNegativeSurplus is returned for a negative surplus-value: s >= 0 [§1].
+var ErrNegativeSurplus = errors.New("commodity: surplus-value must be non-negative")
+
 // ProductionAccount records the capital magnitudes for a single production run [§1].
 type ProductionAccount struct {
 	ID        ProductionAccountID `json:"id"`
@@ -83,8 +86,11 @@ func (a ProductionAccount) Validate() error {
 }
 
 // ComputeRate returns s/v = surplus-value / variable-capital [§1].
-// Returns ErrDivisionByZero if v <= 0.
+// Returns ErrNegativeSurplus if s < 0 and ErrDivisionByZero if v <= 0.
 func ComputeRate(s SurplusValue, v LabourMinutes) (RateOfSurplusValue, error) {
+	if s < 0 {
+		return 0, ErrNegativeSurplus
+	}
 	r, err := surplusrate.Ratio(int64(s), int64(v))
 	if err != nil {
 		return 0, ErrDivisionByZero
@@ -95,8 +101,11 @@ func ComputeRate(s SurplusValue, v LabourMinutes) (RateOfSurplusValue, error) {
 // ComputeRateBasisPoints returns s/v in basis points rounded half-up (10000 =
 // 100%), the same scaled-integer form Vol. III's profit.ComputeRateOfSurplusValue
 // uses, so Vol. I's s feeds Vol. III's p' without a unit seam [§1].
-// Returns ErrDivisionByZero if v <= 0.
+// Returns ErrNegativeSurplus if s < 0 and ErrDivisionByZero if v <= 0.
 func ComputeRateBasisPoints(s SurplusValue, v LabourMinutes) (int64, error) {
+	if s < 0 {
+		return 0, ErrNegativeSurplus
+	}
 	bp, err := surplusrate.BasisPoints(int64(s), int64(v))
 	if err != nil {
 		return 0, ErrDivisionByZero

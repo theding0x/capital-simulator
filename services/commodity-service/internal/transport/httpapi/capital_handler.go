@@ -270,7 +270,7 @@ func (h *Handler) RateOfSurplusValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rate, err := commodity.ComputeRate(req.Surplus, req.Variable)
-	if errors.Is(err, commodity.ErrDivisionByZero) {
+	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

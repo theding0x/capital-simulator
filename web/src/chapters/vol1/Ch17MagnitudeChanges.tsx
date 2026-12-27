@@ -6,7 +6,12 @@ import type { LabourScenarioInput, LabourScenarioResult } from "../../types";
 import { MagnitudeCompare } from "./Ch17ChangeAttribution";
 import "./Ch17MagnitudeChanges.css";
 
-const BASELINE = { workingDay: 720, necessary: 480, intensity: 1.0, productivity: 1.0 };
+// The point a section starts from, against which a change is judged. §1 starts
+// with necessary labour at 8 h (4s.); §§2-4 start from 6 h (3s.).
+type Baseline = { workingDay: number; necessary: number };
+
+// Marx's 4/3 as the exact double the server sees, never a rounded literal.
+const FOUR_THIRDS = 4 / 3;
 
 const LAWS = [
   { id: "law1", num: "Law 1", name: "Productivity" },
@@ -20,12 +25,12 @@ function diagnoseLaw(
   necessary: number,
   intensity: number,
   productivity: number,
+  baseline: Baseline,
 ): string {
-  const dayMoved = workingDay !== BASELINE.workingDay;
-  const intensityMoved = Math.abs(intensity - BASELINE.intensity) > 0.001;
+  const dayMoved = workingDay !== baseline.workingDay;
+  const intensityMoved = Math.abs(intensity - 1) > 0.001;
   const productivityMoved =
-    Math.abs(productivity - BASELINE.productivity) > 0.001 ||
-    necessary !== BASELINE.necessary;
+    Math.abs(productivity - 1) > 0.001 || necessary !== baseline.necessary;
   const moves = [intensityMoved, dayMoved, productivityMoved].filter(Boolean).length;
   if (moves === 0) return "";
   if (moves > 1) return "law4";
@@ -49,6 +54,7 @@ type Preset = {
   necessary: number;
   intensity: number;
   productivity: number;
+  baseline: Baseline;
   caption: string;
 };
 
@@ -58,11 +64,12 @@ const PRESETS: Preset[] = [
     label: "§1 — baseline 12h, productivity rise",
     section: "§1",
     workingDay: 720,
-    necessary: 360,
+    necessary: 480,
     intensity: 1.0,
-    productivity: 1.333,
+    productivity: FOUR_THIRDS,
+    baseline: { workingDay: 720, necessary: 480 },
     caption:
-      "Necessary labour fell from 480 min (4 sh) to 360 min (3 sh): productivity rose by 4/3. Surplus rises to match. Daily value unchanged at 720.",
+      "Productivity rises by 4/3, so necessary labour falls from 480 min (4 sh) to 360 min (3 sh). Surplus rises to match. Daily value unchanged at 720.",
   },
   {
     id: "s2",
@@ -70,8 +77,9 @@ const PRESETS: Preset[] = [
     section: "§2",
     workingDay: 720,
     necessary: 360,
-    intensity: 1.333,
+    intensity: FOUR_THIRDS,
     productivity: 1.0,
+    baseline: { workingDay: 720, necessary: 360 },
     caption:
       "Same 12-hour day, but each minute packs 4/3 the normal labour. Daily value rises to 960 min — Law 1 no longer holds.",
   },
@@ -83,6 +91,7 @@ const PRESETS: Preset[] = [
     necessary: 360,
     intensity: 1.0,
     productivity: 1.0,
+    baseline: { workingDay: 720, necessary: 360 },
     caption:
       "Necessary labour fixed at 360 min; the extra 120 min becomes surplus. Absolute surplus-value mechanism (Ch. 16 §1) seen here as a partition shift.",
   },
@@ -94,6 +103,7 @@ const PRESETS: Preset[] = [
     necessary: 480,
     intensity: 1.0,
     productivity: 1.0,
+    baseline: { workingDay: 720, necessary: 360 },
     caption:
       "Subsistence demands 4 sh (480 min) and the day stretches to 16 h. Absolute surplus rises 33⅓% (360 → 480 min) even as the worker's daily value climbs.",
   },
@@ -142,7 +152,9 @@ function MagnitudeCalculator() {
   const [intensity, setIntensity] = useState(PRESETS[0].intensity);
   const [productivity, setProductivity] = useState(PRESETS[0].productivity);
   const [activePreset, setActivePreset] = useState<string>(PRESETS[0].id);
-  const [result, setResult] = useState<LabourScenarioResult | null>(null);
+  const [baseline, setBaseline] = useState<Baseline>(PRESETS[0].baseline);
+  // The clock length of the day the shown result was computed for.
+  const [result, setResult] = useState<(LabourScenarioResult & { day: number }) | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [reserveMagnitude, setReserveMagnitude] = useState(0);
   const [reserveWorkforce, setReserveWorkforce] = useState(0);
@@ -161,7 +173,7 @@ function MagnitudeCalculator() {
         input.reserve_army_workforce_total = reserveWorkforce;
       }
       const r = await api.computeLabourScenario(input);
-      setResult(r);
+      setResult({ ...r, day: workingDay });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
       setResult(null);
@@ -178,6 +190,7 @@ function MagnitudeCalculator() {
     setNecessary(p.necessary);
     setIntensity(p.intensity);
     setProductivity(p.productivity);
+    setBaseline(p.baseline);
   }
 
   function submit(e: FormEvent) {
@@ -228,7 +241,7 @@ function MagnitudeCalculator() {
           <span
             className={
               "v1-ch17-slider-label" +
-              (workingDay !== BASELINE.workingDay ? " v1-ch17-slider-label--moved" : "")
+              (workingDay !== baseline.workingDay ? " v1-ch17-slider-label--moved" : "")
             }
           >
             Duration
@@ -251,7 +264,7 @@ function MagnitudeCalculator() {
           <span
             className={
               "v1-ch17-slider-label" +
-              (Math.abs(intensity - BASELINE.intensity) > 0.001
+              (Math.abs(intensity - 1) > 0.001
                 ? " v1-ch17-slider-label--moved"
                 : "")
             }
@@ -276,7 +289,7 @@ function MagnitudeCalculator() {
           <span
             className={
               "v1-ch17-slider-label" +
-              (Math.abs(productivity - BASELINE.productivity) > 0.001
+              (Math.abs(productivity - 1) > 0.001
                 ? " v1-ch17-slider-label--moved"
                 : "")
             }
@@ -301,7 +314,7 @@ function MagnitudeCalculator() {
           <span
             className={
               "v1-ch17-slider-label" +
-              (necessary !== BASELINE.necessary ? " v1-ch17-slider-label--moved" : "")
+              (necessary !== baseline.necessary ? " v1-ch17-slider-label--moved" : "")
             }
           >
             Necessary
@@ -369,9 +382,11 @@ function MagnitudeCalculator() {
         <>
           <div className="v1-ch17-result">
             {(() => {
-              const total =
-                result.necessary_labour_minutes + result.surplus_labour_minutes;
-              const max = Math.max(total, 1);
+              // The bar is clock time and totals the day. necessary_labour is
+              // already clock time; surplus_labour is value (it exceeds the
+              // clock hours when labour is intensified), so it is not added here.
+              const surplusClock = result.day - result.necessary_labour_minutes;
+              const max = Math.max(result.day, 1);
               const pct = (n: number) => `${(n / max) * 100}%`;
               return (
                 <div className="v1-ch17-bar">
@@ -380,16 +395,16 @@ function MagnitudeCalculator() {
                     <div
                       className="v1-ch17-bar-seg--necessary"
                       style={{ flexBasis: pct(result.necessary_labour_minutes) }}
-                      title={`v: ${fmtHoursLong(result.necessary_labour_minutes)}`}
+                      title={`necessary: ${fmtHoursLong(result.necessary_labour_minutes)}`}
                     />
                     <div
                       className="v1-ch17-bar-seg--surplus"
-                      style={{ flexBasis: pct(result.surplus_labour_minutes) }}
-                      title={`s: ${fmtHoursLong(result.surplus_labour_minutes)}`}
+                      style={{ flexBasis: pct(surplusClock) }}
+                      title={`surplus: ${fmtHoursLong(surplusClock)}`}
                     />
                   </div>
                   <span className="v1-ch17-bar-total">
-                    {fmtHoursLong(total)}
+                    {fmtHoursLong(result.day)}
                   </span>
                 </div>
               );
@@ -416,7 +431,7 @@ function MagnitudeCalculator() {
             </div>
           )}
           {(() => {
-            const activeLaw = diagnoseLaw(workingDay, necessary, intensity, productivity);
+            const activeLaw = diagnoseLaw(workingDay, necessary, intensity, productivity, baseline);
             return (
               <div className="v1-ch17-law-block">
                 {LAWS.map((l) => (

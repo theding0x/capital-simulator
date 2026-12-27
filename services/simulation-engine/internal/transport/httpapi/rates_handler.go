@@ -24,11 +24,13 @@ type ratesResponse struct {
 	FormulaIBP             int64   `json:"formula_i_bp"`
 	FormulaIIBP            int64   `json:"formula_ii_bp"`
 	FormulaIIIBP           int64   `json:"formula_iii_bp"`
+	FormulaIINote          string  `json:"formula_ii_note"`
 }
 
 // ComputeRatesOfSurplusValue handles POST /v1/surplus-value/rates.
-// Applies Marx's three equivalent formulae from Ch. 18 to the given
-// labour-time partition and returns the results side by side.
+// Applies Marx's three formulae from Ch. 18 to the given labour-time
+// partition and returns the results side by side. Formulae I and III express
+// the rate of surplus-value; Formula II falsely expresses it.
 func (h *Handler) ComputeRatesOfSurplusValue(w http.ResponseWriter, r *http.Request) {
 	var req ratesRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -58,5 +60,6 @@ func (h *Handler) ComputeRatesOfSurplusValue(w http.ResponseWriter, r *http.Requ
 		FormulaIBP:             result.FormulaIBP,
 		FormulaIIBP:            result.FormulaIIBP,
 		FormulaIIIBP:           result.FormulaIIIBP,
+		FormulaIINote:          simulation.FormulaIINote,
 	})
 }
