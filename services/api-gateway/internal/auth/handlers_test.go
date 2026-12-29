@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -116,7 +117,7 @@ func TestHandleCallbackSuccess(t *testing.T) {
 
 	const state = "teststate123"
 	req := httptest.NewRequest(http.MethodGet, "/v1/auth/github/callback?state="+state+"&code=xcode", nil)
-	req.AddCookie(&http.Cookie{Name: StateCookie, Value: state})
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: oauthStatePrefix + state})
 	rec := httptest.NewRecorder()
 
 	h.handleCallback(rec, req)
@@ -137,7 +138,7 @@ func TestHandleCallbackSuccess(t *testing.T) {
 		}
 	}
 	if sessionVal == "" {
-		t.Fatal("callback: no cs_session cookie set")
+		t.Fatal("callback: no __session cookie set")
 	}
 
 	// Verify the signed session contains the right identity.
@@ -150,5 +151,81 @@ func TestHandleCallbackSuccess(t *testing.T) {
 	}
 	if id.Login != "theding0x" {
 		t.Errorf("Login = %q, want theding0x", id.Login)
+	}
+}
+
+func TestHandleLoginStoresStateInSessionCookie(t *testing.T) {
+	t.Parallel()
+	cfg := Config{ClientID: "cid", ClientSecret: "s", SigningKey: []byte("k"), OAuthConfigured: true, RedirectBaseURL: "https://app.daskap.io/api"}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/auth/github/login", nil)
+	testHandlers(cfg).handleLogin(rec, req)
+
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != SessionCookie {
+		t.Fatalf("login cookies = %v, want exactly one %s", cookies, SessionCookie)
+	}
+	if !strings.HasPrefix(cookies[0].Value, oauthStatePrefix) {
+		t.Fatalf("login cookie = %q, want %q prefix", cookies[0].Value, oauthStatePrefix)
+	}
+	if !strings.Contains(rec.Header().Get("Location"), "state="+strings.TrimPrefix(cookies[0].Value, oauthStatePrefix)) {
+		t.Fatalf("Location %q does not carry the cookie's state", rec.Header().Get("Location"))
+	}
+}
+
+func TestHandleCallbackRejectsBadState(t *testing.T) {
+	t.Parallel()
+	cfg := Config{OAuthConfigured: true, SigningKey: []byte("k")}
+	signed, _ := SignIdentity(Identity{UserID: 1, Exp: time.Now().Add(time.Hour).Unix()}, cfg.SigningKey)
+
+	cases := map[string]*http.Cookie{
+		"no cookie":           nil,
+		"wrong state":         {Name: SessionCookie, Value: oauthStatePrefix + "other"},
+		"empty pending state": {Name: SessionCookie, Value: oauthStatePrefix},
+		"signed session":      {Name: SessionCookie, Value: signed},
+		"legacy state cookie": {Name: "cs_oauth_state", Value: "teststate123"},
+	}
+	for name, cookie := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(http.MethodGet, "/v1/auth/github/callback?state=teststate123&code=x", nil)
+			if cookie != nil {
+				req.AddCookie(cookie)
+			}
+			rec := httptest.NewRecorder()
+			testHandlers(cfg).handleCallback(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400", rec.Code)
+			}
+		})
+	}
+}
+
+func TestPendingStateIsGuest(t *testing.T) {
+	t.Parallel()
+	cfg := Config{SigningKey: []byte("k")}
+	req := httptest.NewRequest(http.MethodGet, "/v1/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: oauthStatePrefix + "abc"})
+	if id := cfg.IdentityFromRequest(req); id.UserID != 0 {
+		t.Fatalf("pending state verified as identity %+v", id)
+	}
+}
+
+func TestHandleLogoutExpiresLegacyCookies(t *testing.T) {
+	t.Parallel()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/logout", nil)
+	testHandlers(Config{}).handleLogout(rec, req)
+
+	expired := map[string]bool{}
+	for _, c := range rec.Result().Cookies() {
+		if c.MaxAge < 0 {
+			expired[c.Name] = true
+		}
+	}
+	for _, name := range append([]string{SessionCookie}, legacyCookies...) {
+		if !expired[name] {
+			t.Errorf("logout did not expire %s", name)
+		}
 	}
 }
