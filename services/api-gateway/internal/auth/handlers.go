@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -59,7 +60,7 @@ func (h *Handlers) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := randomState()
-	h.setCookie(w, StateCookie, state, 600)
+	h.setCookie(w, SessionCookie, oauthStatePrefix+state, 600)
 	http.Redirect(w, r, h.client.AuthorizeURL(h.cfg.ClientID, h.redirectURI(), state), http.StatusFound)
 }
 
@@ -68,9 +69,7 @@ func (h *Handlers) handleCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "github login not configured", http.StatusServiceUnavailable)
 		return
 	}
-	stateCookie, err := r.Cookie(StateCookie)
-	if err != nil || stateCookie.Value == "" ||
-		subtle.ConstantTimeCompare([]byte(stateCookie.Value), []byte(r.URL.Query().Get("state"))) != 1 {
+	if !h.pendingStateMatches(r) {
 		http.Error(w, "invalid oauth state", http.StatusBadRequest)
 		return
 	}
@@ -101,12 +100,33 @@ func (h *Handlers) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setCookie(w, SessionCookie, signed, int(sessionTTL.Seconds()))
-	h.setCookie(w, StateCookie, "", -1)
+	h.expireLegacyCookies(w)
 	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+// pendingStateMatches reports whether the request's __session cookie holds a
+// pending OAuth state equal to the state query parameter.
+func (h *Handlers) pendingStateMatches(r *http.Request) bool {
+	c, err := r.Cookie(SessionCookie)
+	if err != nil {
+		return false
+	}
+	pending, ok := strings.CutPrefix(c.Value, oauthStatePrefix)
+	if !ok || pending == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(pending), []byte(r.URL.Query().Get("state"))) == 1
+}
+
+func (h *Handlers) expireLegacyCookies(w http.ResponseWriter) {
+	for _, name := range legacyCookies {
+		h.setCookie(w, name, "", -1)
+	}
 }
 
 func (h *Handlers) handleLogout(w http.ResponseWriter, _ *http.Request) {
 	h.setCookie(w, SessionCookie, "", -1)
+	h.expireLegacyCookies(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 
