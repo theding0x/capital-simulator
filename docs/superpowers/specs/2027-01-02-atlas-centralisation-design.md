@@ -125,7 +125,7 @@ counts of absorbed and founded. The rings on the surface stay one to a trade. Th
 
 ## As built
 
-- **Opening sizes vary by trade.** The smallest capital is 5 to 8 parts of 100 instead of 6, so that the
+- **Opening sizes vary by trade.** The smallest capital has a weight of 5 to 8 instead of 6, so that the
   trades do not all lose a capital in the same crisis.
 - **The exponent is 0.150** (154/1024), computed by repeated square roots, not floating point.
 - **A trade that shrinks outside a crisis or a crash** shrinks all its capitals alike.
@@ -142,4 +142,5 @@ counts of absorbed and founded. The rings on the surface stay one to a trade. Th
   | 100 | 76 | 43% | 14 | 6 |
   | 200 | 75 | 49% | 15 | 6 |
 
+- **A capital can lose everything** with the levers near their ends. It is then listed as lost, not as absorbed.
 - **Tests at the limits** of the levers run for 2,000 years, not 10,000.

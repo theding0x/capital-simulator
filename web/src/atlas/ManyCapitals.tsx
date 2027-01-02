@@ -29,7 +29,7 @@ export function ManyCapitals({ capitals, centralisation }: Props) {
       <p className="strat-gloss">
         Accumulation is on the one hand increasing concentration, on the other <em>&ldquo;repulsion of many individual
         capitals one from another&rdquo;</em>, and this repulsion <em>&ldquo;is counteracted by their attraction&rdquo;</em>{" "}
-        (Ch. 25). A larger capital accumulates faster. In a crisis the weakest is absorbed: <em>&ldquo;One capitalist
+        (Ch. 25). A larger capital accumulates faster. In a crisis or a crash the largest takes over those grown too small: <em>&ldquo;One capitalist
         always kills many&rdquo;</em> (Ch. 32). Part of each trade&rsquo;s growth breaks away as a new capital, until
         the sum needed to enter grows too large.
       </p>
@@ -104,7 +104,7 @@ export function ManyCapitals({ capitals, centralisation }: Props) {
         from a mere change in the distribution of capitals already existing&rdquo;</em> (Ch. 25). That larger
         capitals do not also employ less labour here is a limit of the model. How fast a trade centralises rests on
         assumed figures, not on Marx: a capital twice as large accumulates about 11% more per pound and loses less in
-        a crisis, one below a quarter of the average is then absorbed, and a tenth of growth is set apart for new
+        a crisis or a crash, one below a quarter of the average is then absorbed, and a tenth of growth is set apart for new
         capitals. Other figures give a much weaker or stronger movement.
       </p>
     </section>
@@ -140,7 +140,8 @@ function TradeBar({ trade }: { trade: FieldCapital }) {
 }
 
 function eventText(e: FirmEvent): string {
-  return e.by > 0
+  if (e.by === 0) return `${e.name}: No. ${e.number} was founded with ${formatPence(e.pence)}`;
+  return e.pence > 0
     ? `${e.name}: No. ${e.by} absorbed No. ${e.number}, ${formatPence(e.pence)}`
-    : `${e.name}: No. ${e.number} was founded with ${formatPence(e.pence)}`;
+    : `${e.name}: No. ${e.number} lost all its capital`;
 }

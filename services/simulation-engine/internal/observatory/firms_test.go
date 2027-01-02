@@ -196,3 +196,15 @@ func allLevers(surplus, wage, accumulation, mobility, power, fall int64) Levers 
 		YieldFallBP:   &fall,
 	}
 }
+
+func TestDivisionIsDeterministic(t *testing.T) {
+	t.Parallel()
+	a, b := &Run{economy: seedEconomy()}, &Run{economy: seedEconomy()}
+	for range 20 {
+		a.Advance(10)
+		b.Advance(10)
+	}
+	if !reflect.DeepEqual(a.Snapshot().Firms, b.Snapshot().Firms) {
+		t.Error("two runs divide their trades differently")
+	}
+}

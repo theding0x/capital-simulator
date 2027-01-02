@@ -136,7 +136,7 @@ func (d division) year(e economy, a assessment, next economy, period int64) divi
 		t = d.cal.move(t, int64(next.capitals[i].TotalPence), loss)
 		event := FirmEvent{Period: period, Trade: string(e.capitals[i].ID), Name: e.capitals[i].Name}
 
-		if born, ok := d.cal.found(&t, root, period+1); ok {
+		if born, ok := d.cal.found(&t, root, period); ok {
 			event.Number, event.Pence = born.Number, born.Pence
 			out.events = append(out.events, event)
 			out.founded++
@@ -305,17 +305,20 @@ func relPow(rel, exp int64) int64 {
 // reading is the centralisation of the trades as they stand.
 func (d division) reading(period int64) CentralisationYear {
 	y := CentralisationYear{Period: period, Absorbed: d.absorbed, Founded: d.founded}
-	var shares int64
+	var shares, trades int64
 	for _, t := range d.trades {
 		var total, largest int64
 		for _, f := range t.firms {
 			total += f.Pence
 			largest = max(largest, f.Pence)
 		}
-		shares += RateBP(largest, total)
+		if total > 0 { // a trade with no capital left has no largest share
+			shares += RateBP(largest, total)
+			trades++
+		}
 		y.Capitals += int64(len(t.firms))
 	}
-	y.LargestShareBP = shares / int64(max(len(d.trades), 1))
+	y.LargestShareBP = shares / max(trades, 1)
 	return y
 }
 
