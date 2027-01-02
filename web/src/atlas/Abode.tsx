@@ -1,8 +1,9 @@
-import type { AbodeReadout } from "../types";
+import type { AbodeReadout, Centralisation, FieldCapital } from "../types";
 import { formatPence, formatBP, formatMinutes, formatWage } from "./animation";
 import { ImmiserationChart } from "./ImmiserationChart";
 import { ReserveArmy } from "./ReserveArmy";
 import { Levers } from "./Levers";
+import { ManyCapitals } from "./ManyCapitals";
 
 /** The social working day (hero): necessary (paid, v) vs surplus (unpaid, s); the
  *  ratio s/v is the rate of exploitation. */
@@ -83,7 +84,15 @@ function StatRow({ abode }: { abode: AbodeReadout }) {
 
 /** The hidden abode: working-day hero, demoted tiles, the immiseration chart
  *  (promoted), the reserve army, the levers. */
-export function Abode({ abode }: { abode: AbodeReadout }) {
+export function Abode({
+  abode,
+  capitals,
+  centralisation,
+}: {
+  abode: AbodeReadout;
+  capitals: FieldCapital[];
+  centralisation: Centralisation;
+}) {
   return (
     <div className="abode-inner" data-testid="abode">
       <WorkingDay abode={abode} />
@@ -98,6 +107,7 @@ export function Abode({ abode }: { abode: AbodeReadout }) {
         <ImmiserationChart series={abode.law_series} />
       </section>
       <ReserveArmy abode={abode} />
+      <ManyCapitals capitals={capitals} centralisation={centralisation} />
       <Levers abode={abode} />
     </div>
   );

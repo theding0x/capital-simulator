@@ -1613,6 +1613,10 @@ capitals (`observatory/{capital,plant,year,economy,farm,credit,derivations}.go`)
 - Three exhibits show it (`web/src/atlas/Reproduction.tsx`): the departments with their trades and what they buy
   from each other; what was made, bought and left unsold over the last 60 years; and the share of each trade in the
   capital at the opening and now.
+- **The many capitals within a trade (`observatory/firms.go`, Vol. I Ch. 25 §2, Ch. 32).** Each trade is divided
+  into capitals that sum to its capital. Larger ones accumulate faster, crises and crashes absorb the smallest,
+  and part of a trade's growth founds new ones. The division follows the run and does not act on it. Shown by
+  `web/src/atlas/ManyCapitals.tsx`.
 - **Farming and rent (`observatory/farm.go`, Vol. III Ch. 37–46).** The fourteenth capital is farming:
   £4,000 at 75c + 25v, turned over once a year. Each year it is laid out on the five soils of Engels's
   Table XI, always at the best yield still open. The first investment on a soil is £70, each later one
@@ -1658,7 +1662,7 @@ The persisted `AdvanceGeneralLaw` of `internal/simulation` is unchanged and
 separate. Designs: `docs/superpowers/specs/2026-12-23-atlas-one-economy-design.md`,
 `2026-12-23-atlas-general-rate-design.md`, `2026-12-23-atlas-turnover-design.md`,
 `2026-12-23-atlas-credit-design.md`, `2026-12-23-atlas-rent-and-return-design.md` and
-`2026-12-23-atlas-reproduction-design.md`.
+`2026-12-23-atlas-reproduction-design.md` and `2027-01-02-atlas-centralisation-design.md`.
 
 ## Node M reflection, second pass (#596)
 

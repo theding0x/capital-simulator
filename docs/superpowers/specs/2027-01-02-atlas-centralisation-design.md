@@ -1,6 +1,6 @@
 # Atlas: the many capitals within a trade (step 7)
 
-Status: proposed, awaiting Aaron's approval. No code has been written.
+Status: Aaron approved approach A on 2027-01-02; built in the same pull request (#674). The section "As built" lists where the code differs from the text.
 Follows: `2026-12-23-atlas-reproduction-design.md` (step 6, merged as #648)
 Issue: #638, the part left open by step 6: mergers and failures of single capitals
 Vault: Vol. I Ch. 25 §2 and Ch. 32; Vol. III Ch. 15
@@ -122,3 +122,24 @@ counts of absorbed and founded. The rings on the surface stay one to a trade. Th
 - No trade is left without a capital, and none holds more than twelve.
 - With no crisis and no advantage of size, shares do not change except by new capitals.
 - The run is deterministic; 10,000 years at the limits of all levers overflow nothing.
+
+## As built
+
+- **Opening sizes vary by trade.** The smallest capital is 5 to 8 parts of 100 instead of 6, so that the
+  trades do not all lose a capital in the same crisis.
+- **The exponent is 0.150** (154/1024), computed by repeated square roots, not floating point.
+- **A trade that shrinks outside a crisis or a crash** shrinks all its capitals alike.
+- **The growth set apart** stays with the sitting capitals, in proportion to size, until a new capital
+  sets up. It then takes that sum from them.
+- **The division is kept beside the economy,** in the run (`observatory/firms.go`), so it cannot act on it.
+- **The default run:**
+
+  | Year | Capitals | Largest | Absorbed | Founded |
+  |---|---|---|---|---|
+  | 0 | 84 | 30% | 0 | 0 |
+  | 30 | 80 | 34% | 4 | 0 |
+  | 60 | 82 | 37% | 8 | 6 |
+  | 100 | 76 | 43% | 14 | 6 |
+  | 200 | 75 | 49% | 15 | 6 |
+
+- **Tests at the limits** of the levers run for 2,000 years, not 10,000.

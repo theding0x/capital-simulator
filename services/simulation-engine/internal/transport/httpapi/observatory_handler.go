@@ -16,14 +16,15 @@ const snapshotIntervalMS = 2000
 // field of industrial capitals, the aggregate vital-signs, and the hidden abode,
 // for one session's in-memory run. Consumed by the Atlas page.
 type observatorySnapshotResponse struct {
-	Tick         int64              `json:"tick"`
-	Running      bool               `json:"running"`
-	IntervalMS   int64              `json:"interval_ms"`
-	Capitals     []fieldCapitalDTO  `json:"capitals"`
-	Aggregate    aggregateVitalsDTO `json:"aggregate"`
-	Abode        abodeDTO           `json:"abode"`
-	Circulation  circulationDTO     `json:"circulation"`
-	Distribution distributionDTO    `json:"distribution"`
+	Tick           int64              `json:"tick"`
+	Running        bool               `json:"running"`
+	IntervalMS     int64              `json:"interval_ms"`
+	Capitals       []fieldCapitalDTO  `json:"capitals"`
+	Aggregate      aggregateVitalsDTO `json:"aggregate"`
+	Abode          abodeDTO           `json:"abode"`
+	Circulation    circulationDTO     `json:"circulation"`
+	Distribution   distributionDTO    `json:"distribution"`
+	Centralisation centralisationDTO  `json:"centralisation"`
 }
 
 type fieldCapitalDTO struct {
@@ -59,6 +60,37 @@ type fieldCapitalDTO struct {
 	GrowthPPM      int64  `json:"growth_ppm"` // its capital now ÷ at the opening
 	// New capital received this year less the profit it accumulates itself.
 	InvestedFromOthersPence int64 `json:"invested_from_others_pence"`
+	// The capitals the trade is divided into. They sum to total_pence.
+	Firms []firmDTO `json:"firms"`
+}
+
+type firmDTO struct {
+	Number      int   `json:"number"` // in the order of founding within the trade
+	Pence       int64 `json:"pence"`
+	ShareBP     int64 `json:"share_bp"`     // of the capital of the trade
+	FoundedYear int64 `json:"founded_year"` // 0 for those standing at the opening
+}
+
+type centralisationDTO struct {
+	Series []centralisationYearDTO `json:"series"` // since the opening, thinned
+	Events []firmEventDTO          `json:"events"` // the latest, oldest first
+}
+
+type centralisationYearDTO struct {
+	Period         int64 `json:"period"`
+	Capitals       int64 `json:"capitals"`
+	LargestShareBP int64 `json:"largest_share_bp"` // in its trade, averaged over the trades
+	Absorbed       int64 `json:"absorbed"`         // since the opening
+	Founded        int64 `json:"founded"`
+}
+
+type firmEventDTO struct {
+	Period int64  `json:"period"`
+	Trade  string `json:"trade"` // the id of the trade's capital
+	Name   string `json:"name"`
+	Number int    `json:"number"`
+	By     int    `json:"by"` // the capital that absorbed it; 0 for a new capital
+	Pence  int64  `json:"pence"`
 }
 
 type aggregateVitalsDTO struct {
@@ -346,6 +378,7 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 			ShareBP:                 observatory.RateBP(int64(fc.TotalPence), snap.SumTotal),
 			GrowthPPM:               fc.GrowthPPM(),
 			InvestedFromOthersPence: fc.FromOthersPence,
+			Firms:                   mapFirms(snap.Firms, i, int64(fc.TotalPence)),
 		}
 	}
 	// The field aggregate is summed once in Run.Snapshot under the lock; reuse it.
@@ -387,7 +420,32 @@ func buildSnapshotResponse(snap observatory.RunSnapshot, advance int) observator
 	}
 	resp.Circulation = mapCirculationDTO(snap.Circulation)
 	resp.Distribution = mapDistributionDTO(snap.Distribution)
+	resp.Centralisation = mapCentralisationDTO(snap.Firms)
 	return resp
+}
+
+func mapFirms(c observatory.CentralisationSnapshot, i int, total int64) []firmDTO {
+	out := []firmDTO{}
+	if i < len(c.Firms) {
+		for _, f := range c.Firms[i] {
+			out = append(out, firmDTO{Number: f.Number, Pence: f.Pence, ShareBP: observatory.RateBP(f.Pence, total), FoundedYear: f.FoundedYear})
+		}
+	}
+	return out
+}
+
+func mapCentralisationDTO(c observatory.CentralisationSnapshot) centralisationDTO {
+	dto := centralisationDTO{
+		Series: make([]centralisationYearDTO, len(c.Series)),
+		Events: make([]firmEventDTO, len(c.Events)),
+	}
+	for i, y := range c.Series {
+		dto.Series[i] = centralisationYearDTO(y)
+	}
+	for i, e := range c.Events {
+		dto.Events[i] = firmEventDTO(e)
+	}
+	return dto
 }
 
 func mapCirculationDTO(c observatory.CirculationSnapshot) circulationDTO {
