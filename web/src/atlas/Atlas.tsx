@@ -329,7 +329,7 @@ export default function Atlas({ initialChapterId }: AtlasProps = {}) {
               <div className="abode-eyebrow">Vol I · the hidden abode of production</div>
               <h2 className="abode-title">Where surplus is pumped from living labour</h2>
             </div>
-            {snapshot && <Abode abode={snapshot.abode} />}
+            {snapshot && <Abode abode={snapshot.abode} capitals={snapshot.capitals} centralisation={snapshot.centralisation} />}
           </section>
 
           {/* ── CIRCULATION (Vol II) ── */}

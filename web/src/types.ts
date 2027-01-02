@@ -5770,6 +5770,37 @@ export interface FieldCapital {
   share_bp: number;
   growth_ppm: number; // its capital now ÷ at the opening
   invested_from_others_pence: number; // new capital received less its own accumulated profit
+  firms: Firm[]; // the capitals the trade is divided into; they sum to total_pence
+}
+
+// One of the capitals of a trade (Vol. I Ch. 25 §2).
+export interface Firm {
+  number: number; // in the order of founding within the trade
+  pence: number;
+  share_bp: number; // of the capital of the trade
+  founded_year: number; // 0 for those standing at the opening
+}
+
+export interface Centralisation {
+  series: CentralisationYear[]; // since the opening, thinned
+  events: FirmEvent[]; // the latest, oldest first
+}
+
+export interface CentralisationYear {
+  period: number;
+  capitals: number;
+  largest_share_bp: number; // in its trade, averaged over the trades
+  absorbed: number; // since the opening
+  founded: number;
+}
+
+export interface FirmEvent {
+  period: number;
+  trade: string; // the id of the trade's capital
+  name: string;
+  number: number;
+  by: number; // the capital that absorbed it; 0 for a new capital
+  pence: number;
 }
 
 export type Department = "I" | "II";
@@ -6022,6 +6053,7 @@ export interface ObservatorySnapshot {
   abode: AbodeReadout;
   circulation: CirculationSnapshot;
   distribution: DistributionSnapshot;
+  centralisation: Centralisation;
 }
 
 export interface EngineStatus {

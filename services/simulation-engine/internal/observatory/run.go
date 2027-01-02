@@ -32,6 +32,7 @@ type Run struct {
 	money   []MoneyYear                   // past readings of the money form, capped to maxSeries − 1
 	rent    []RentYear                    // past rents, capped to maxSeries − 1
 	market  []MarketYear                  // past years of exchange, capped to maxSeries − 1
+	firms   division                      // the capitals within each trade (firms.go)
 	rateBP  int64                         // S ÷ capital of the year before
 	stride  int64                         // periods between points of history; 0 counts as 1
 	tick    int64
@@ -47,6 +48,7 @@ type RunSnapshot struct {
 	Periods      []simulation.GeneralLawPeriod
 	Circulation  CirculationSnapshot
 	Distribution DistributionSnapshot
+	Firms        CentralisationSnapshot // the capitals within each trade, in the order of Field
 	// Field aggregate, summed once under the lock so the transport layer does not
 	// re-walk the field. GeneralRateBP = ΣS ÷ SumTotal, the capital advanced;
 	// AverageRateBP is what capitals draw of it, after rent.
@@ -65,9 +67,11 @@ func (r *Run) Advance(n int) {
 	n = min(max(n, 0), maxAdvancePerPoll)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.divide()
 	for i := 0; i < n; i++ {
 		a := r.economy.assess()
 		r.record(a.point(r.tick))
+		r.firms.history, r.firms.stride = thinned(r.firms.history, r.firms.stride, r.firms.reading(r.tick), r.tick)
 		r.periods = capped(append(r.periods, a.lawPeriod(r.tick)), maxSeries-1)
 		next, f, market := r.economy.moveMarket(a)
 		r.market = capped(append(r.market, market), maxSeries-1)
@@ -77,27 +81,46 @@ func (r *Run) Advance(n int) {
 		r.credit = capped(r.creditWith(a, f), maxSeries-1)
 		r.rent = capped(append(r.rent, a.rentYear(r.tick, r.credit[len(r.credit)-1].AveragePPM)), maxSeries-1)
 		r.rateBP = a.GeneralRateBP
+		r.firms = r.firms.year(r.economy, a, next, r.tick)
 		r.economy = next
 		r.tick++
 	}
 }
 
-// record adds a point to the history of the whole run. When the history is full,
-// every second point is dropped and the interval between points doubles, so the
-// opening is always kept.
-func (r *Run) record(p DistSeriesPoint) {
-	r.stride = max(r.stride, 1)
-	if p.Period%r.stride != 0 {
-		return
+// divide founds the capitals within the trades on a run that has none yet.
+func (r *Run) divide() {
+	if r.firms.trades == nil {
+		r.firms = newDivision(r.economy.capitals, defaultFirmCalibration())
 	}
-	if len(r.history) == maxHistory-1 {
-		r.stride *= 2
-		r.history = slices.DeleteFunc(r.history, func(q DistSeriesPoint) bool { return q.Period%r.stride != 0 })
-		if p.Period%r.stride != 0 {
-			return
+}
+
+// record adds a point to the history of the whole run.
+func (r *Run) record(p DistSeriesPoint) {
+	r.history, r.stride = thinned(r.history, r.stride, p, p.Period)
+}
+
+// periodOf is the year of a point of a history of the whole run.
+type periodOf interface{ year() int64 }
+
+func (p DistSeriesPoint) year() int64    { return p.Period }
+func (y CentralisationYear) year() int64 { return y.Period }
+
+// thinned adds the point of the year to a history of the whole run, with the
+// interval between its points. When the history is full, every second point is
+// dropped and the interval doubles, so the opening is always kept.
+func thinned[T periodOf](history []T, stride int64, p T, period int64) ([]T, int64) {
+	stride = max(stride, 1)
+	if period%stride != 0 {
+		return history, stride
+	}
+	if len(history) == maxHistory-1 {
+		stride *= 2
+		history = slices.DeleteFunc(history, func(q T) bool { return q.year()%stride != 0 })
+		if period%stride != 0 {
+			return history, stride
 		}
 	}
-	r.history = append(r.history, p)
+	return append(history, p), stride
 }
 
 // creditWith is the record of credit with the year of the assessment added.
@@ -154,6 +177,7 @@ func (r *Run) ApplyLevers(u Levers) Applied {
 func (r *Run) Snapshot() RunSnapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.divide()
 	a := r.economy.assess()
 	// Both series end with the present reading, so each chart agrees with every
 	// other display of the same figure.
@@ -184,6 +208,7 @@ func (r *Run) Snapshot() RunSnapshot {
 		Periods:       periods,
 		Circulation:   circ,
 		Distribution:  dist,
+		Firms:         r.firms.snapshot(r.tick),
 		SumTotal:      a.Advanced,
 		SumCost:       a.C + a.V,
 		SumSurplus:    a.S,
